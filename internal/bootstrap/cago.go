@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/agentre-hub/agentre/internal/buildinfo"
 	"github.com/agentre-hub/agentre/internal/model/entity/app_setting_entity"
@@ -140,6 +141,8 @@ func InitWithProgress(ctx context.Context, progress func(Step)) (*Runtime, error
 	// 协议引擎 pkg/wire/protorpc 不绑 cago：把它的日志接到 cago 的 context logger 上，
 	// 去向、级别与 ctx 关联字段与桌面端其余日志相同。
 	protorpc.SetLogger(logger.Ctx)
+
+	configurePool(ctx, db.Default())
 
 	// journal_mode 是持久化的数据库属性，一次转换成功即永久生效，不必（也不能）挂进
 	// sqliteDSN 的 _pragma 让每个连接重复执行——失败只记警告、不阻断启动，详见
@@ -527,6 +530,30 @@ func AppDataDir() (string, error) { return paths.AppDataDir() }
 // 执行，首次转换失败会让那次连接建立本身失败进而阻断启动。
 func sqliteDSN(dbPath string) string {
 	return dbPath + "?_txlock=immediate&_pragma=synchronous(NORMAL)&_pragma=journal_size_limit(67108864)&_pragma=auto_vacuum(2)"
+}
+
+const (
+	// maxIdleConns 要盖得住界面一次刷新的并发(侧栏每个打开过的项目组各一次查询)。盖不住
+	// 时多出来的连接照样每批开关一遍,只放大一点没有用。
+	maxIdleConns = 64
+	// connMaxIdleTime 让突发过后闲下来的连接自己退掉,不常驻页缓存与句柄。
+	connMaxIdleTime = time.Minute
+)
+
+// configurePool 让一批并发查询用过的连接留给下一批。database/sql 默认只留 2 个空闲连接,
+// 其余用完即关;而新连接的第一条查询要先读完整个 schema,比界面那些按索引取几行的查询贵
+// 得多,查询一密,时间与 CPU 就都花在开关连接上。
+//
+// 不设连接总数上限:每个事务都是 BEGIN IMMEDIATE,等写锁时也占着连接;设了上限,持写锁的
+// 事务里只要再取一个连接,就会和它们互相等到 busy handler 超时。
+func configurePool(ctx context.Context, gormDB *gorm.DB) {
+	sqlDB, err := gormDB.DB()
+	if err != nil {
+		logger.Ctx(ctx).Warn("bootstrap.configurePool: sql.DB unavailable, keeping default pool", zap.Error(err))
+		return
+	}
+	sqlDB.SetMaxIdleConns(maxIdleConns)
+	sqlDB.SetConnMaxIdleTime(connMaxIdleTime)
 }
 
 // convertToWAL 启动时把数据库转换成 WAL journal 模式，仅需成功执行一次 —— 该属性

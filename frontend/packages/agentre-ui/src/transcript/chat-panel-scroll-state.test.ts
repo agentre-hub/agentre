@@ -3,10 +3,42 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   __resetChatPanelScrollStateForTesting,
   loadTranscriptDraftState,
+  loadTranscriptScrollState,
   nextAutoFollow,
+  prepareTranscriptShrink,
   pruneChatPanelScrollState,
   saveTranscriptDraftState,
+  saveTranscriptScrollState,
 } from "./chat-panel-scroll-state";
+
+describe("prepareTranscriptShrink", () => {
+  beforeEach(() => {
+    __resetChatPanelScrollStateForTesting();
+  });
+
+  it("Given the reader is at the bottom, When the transcript is about to shrink, Then it may, and the stale position is dropped", () => {
+    saveTranscriptScrollState("tab-a", { atBottom: true, scrollTop: 9000 });
+
+    expect(prepareTranscriptShrink("tab-a")).toBe(true);
+    expect(loadTranscriptScrollState("tab-a")).toEqual({
+      atBottom: true,
+      scrollTop: 0,
+    });
+  });
+
+  it("Given the reader is looking at older messages, When the transcript is about to shrink, Then it may not and the position stays", () => {
+    const reading = { atBottom: false, scrollTop: 400, anchorId: 3 };
+    saveTranscriptScrollState("tab-a", reading);
+
+    expect(prepareTranscriptShrink("tab-a")).toBe(false);
+    expect(loadTranscriptScrollState("tab-a")).toEqual(reading);
+  });
+
+  it("Given a tab that never scrolled, Then it may shrink; Given no tab key, Then it may not", () => {
+    expect(prepareTranscriptShrink("tab-new")).toBe(true);
+    expect(prepareTranscriptShrink(undefined)).toBe(false);
+  });
+});
 
 describe("chat panel tab UI state", () => {
   beforeEach(() => {

@@ -135,6 +135,22 @@ export function loadTranscriptScrollState(
   return transcriptScrollStates.get(key) ?? null;
 }
 
+/**
+ * prepareTranscriptShrink 在宿主放掉较早消息的正文(转录随之变矮)之前调:用户贴着底部时
+ * 交回 true,正看着历史(或不知道他在哪)时交回 false,不能放。
+ *
+ * 存档的位置一并归零。它是旧高度下的底部,转录收着(隐藏的页面里高度为 0,变矮之后不会
+ * 重新存档)时留着它,切回来会被折叠恢复守卫当成「高度还没恢复」而干等。
+ */
+export function prepareTranscriptShrink(key: string | undefined): boolean {
+  if (!key) return false;
+  const saved = transcriptScrollStates.get(key);
+  if (!saved) return true;
+  if (!saved.atBottom) return false;
+  transcriptScrollStates.set(key, { atBottom: true, scrollTop: 0 });
+  return true;
+}
+
 export function pruneChatPanelScrollState(activeKeys: Set<string>): void {
   for (const key of transcriptScrollStates.keys()) {
     if (!activeKeys.has(key)) transcriptScrollStates.delete(key);

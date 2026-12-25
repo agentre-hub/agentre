@@ -9,6 +9,7 @@ import {
   MachineRemovedBanner,
   PermissionModePill,
   QueuedMessagesBar,
+  prepareTranscriptShrink,
   resolveTextOnlyModelName,
   SessionLocationProvider,
   TooltipProvider,
@@ -294,7 +295,9 @@ function ChatPanel({
     hasEarlierBlocks,
     loadingEarlierBlocks,
     loadEarlierBlocks,
-  } = useChatSession(sessionId);
+  } = useChatSession(sessionId, {
+    mayReleaseHistory: () => prepareTranscriptShrink(scrollStateKey),
+  });
   useProviderChangeReload(reloadSession);
   // 面板真正在屏幕上可见：切到其它 Tab 或切离 /chat 路由（外层 display:none）时均为 false。
   const panelShown = usePanelShown();

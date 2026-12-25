@@ -554,6 +554,7 @@ export {
   COLLAPSED_RESTORE_GUARD_MS,
   loadTranscriptScrollState,
   nextAutoFollow,
+  prepareTranscriptShrink,
   pruneChatPanelScrollState,
 } from "./transcript/chat-panel-scroll-state";
 // 转录滚动几何(贴底跟随 / 折叠恢复 / 快照 / 回到底部)整块住在包里,宿主只接线。

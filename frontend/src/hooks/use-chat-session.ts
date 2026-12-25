@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
+import { flushSync } from "react-dom";
 import { useShallow } from "zustand/react/shallow";
 import {
   LoadChatMessageBlocks,
@@ -286,6 +287,48 @@ function retainLiveMessageBlocks(
   return { messages, frozenIds };
 }
 
+// 手上留的完整正文超过 HISTORY_RELEASE_LIMIT 条就放掉旧的,只留最近 HISTORY_KEEP 条。
+// 两个数分开,免得每来一轮都放一条、转录顶部跟着动一次。HISTORY_KEEP 不能小于后端一次下发
+// 的窗口(chat_svc.TranscriptBlockWindow):窗口内的旧消息被改写时会带着完整正文交回来,
+// 夹在已放掉的几条中间,转录就断开了。
+const HISTORY_KEEP = 30;
+const HISTORY_RELEASE_LIMIT = 60;
+
+// releaseHistory 把较早消息的正文退回窗口外的形态 —— 与重新打开会话时它们的样子逐字相同:
+// 只留派生视图点名的块,工具结果、思考等往上翻时再由 loadEarlierBlocks 取回。
+//
+// 每一轮的正文落下后都算「已取到」,而 retainLoadedBlocks 一律保住;标签一直开着,长会话
+// 占的内存就只涨不降。就绪的正文必须是连续的后缀(转录从第一条就绪的画到末尾),所以从
+// 末尾数起一刀切。
+function releaseHistory(messages: ChatMessage[]): ChatMessage[] {
+  const cut = messages.length - HISTORY_KEEP;
+  return messages.map((m, i) =>
+    i >= cut || m.blocksLoaded === false
+      ? m
+      : ({
+          ...m,
+          blocks: (m.blocks ?? []).filter((b) =>
+            DERIVED_VIEW_BLOCK_TYPES.includes(b.type),
+          ),
+          blocksLoaded: false,
+        } as ChatMessage),
+  );
+}
+
+function holdsTooMuchHistory(messages: readonly ChatMessage[]): boolean {
+  return (
+    messages.filter((m) => m.blocksLoaded !== false).length >
+    HISTORY_RELEASE_LIMIT
+  );
+}
+
+// ReloadRun 是一次在途的会话加载。done 从不 reject(失败记进 error 状态)。
+type ReloadRun = {
+  sessionId: number;
+  done: Promise<void>;
+  followUp: Promise<void> | null;
+};
+
 const NO_MESSAGE_IDS: readonly number[] = [];
 
 // hideStoredBlocksOfLiveMessages:liveBlocks 独自画全的那些消息(startsEmpty),库里的正文一律
@@ -306,7 +349,18 @@ function hideStoredBlocksOfLiveMessages(
   );
 }
 
-export function useChatSession(sessionId: number) {
+export function useChatSession(
+  sessionId: number,
+  {
+    mayReleaseHistory,
+  }: {
+    /**
+     * 手上的旧正文太多、准备放掉时问一次:用户正贴着底部看最新内容才交回 true,正翻着
+     * 历史时不能把他眼前的内容抽走。不传就一直留着。
+     */
+    mayReleaseHistory?: () => boolean;
+  } = {},
+) {
   const [session, setSession] = useState<ChatSessionDetail | null>(null);
   const [messages, setMessagesState] = useState<ChatMessage[]>([]);
   // 可分叉的回复由后端每次 LoadSession 按整条转录重算（会话级列表）；增量读也要
@@ -335,9 +389,17 @@ export function useChatSession(sessionId: number) {
   // 里改写,与 messagesRef 成对推进 —— 先推游标、后落表的空档里起手的 reload 会拿
   // 新游标去配旧消息表,两次之间的改动就再也取不回来。
   const cursorRef = useRef<{ sessionId: number; version: number } | null>(null);
-  // loadSeqRef 给每次 reload 编号。只有最后发起的那一次落表:更早发起的响应带着更旧
-  // 的快照,晚到时盖掉新结果、再把游标拨回去,手上数据就与游标对不上了。
+  // loadSeqRef 给每次加载编号。只有最后发起的那一次落表:换了会话之后,上一条会话
+  // 还在途的响应晚到时不能盖掉新会话。同一条会话的加载不会并行(见 reload)。
   const loadSeqRef = useRef(0);
+  // inFlightRef 是在途的那次加载,连同在途期间排下的那一轮后续(只有一份)。
+  const inFlightRef = useRef<ReloadRun | null>(null);
+  // openSessionRef 是面板此刻开着的会话;换会话或卸载后,排着的后续不再读库。
+  const openSessionRef = useRef<number | null>(null);
+  const mayReleaseHistoryRef = useRef(mayReleaseHistory);
+  useEffect(() => {
+    mayReleaseHistoryRef.current = mayReleaseHistory;
+  }, [mayReleaseHistory]);
   const setMessages = useCallback<Dispatch<SetStateAction<ChatMessage[]>>>(
     (action) => {
       setMessagesState((prev) => {
@@ -357,7 +419,7 @@ export function useChatSession(sessionId: number) {
   // 直接订阅 session-status-store。
   const overlay = useSessionWithOverlays(sessionId);
 
-  const reload = useCallback(async () => {
+  const load = useCallback(async () => {
     const seq = ++loadSeqRef.current;
     const superseded = () => seq !== loadSeqRef.current;
     if (!sessionId) {
@@ -380,20 +442,23 @@ export function useChatSession(sessionId: number) {
       const fetchSession = async (since: number) => {
         const req =
           since > 0 ? { sessionId, sinceVersion: since } : { sessionId };
-        const startedDoneTick =
-          useSessionStatusStore.getState().statuses.get(sessionId)?.doneTick ??
-          0;
-        const first = await LoadChatSession(req);
-        const returnedDoneTick =
-          useSessionStatusStore.getState().statuses.get(sessionId)?.doneTick ??
-          0;
-        if (returnedDoneTick <= startedDoneTick) return first;
-        clientLog.warn(
-          "use-chat-session",
-          "reloading session because a turn finished during LoadChatSession",
-          { sessionId, startedDoneTick, returnedDoneTick },
-        );
-        return LoadChatSession(req);
+        const turnDoneTick = () =>
+          useSessionStatusStore.getState().statuses.get(sessionId)
+            ?.turnDoneTick ?? 0;
+        // 在途时有一轮结束:这份快照还写着「在跑」,落下会重开已经收掉的流,重读。
+        // 后台 subagent 活动的收尾不在此列 —— 它不改会话状态,旧快照照常落下,新增的
+        // 步骤由排着的后续补上;为它重读的话,收尾一密,视图就一直等不到落表。
+        for (;;) {
+          const startedDoneTick = turnDoneTick();
+          const resp = await LoadChatSession(req);
+          const returnedDoneTick = turnDoneTick();
+          if (returnedDoneTick <= startedDoneTick || superseded()) return resp;
+          clientLog.warn(
+            "use-chat-session",
+            "reloading session because a turn finished during LoadChatSession",
+            { sessionId, startedDoneTick, returnedDoneTick },
+          );
+        }
       };
       let resp = await fetchSession(sinceVersion);
       if (superseded()) return;
@@ -675,19 +740,34 @@ export function useChatSession(sessionId: number) {
       const nextCursor = derivedBlocksMissing
         ? Math.min(sinceVersion, cursor)
         : cursor;
+      // 更早的一页正在取回时不放:那一页会接在此刻最早的正文前面,先放掉中间就断开了。
+      if (
+        holdsTooMuchHistory(loadedMessages) &&
+        !earlierInFlightRef.current &&
+        mayReleaseHistoryRef.current?.()
+      ) {
+        loadedMessages = releaseHistory(loadedMessages);
+      }
       // 详情与消息同一批落下:先落详情会让面板在派生块点查期间既无骨架也无内容
       // (真实大库上这次点查要几秒,转录区整段空白)。
-      setSession(resp.session);
-      setForkableMessageIds(new Set(resp.forkableMessageIds ?? []));
-      setForkableUntilNextTurnIds(new Set(resp.forkableUntilNextTurnIds ?? []));
-      setMessages((prev) => {
-        // 游标与消息表在同一个 updater 里推进(见 cursorRef)。
-        cursorRef.current =
-          nextCursor > 0 ? { sessionId, version: nextCursor } : null;
-        return preserveMessageIdentity(
-          prev,
-          reconcileLoadedMessages(prev, loadedMessages, idsBeforeLoad),
+      //
+      // 同步提交:游标在 setMessages 的 updater 里推进,而排着的后续紧接着就要拿它去读。
+      // 等 React 自己排期的话,后续会用旧游标把刚落下的几 MB 再读一遍。
+      flushSync(() => {
+        setSession(resp.session);
+        setForkableMessageIds(new Set(resp.forkableMessageIds ?? []));
+        setForkableUntilNextTurnIds(
+          new Set(resp.forkableUntilNextTurnIds ?? []),
         );
+        setMessages((prev) => {
+          // 游标与消息表在同一个 updater 里推进(见 cursorRef)。
+          cursorRef.current =
+            nextCursor > 0 ? { sessionId, version: nextCursor } : null;
+          return preserveMessageIdentity(
+            prev,
+            reconcileLoadedMessages(prev, loadedMessages, idsBeforeLoad),
+          );
+        });
       });
       // 注:不在这里 MarkRead。语义上"用户已读到 lastMessageAt"只能由
       // ChatPanel 根据 active prop 判断 —— 隐藏 tab 也会 mount useChatSession,
@@ -698,15 +778,46 @@ export function useChatSession(sessionId: number) {
       if (!superseded()) setLoading(false);
     }
     // setMessages 是 [] 依赖的 useCallback,身份恒定 —— 列进来只为满足
-    // exhaustive-deps,reload 仍然只随 sessionId 变化,不会多触发一次加载。
+    // exhaustive-deps,load 仍然只随 sessionId 变化,不会多触发一次加载。
   }, [sessionId, setMessages]);
+
+  // reload 串行化:同一条会话同一时刻只有一次加载。在途的那次读的是这次调用之前的数据,
+  // 所以期间再来的调用合并成一轮后续读取(与 chat-agents-store 的 reload 同一口径)。
+  // 不合并的话,后台 subagent 收尾比加载快时,一次几 MB 的加载会在后端无限堆积。
+  const reload = useCallback((): Promise<void> => {
+    const start = (): Promise<void> => {
+      const run: ReloadRun = {
+        sessionId,
+        done: load().then(() => {
+          // 排着后续时留给它接手:这一刻再来的调用要并到它上面,不能另起一次。
+          if (inFlightRef.current === run && !run.followUp) {
+            inFlightRef.current = null;
+          }
+        }),
+        followUp: null,
+      };
+      inFlightRef.current = run;
+      return run.done;
+    };
+    const run = inFlightRef.current;
+    if (run?.sessionId !== sessionId) return start();
+    run.followUp ??= run.done.then(() => {
+      if (inFlightRef.current !== run) return undefined;
+      return openSessionRef.current === sessionId ? start() : undefined;
+    });
+    return run.followUp;
+  }, [sessionId, load]);
 
   // 打开会话(含切换到另一条会话)一律全量读:先作废游标。之后的 reload(轮次收尾、
   // 停止、切换供应商……)有游标就走增量,只取「上次之后变了什么」。
   useEffect(() => {
+    openSessionRef.current = sessionId;
     cursorRef.current = null;
     void reload();
-  }, [reload]);
+    return () => {
+      openSessionRef.current = null;
+    };
+  }, [reload, sessionId]);
 
   // loadEarlierBlocks:向上滚动时把更早一段消息的完整正文取回来。
   //
