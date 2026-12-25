@@ -1,1 +1,13 @@
-{}
+{
+  "toolWindowSheet": {
+    "title": "工具",
+    "windows": "窗口",
+    "apps": "应用",
+    "addApp": "添加应用",
+    "count": "共 {{count}} 项",
+    "running": "运行中",
+    "alert": "需要留意",
+    "back": "返回",
+    "switchWindow": "切换窗口"
+  }
+}

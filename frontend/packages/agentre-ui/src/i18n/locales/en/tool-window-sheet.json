@@ -1,1 +1,13 @@
-{}
+{
+  "toolWindowSheet": {
+    "title": "Tools",
+    "windows": "Windows",
+    "apps": "Apps",
+    "addApp": "Add app",
+    "count": "{{count}} total",
+    "running": "Running",
+    "alert": "Needs attention",
+    "back": "Back",
+    "switchWindow": "Switch window"
+  }
+}
