@@ -8,7 +8,11 @@ import { createSurfaceDraftWriter } from "./draft-writer";
 import type { SurfaceReply } from "./history";
 import { useHoldRow } from "./keep-mounted";
 import type { SurfaceDraftsPort, SurfacePlugin, SurfacesPort } from "./port";
-import type { SurfaceClaim, SurfacePluginEntry } from "./registry";
+import type {
+  SurfaceClaim,
+  SurfacePlacement,
+  SurfacePluginEntry,
+} from "./registry";
 import { surfaceFilesOf } from "./surface-files";
 import { surfaceContentId, type SurfaceIdentity } from "./identity";
 import type { SurfaceSendRequest, SurfaceValues } from "./protocol";
@@ -52,6 +56,9 @@ export interface SurfaceSlotProps {
   /** 这一段在对话里的位置；内容变化时不变。 */
   slotKey: string;
   messageId: number;
+  placement: SurfacePlacement;
+  name: string;
+  /** `登记位置:名称`，见 `SurfaceIdentity.surface`。 */
   surface: string;
   index: number;
   digest: string;
@@ -201,21 +208,13 @@ export const SurfaceSlot = React.memo(function SurfaceSlot(
   );
 });
 
-function parseSurfaceClaim(surface: string): SurfaceClaim {
-  const sep = surface.indexOf(":");
-  const placement = sep > 0 ? surface.slice(0, sep) : "tag";
-  const name = sep > 0 ? surface.slice(sep + 1) : surface;
-  return {
-    placement: placement === "fence" ? "fence" : "tag",
-    name,
-  };
-}
-
 function SurfaceContent({
   port,
   drafts,
   conversation,
   slotKey,
+  placement,
+  name,
   surface,
   digest,
   sessionId,
@@ -241,7 +240,7 @@ function SurfaceContent({
 }) {
   const { t } = useUiTranslation();
   const plugin = conversation.open(slotKey, surface, current);
-  const claim = parseSurfaceClaim(surface);
+  const claim: SurfaceClaim = { placement, name };
   const files = surfaceFilesOf(port);
   const [page, setPage] = React.useState(() =>
     files.cachedPage(plugin.entryHash),

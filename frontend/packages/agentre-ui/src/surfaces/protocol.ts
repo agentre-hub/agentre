@@ -46,10 +46,6 @@ export const MAX_SURFACE_MESSAGE_LENGTH = MAX_SANDBOX_MESSAGE_LENGTH;
 /** 随消息发出的值与未发送的值，各自的上限。 */
 export const MAX_SURFACE_VALUES_BYTES = 64 * 1024;
 export const MAX_SURFACE_CALL_ARGS_BYTES = 1024 * 1024;
-export const MAX_SURFACE_CALL_MESSAGE_BYTES = 256 * 1024;
-/** 一次调用未确认内容的上限，字节与条数同时生效；与 `plugingate` 的同名上限一致。 */
-export const MAX_SURFACE_CALL_WINDOW_BYTES = 1024 * 1024;
-export const MAX_SURFACE_CALL_WINDOW_MESSAGES = 16;
 export const MAX_SURFACE_OPEN_CALLS = 8;
 const MAX_CALL_ID_LENGTH = 128;
 
@@ -230,7 +226,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function byteLength(text: string): number {
+export function byteLength(text: string): number {
   return new TextEncoder().encode(text).length;
 }
 
@@ -322,12 +318,6 @@ function parseSurfaceRequest(
       if (params.type === "binary") return "binary_unsupported";
       if (params.type !== "text" || typeof params.data !== "string") {
         return "invalid_call_message";
-      }
-      if (
-        params.data.length > MAX_SURFACE_CALL_MESSAGE_BYTES ||
-        byteLength(params.data) > MAX_SURFACE_CALL_MESSAGE_BYTES
-      ) {
-        return "call_message_too_large";
       }
       return {
         kind: "call-send",

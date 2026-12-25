@@ -133,7 +133,10 @@ func (c *pageCall) finish(end CallEnd) {
 	})
 }
 
-func (c *pageCall) HeldOpen() bool        { return false }
+func (c *pageCall) HeldOpen() bool { return false }
+func (c *pageCall) Limits() CallLimits {
+	return CallLimits{MessageBytes: MaxSurfaceCallMessageBytes, WindowBytes: SurfaceCallWindowBytes, WindowMessages: SurfaceCallWindowMessages}
+}
 func (c *pageCall) Done() <-chan struct{} { return c.done }
 
 func (c *pageCall) End(reason CallCode) {

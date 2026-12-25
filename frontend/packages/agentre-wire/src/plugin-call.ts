@@ -196,8 +196,17 @@ export class PluginCallError extends Error {
   }
 }
 
+/** 处理调用的设备给出的上限：单条消息，以及未确认内容的字节与条数。 */
+export interface PluginCallLimits {
+  maxMessageBytes: number;
+  windowBytes: number;
+  windowMessages: number;
+}
+
 export interface PluginCallHandle {
   readonly callId: string;
+  /** 设备受理后给出上限；没能打开时为 null，原因由 `onEnd` 给出。不会 reject。 */
+  readonly opened: Promise<PluginCallLimits | null>;
   readonly heldOpen: boolean;
   onMessage(
     listener: (message: PluginCallMessage) => void | Promise<void>,
@@ -351,6 +360,7 @@ class CallLink {
 
 class WirePluginCall implements PluginCallHandle {
   readonly callId: string;
+  readonly opened: Promise<PluginCallLimits | null>;
   private readonly link: CallLink;
   private readonly rx = new FlowReceiver(CALL_WINDOW);
   private readonly openAbort = new AbortController();
@@ -359,7 +369,7 @@ class WirePluginCall implements PluginCallHandle {
   private maxMessageBytes = MAX_PLUGIN_CALL_MESSAGE_BYTES;
   private window: FlowLimits = { ...CALL_WINDOW };
   private tx: FlowSender | null = null;
-  private opened = false;
+  private isOpen = false;
 
   private readonly outbox: Uint8Array[] = [];
   private queued: FlowProgress = { bytes: 0, messages: 0 };
@@ -378,19 +388,18 @@ class WirePluginCall implements PluginCallHandle {
   private pendingEndForListener: PluginCallEnd | null = null;
   private endNotifiedToPeer = false;
 
-  private resolveOpenReady!: () => void;
+  private resolveOpenReady!: (limits: PluginCallLimits) => void;
   private rejectOpenReady!: (err: PluginCallError) => void;
-  private readonly openReady: Promise<void>;
+  private readonly openReady: Promise<PluginCallLimits>;
 
   constructor(link: CallLink, callId: string) {
     this.link = link;
     this.callId = callId;
-    this.openReady = new Promise<void>((resolve, reject) => {
+    this.openReady = new Promise((resolve, reject) => {
       this.resolveOpenReady = resolve;
       this.rejectOpenReady = reject;
     });
-    // Avoid unhandled rejection when send() is never called on a failed/closed call.
-    this.openReady.catch(() => {});
+    this.opened = this.openReady.catch(() => null);
   }
 
   get heldOpen(): boolean {
@@ -418,7 +427,7 @@ class WirePluginCall implements PluginCallHandle {
     if (this.endState) {
       throw new PluginCallError("call_not_open", "call has ended");
     }
-    if (!this.opened) {
+    if (!this.isOpen) {
       await this.openReady;
     }
     if (this.endState || !this.tx) {
@@ -613,8 +622,12 @@ class WirePluginCall implements PluginCallHandle {
       messages: Number(res.windowMessages),
     };
     this.tx = new FlowSender(this.window, budget);
-    this.opened = true;
-    this.resolveOpenReady();
+    this.isOpen = true;
+    this.resolveOpenReady({
+      maxMessageBytes: this.maxMessageBytes,
+      windowBytes: this.window.bytes,
+      windowMessages: this.window.messages,
+    });
   }
 
   private handleOpenFailure(err: unknown): void {
@@ -656,7 +669,7 @@ class WirePluginCall implements PluginCallHandle {
     }
     this.endState = end;
     this.link.forget(this);
-    if (!this.opened && !this.openAbort.signal.aborted) {
+    if (!this.isOpen && !this.openAbort.signal.aborted) {
       this.openAbort.abort();
     }
 

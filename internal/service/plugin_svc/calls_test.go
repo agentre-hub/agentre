@@ -221,8 +221,10 @@ func TestPluginCall_GivenALocalSessionIdleOrRunning_ThenBothDirectionsFlowAndItE
 		t.Run(conversation, func(t *testing.T) {
 			id := "echo-" + conversation
 			res := d.open(t, d.input(id, conversation, "live", pluginhosttest.CallArgs{Mode: "echo", Key: id}))
-			assert.True(t, res.HeldOpen)
-			assert.Equal(t, plugingate.MaxSurfaceCallMessageBytes, res.MaxMessageBytes)
+			assert.Equal(t, plugin_svc.OpenPluginCallResult{
+				HeldOpen: true, MaxMessageBytes: plugingate.MaxSurfaceCallMessageBytes,
+				WindowBytes: plugingate.SurfaceCallWindowBytes, WindowMessages: plugingate.SurfaceCallWindowMessages,
+			}, *res)
 			d.svc.AckPluginCall(id, 0)
 			for i := range 5 {
 				require.NoError(t, d.svc.SendPluginCall(id, textMsg(fmt.Sprint(i))))

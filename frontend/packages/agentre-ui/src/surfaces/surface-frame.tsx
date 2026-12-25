@@ -26,10 +26,8 @@ import {
   buildSurfaceCallMessageNotification,
   buildSurfaceRefusal,
   buildSurfaceStateNotification,
+  byteLength,
   diffSurfaceState,
-  MAX_SURFACE_CALL_MESSAGE_BYTES,
-  MAX_SURFACE_CALL_WINDOW_BYTES,
-  MAX_SURFACE_CALL_WINDOW_MESSAGES,
   MAX_SURFACE_OPEN_CALLS,
   parseSurfaceMessage,
   SURFACE_CALL_ERROR_KEYS,
@@ -46,21 +44,32 @@ import {
 
 const DEFAULT_HEIGHT = 120;
 const NO_CONFIG: Record<string, unknown> = {};
-/** 打开调用时告诉页面的上限，页面不写死。 */
-const CALL_LIMITS = {
-  maxMessageBytes: MAX_SURFACE_CALL_MESSAGE_BYTES,
-  windowBytes: MAX_SURFACE_CALL_WINDOW_BYTES,
-  windowMessages: MAX_SURFACE_CALL_WINDOW_MESSAGES,
-};
+/** 一次调用的上限：单条消息，以及未确认内容的字节与条数（同时生效）。 */
+export interface SurfaceCallLimits {
+  maxMessageBytes: number;
+  windowBytes: number;
+  windowMessages: number;
+}
 
-/** 一次已打开的插件调用。监听在打开后立刻登记；`close` 之后仍要以 `onEnd` 收尾。 */
+/**
+ * 一次插件调用。`opened` 有结果后才登记监听，在那之前到的消息与结束由宿主留着；`close` 之后仍要
+ * 以 `onEnd` 收尾。
+ */
 export interface SurfaceCallHandle {
+  /** 处理调用的设备受理后给出上限；没能打开时为 null，原因由 `onEnd` 给出。不会 reject。 */
+  opened: Promise<SurfaceCallLimits | null>;
   onMessage: (listener: (message: SurfaceCallMessage) => void) => void;
   onEnd: (listener: (end: SurfaceCallEnd) => void) => void;
   /** 可以接着发下一条时完成；页面据此放慢发送。 */
   send: (message: SurfaceCallMessage) => void | Promise<void>;
   /** 关闭调用；`"ui_closed"` 表示界面卸载、切走或回收，缺省或 `"canceled"` 表示用户取消。 */
   close: (reason?: "canceled" | "ui_closed") => void;
+}
+
+/** 页面打开着的一次调用；`limits` 在设备受理之前为空。 */
+interface OpenCall {
+  handle: SurfaceCallHandle;
+  limits: SurfaceCallLimits | null;
 }
 
 export interface SurfaceFrameLabels {
@@ -232,7 +241,7 @@ export function SurfaceFrame(props: SurfaceFrameProps) {
   const knownStateRef = React.useRef<SurfaceState | null>(null);
   /** 每换一个页面加一，旧页面的请求之后得到的结果不再送出。 */
   const pageRef = React.useRef(0);
-  const callsRef = React.useRef(new Map<string, SurfaceCallHandle>());
+  const callsRef = React.useRef(new Map<string, OpenCall>());
   const sendPhaseRef = React.useRef<"idle" | "sending" | "sent">("idle");
   const pendingLinkRef = React.useRef<PendingLink | null>(null);
 
@@ -280,7 +289,7 @@ export function SurfaceFrame(props: SurfaceFrameProps) {
     pendingLinkRef.current = null;
     setPendingLink(null);
     if (callsRef.current.size === 0) return;
-    const calls = [...callsRef.current.values()];
+    const calls = [...callsRef.current.values()].map(({ handle }) => handle);
     callsRef.current.clear();
     for (const call of calls) call.close("ui_closed");
     notifyCallCount();
@@ -409,11 +418,11 @@ export function SurfaceFrame(props: SurfaceFrameProps) {
       return respond.refuse("too_many_calls");
     }
     if (!onOpenCall) return respond.refuse("call_failed");
-    let call: SurfaceCallHandle;
+    let handle: SurfaceCallHandle;
     try {
-      call = onOpenCall(tool, args, { userActivated });
+      handle = onOpenCall(tool, args, { userActivated });
     } catch {
-      respond.ok({ callId, ...CALL_LIMITS });
+      respond.ok({ callId });
       post(
         buildSurfaceCallEndNotification(callId, {
           ok: false,
@@ -425,18 +434,24 @@ export function SurfaceFrame(props: SurfaceFrameProps) {
       );
       return;
     }
+    const call: OpenCall = { handle, limits: null };
+    const current = () => calls.get(callId) === call;
     calls.set(callId, call);
     notifyCallCount();
-    respond.ok({ callId, ...CALL_LIMITS });
-    call.onMessage((message) => {
-      if (calls.get(callId) !== call) return;
-      post(buildSurfaceCallMessageNotification(callId, message));
-    });
-    call.onEnd((end) => {
-      if (calls.get(callId) !== call) return;
-      calls.delete(callId);
-      post(buildSurfaceCallEndNotification(callId, end));
-      notifyCallCount();
+    void handle.opened.then((limits) => {
+      if (!current()) return;
+      call.limits = limits;
+      respond.ok({ callId, ...limits });
+      handle.onMessage((message) => {
+        if (!current()) return;
+        post(buildSurfaceCallMessageNotification(callId, message));
+      });
+      handle.onEnd((end) => {
+        if (!current()) return;
+        calls.delete(callId);
+        post(buildSurfaceCallEndNotification(callId, end));
+        notifyCallCount();
+      });
     });
   };
 
@@ -542,8 +557,14 @@ export function SurfaceFrame(props: SurfaceFrameProps) {
         const call = callsRef.current.get(request.callId);
         if (!call) return respond.refuse("call_not_open");
         const { message } = request;
+        if (
+          call.limits &&
+          byteLength(message.data) > call.limits.maxMessageBytes
+        ) {
+          return respond.refuse("call_message_too_large");
+        }
         // 在本次消息处理里就调用 send，页面发出的先后顺序才不会乱。
-        void (async () => call.send(message))().then(
+        void (async () => call.handle.send(message))().then(
           () => respond.ok(),
           (error) => respond.refuse(errorReason(error), errorText(error)),
         );
@@ -553,7 +574,7 @@ export function SurfaceFrame(props: SurfaceFrameProps) {
       case "call-close": {
         const call = callsRef.current.get(request.callId);
         if (!call) return respond.refuse("call_not_open");
-        call.close("canceled");
+        call.handle.close("canceled");
         return respond.ok();
       }
 

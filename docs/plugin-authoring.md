@@ -389,7 +389,7 @@ window.addEventListener("message", (event) => {
 });
 ```
 
-The page chooses `callId` (up to 128 characters). A successful answer to `surface/call-open` carries the limits of this call: `maxMessageBytes` for one message, and `windowBytes` and `windowMessages` for what may be sent but not yet acknowledged. Read them instead of hard-coding the numbers; they may change. The answer only means that the call was handed on; a refused click or an unknown tool is reported by `surface/call-end` as well. Every call ends exactly once:
+The page chooses `callId` (up to 128 characters). `surface/call-open` is answered once the device has taken the call, with the limits that device set for it: `maxMessageBytes` for one message, and `windowBytes` and `windowMessages` for what may be sent but not yet acknowledged. Read them instead of hard-coding the numbers; they may change. If the device refuses the call or cannot be reached, for example because of a missing click or an unknown tool, the answer has only `callId` and the reason follows in `surface/call-end`. Every call ends exactly once:
 
 - `{ ok: true, result }`: the tool's MCP result, with `content`, `structuredContent` and `isError`. A tool that reports a failure of its own also ends this way, with `isError: true`.
 - `{ ok: false, error: { kind, message } }`: `message` is a sentence for the reader in their language; decide by `kind`.

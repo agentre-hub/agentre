@@ -161,6 +161,7 @@ describe("useSessionTranscriptPorts", () => {
     const close = vi.fn();
     const openCall = vi.fn(
       (): SurfaceCallHandle => ({
+        opened: Promise.resolve(null),
         onMessage: () => {},
         onEnd: () => {},
         send: () => {},

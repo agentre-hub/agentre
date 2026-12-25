@@ -148,10 +148,19 @@ type CallEvent struct {
 	End     *CallEnd
 }
 
+// CallLimits 是打开后告诉界面的上限：单条消息，以及未确认内容的字节与条数（同时生效）。
+type CallLimits struct {
+	MessageBytes   int
+	WindowBytes    int
+	WindowMessages int
+}
+
 // Call 是一次已打开的调用，不区分处理它的是本机、固定设备还是会话所在的设备。
 type Call interface {
 	// HeldOpen 报告工具是否可以保持打开；不可以的只会得到一个结束。
 	HeldOpen() bool
+	// Limits 是这次调用的上限，由处理它的设备决定。
+	Limits() CallLimits
 	// Next 按序取下一条消息，取完后返回结束。取走即视为已处理，插件据此继续发送，
 	// 所以还没有地方放时不要取。
 	Next(ctx context.Context) (CallEvent, error)
@@ -451,7 +460,11 @@ func (e *callEntry) endingReason() CallCode {
 // hostCall 把本机插件上的调用接到 Call。
 type hostCall struct{ call *pluginhost.PluginCall }
 
-func (c hostCall) HeldOpen() bool        { return c.call.HeldOpen() }
+func (c hostCall) HeldOpen() bool { return c.call.HeldOpen() }
+func (c hostCall) Limits() CallLimits {
+	l := c.call.Limits()
+	return CallLimits{MessageBytes: l.MessageBytes, WindowBytes: l.WindowBytes, WindowMessages: l.WindowMessages}
+}
 func (c hostCall) Done() <-chan struct{} { return c.call.Done() }
 func (c hostCall) End(reason CallCode)   { c.call.End(pluginhost.CallEndReason(reason)) }
 

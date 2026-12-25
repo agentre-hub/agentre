@@ -211,6 +211,8 @@ export function SurfaceText({
             conversation={conversation}
             slotKey={slotKey}
             messageId={messageId}
+            placement={segment.placement}
+            name={segment.name}
             surface={identity.surface}
             index={identity.index}
             digest={identity.digest}

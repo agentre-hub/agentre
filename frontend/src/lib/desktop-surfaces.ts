@@ -3,6 +3,7 @@ import {
   type OpenSurfaceCallInput,
   type SurfaceCallEnd,
   type SurfaceCallHandle,
+  type SurfaceCallLimits,
   type SurfaceCallMessage,
   type SurfacesPort,
 } from "@agentre-hub/agentre-ui";
@@ -140,14 +141,13 @@ function openDesktopPluginCall(
   let expectedSeq = 1;
   const reorderBuffer = new Map<number, PluginCallEventPayload>();
 
-  let resolveOpenReady!: () => void;
+  let resolveOpenReady!: (limits: SurfaceCallLimits) => void;
   let rejectOpenReady!: (error: Error) => void;
-  const openReady = new Promise<void>((resolve, reject) => {
+  const openReady = new Promise<SurfaceCallLimits>((resolve, reject) => {
     resolveOpenReady = resolve;
     rejectOpenReady = reject;
   });
-  // 防止无人调用 send 时 openReady reject 变成未处理异常。
-  openReady.catch(() => {});
+  const opened = openReady.catch(() => null);
 
   let sendChain: Promise<void> = Promise.resolve();
 
@@ -289,24 +289,27 @@ function openDesktopPluginCall(
     }
 
     openInvoked = true;
+    let limits: SurfaceCallLimits;
     try {
-      await OpenPluginCall(
-        plugin_svc.OpenPluginCallInput.createFrom({
-          pageId,
-          callId,
-          conversationId,
-          pluginSyncId,
-          surface: plugin_svc.PluginCallSurface.createFrom({
-            placement: input.surface.placement,
-            name: input.surface.name,
-            contentId: input.surface.contentId,
+      const { maxMessageBytes, windowBytes, windowMessages } =
+        await OpenPluginCall(
+          plugin_svc.OpenPluginCallInput.createFrom({
+            pageId,
+            callId,
+            conversationId,
+            pluginSyncId,
+            surface: plugin_svc.PluginCallSurface.createFrom({
+              placement: input.surface.placement,
+              name: input.surface.name,
+              contentId: input.surface.contentId,
+            }),
+            tool: input.tool,
+            arguments: (input.arguments ?? {}) as unknown as number[],
+            userActivated: input.userActivated,
+            ...(deviceFingerprint ? { deviceFingerprint } : {}),
           }),
-          tool: input.tool,
-          arguments: (input.arguments ?? {}) as unknown as number[],
-          userActivated: input.userActivated,
-          ...(deviceFingerprint ? { deviceFingerprint } : {}),
-        }),
-      );
+        );
+      limits = { maxMessageBytes, windowBytes, windowMessages };
     } catch (error) {
       finish(
         toSurfaceCallEndFromError(error, cancelRequested ?? "plugin_error"),
@@ -319,7 +322,7 @@ function openDesktopPluginCall(
       return;
     }
 
-    resolveOpenReady();
+    resolveOpenReady(limits);
 
     if (cancelRequested) {
       requestCancel(cancelRequested);
@@ -330,6 +333,7 @@ function openDesktopPluginCall(
   void start();
 
   return {
+    opened,
     onMessage(listener) {
       messageListener = listener;
       deliverPendingMessages();
@@ -444,6 +448,7 @@ export function createScopedSurfacesPort(
   const track = (handle: SurfaceCallHandle): SurfaceCallHandle => {
     active.add(handle);
     return {
+      opened: handle.opened,
       onMessage: (listener) => handle.onMessage(listener),
       onEnd: (listener) => {
         handle.onEnd((end) => {

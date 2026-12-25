@@ -69,8 +69,11 @@ type OpenPluginCallInput struct {
 // OpenPluginCallResult 告诉界面这次调用的性质与上限。
 type OpenPluginCallResult struct {
 	// HeldOpen 为 false 的工具只会得到一个结束，不接收消息。
-	HeldOpen        bool `json:"heldOpen"`
-	MaxMessageBytes int  `json:"maxMessageBytes"`
+	HeldOpen bool `json:"heldOpen"`
+	// 以下是处理调用的设备给出的上限，原样告诉界面；含义见 plugingate.CallLimits。
+	MaxMessageBytes int `json:"maxMessageBytes"`
+	WindowBytes     int `json:"windowBytes"`
+	WindowMessages  int `json:"windowMessages"`
 }
 
 // PluginCallEvent 是一次调用的一个事件：Message 与 End 恰好有一个。
@@ -252,7 +255,11 @@ func (s *Service) OpenPluginCall(in OpenPluginCallInput, emit func(event string,
 		}
 		return nil, err
 	}
-	return &OpenPluginCallResult{HeldOpen: call.HeldOpen(), MaxMessageBytes: plugingate.MaxSurfaceCallMessageBytes}, nil
+	limits := call.Limits()
+	return &OpenPluginCallResult{
+		HeldOpen: call.HeldOpen(), MaxMessageBytes: limits.MessageBytes,
+		WindowBytes: limits.WindowBytes, WindowMessages: limits.WindowMessages,
+	}, nil
 }
 
 func (s *Service) addCallStream(in OpenPluginCallInput) (*callStream, error) {

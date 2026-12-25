@@ -14,7 +14,12 @@ vi.mock("../../../../../wailsjs/go/app/App", async (importOriginal) => ({
   PeerSteer: vi.fn(),
   AttachPluginCallPage: vi.fn(() => Promise.resolve("peer-page-1")),
   OpenPluginCall: vi.fn(() =>
-    Promise.resolve({ heldOpen: true, maxMessageBytes: 256 * 1024 }),
+    Promise.resolve({
+      heldOpen: true,
+      maxMessageBytes: 256 * 1024,
+      windowBytes: 1024 * 1024,
+      windowMessages: 16,
+    }),
   ),
   AckPluginCall: vi.fn(() => Promise.resolve()),
   CancelPluginCall: vi.fn(() => Promise.resolve()),

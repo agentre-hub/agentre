@@ -205,6 +205,9 @@ func newPluginCall(held bool, limits CallLimits) *PluginCall {
 // HeldOpen 报告工具是否声明了可以保持打开；不可以的只会得到一个结束。
 func (c *PluginCall) HeldOpen() bool { return c.held }
 
+// Limits 是打开时给定的上限。
+func (c *PluginCall) Limits() CallLimits { return c.limits }
+
 // Next 按发出的顺序取下一条插件消息；消息全部取完后返回结束，此后一直返回同一个结束。
 // 取走即视为已处理，由此腾出插件可以继续发送的空间。
 func (c *PluginCall) Next(ctx context.Context) (CallEvent, error) {

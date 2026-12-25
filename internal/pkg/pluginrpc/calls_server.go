@@ -127,7 +127,7 @@ func (l *callLink) serve(ctx context.Context, opener CallOpener, req *agentrewir
 	}
 	res := &agentrewire.PluginCallOpenResponse{
 		HeldOpen:                 call.HeldOpen(),
-		MaxMessageBytes:          plugingate.MaxSurfaceCallMessageBytes,
+		MaxMessageBytes:          int64(min(plugingate.MaxSurfaceCallMessageBytes, call.Limits().MessageBytes)),
 		WindowBytes:              plugingate.SurfaceCallWindowBytes,
 		WindowMessages:           plugingate.SurfaceCallWindowMessages,
 		ConnectionWindowBytes:    plugingate.SurfaceConnectionWindowBytes,

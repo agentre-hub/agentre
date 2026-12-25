@@ -52,6 +52,8 @@ type callDevice struct {
 	dials    atomic.Int32
 	released atomic.Int32
 	offline  atomic.Bool
+	// maxMessage 大于零时，在本机打开的调用以它为单条消息上限。
+	maxMessage int
 	// tap 看到本机发出的每一帧。
 	tap func(*agentrewire.RpcFrame)
 }
@@ -104,7 +106,22 @@ func (d *callDevice) OpenCall(ctx context.Context, req plugingate.OpenCallReques
 		}
 		d.gate.RegisterPageCallWithVersion(req.ConversationID, req.Page.CallID, callPlugin, "1")
 	}
-	return d.gate.OpenCall(ctx, req)
+	call, err := d.gate.OpenCall(ctx, req)
+	if err == nil && d.maxMessage > 0 {
+		call = limitedCall{Call: call, maxMessage: d.maxMessage}
+	}
+	return call, err
+}
+
+type limitedCall struct {
+	plugingate.Call
+	maxMessage int
+}
+
+func (c limitedCall) Limits() plugingate.CallLimits {
+	l := c.Call.Limits()
+	l.MessageBytes = c.maxMessage
+	return l
 }
 
 // deviceCallHost 记下在插件上打开过的调用。
@@ -862,7 +879,9 @@ func TestRemoteCall_GivenAPluginPinnedToAThirdDevice_ThenItRunsThere(t *testing.
 	assert.True(t, pin.ran("p"))
 	assert.False(t, box.ran("p"))
 
+	pin.maxMessage = 10
 	held := openRemote(t, client, "box", callRequest("live", pluginhosttest.CallArgs{Mode: "echo", Key: "k"}))
+	assert.Equal(t, 10, held.Limits().MessageBytes, "固定设备给出的上限经会话所在设备传到界面")
 	for i := range 50 {
 		require.NoError(t, held.Send(waitCtx(t), callText(fmt.Sprint(i))))
 		ev, err := held.Next(waitCtx(t))
@@ -1084,6 +1103,7 @@ func TestRemoteCall_GivenFramesWereDroppedOnTheWay_ThenItIsNotTakenAsComplete(t 
 
 	req := callRequest("live", pluginhosttest.CallArgs{})
 	short := openRemote(t, client, "box", req)
+	assert.Equal(t, plugingate.CallLimits{MessageBytes: 10, WindowBytes: 100, WindowMessages: 2}, short.Limits(), "以那台设备告知的为准")
 	peer.messages(t, req.CallID, rawText(1, "one"))
 	peer.end(t, &agentrewire.PluginCallEndNotification{CallId: req.CallID, Reason: "result", ResultJson: []byte(`{}`), Messages: 2})
 	msgs, end := drainRemote(t, short)

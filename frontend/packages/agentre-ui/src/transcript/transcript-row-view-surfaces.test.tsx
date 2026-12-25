@@ -549,6 +549,7 @@ describe("被接管的内容在对话里由插件显示", () => {
     let end: Parameters<SurfaceCallHandle["onEnd"]>[0] = () => {};
     const openCall = vi.fn(
       (): SurfaceCallHandle => ({
+        opened: Promise.resolve(null),
         onMessage: () => {},
         onEnd: (listener) => {
           end = listener;
@@ -603,6 +604,7 @@ describe("被接管的内容在对话里由插件显示", () => {
   it("Given a read-only transcript, When a surface tries to open a call, Then it is refused locally with session_read_only; a settled surface may still call and keeps a stable contentId across remounts", async () => {
     const openCall = vi.fn(
       (_input: OpenSurfaceCallInput): SurfaceCallHandle => ({
+        opened: Promise.resolve(null),
         onMessage: () => {},
         onEnd: () => {},
         send: () => {},

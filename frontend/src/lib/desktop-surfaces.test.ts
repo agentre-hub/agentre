@@ -52,6 +52,8 @@ async function flushMicrotasks() {
   await Promise.resolve();
 }
 
+const LIMITS = { maxMessageBytes: 10, windowBytes: 100, windowMessages: 2 };
+
 beforeEach(() => {
   eventHandlers.clear();
   appMocks.ListPluginSurfaces.mockReset();
@@ -59,7 +61,7 @@ beforeEach(() => {
   appMocks.AttachPluginCallPage.mockReset().mockResolvedValue("page-1");
   appMocks.OpenPluginCall.mockReset().mockResolvedValue({
     heldOpen: false,
-    maxMessageBytes: 256 * 1024,
+    ...LIMITS,
   });
   appMocks.SendPluginCall.mockReset().mockResolvedValue(undefined);
   appMocks.AckPluginCall.mockReset().mockResolvedValue(undefined);
@@ -353,7 +355,7 @@ describe("desktopSurfaces.openCall", () => {
     const port = await loadedPort();
     appMocks.OpenPluginCall.mockResolvedValueOnce({
       heldOpen: true,
-      maxMessageBytes: 256 * 1024,
+      ...LIMITS,
     });
 
     const handle = port.openCall!({
@@ -370,6 +372,7 @@ describe("desktopSurfaces.openCall", () => {
     });
     await flushMicrotasks();
     const callId = appMocks.OpenPluginCall.mock.calls[0]![0].callId as string;
+    await expect(handle.opened).resolves.toEqual(LIMITS);
 
     // Emit seq 2 before seq 1, and BEFORE onMessage is registered: must NOT ack yet.
     emitEvent(`plugin:call:${callId}`, {
@@ -478,10 +481,7 @@ describe("desktopSurfaces.openCall", () => {
     expect(eventHandlers.get(`plugin:call:${callId}`)?.size ?? 0).toBe(0);
 
     // Also when OpenPluginCall resolves after cancel was already requested.
-    let resolveOpen!: (val: {
-      heldOpen: boolean;
-      maxMessageBytes: number;
-    }) => void;
+    let resolveOpen!: (val: typeof LIMITS & { heldOpen: boolean }) => void;
     appMocks.OpenPluginCall.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
@@ -507,7 +507,7 @@ describe("desktopSurfaces.openCall", () => {
 
     h2.close("canceled");
     expect(appMocks.CancelPluginCall).toHaveBeenCalledWith(callId2, false);
-    resolveOpen({ heldOpen: true, maxMessageBytes: 256 * 1024 });
+    resolveOpen({ heldOpen: true, ...LIMITS });
     await flushMicrotasks();
     emitEvent(`plugin:call:${callId2}`, {
       seq: 1,
@@ -598,6 +598,7 @@ describe("desktopSurfaces.openCall", () => {
     expect(ends1).toHaveLength(1);
     expect(ends1[0]?.ok).toBe(false);
     expect(ends1[0]?.error?.kind).toBe("device_offline");
+    await expect(h1.opened).resolves.toBeNull();
     expect(ends1[0]?.error?.message).not.toContain("10.0.0.42");
 
     // Synchronous throw inside OpenPluginCall.

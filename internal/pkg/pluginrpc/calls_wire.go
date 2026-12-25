@@ -219,6 +219,12 @@ func (c *wireCall) HeldOpen() bool {
 	return c.held
 }
 
+func (c *wireCall) Limits() plugingate.CallLimits {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return plugingate.CallLimits{MessageBytes: c.maxMessage, WindowBytes: int(c.window.Bytes), WindowMessages: int(c.window.Messages)}
+}
+
 func (c *wireCall) Done() <-chan struct{} { return c.done }
 
 func (c *wireCall) Outcome() (plugingate.CallEnd, bool) {

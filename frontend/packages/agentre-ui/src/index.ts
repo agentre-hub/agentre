@@ -1399,7 +1399,10 @@ export type {
   SurfaceRefusal,
   SurfaceValues,
 } from "./surfaces/protocol";
-export type { SurfaceCallHandle } from "./surfaces/surface-frame";
+export type {
+  SurfaceCallHandle,
+  SurfaceCallLimits,
+} from "./surfaces/surface-frame";
 
 // 应用页共享视图：两端共用列表、三页签详情、agent 授权弹窗、分享窗口与目录登记/删除确认；
 // 宿主数据、页面内嵌/新标签页渲染及跨设备操作均经 AppsPort 与 renderApp 注入。

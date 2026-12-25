@@ -193,6 +193,27 @@ function surfaceInput(
 }
 
 describe("openPluginCall", () => {
+  it("tells the caller the limits the device answered with, or null when it never opened", async () => {
+    const conn = new FakePluginCallConnection();
+    const call = openPluginCall(conn, surfaceInput());
+    conn.openRequests[0]!.resolve(
+      makeOpenResponse({
+        maxMessageBytes: 10n,
+        windowBytes: 100n,
+        windowMessages: 2n,
+      }),
+    );
+    await expect(call.opened).resolves.toEqual({
+      maxMessageBytes: 10,
+      windowBytes: 100,
+      windowMessages: 2,
+    });
+
+    const refused = openPluginCall(conn, surfaceInput());
+    conn.openRequests[1]!.reject(new FakeRpcError(ErrCodeInvalidParams, "no"));
+    await expect(refused.opened).resolves.toBeNull();
+  });
+
   it("Given surface and page origins, When opened, Then encodes origin without pinned and registers call_id before sending request", async () => {
     const conn = new FakePluginCallConnection();
     let seenNotificationBeforeResolve = false;

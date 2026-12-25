@@ -12,9 +12,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AGENTRE_UI_NAMESPACE, agentreUiResources } from "../i18n";
 import {
   MAX_SURFACE_CALL_ARGS_BYTES,
-  MAX_SURFACE_CALL_MESSAGE_BYTES,
-  MAX_SURFACE_CALL_WINDOW_BYTES,
-  MAX_SURFACE_CALL_WINDOW_MESSAGES,
   MAX_SURFACE_MESSAGE_LENGTH,
   MAX_SURFACE_OPEN_CALLS,
   MAX_SURFACE_VALUES_BYTES,
@@ -144,10 +141,15 @@ function setup(props: Partial<SurfaceFrameProps> = {}) {
 }
 
 /** 一个可由测试控制的调用句柄。 */
-function fakeCall() {
+const LIMITS = { maxMessageBytes: 8, windowBytes: 64, windowMessages: 3 };
+
+function fakeCall(
+  opened: SurfaceCallHandle["opened"] = Promise.resolve(LIMITS),
+) {
   let onMessage: (message: SurfaceCallMessage) => void = () => {};
   let onEnd: (end: SurfaceCallEnd) => void = () => {};
   const handle: SurfaceCallHandle = {
+    opened,
     onMessage: (listener) => {
       onMessage = listener;
     },
@@ -498,9 +500,7 @@ describe("SurfaceFrame plugin calls", () => {
     );
     expect(opened.result).toEqual({
       callId: "c1",
-      maxMessageBytes: MAX_SURFACE_CALL_MESSAGE_BYTES,
-      windowBytes: MAX_SURFACE_CALL_WINDOW_BYTES,
-      windowMessages: MAX_SURFACE_CALL_WINDOW_MESSAGES,
+      ...LIMITS,
     });
     expect(onOpenCallCountChange).toHaveBeenLastCalledWith(1);
 
@@ -549,6 +549,42 @@ describe("SurfaceFrame plugin calls", () => {
         })
       ).reason,
     ).toBe("call_not_open");
+  });
+
+  it("answers with the limits the device gave once it has opened the call, and holds the page to them", async () => {
+    let open!: (limits: typeof LIMITS) => void;
+    const call = fakeCall(new Promise((resolve) => (open = resolve)));
+    const page = setup({ onOpenCall: () => call.handle });
+    const pending = await page.request("surface/call-open", {
+      callId: "c1",
+      tool: "t",
+    });
+    expect(pending.result).toBeUndefined();
+
+    await act(async () => open(LIMITS));
+    expect(page.received.map((m) => m.result).filter(Boolean)).toEqual([
+      { callId: "c1", ...LIMITS },
+    ]);
+
+    const send = (data: string) =>
+      page.request("surface/call-send", { callId: "c1", type: "text", data });
+    expect((await send("x".repeat(8))).result).toEqual({});
+    // 三个字、九个字节
+    expect((await send("你好吗")).reason).toBe("call_message_too_large");
+    expect(call.handle.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers a call that never opened without limits, then ends it", async () => {
+    const call = fakeCall(Promise.resolve(null));
+    const page = setup({ onOpenCall: () => call.handle });
+    const opened = await page.request("surface/call-open", {
+      callId: "c1",
+      tool: "t",
+    });
+    expect(opened.result).toEqual({ callId: "c1" });
+    expect(page.notes("surface/call-end")).toEqual([]);
+    call.end({ ok: false, error: { kind: "not_claimed", message: "No" } });
+    expect(page.notes("surface/call-end")).toHaveLength(1);
   });
 
   it("passes on a click as userActivated and a final result as it is", async () => {
@@ -838,16 +874,6 @@ describe("parseSurfaceMessage", () => {
       "surface/call-send",
       { callId: "a", data: "x" },
       "invalid_call_message",
-    ],
-    [
-      "large call message",
-      "surface/call-send",
-      {
-        callId: "a",
-        type: "text",
-        data: big(MAX_SURFACE_CALL_MESSAGE_BYTES + 1),
-      },
-      "call_message_too_large",
     ],
     [
       "display mode",

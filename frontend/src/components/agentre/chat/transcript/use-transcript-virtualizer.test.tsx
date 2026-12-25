@@ -642,6 +642,7 @@ describe("useTranscriptVirtualizer · 有未结束插件调用的行不卸下", 
       registry: { getSnapshot: () => registry, subscribe: () => () => {} },
       loadFile: async () => new TextEncoder().encode("<p>poll</p>").buffer,
       openCall: () => ({
+        opened: Promise.resolve(null),
         onMessage: () => {},
         onEnd: (listener) => {
           endCall = () => listener({ ok: true, result: null });
@@ -673,7 +674,7 @@ describe("useTranscriptVirtualizer · 有未结束插件调用的行不卸下", 
         Number(el.getAttribute("data-index")),
       );
 
-    act(() => {
+    await act(async () => {
       window.dispatchEvent(
         new MessageEvent("message", {
           source: pageWindow as unknown as MessageEventSource,
