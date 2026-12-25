@@ -271,6 +271,10 @@ type rawFrame struct {
 	// 恢复应答不带它,swallowResumeBootstrap 据此把两者分开。
 	LocalCommand string `json:"local_command,omitempty"`
 
+	// Origin 是 result 帧自报的「这一轮由什么引起」:{"kind":"task-notification"} 即任务通知,
+	// 用户发起的一轮为 null。收成 RawMessage 的理由同 Result。
+	Origin json.RawMessage `json:"origin,omitempty"`
+
 	// IsReplay:isReplay:true 的 user 帧是 --replay-user-messages 的回显,它的 UUID 是入队时
 	// 给的编号。见 Session.routeReplay。
 	IsReplay bool `json:"isReplay,omitempty"`
@@ -282,6 +286,14 @@ type rawFrame struct {
 	// 报的能力清单。收成 RawMessage 的理由同 Result。
 	UserMessageUUIDs json.RawMessage `json:"user_message_uuids,omitempty"`
 	Capabilities     json.RawMessage `json:"capabilities,omitempty"`
+}
+
+// causedByTaskNotification 报告一条 result 收尾的是任务通知引起的一轮,不是用户的一轮。
+func (f rawFrame) causedByTaskNotification() bool {
+	var origin struct {
+		Kind string `json:"kind"`
+	}
+	return json.Unmarshal(f.Origin, &origin) == nil && origin.Kind == "task-notification"
 }
 
 func (f rawFrame) userMessageUUIDs() []string {

@@ -29,6 +29,9 @@ var claudeStartupCheckTimeout = 200 * time.Millisecond
 // 的 goroutine,也不因超时杀子进程。
 const interruptAckBound = 500 * time.Millisecond
 
+// unansweredTurnBound 见 Session.endIfUnanswered。中断一轮时 CLI 的 result 与回执几乎同时到。
+const unansweredTurnBound = 3 * time.Second
+
 // Session 是一个常驻的 claude 子进程。多个 Turn 复用同一个 stdin/stdout，
 // 适合"每个 chat session 一个子进程"的部署形态——避免每轮 spawn 的 cold start，
 // 也让 hooks/--settings 注入只做一次。
@@ -165,9 +168,12 @@ type Session struct {
 	work backgroundWork
 
 	// resumeBootstrapPending 只在 --resume 重开的会话上为真,由 readLoop 单 goroutine
-	// 读写。它给「这个进程的第一条 result 可能是恢复应答而不是某一轮的终点」开一次性
-	// 窗口,见 route。首条 result 处理完即落下,一个进程最多吞掉一条。
+	// 读写。它标出恢复前奏可能还没走完:期间的 result 可能是恢复应答而不是某一轮的终点,
+	// 任务通知说的是上个进程的任务。何时落下见 swallowResumeBootstrap。
 	resumeBootstrapPending bool
+
+	// unansweredTurnExpired 给停止之后还没认领到帧的 user Turn 计时,见 endIfUnanswered。
+	unansweredTurnExpired func() <-chan time.Time
 
 	// boundaryInit 是最近一帧没有归属轮的 init 的事件。它可能就是排队消息那一轮的开头,
 	// 只是说明归属的回执还没到。只由 readLoop 读写。
@@ -286,6 +292,8 @@ func newSession(p *process, rawSink func([]byte), sessionID string) *Session {
 		sideActivities:     make(map[string]*activeTurn),
 		subagentToolUseIDs: make(map[string]struct{}),
 		backgroundTaskIDs:  make(map[string]string),
+
+		unansweredTurnExpired: func() <-chan time.Time { return time.After(unansweredTurnBound) },
 	}
 }
 
@@ -454,8 +462,8 @@ func (s *Session) readLoop() {
 	s.shutdownReader()
 }
 
-// swallowResumeBootstrap 吃掉 --resume 重开会话时那条「恢复应答」result,并报告本帧是否
-// 已被吃掉。只在 resumeBootstrapPending 开着时看一眼,看完就落下 —— 一个子进程最多吞一条。
+// swallowResumeBootstrap 吃掉 --resume 重开会话时的「恢复应答」result,并报告本帧是否已被
+// 吃掉。只在 resumeBootstrapPending 开着时看。
 //
 // sess-3321:被空闲清扫回收过的会话重开后,首条 user frame 到达时 CLI 先补发一段恢复前奏
 // (SessionStart:resume 的 hook 两帧、上个进程留下的 task_notification),然后是一对**不属于
@@ -474,17 +482,18 @@ func (s *Session) readLoop() {
 // 被吃掉:事件 channel 永不 close,会话停在 running 直到子进程退出(真机卡了 75 分钟)。
 // 本地命令的 result 一定带 local_command,恢复应答不带 —— 据此把两者分开。
 //
-// 窗口仍然是一次性的:被谁落下都算落下(含本地命令的收尾),哪怕判据将来在某个 CLI 版本
-// 上失准,一个子进程也最多吞掉一条 result,而不会变成每轮都吞。
+// 恢复应答可以不止一条(sess-5721):上个进程留下几个没跑完的子代理,就可能有几对 init/result。
+// CLI 2.1.358 在 origin 里写明它们由任务通知引起,用户的一轮不会带,所以这样的照吞、窗口不落。
+//
+// 其余的 result 都让窗口落下(含本地命令的收尾):不带 origin 的恢复应答只能靠上面的判据猜,
+// 哪怕它将来失准,一个子进程也最多错吞一条,而不会变成每轮都吞。
 func (s *Session) swallowResumeBootstrap(f rawFrame) bool {
 	if !s.resumeBootstrapPending || f.Type != "result" {
 		return false
 	}
-	s.resumeBootstrapPending = false
-	if f.LocalCommand != "" {
-		return false
-	}
-	return f.NumTurns == 0 && f.DurationAPIMs == 0 && !f.IsError
+	reply := f.LocalCommand == "" && f.NumTurns == 0 && f.DurationAPIMs == 0 && !f.IsError
+	s.resumeBootstrapPending = reply && f.causedByTaskNotification()
+	return reply
 }
 
 // route 把一帧的事件投给当前活跃轮;done 时收尾该轮。
@@ -707,8 +716,8 @@ func (s *Session) currentTurn(f rawFrame) *activeTurn {
 		// 「无资格帧不认领排队轮」不变量:确有排队轮才认领,没有则退回按会话级帧丢弃,
 		// 不会把 readLoop 卡死在 <-pendingTurns 上。
 		//
-		// 非后台型 task_notification 同理(sess-4295):--resume 重开时,恢复前奏在 init 之前
-		// 补发「上个进程没跑完的后台命令」的 stopped 通知(output_file 为空,不起自主续轮)。
+		// 恢复前奏的 task_notification 同理(sess-4295):--resume 重开时,CLI 在 init 之前补发
+		// 「上个进程没跑完的后台任务」的 stopped 通知,它们不起自主续轮。
 		// 前奏本就由正被唤醒的这一轮认领,通知随它交出去,派遣卡才翻得了终态;丢掉它,卡就
 		// 永远停在「运行中」。
 		if isCompactingStatusFrame(f) || isTaskNotificationFrame(f) {
@@ -820,6 +829,32 @@ func (s *Session) dropUserTurn(at *activeTurn) {
 	}
 	s.sinkMu.Unlock()
 	at.finish()
+}
+
+// endIfUnanswered 在停止得到回执之后,收掉一个 CLI 始终没有回应的 user Turn。没有它,停止对这样
+// 的一轮不起作用:CLI 此刻空闲就不会再给 result,这一轮要等到进程退出才结束(sess-5794)。
+//
+// 等 unansweredTurnBound 再收:CLI 可能刚取走这条消息,它的 init / result 紧跟在回执后面到。
+func (s *Session) endIfUnanswered() {
+	s.sinkMu.Lock()
+	waiting := s.waitingUserTurnLocked()
+	s.sinkMu.Unlock()
+	if waiting == nil {
+		return
+	}
+	go func() {
+		select {
+		case <-waiting.done:
+			return
+		case <-s.unansweredTurnExpired():
+		}
+		s.sinkMu.Lock()
+		unanswered := s.waitingUserTurnLocked() == waiting
+		s.sinkMu.Unlock()
+		if unanswered {
+			s.dropUserTurn(waiting)
+		}
+	}()
 }
 
 // feedBoundaryInit 把先到的 init 补给刚认领到帧的 user Turn。只有带编号的 Turn 会因为等

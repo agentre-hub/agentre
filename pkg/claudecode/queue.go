@@ -195,7 +195,10 @@ func (s *Session) InterruptAll(ctx context.Context) ([]string, error) {
 	resp, err := s.controlRoundTrip(ctx, "interrupt", map[string]any{
 		"subtype":       "interrupt",
 		"cancel_queued": true,
-	}, time.After(interruptAckBound), func(resp controlResponse) { s.withdraw(cancelled(resp)) })
+	}, time.After(interruptAckBound), func(resp controlResponse) {
+		s.withdraw(cancelled(resp))
+		s.endIfUnanswered()
+	})
 	if err != nil {
 		return nil, err
 	}
