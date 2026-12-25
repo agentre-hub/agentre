@@ -31,6 +31,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/port_forward_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/apphost"
 	"github.com/agentre-hub/agentre/internal/repository/port_forward_repo"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/flowstream"
@@ -69,6 +70,8 @@ type Target struct {
 	Port   int
 	// Insecure 只对 https 有意义:为真时拨号不校验目标的证书。
 	Insecure bool
+	// accessKey 只有应用映射才有,由 dialApp 填上。
+	accessKey apphost.AccessKey
 }
 
 // Dialer 拨到一个目标,https 目标连 TLS 握手一起做完。它拿到的 Target 恒是闸门从
@@ -81,7 +84,12 @@ type Options struct {
 	Repo port_forward_repo.PortForwardRepo
 	// Dial 缺席时闸门照常判定,只是判完没有下一步——转发流那一半还没接上。
 	Dial Dialer
+	// Apps 缺席时应用映射一律打不开，手动映射不受影响。
+	Apps AppLookup
 }
+
+// AppLookup 交出一个应用此刻的进程，没有就返回 false。同一个应用换了进程，两次的结果不相等。
+type AppLookup func(appID string) (apphost.RunningApp, bool)
 
 // mappingRevoker 是「这条映射此刻起不再允许转发」的接收面。生产上唯一的实现是
 // Streams(一条连接上开着的流),而闸门只认这个接口:声明族因此不需要知道这台机器上
@@ -108,6 +116,7 @@ var (
 type Handlers struct {
 	repo port_forward_repo.PortForwardRepo
 	dial Dialer
+	apps AppLookup
 
 	// revokeMu 盖住撤销面的订阅表。持有它的每一段都只是几行 map 操作 —— 派发在锁外
 	// 做(见 revoke),否则一条流的收尾会挡住另一条连接的订阅/注销。
@@ -116,7 +125,7 @@ type Handlers struct {
 }
 
 func NewHandlers(options Options) *Handlers {
-	return &Handlers{repo: options.Repo, dial: options.Dial, revokers: make(map[mappingRevoker]struct{})}
+	return &Handlers{repo: options.Repo, dial: options.Dial, apps: options.Apps, revokers: make(map[mappingRevoker]struct{})}
 }
 
 // watchRevocations 把一份流表挂到撤销面上,交回注销它的办法。
@@ -173,6 +182,9 @@ func (h *Handlers) DialDeclared(ctx context.Context, mappingID int64) (net.Conn,
 	if !mapping.Enabled {
 		return nil, Target{}, ErrDisabled
 	}
+	if appID, ok := AppIDFromPortForwardName(mapping.Name); ok {
+		return h.dialApp(ctx, mapping, appID)
+	}
 	target, err := storedTarget(mapping)
 	if err != nil {
 		// 库里那一格是落库前规范化过的,读回来却解析不了只能是库坏了,不是用户输错。
@@ -180,16 +192,48 @@ func (h *Handlers) DialDeclared(ctx context.Context, mappingID int64) (net.Conn,
 			zap.Int64("mappingId", mappingID), zap.String("target", mapping.Target))
 		return nil, Target{}, &rpcerror.Error{Code: rpcerror.CodeInternal, Message: "port forward: stored target is malformed"}
 	}
+	conn, err := h.dialTarget(ctx, mapping, target)
+	return conn, target, err
+}
+
+// dialApp 拨到应用此刻的进程,并让 target 带上它的访问凭据。
+//
+// 声明里只有应用 ID:端口会被应用重启后换掉,也会在应用退出后被别的程序占去。拨通之后
+// 再问一次,答案变了就说明拨号期间换了进程或已经退出,对面是谁说不准,一个字节都不写。
+func (h *Handlers) dialApp(ctx context.Context, mapping *port_forward_entity.PortForward, appID string) (net.Conn, Target, error) {
+	if h.apps == nil {
+		return nil, Target{}, ErrNoListener
+	}
+	app, ok := h.apps(appID)
+	if !ok {
+		return nil, Target{}, ErrNoListener
+	}
+	target := Target{Scheme: "http", Host: "127.0.0.1", Port: app.Port, accessKey: app.Key}
+	named := *mapping
+	named.Target = canonicalTarget(target.Scheme, target.Host, target.Port)
+	conn, err := h.dialTarget(ctx, &named, target)
+	if err != nil {
+		return nil, Target{}, err
+	}
+	if now, ok := h.apps(appID); !ok || now != app {
+		_ = conn.Close()
+		return nil, Target{}, withDeclaredTarget(ErrNoListener, &named)
+	}
+	return conn, target, nil
+}
+
+// dialTarget 拨号并把失败归因;mapping.Target 是失败里说给用户听的那个地址。
+func (h *Handlers) dialTarget(ctx context.Context, mapping *port_forward_entity.PortForward, target Target) (net.Conn, error) {
 	if h.dial == nil {
-		return nil, Target{}, &rpcerror.Error{Code: rpcerror.CodeInternal, Message: "port forward: no dialer wired on this host"}
+		return nil, &rpcerror.Error{Code: rpcerror.CodeInternal, Message: "port forward: no dialer wired on this host"}
 	}
 	conn, err := h.dial(ctx, target)
 	if err != nil {
 		logger.Ctx(ctx).Warn("portforward.DialDeclared: 拨目标失败",
-			zap.Int64("mappingId", mappingID), zap.String("target", mapping.Target), zap.Error(err))
-		return nil, Target{}, withDeclaredTarget(dialFailure(err), mapping)
+			zap.Int64("mappingId", mapping.ID), zap.String("target", mapping.Target), zap.Error(err))
+		return nil, withDeclaredTarget(dialFailure(err), mapping)
 	}
-	return conn, target, nil
+	return conn, nil
 }
 
 // withDeclaredTarget 给「目标连不上」的回绝附上这条声明的 id 与规范化目标
@@ -265,6 +309,11 @@ func (h *Handlers) Create(ctx context.Context, request *agentrewire.PortForwardC
 	if err != nil {
 		return nil, err
 	}
+	name := strings.TrimSpace(request.GetName())
+	if IsAppOwnedPortForwardName(name) {
+		// 保留名字决定一条映射归不归应用;让人自己填,它就能冒充应用映射,还会从列表里消失。
+		return nil, invalidParams("port forward: reserved mapping name")
+	}
 	target := canonicalTarget(scheme, host, port)
 	// 预检答的是常见那一次:用户填了一个已经在列表里的目标,这是他就地改得动的
 	// 输入错误。它**不是**唯一性的真相源——那是库上的 UNIQUE 索引(仓储包注释
@@ -282,7 +331,7 @@ func (h *Handlers) Create(ctx context.Context, request *agentrewire.PortForwardC
 		Port:     port,
 		Target:   target,
 		Insecure: request.GetInsecure(),
-		Name:     strings.TrimSpace(request.GetName()),
+		Name:     name,
 		// 刚填完的声明默认启用:用户新增它就是要用它,再让他多按一次开关没有道理。
 		Enabled: true,
 	}

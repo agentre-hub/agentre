@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -47,6 +48,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
 	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
+	"github.com/agentre-hub/agentre/pkg/wire/wirecall"
 )
 
 const daemonAppHelperEnv = "DAEMON_APP_TEST_HELPER"
@@ -72,6 +74,10 @@ func TestHelperDaemonAppProcess(t *testing.T) {
 			os.Exit(3)
 		}
 		mux := http.NewServeMux()
+		mux.HandleFunc("/access", func(w http.ResponseWriter, r *http.Request) {
+			got := r.Header.Values("X-Agentre-App-Access")
+			_, _ = fmt.Fprintf(w, "%d %t", len(got), len(got) == 1 && got[0] != "" && got[0] == os.Getenv("AGENTRE_APP_ACCESS_KEY"))
+		})
 		mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 			_ = json.NewEncoder(w).Encode(map[string]string{
 				"port":   port,
@@ -605,6 +611,111 @@ func TestDaemon_AppsRPCDeviceFactsFastChangeAndTurnOrigin(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, userMsg)
 	assert.Contains(t, userMsg.BlocksJSON, `"origin":{"kind":"app","name":"Demo App"}`)
+}
+
+// Given agentred 上运行着一个应用，When 对端经真实连接带着伪造的凭据头打开它，Then 应用收到的是自己
+// 这一次启动的那份凭据；重启后同一个映射仍能打开，凭据换成新的；手动映射指着同一个端口也不带。
+// 停掉后打不开。凭据不出现在应用的任何 RPC 应答与设备情况里。
+func TestDaemon_AppForward_CarriesTheAccessKeyOfTheCurrentProcess(t *testing.T) {
+	d, err := New(Options{DataDir: t.TempDir(), DeviceFactsRuntimes: func(context.Context) []syncwire.RuntimeFact { return nil }})
+	require.NoError(t, err)
+	t.Cleanup(func() { d.shutdown(context.Background()) })
+	ctx, cancel := context.WithCancel(dbpkg.WithContextDB(context.Background(), d.db))
+	t.Cleanup(cancel)
+
+	clientSide, serverSide := relaypeer.Pipe()
+	server := protorpc.NewConn(protorpc.NewPayloadFrameConn(serverSide), d.protobufRegistry.Clone())
+	server.SetAuth(protorpc.AuthState{Authenticated: true, DeviceFingerprint: "desk-a"})
+	d.bindProtobufConn(server)
+	go server.Serve(ctx)
+	conn := protorpc.NewConn(protorpc.NewPayloadFrameConn(clientSide), protorpc.NewRegistry())
+	bodies := make(chan string, 1)
+	var mu sync.Mutex
+	var body strings.Builder
+	conn.Registry().SubscribeNotification(func(_ context.Context, n *agentrewire.RpcNotification) error {
+		mu.Lock()
+		defer mu.Unlock()
+		body.Write(n.GetPortForwardData().GetData())
+		if n.GetPortForwardClosed() != nil {
+			bodies <- body.String()
+			body.Reset()
+		}
+		return nil
+	})
+	go conn.Serve(ctx)
+	caller := wirecall.On(conn)
+
+	streams := 0
+	forward := func(mappingID int64) (string, error) {
+		streams++
+		_, err := wirecall.PortForwardOpen(ctx, caller, &agentrewire.PortForwardOpenRequest{
+			StreamId: fmt.Sprintf("s%d", streams), MappingId: mappingID, Method: http.MethodGet, Path: "/access",
+			Headers: map[string]*agentrewire.HeaderValues{"x-agentre-app-access": {Values: []string{"forged"}}},
+		})
+		if err != nil {
+			return "", err
+		}
+		select {
+		case got := <-bodies:
+			return got, nil
+		case <-time.After(10 * time.Second):
+			return "", errors.New("no response")
+		}
+	}
+
+	appDir := t.TempDir()
+	rawManifest, err := json.Marshal(helperHTTPManifest("key-app", "1.0.0", false))
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(appDir, "app.json"), rawManifest, 0o600))
+	installed, err := wirecall.AppInstall(ctx, caller, &agentrewire.AppInstallRequest{
+		Source: &agentrewire.AppInstallSource{Type: pluginstore.SourceTypeDirectory, Path: appDir},
+	})
+	require.NoError(t, err)
+	opened, err := wirecall.AppOpen(ctx, caller, &agentrewire.AppOpenRequest{AppId: "key-app"})
+	require.NoError(t, err)
+	got, err := forward(opened.GetMappingId())
+	require.NoError(t, err)
+	assert.Equal(t, "1 true", got)
+	first, ok := d.apps.Manager().Running("key-app")
+	require.True(t, ok)
+
+	manual, err := wirecall.PortForwardCreate(ctx, caller, &agentrewire.PortForwardCreateRequest{Target: strconv.Itoa(first.Port), Name: "mine"})
+	require.NoError(t, err)
+	got, err = forward(manual.GetMapping().GetId())
+	require.NoError(t, err)
+	assert.Equal(t, "0 false", got)
+
+	control := func(action apphost.Action) *agentrewire.AppControlResponse {
+		resp, err := wirecall.AppControl(ctx, caller, &agentrewire.AppControlRequest{AppId: "key-app", Action: string(action)})
+		require.NoError(t, err)
+		return resp
+	}
+	restarted := control(apphost.ActionRestart)
+	second, ok := d.apps.Manager().Running("key-app")
+	require.True(t, ok)
+	assert.NotEqual(t, first.Key.Reveal(), second.Key.Reveal())
+	got, err = forward(opened.GetMappingId())
+	require.NoError(t, err)
+	assert.Equal(t, "1 true", got)
+
+	list, err := wirecall.AppList(ctx, caller, &agentrewire.AppListRequest{})
+	require.NoError(t, err)
+	log, err := wirecall.AppLog(ctx, caller, &agentrewire.AppLogRequest{AppId: "key-app"})
+	require.NoError(t, err)
+	facts, err := d.deviceFacts.Current(ctx)
+	require.NoError(t, err)
+	for _, out := range []any{installed, opened, manual, restarted, list, log, facts} {
+		raw, err := json.Marshal(out)
+		require.NoError(t, err)
+		assert.NotContains(t, string(raw), first.Key.Reveal())
+		assert.NotContains(t, string(raw), second.Key.Reveal())
+	}
+
+	control(apphost.ActionStop)
+	_, err = forward(opened.GetMappingId())
+	var refused *rpcerror.Error
+	require.ErrorAs(t, err, &refused)
+	assert.EqualValues(t, rpcerror.CodePortForwardDisabled, refused.Code)
 }
 
 // Given 插件运行在 agentred 设备 A，会话运行在另一台设备 B（事件到达 A 时不带 owned/startedBy），

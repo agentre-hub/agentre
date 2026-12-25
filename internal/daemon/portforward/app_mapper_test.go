@@ -138,10 +138,11 @@ func TestAppMapper_PreservesIDOnPortChangeAndSuspendRestore(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, row)
 	assert.True(t, portforward.IsAppOwnedPortForwardName(row.Name))
-	assert.Equal(t, "http://127.0.0.1:41001", row.Target)
+	assert.Equal(t, 41001, row.Port)
+	assert.Equal(t, portforward.AppTarget("app-a"), row.Target)
 	assert.True(t, row.Enabled)
 
-	// 3. Suspend parks the mapping: disabled, port=0, un-diallable unique target, same ID.
+	// 3. Suspend parks the mapping: disabled, port=0, same ID.
 	require.NoError(t, mapper.Suspend(ctx, "app-a"))
 	parked, err := repo.Get(ctx, id1)
 	require.NoError(t, err)
@@ -149,7 +150,6 @@ func TestAppMapper_PreservesIDOnPortChangeAndSuspendRestore(t *testing.T) {
 	assert.Equal(t, id1, parked.ID)
 	assert.False(t, parked.Enabled)
 	assert.Equal(t, 0, parked.Port)
-	assert.Equal(t, portforward.ParkedAppTarget("app-a"), parked.Target)
 
 	// DialDeclared on parked mapping must return ErrDisabled without dialing.
 	dialed := false
@@ -172,7 +172,6 @@ func TestAppMapper_PreservesIDOnPortChangeAndSuspendRestore(t *testing.T) {
 	assert.Equal(t, id1, restored.ID)
 	assert.True(t, restored.Enabled)
 	assert.Equal(t, 41002, restored.Port)
-	assert.Equal(t, "http://127.0.0.1:41002", restored.Target)
 
 	// 5. Ensure on another port also updates in-place, preserving ID.
 	id2, err := mapper.Ensure(ctx, "app-a", 41003)
@@ -180,7 +179,7 @@ func TestAppMapper_PreservesIDOnPortChangeAndSuspendRestore(t *testing.T) {
 	assert.Equal(t, id1, id2, "mapping id must remain stable across port changes")
 	updated, err := repo.Get(ctx, id1)
 	require.NoError(t, err)
-	assert.Equal(t, "http://127.0.0.1:41003", updated.Target)
+	assert.Equal(t, 41003, updated.Port)
 	assert.True(t, updated.Enabled)
 
 	// 6. Remove deletes the row.
@@ -190,52 +189,46 @@ func TestAppMapper_PreservesIDOnPortChangeAndSuspendRestore(t *testing.T) {
 	assert.Nil(t, gone)
 }
 
-func TestAppMapper_TargetCollisionParksOtherAppNeverStealsID(t *testing.T) {
+// 两个应用先后用过同一个端口：各有各的映射，谁也不改对方的。
+func TestAppMapper_AppsOnTheSamePortKeepTheirOwnMappings(t *testing.T) {
 	ctx := context.Background()
 	repo := newMemPortForwardRepo()
 	mapper := portforward.NewAppMapper(repo)
-
 	idA, err := mapper.Ensure(ctx, "app-a", 42000)
 	require.NoError(t, err)
-
-	// App B starts on port 42000 while app A still holds that target (e.g. stale row).
 	idB, err := mapper.Ensure(ctx, "app-b", 42000)
 	require.NoError(t, err)
-	assert.NotEqual(t, idA, idB, "must never return another app's mapping id")
-
-	rowA, err := repo.Get(ctx, idA)
+	assert.NotEqual(t, idA, idB)
+	again, err := mapper.Ensure(ctx, "app-a", 42000)
 	require.NoError(t, err)
-	require.NotNil(t, rowA)
-	assert.False(t, rowA.Enabled, "colliding app-a mapping must be parked")
-	assert.Equal(t, 0, rowA.Port)
-	assert.Equal(t, portforward.ParkedAppTarget("app-a"), rowA.Target)
-
-	rowB, err := repo.Get(ctx, idB)
-	require.NoError(t, err)
-	require.NotNil(t, rowB)
-	assert.True(t, rowB.Enabled)
-	assert.Equal(t, "http://127.0.0.1:42000", rowB.Target)
+	assert.Equal(t, idA, again)
+	assert.Len(t, repo.rows, 2)
 }
 
-func TestAppMapper_TargetHeldByManualMappingReusesManualID(t *testing.T) {
+// 用户在应用的端口上另有一条手动映射，不论先后、不论启停：应用仍用自己的映射，手动那条不变。
+func TestAppMapper_NeverTouchesAManualMappingOnTheSamePort(t *testing.T) {
 	ctx := context.Background()
-	repo := newMemPortForwardRepo()
-	manual := &port_forward_entity.PortForward{
-		Port:    43000,
-		Name:    "my manual forward",
-		Target:  "http://127.0.0.1:43000",
-		Enabled: false,
+	for _, enabled := range []bool{true, false} {
+		repo := newMemPortForwardRepo()
+		manual := &port_forward_entity.PortForward{Port: 43000, Name: "mine", Target: "http://127.0.0.1:43000", Enabled: enabled}
+		require.NoError(t, repo.Create(ctx, manual))
+		before := *manual
+
+		mapper := portforward.NewAppMapper(repo)
+		id, err := mapper.Ensure(ctx, "app-c", 43000)
+		require.NoError(t, err)
+		assert.NotEqual(t, manual.ID, id)
+		require.NoError(t, mapper.Suspend(ctx, "app-c"))
+		require.NoError(t, mapper.Sync(ctx, "app-c", 43000))
+		row, err := repo.Get(ctx, id)
+		require.NoError(t, err)
+		assert.True(t, row.Enabled)
+		require.NoError(t, mapper.Remove(ctx, "app-c"))
+
+		got, err := repo.Get(ctx, manual.ID)
+		require.NoError(t, err)
+		assert.Equal(t, before, *got)
 	}
-	require.NoError(t, repo.Create(ctx, manual))
-
-	mapper := portforward.NewAppMapper(repo)
-	id, err := mapper.Ensure(ctx, "app-c", 43000)
-	require.NoError(t, err)
-	assert.Equal(t, manual.ID, id)
-
-	got, err := repo.Get(ctx, manual.ID)
-	require.NoError(t, err)
-	assert.True(t, got.Enabled)
 }
 
 func TestHandlers_ListHidesAppOwnedMappings(t *testing.T) {

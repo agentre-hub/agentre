@@ -17,6 +17,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	remotewire "github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
+	"github.com/agentre-hub/agentre/internal/pkg/apphost"
 	"github.com/agentre-hub/agentre/internal/pkg/extidentity"
 	"github.com/agentre-hub/agentre/internal/pkg/wireinbound"
 	"github.com/agentre-hub/agentre/internal/service/app_svc"
@@ -127,6 +128,14 @@ func (desktopInboundApps) port() wireinbound.AppPort {
 		return nil
 	}
 	return svc.InboundAppPort()
+}
+
+// running 供端口转发打开应用映射时查应用此刻的进程、端口与访问凭据。
+func (desktopInboundApps) running(appID string) (apphost.RunningApp, bool) {
+	if svc := app_svc.App(); svc != nil {
+		return svc.RunningApp(appID)
+	}
+	return apphost.RunningApp{}, false
 }
 
 func (a desktopInboundApps) List(ctx context.Context, req *agentrewire.AppListRequest) (*agentrewire.AppListResponse, error) {

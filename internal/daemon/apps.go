@@ -175,6 +175,14 @@ func (da *daemonApps) Manager() *apphost.Manager {
 	return da.manager
 }
 
+// runningApp 供端口转发打开应用映射时查应用此刻的进程、端口与访问凭据。
+func (d *Daemon) runningApp(appID string) (apphost.RunningApp, bool) {
+	if mgr := d.apps.Manager(); mgr != nil {
+		return mgr.Running(appID)
+	}
+	return apphost.RunningApp{}, false
+}
+
 // Start 在 daemon 启动完成 HTTP gateway 后拉起所有 autostart=true 的程序应用。
 func (da *daemonApps) Start(ctx context.Context) {
 	if da == nil || da.manager == nil {

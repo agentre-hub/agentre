@@ -3,7 +3,6 @@ package portforward
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"sync"
 
@@ -17,10 +16,9 @@ import (
 // 同时 DialDeclared 仍按映射 ID 正常放行，供 APP_OPEN 与应用分享转发使用。
 const AppPortForwardNamePrefix = "__agentre_app__:"
 
-// ParkedAppTargetPrefix 是应用离开 running 状态时的泊位目标前缀。
-// 该协议不在 http/https 允许范围内且行本身 enabled=false，既绝不会被拨号，
-// 又能按 appID 唯一占位以释放原先的 loopback 端口目标给其他程序。
-const ParkedAppTargetPrefix = "agentre-app-stopped://"
+// appTargetPrefix 开头的目标不是地址：应用在哪个端口、是不是还在运行，打开时才向应用宿主
+// 现查（见 Handlers.dialApp）。它按 appID 唯一，所以和指着同一个端口的手动映射互不相干。
+const appTargetPrefix = "agentre-app://"
 
 // AppPortForwardName 返回指定应用在 port_forwards 表中使用的保留名称。
 func AppPortForwardName(appID string) string {
@@ -40,9 +38,9 @@ func AppIDFromPortForwardName(name string) (string, bool) {
 	return strings.TrimPrefix(name, AppPortForwardNamePrefix), true
 }
 
-// ParkedAppTarget 返回指定应用停机时的唯一不可拨号占位目标。
-func ParkedAppTarget(appID string) string {
-	return ParkedAppTargetPrefix + strings.TrimSpace(appID)
+// AppTarget 是应用映射在 port_forwards 表里的目标。
+func AppTarget(appID string) string {
+	return appTargetPrefix + strings.TrimSpace(appID)
 }
 
 // AppMapper 将 apphost.Mapper 适配到设备本地的 port_forward_repo.PortForwardRepo，
@@ -71,68 +69,17 @@ func (m *AppMapper) Ensure(ctx context.Context, appID string, port int) (int64, 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	name := AppPortForwardName(appID)
-	target := fmt.Sprintf("http://127.0.0.1:%d", port)
-
-	rows, err := m.repo.List(ctx)
+	existing, err := m.findLocked(ctx, appID)
 	if err != nil {
 		return 0, err
 	}
-	var existing *port_forward_entity.PortForward
-	var colliding *port_forward_entity.PortForward
-	for _, r := range rows {
-		if r == nil {
-			continue
-		}
-		if r.Name == name {
-			existing = r
-		} else if r.Target == target {
-			colliding = r
-		}
-	}
-
-	if colliding != nil {
-		if otherAppID, isApp := AppIDFromPortForwardName(colliding.Name); isApp {
-			// 新端口既然已分配给当前应用，先前占着该目标的其他应用不可能仍在运行；
-			// 将其就地泊位以释放目标，绝不返回其他应用的映射 ID。
-			if _, err := m.repo.UpdateTarget(ctx, colliding.ID, 0, ParkedAppTarget(otherAppID), false); err != nil {
-				return 0, err
-			}
-		} else {
-			// 该目标已被用户手动创建的映射占用：直接启用并复用该手动映射 ID 是可接受的。
-			if existing != nil {
-				if err := m.parkRowLocked(ctx, existing, appID); err != nil {
-					return 0, err
-				}
-			}
-			if !colliding.Enabled {
-				if _, err := m.repo.SetEnabled(ctx, colliding.ID, true); err != nil {
-					return 0, err
-				}
-			}
-			return colliding.ID, nil
-		}
-	}
-
 	if existing != nil {
-		if existing.Target == target && existing.Port == port {
-			if !existing.Enabled {
-				if _, err := m.repo.SetEnabled(ctx, existing.ID, true); err != nil {
-					return 0, err
-				}
-			}
-			return existing.ID, nil
-		}
-		if _, err := m.repo.UpdateTarget(ctx, existing.ID, port, target, true); err != nil {
-			return 0, err
-		}
-		return existing.ID, nil
+		return existing.ID, m.writeLocked(ctx, existing, appID, port, true)
 	}
-
 	row := &port_forward_entity.PortForward{
 		Port:    port,
-		Name:    name,
-		Target:  target,
+		Name:    AppPortForwardName(appID),
+		Target:  AppTarget(appID),
 		Enabled: true,
 	}
 	if err := m.repo.Create(ctx, row); err != nil {
@@ -142,90 +89,51 @@ func (m *AppMapper) Ensure(ctx context.Context, appID string, port int) (int64, 
 }
 
 func (m *AppMapper) Sync(ctx context.Context, appID string, port int) error {
-	if m == nil || m.repo == nil {
+	if port <= 0 || port > 65535 {
 		return nil
 	}
-	appID = strings.TrimSpace(appID)
-	if appID == "" || port <= 0 || port > 65535 {
-		return nil
-	}
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	name := AppPortForwardName(appID)
-	target := fmt.Sprintf("http://127.0.0.1:%d", port)
-
-	rows, err := m.repo.List(ctx)
-	if err != nil {
-		return err
-	}
-	var existing *port_forward_entity.PortForward
-	var colliding *port_forward_entity.PortForward
-	for _, r := range rows {
-		if r == nil {
-			continue
-		}
-		if r.Name == name {
-			existing = r
-		} else if r.Target == target {
-			colliding = r
-		}
-	}
-	// 不存在映射时绝不隐式创建，遵守 apphost.Mapper 契约。
-	if existing == nil {
-		return nil
-	}
-	if colliding != nil {
-		if otherAppID, isApp := AppIDFromPortForwardName(colliding.Name); isApp {
-			if _, err := m.repo.UpdateTarget(ctx, colliding.ID, 0, ParkedAppTarget(otherAppID), false); err != nil {
-				return err
-			}
-		} else {
-			// 目标被用户手动映射占用时无法把应用映射迁入同一目标，保持泊位即可。
-			return m.parkRowLocked(ctx, existing, appID)
-		}
-	}
-	if existing.Target == target && existing.Port == port && existing.Enabled {
-		return nil
-	}
-	_, err = m.repo.UpdateTarget(ctx, existing.ID, port, target, true)
-	return err
+	return m.update(ctx, appID, port, true)
 }
 
 func (m *AppMapper) Suspend(ctx context.Context, appID string) error {
-	if m == nil || m.repo == nil {
-		return nil
-	}
-	appID = strings.TrimSpace(appID)
-	if appID == "" {
-		return nil
-	}
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	name := AppPortForwardName(appID)
-	rows, err := m.repo.List(ctx)
-	if err != nil {
-		return err
-	}
-	for _, r := range rows {
-		if r != nil && r.Name == name {
-			if err := m.parkRowLocked(ctx, r, appID); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
+	return m.update(ctx, appID, 0, false)
 }
 
-func (m *AppMapper) parkRowLocked(ctx context.Context, row *port_forward_entity.PortForward, appID string) error {
-	parked := ParkedAppTarget(appID)
-	if !row.Enabled && row.Port == 0 && row.Target == parked {
+// update 就地改写已有的映射；不存在时绝不创建，遵守 apphost.Mapper 契约。
+func (m *AppMapper) update(ctx context.Context, appID string, port int, enabled bool) error {
+	appID = strings.TrimSpace(appID)
+	if m == nil || m.repo == nil || appID == "" {
 		return nil
 	}
-	_, err := m.repo.UpdateTarget(ctx, row.ID, 0, parked, false)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	existing, err := m.findLocked(ctx, appID)
+	if err != nil || existing == nil {
+		return err
+	}
+	return m.writeLocked(ctx, existing, appID, port, enabled)
+}
+
+func (m *AppMapper) findLocked(ctx context.Context, appID string) (*port_forward_entity.PortForward, error) {
+	rows, err := m.repo.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	name := AppPortForwardName(appID)
+	for _, r := range rows {
+		if r != nil && r.Name == name {
+			return r, nil
+		}
+	}
+	return nil, nil
+}
+
+func (m *AppMapper) writeLocked(ctx context.Context, row *port_forward_entity.PortForward, appID string, port int, enabled bool) error {
+	target := AppTarget(appID)
+	if row.Port == port && row.Target == target && row.Enabled == enabled {
+		return nil
+	}
+	_, err := m.repo.UpdateTarget(ctx, row.ID, port, target, enabled)
 	return err
 }
 

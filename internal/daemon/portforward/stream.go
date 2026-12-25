@@ -214,6 +214,9 @@ func (plan *openPlan) head(target Target) []byte {
 			}
 		}
 	}
+	if key := target.accessKey.Reveal(); key != "" {
+		fmt.Fprintf(&head, "%s: %s\r\n", appAccessHeader, key)
+	}
 	switch plan.framing {
 	case framingVerbatim:
 		fmt.Fprintf(&head, "Content-Length: %s\r\n", plan.contentLength)
@@ -499,6 +502,7 @@ func planOpen(request *agentrewire.PortForwardOpenRequest) (*openPlan, error) {
 	}
 
 	headers := wireRequestHeaders(request.GetHeaders())
+	dropAppAccessHeader(headers)
 	upgrade := isUpgradeRequest(headers)
 	framing, contentLength := framingNone, ""
 	if request.GetHasBody() {

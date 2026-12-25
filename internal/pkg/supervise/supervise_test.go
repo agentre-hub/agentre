@@ -3,6 +3,7 @@ package supervise
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -561,4 +562,99 @@ func TestProcess_GivenConcurrentStartAndStop_ThenStopNeverDeadlocks(t *testing.T
 		require.NoError(t, p.Stop(context.Background()))
 		assert.Equal(t, StateStopped, p.State().Kind)
 	}
+}
+
+// Given 每次启动都要换一份环境变量与密钥，When 进程崩溃后被自动拉起，Then 每一次启动拿到的都是新的
+// 一份，两次的值都不出现在日志里。
+func TestProcess_GivenPerStart_WhenItCrashesAndRestarts_ThenEachStartGetsItsOwnValues(t *testing.T) {
+	clock := newFakeClock(t)
+	var mu sync.Mutex
+	var given []string
+	spec := helperSpec(roleEnv)
+	spec.Restart = true
+	spec.Clock = clock
+	spec.Env = append(spec.Env, "ONE_TIME=stale")
+	spec.PerStart = func() (StartVars, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		key := fmt.Sprintf("one-time-key-%d", len(given))
+		given = append(given, key)
+		return StartVars{Env: []string{"ONE_TIME=" + key}, Secrets: []string{key}}, nil
+	}
+	states := &stateLog{}
+	spec.OnState = states.on
+	p := New(spec)
+	require.NoError(t, p.Start(context.Background()))
+	clock.waitTimer(t)
+	clock.release(t)
+	states.waitRunning(t, 2)
+	require.NoError(t, p.Stop(context.Background()))
+
+	mu.Lock()
+	defer mu.Unlock()
+	require.GreaterOrEqual(t, len(given), 2)
+	log := p.Log()
+	assert.Contains(t, log, "ONE_TIME=••••")
+	assert.NotContains(t, log, "ONE_TIME=stale")
+	for _, key := range given {
+		assert.NotContains(t, log, key)
+	}
+}
+
+// Given 取不到这一次启动要用的值，When 启动或自动拉起，Then 子进程不会起来，状态是启动失败。
+func TestProcess_GivenPerStartFails_WhenStarting_ThenTheChildNeverRuns(t *testing.T) {
+	spec := helperSpec(roleEnv)
+	spec.PerStart = func() (StartVars, error) { return StartVars{}, errors.New("no randomness") }
+	p := New(spec)
+	require.ErrorContains(t, p.Start(context.Background()), "no randomness")
+	assert.Equal(t, StateFailed, p.State().Kind)
+	assert.Equal(t, CauseStartFailed, p.State().Cause)
+	assert.Empty(t, p.Log())
+
+	clock := newFakeClock(t)
+	calls := 0
+	spec = helperSpec("exit:1")
+	spec.Restart = true
+	spec.Clock = clock
+	states := &stateLog{}
+	spec.OnState = states.on
+	spec.PerStart = func() (StartVars, error) {
+		calls++
+		if calls > 1 {
+			return StartVars{}, errors.New("no randomness")
+		}
+		return StartVars{}, nil
+	}
+	p = New(spec)
+	require.NoError(t, p.Start(context.Background()))
+	clock.waitTimer(t)
+	clock.release(t)
+	assert.Equal(t, CauseStartFailed, states.waitFor(t, StateFailed).Cause)
+	assert.Equal(t, 1, states.count(StateRunning))
+}
+
+// Given 子进程崩溃后正在退避，When 问它还活着吗，Then 答没有，尽管对外状态还没变；重新拉起后又活着。
+func TestProcess_GivenABackoffWait_WhenAskingAlive_ThenItIsNot(t *testing.T) {
+	clock := newFakeClock(t)
+	spec := helperSpec(roleGrandchild)
+	spec.Restart = true
+	spec.Clock = clock
+	states := &stateLog{}
+	spec.OnState = states.on
+	p := New(spec)
+	assert.False(t, p.Alive())
+	require.NoError(t, p.Start(context.Background()))
+	assert.True(t, p.Alive())
+
+	p.mu.Lock()
+	child := p.run.cmd.Process
+	p.mu.Unlock()
+	require.NoError(t, child.Kill())
+	clock.waitTimer(t)
+	assert.False(t, p.Alive())
+	clock.release(t)
+	states.waitRunning(t, 2)
+	assert.True(t, p.Alive())
+	require.NoError(t, p.Stop(context.Background()))
+	assert.False(t, p.Alive())
 }

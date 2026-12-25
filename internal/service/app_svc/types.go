@@ -302,6 +302,8 @@ type AppSvc interface {
 	InboundSetSecrets(ctx context.Context, req *agentrewire.PluginSetSecretsRequest) (*agentrewire.PluginSetSecretsResponse, error)
 	CtlAppGateway() ctl_svc.AppGateway
 	StoreKeysInUse(ctx context.Context) (map[string]struct{}, error)
+	// RunningApp 交出本机应用此刻的进程、端口与访问凭据，只供端口转发写入请求头；结果不能返回给前端。
+	RunningApp(appID string) (apphost.RunningApp, bool)
 
 	// 专用身份宿主端口消费的方法。
 	GetAppGrant(appID string) (extidentity.AppGrant, bool)

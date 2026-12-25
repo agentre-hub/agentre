@@ -398,6 +398,14 @@ func (s *Service) onLocalAppGaveUp(app apphost.App) {
 	pub.Publish(ev)
 }
 
+// RunningApp 见 AppSvc。
+func (s *Service) RunningApp(appID string) (apphost.RunningApp, bool) {
+	if s == nil || s.manager == nil {
+		return apphost.RunningApp{}, false
+	}
+	return s.manager.Running(appID)
+}
+
 // StoreKeysInUse 返回当前已安装本机程序应用的 ID 集合，供 plugin_svc 清扫 store 时跳过。
 // 数据库读取失败时必须原样返回错误（绝不当作空集），由调用方跳过清扫。
 func (s *Service) StoreKeysInUse(ctx context.Context) (map[string]struct{}, error) {

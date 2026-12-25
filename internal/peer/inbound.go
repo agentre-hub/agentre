@@ -70,7 +70,7 @@ type Inbound struct {
 // 「桌面端到底挂了什么」偷换成「我这条用例挂了什么」。
 func newDevicePortForward() *portforward.Handlers {
 	return portforward.NewHandlers(portforward.Options{
-		Repo: port_forward_repo.NewPortForward(), Dial: portforward.DialTarget,
+		Repo: port_forward_repo.NewPortForward(), Dial: portforward.DialTarget, Apps: desktopInboundApps{}.running,
 	})
 }
 
