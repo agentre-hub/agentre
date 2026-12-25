@@ -162,6 +162,8 @@ func TestWire_PluginsAndAppsRoundTrip(t *testing.T) {
 			UsesAgents:   true,
 			VisitorAware: true,
 			Entry:        "/",
+			Panel:        syncwire.AppPanel{DefaultSlot: "bottomRight", Follow: true, Permissions: []string{"clipboard-write"}},
+			Shareable:    true,
 			AgentAccess: &syncwire.DeviceAppAgentAccess{
 				Enabled:      true,
 				AgentSyncIDs: []string{"agent-1"},

@@ -220,6 +220,9 @@ type DeviceApp struct {
 	VisitorAware bool                  `json:"visitor_aware,omitempty"`
 	AgentAccess  *DeviceAppAgentAccess `json:"agent_access,omitempty"`
 	Entry        string                `json:"entry,omitempty"`
+	Panel        AppPanel              `json:"panel"`
+	// Shareable 为 false 时应用不能分享：不建新链接，已有的链接也不放行。
+	Shareable bool `json:"shareable"`
 }
 
 // DeviceAppAgentAccess 是应用调用 Agent 的授权状态。

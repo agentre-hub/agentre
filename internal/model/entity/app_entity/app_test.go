@@ -42,6 +42,24 @@ func TestWebApp_Check(t *testing.T) {
 	})
 }
 
+func TestWebApp_Panel(t *testing.T) {
+	w := &app_entity.WebApp{Name: "Desk"}
+	got, err := w.GetPanel()
+	require.NoError(t, err)
+	assert.Equal(t, syncwire.DefaultAppPanel(), got)
+
+	want := syncwire.AppPanel{DefaultSlot: "bottomRight", Permissions: []string{"fullscreen"}}
+	require.NoError(t, w.SetPanel(want))
+	got, err = w.GetPanel()
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+
+	w.PanelJSON = "{"
+	_, err = w.GetPanel()
+	assert.ErrorIs(t, err, app_entity.ErrInvalidJSON)
+	assert.ErrorIs(t, w.Check(), app_entity.ErrInvalidJSON)
+}
+
 func TestDeviceApp_CheckAndTypedAccessors(t *testing.T) {
 	t.Run("本机应用结构化字段往返与校验", func(t *testing.T) {
 		d := &app_entity.DeviceApp{

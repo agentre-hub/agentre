@@ -57,6 +57,8 @@ func (r *webAppRepo) Update(ctx context.Context, w *app_entity.WebApp) error {
 			"icon":                   w.Icon,
 			"html":                   w.HTML,
 			"origin_conversation_id": w.OriginConversationID,
+			"panel_json":             w.PanelJSON,
+			"shareable":              w.Shareable,
 			"status":                 w.Status,
 			"sync_id":                w.SyncID,
 			"updatetime":             w.Updatetime,

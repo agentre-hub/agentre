@@ -1073,6 +1073,8 @@ func TestDeviceFactsApps_EnforcesContractSection3LimitsOnRuneBoundary(t *testing
 		assert.LessOrEqual(t, len(f.Reason), 1024)
 		assert.True(t, utf8.ValidString(f.Reason), "Reason 截断必须落在 UTF-8 字符边界")
 		assert.LessOrEqual(t, len(f.Icon), 8192)
+		assert.Equal(t, syncwire.DefaultAppPanel(), f.Panel)
+		assert.False(t, f.Shareable, "读不到清单就不知道作者允不允许分享")
 		if f.ID == "app-000" {
 			found0 = true
 			assert.Empty(t, f.Icon, "超过 8 KiB 的图标必须整体省略")
@@ -1203,7 +1205,10 @@ func newInProcAppDialer(t *testing.T, fp string, h *pluginrpc.Handlers) pluginrp
 	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_APP_AGENT_ANSWER), func() *agentrewire.AppAgentAnswerRequest { return &agentrewire.AppAgentAnswerRequest{} }, h.AppAgentAnswer)
 	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_APP_SESSIONS), func() *agentrewire.AppSessionsRequest { return &agentrewire.AppSessionsRequest{} }, h.AppSessions)
 	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_PLUGIN_SET_SECRETS), func() *agentrewire.PluginSetSecretsRequest { return &agentrewire.PluginSetSecretsRequest{} }, h.PluginSetSecrets)
+	return newRegistryDialer(fp, reg)
+}
 
+func newRegistryDialer(fp string, reg *protorpc.Registry) pluginrpc.Dialer {
 	return pluginrpc.DialerFunc(func(ctx context.Context, targetFP string) (pluginrpc.ConnLease, error) {
 		if targetFP != fp {
 			return pluginrpc.ConnLease{}, fmt.Errorf("device %s offline", targetFP)

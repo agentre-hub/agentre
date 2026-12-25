@@ -135,6 +135,41 @@ describe("AppsView", () => {
     );
   });
 
+  it("Given an app that cannot be shared but still carries an old share, Then neither the list nor the detail page offers or shows sharing", async () => {
+    for (const base of [sampleRunningProgramApp, sampleWebApp]) {
+      const port = createMockAppsPort({
+        listApps: vi.fn(async () => [{ ...base, shareable: false }]),
+      });
+      const { unmount } = render(
+        <AppsView port={port} selected={null} onSelect={vi.fn()} />,
+      );
+      expect(await screen.findByText(base.name)).toBeInTheDocument();
+      expect(screen.queryByText(/Shared/i)).not.toBeInTheDocument();
+      unmount();
+
+      const detail = render(
+        <AppsView port={port} selected={base.id} onSelect={vi.fn()} />,
+      );
+      expect((await screen.findAllByText(base.name)).length).toBeGreaterThan(0);
+      expect(
+        screen.queryByRole("button", { name: /share/i }),
+      ).not.toBeInTheDocument();
+      detail.unmount();
+    }
+  });
+
+  it("Given an app whose manifest allows sharing, Then the detail page keeps the share button", async () => {
+    const port = createMockAppsPort({
+      listApps: vi.fn(async () => [
+        { ...sampleRunningProgramApp, shareable: true },
+      ]),
+    });
+    render(<AppsView port={port} selected="app-status" onSelect={vi.fn()} />);
+    expect(
+      await screen.findByRole("button", { name: /^Shared$/i }),
+    ).toBeInTheDocument();
+  });
+
   it("Given apps in all states, Then list shows name, description, device, status, shared badge, and the single most useful action per state; offline apps cannot be operated", async () => {
     const failedWithoutMissingConfig: AppView = {
       ...sampleFailedApp,

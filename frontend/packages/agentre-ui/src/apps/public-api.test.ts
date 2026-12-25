@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  APP_PANEL_PERMISSIONS,
   AddDirectoryAppDialog,
   AgentAccessDialog,
   AppDetail,
@@ -37,6 +38,11 @@ describe("apps public API", () => {
     expect(typeof isShareExpired).toBe("function");
     expect(typeof requiresShareVisitorAck).toBe("function");
     expect(typeof appOriginFromDevice).toBe("function");
+    expect(APP_PANEL_PERMISSIONS).toEqual([
+      "clipboard-read",
+      "clipboard-write",
+      "fullscreen",
+    ]);
   });
 
   it("maps device app source strings to AppOriginView with desktop rules", () => {

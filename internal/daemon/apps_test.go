@@ -475,6 +475,7 @@ func TestDaemonApps_AppListConfigFieldsAndIconLimits(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(appDir, "icon.svg"), []byte(largeSVG), 0o644))
 	manifest := helperHTTPManifest("status-panel", "1.0.0", true)
 	manifest["icon"] = "./icon.svg"
+	manifest["panel"] = map[string]any{"defaultSlot": "rightBottom", "permissions": []string{"clipboard-read"}}
 	rawManifest, err := json.Marshal(manifest)
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(appDir, "app.json"), rawManifest, 0o644))
@@ -512,11 +513,17 @@ func TestDaemonApps_AppListConfigFieldsAndIconLimits(t *testing.T) {
 	assert.NotContains(t, appPB.GetConfig(), "APP_TOKEN")
 	assert.Equal(t, []string{"APP_TOKEN"}, appPB.GetSecretsSet())
 	assert.Empty(t, appPB.GetMissingConfig())
+	assert.Equal(t, "rightBottom", appPB.GetPanel().GetDefaultSlot())
+	assert.True(t, appPB.GetPanel().GetFollow())
+	assert.Equal(t, []string{"clipboard-read"}, appPB.GetPanel().GetPermissions())
+	assert.True(t, appPB.GetShareable())
 
 	// DeviceFactsApps 仍遵守 8 KiB 规则：超过 8 KiB 的图标必须省略。
 	facts := da.DeviceFactsApps()
 	require.Len(t, facts, 1)
 	assert.Empty(t, facts[0].Icon, "facts must omit icon larger than 8 KiB")
+	assert.Equal(t, syncwire.AppPanel{DefaultSlot: "rightBottom", Follow: true, Permissions: []string{"clipboard-read"}}, facts[0].Panel)
+	assert.True(t, facts[0].Shareable)
 }
 
 // Given 完整装配的 Daemon 实例，

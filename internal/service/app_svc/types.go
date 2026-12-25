@@ -90,6 +90,13 @@ type AppShareView struct {
 	UnavailableReason string `json:"unavailableReason,omitempty"`
 }
 
+// AppPanelView 是 syncwire.AppPanel 的前端形状，字段逐个相同，可以直接转换。
+type AppPanelView struct {
+	DefaultSlot string   `json:"defaultSlot"`
+	Follow      bool     `json:"follow"`
+	Permissions []string `json:"permissions,omitempty"`
+}
+
 type AppView struct {
 	ID                 string                             `json:"id"`
 	Name               string                             `json:"name"`
@@ -116,6 +123,8 @@ type AppView struct {
 	Permissions        []string                           `json:"permissions,omitempty"`
 	UsesAgents         bool                               `json:"usesAgents,omitempty"`
 	VisitorAware       bool                               `json:"visitorAware,omitempty"`
+	Panel              AppPanelView                       `json:"panel"`
+	Shareable          bool                               `json:"shareable"`
 	AgentAccess        *AppAgentAccessView                `json:"agentAccess,omitempty"`
 	Share              *AppShareView                      `json:"share,omitempty"`
 	Sessions           []AppStartedSessionView            `json:"sessions,omitempty"`

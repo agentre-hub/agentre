@@ -132,16 +132,23 @@ func unavailableShareView(err error) (*AppShareView, bool) {
 	}
 }
 
-func (s *Service) resolveShareTarget(ctx context.Context, id, deviceFingerprint string) (kind, ref, fp, title, html string, visitorAware, usesAgents bool, err error) {
+// shareTarget 是一次分享操作针对的应用；网页应用不分设备，fp 为空。
+type shareTarget struct {
+	kind, ref, fp, title, html string
+	visitorAware, usesAgents   bool
+	shareable                  bool
+}
+
+func (s *Service) resolveShareTarget(ctx context.Context, id, deviceFingerprint string) (shareTarget, error) {
 	app, err := s.GetApp(ctx, id, deviceFingerprint)
 	if err != nil {
-		return "", "", "", "", "", false, false, err
+		return shareTarget{}, err
 	}
 	if app == nil {
-		return "", "", "", "", "", false, false, ErrAppNotFound
+		return shareTarget{}, ErrAppNotFound
 	}
 	if app.Kind == syncwire.AppKindWeb {
-		return syncwire.AppKindWeb, app.ID, "", app.Name, app.HTML, false, false, nil
+		return shareTarget{kind: syncwire.AppKindWeb, ref: app.ID, title: app.Name, html: app.HTML, shareable: app.Shareable}, nil
 	}
 	targetFP := strings.TrimSpace(deviceFingerprint)
 	if targetFP == "" {
@@ -150,21 +157,32 @@ func (s *Service) resolveShareTarget(ctx context.Context, id, deviceFingerprint 
 	if targetFP == "" {
 		targetFP = s.localFingerprint()
 	}
-	uses := app.UsesAgents || (app.AgentAccess != nil && app.AgentAccess.Enabled)
-	return syncwire.AppKindProgram, app.ID, targetFP, app.Name, "", app.VisitorAware, uses, nil
+	return shareTarget{
+		kind:         syncwire.AppKindProgram,
+		ref:          app.ID,
+		fp:           targetFP,
+		title:        app.Name,
+		visitorAware: app.VisitorAware,
+		usesAgents:   app.UsesAgents || (app.AgentAccess != nil && app.AgentAccess.Enabled),
+		shareable:    app.Shareable,
+	}, nil
 }
 
 // GetAppShare 查询应用的当前分享状态；未登录或服务端未配置应用域名时返回带 unavailableReason 的视图。
+// 不能分享的应用一律报告没有分享：server 上可能还留着它以前的链接，那条链接不再放行。
 func (s *Service) GetAppShare(ctx context.Context, id, deviceFingerprint string) (*AppShareView, error) {
-	kind, ref, fp, _, html, _, _, err := s.resolveShareTarget(ctx, id, deviceFingerprint)
+	target, err := s.resolveShareTarget(ctx, id, deviceFingerprint)
 	if err != nil {
 		return nil, err
+	}
+	if !target.shareable {
+		return &AppShareView{Enabled: false, Expiry: "never"}, nil
 	}
 	client := s.shareClient()
 	if client == nil {
 		return &AppShareView{Enabled: false, Expiry: "never", UnavailableReason: ShareUnavailableNotLoggedIn}, nil
 	}
-	sh, err := client.GetAppShareByRef(ctx, kind, ref, fp)
+	sh, err := client.GetAppShareByRef(ctx, target.kind, target.ref, target.fp)
 	if err != nil {
 		if view, ok := unavailableShareView(err); ok {
 			return view, nil
@@ -174,36 +192,39 @@ func (s *Service) GetAppShare(ctx context.Context, id, deviceFingerprint string)
 		}
 		return nil, err
 	}
-	v := s.shareToView(sh, html)
+	v := s.shareToView(sh, target.html)
 	return &v, nil
 }
 
-// UpdateAppShare 开启、关闭或修改应用分享配置。
+// UpdateAppShare 开启、关闭或修改应用分享配置；不能分享的应用只许关闭。
 // 程序应用开启分享前会自动确保设备端口转发映射已就绪；未区分访客且会使用 agent 时要求确认风险。
 func (s *Service) UpdateAppShare(ctx context.Context, id, deviceFingerprint string, input AppShareUpdateInput) (*AppShareView, error) {
-	kind, ref, fp, title, html, visitorAware, usesAgents, err := s.resolveShareTarget(ctx, id, deviceFingerprint)
+	target, err := s.resolveShareTarget(ctx, id, deviceFingerprint)
 	if err != nil {
 		return nil, err
+	}
+	if input.Enabled && !target.shareable {
+		return nil, ErrShareNotAllowed
 	}
 	client := s.shareClient()
 	if client == nil {
 		return nil, ErrShareNotLoggedIn
 	}
 
-	if input.Enabled && kind == syncwire.AppKindProgram && !visitorAware && usesAgents && !input.VisitorRiskAcknowledged {
+	if input.Enabled && target.kind == syncwire.AppKindProgram && !target.visitorAware && target.usesAgents && !input.VisitorRiskAcknowledged {
 		return nil, ErrShareAgentAckRequired
 	}
 
 	var mappingID int64
-	if input.Enabled && kind == syncwire.AppKindProgram {
-		info, oerr := s.openAppMapping(ctx, ref, fp)
+	if input.Enabled && target.kind == syncwire.AppKindProgram {
+		info, oerr := s.openAppMapping(ctx, target.ref, target.fp)
 		if oerr != nil {
 			return nil, oerr
 		}
 		mappingID = info.MappingID
 	}
 
-	existing, err := client.GetAppShareByRef(ctx, kind, ref, fp)
+	existing, err := client.GetAppShareByRef(ctx, target.kind, target.ref, target.fp)
 	if err != nil && !errors.Is(err, server_svc.ErrAppShareNotFound) {
 		return nil, err
 	}
@@ -218,17 +239,17 @@ func (s *Service) UpdateAppShare(ctx context.Context, id, deviceFingerprint stri
 			password = *input.Password
 		}
 		res, err = client.OpenAppShare(ctx, server_svc.AppShareOpenRequest{
-			Kind:              kind,
-			Ref:               ref,
-			DeviceFingerprint: fp,
+			Kind:              target.kind,
+			Ref:               target.ref,
+			DeviceFingerprint: target.fp,
 			MappingID:         mappingID,
-			Title:             title,
+			Title:             target.title,
 			Password:          password,
 			Expiry:            shareExpiryToServer(input.Expiry),
-			VisitorAware:      visitorAware,
-			UsesAgents:        usesAgents,
+			VisitorAware:      target.visitorAware,
+			UsesAgents:        target.usesAgents,
 			AgentAck:          input.VisitorRiskAcknowledged,
-			HTML:              html,
+			HTML:              target.html,
 		})
 	} else {
 		status := shareStatusOff
@@ -238,9 +259,9 @@ func (s *Service) UpdateAppShare(ctx context.Context, id, deviceFingerprint stri
 		req := server_svc.AppShareUpdateRequest{
 			Status:       &status,
 			Password:     input.Password,
-			Title:        &title,
-			VisitorAware: &visitorAware,
-			UsesAgents:   &usesAgents,
+			Title:        &target.title,
+			VisitorAware: &target.visitorAware,
+			UsesAgents:   &target.usesAgents,
 		}
 		if input.Expiry != "" {
 			nowMs := s.now().UnixMilli()
@@ -254,13 +275,13 @@ func (s *Service) UpdateAppShare(ctx context.Context, id, deviceFingerprint stri
 				req.Expiry = &exp
 			}
 		}
-		if input.Enabled && kind == syncwire.AppKindProgram {
+		if input.Enabled && target.kind == syncwire.AppKindProgram {
 			req.MappingID = &mappingID
 			ack := input.VisitorRiskAcknowledged
 			req.AgentAck = &ack
 		}
-		if input.Enabled && kind == syncwire.AppKindWeb {
-			h := html
+		if input.Enabled && target.kind == syncwire.AppKindWeb {
+			h := target.html
 			req.HTML = &h
 		}
 		res, err = client.UpdateAppShare(ctx, existing.ID, req)
@@ -270,21 +291,24 @@ func (s *Service) UpdateAppShare(ctx context.Context, id, deviceFingerprint stri
 	}
 
 	s.notifyChanged()
-	v := s.shareToView(res, html)
+	v := s.shareToView(res, target.html)
 	return &v, nil
 }
 
 // RotateAppShare 轮换分享链接的随机前缀，使旧链接永久失效。
 func (s *Service) RotateAppShare(ctx context.Context, id, deviceFingerprint string) (*AppShareView, error) {
-	kind, ref, fp, _, html, _, _, err := s.resolveShareTarget(ctx, id, deviceFingerprint)
+	target, err := s.resolveShareTarget(ctx, id, deviceFingerprint)
 	if err != nil {
 		return nil, err
+	}
+	if !target.shareable {
+		return nil, ErrShareNotAllowed
 	}
 	client := s.shareClient()
 	if client == nil {
 		return nil, ErrShareNotLoggedIn
 	}
-	existing, err := client.GetAppShareByRef(ctx, kind, ref, fp)
+	existing, err := client.GetAppShareByRef(ctx, target.kind, target.ref, target.fp)
 	if err != nil {
 		return nil, err
 	}
@@ -295,32 +319,35 @@ func (s *Service) RotateAppShare(ctx context.Context, id, deviceFingerprint stri
 		return nil, err
 	}
 	s.notifyChanged()
-	v := s.shareToView(res, html)
+	v := s.shareToView(res, target.html)
 	return &v, nil
 }
 
 // RefreshWebAppShare 把当前最新的网页应用 HTML 推送到已开启的分享副本（地址不变）。
 func (s *Service) RefreshWebAppShare(ctx context.Context, id string) (*AppShareView, error) {
-	kind, ref, fp, _, html, _, _, err := s.resolveShareTarget(ctx, id, "")
+	target, err := s.resolveShareTarget(ctx, id, "")
 	if err != nil {
 		return nil, err
 	}
-	if kind != syncwire.AppKindWeb {
+	if target.kind != syncwire.AppKindWeb {
 		return nil, pluginrpc.ErrInvalidParams.WithMessage("only web apps support content snapshot refresh")
+	}
+	if !target.shareable {
+		return nil, ErrShareNotAllowed
 	}
 	client := s.shareClient()
 	if client == nil {
 		return nil, ErrShareNotLoggedIn
 	}
-	existing, err := client.GetAppShareByRef(ctx, kind, ref, fp)
+	existing, err := client.GetAppShareByRef(ctx, target.kind, target.ref, target.fp)
 	if err != nil {
 		return nil, err
 	}
-	res, err := client.UpdateAppShareContent(ctx, existing.ID, html)
+	res, err := client.UpdateAppShareContent(ctx, existing.ID, target.html)
 	if err != nil {
 		return nil, err
 	}
 	s.notifyChanged()
-	v := s.shareToView(res, html)
+	v := s.shareToView(res, target.html)
 	return &v, nil
 }

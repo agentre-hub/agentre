@@ -308,7 +308,10 @@ func checkKindSpecificPayload(kind string, obj map[string]any) error {
 	case KindPlugin:
 		return checkPluginConfig(obj)
 	case KindWebApp:
-		return checkWebAppHTMLSize(obj)
+		if err := checkWebAppHTMLSize(obj); err != nil {
+			return err
+		}
+		return checkWebAppManifest(obj)
 	case KindSessionDispatch:
 		return checkSessionDispatch(obj)
 	default:
@@ -377,6 +380,53 @@ func checkWebAppHTMLSize(obj map[string]any) error {
 		return ErrPayloadWebAppHTMLTooLarge
 	}
 	return nil
+}
+
+// checkWebAppManifest 核对来自应用清单的 panel 与 shareable。两项都可以不写，不写等于清单没写
+// （见 WebAppPayload.UnmarshalJSON）；写了 panel 就要写全位置与跟随。
+func checkWebAppManifest(obj map[string]any) error {
+	invalid := func(field string) error {
+		return fmt.Errorf("sync payload kind %s field %q: %w", KindWebApp, field, ErrPayloadInvalidValue)
+	}
+	if shareable := obj["shareable"]; shareable != nil && !isBool(shareable) {
+		return invalid("shareable")
+	}
+	if obj["panel"] == nil {
+		return nil
+	}
+	panel, ok := obj["panel"].(map[string]any)
+	if !ok {
+		return invalid("panel")
+	}
+	for _, key := range []string{"default_slot", "follow"} {
+		if panel[key] == nil {
+			return &MissingPayloadFieldError{Kind: KindWebApp, Field: "panel." + key}
+		}
+	}
+	if !oneOf(panel["default_slot"], appPanelSlots) {
+		return invalid("panel.default_slot")
+	}
+	if !isBool(panel["follow"]) {
+		return invalid("panel.follow")
+	}
+	if panel["permissions"] == nil {
+		return nil
+	}
+	permissions, ok := panel["permissions"].([]any)
+	if !ok || slices.ContainsFunc(permissions, func(p any) bool { return !oneOf(p, appPanelPermissions) }) {
+		return invalid("panel.permissions")
+	}
+	return nil
+}
+
+func isBool(value any) bool {
+	_, ok := value.(bool)
+	return ok
+}
+
+func oneOf(value any, allowed []string) bool {
+	text, ok := value.(string)
+	return ok && slices.Contains(allowed, text)
 }
 
 // normalizePayloadKey 把 engine_profile_id / engineProfileId / engine-profile-id 归一成

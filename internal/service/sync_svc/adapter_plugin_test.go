@@ -318,6 +318,7 @@ func TestWebAppAdapter_RoundTripSizeGuardAndRemove(t *testing.T) {
 				*dest.(*app_entity.WebApp) = app_entity.WebApp{
 					ID: 4, Name: "ROI Calc", Icon: "chart", HTML: "<div>hi</div>",
 					OriginConversationID: "conv-1", Status: consts.ACTIVE, Updatetime: 2000,
+					PanelJSON: `{"default_slot":"bottomLeft","follow":true,"permissions":["fullscreen"]}`, Shareable: true,
 					SyncMeta: syncmeta_entity.SyncMeta{SyncID: "wa-1"},
 				}
 				return true, nil
@@ -345,6 +346,10 @@ func TestWebAppAdapter_RoundTripSizeGuardAndRemove(t *testing.T) {
 		assert.Equal(t, "ROI Calc", created.Name)
 		assert.Equal(t, "<div>hi</div>", created.HTML)
 		assert.Equal(t, "conv-1", created.OriginConversationID)
+		panel, err := created.GetPanel()
+		require.NoError(t, err)
+		assert.Equal(t, syncwire.AppPanel{DefaultSlot: "bottomLeft", Follow: true, Permissions: []string{"fullscreen"}}, panel)
+		assert.True(t, created.Shareable)
 
 		state.EXPECT().FindRow(gomock.Any(), syncwire.KindWebApp, "wa-1", gomock.Any()).
 			DoAndReturn(func(_ context.Context, _, _ string, dest any) (bool, error) {
@@ -353,6 +358,54 @@ func TestWebAppAdapter_RoundTripSizeGuardAndRemove(t *testing.T) {
 			})
 		apps.EXPECT().Delete(gomock.Any(), int64(4)).Return(nil)
 		require.NoError(t, webAppAdapter{}.remove(context.Background(), &inbound{SyncID: "wa-1", DeletedAt: 9}))
+	})
+
+	t.Run("没声明面板的行带默认面板上行，不能分享的下行后覆盖本机的值", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
+		state.EXPECT().FindRow(gomock.Any(), syncwire.KindWebApp, "wa-1", gomock.Any()).
+			DoAndReturn(func(_ context.Context, _, _ string, dest any) (bool, error) {
+				*dest.(*app_entity.WebApp) = app_entity.WebApp{ID: 4, Name: "Calc", Shareable: true, SyncMeta: syncmeta_entity.SyncMeta{SyncID: "wa-1"}}
+				return true, nil
+			}).Times(2)
+		syncstate_repo.RegisterSyncState(state)
+		out, err := webAppAdapter{}.load(context.Background(), "wa-1")
+		require.NoError(t, err)
+		require.NoError(t, syncwire.GuardPayload(syncwire.KindWebApp, out.Payload))
+		var sent syncwire.WebAppPayload
+		require.NoError(t, json.Unmarshal(out.Payload, &sent))
+		assert.Equal(t, syncwire.DefaultAppPanel(), sent.Panel)
+		assert.True(t, sent.Shareable)
+
+		apps := mock_app_repo.NewMockWebAppRepo(ctrl)
+		apps.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, w *app_entity.WebApp) error {
+			assert.False(t, w.Shareable)
+			return nil
+		})
+		app_repo.RegisterWebApp(apps)
+		sent.Shareable = false
+		require.NoError(t, webAppAdapter{}.apply(context.Background(), &inbound{
+			Kind: syncwire.KindWebApp, SyncID: "wa-1", Payload: mustJSON(t, sent),
+		}, nil))
+	})
+
+	t.Run("下行没写面板与可否分享时按默认值落库", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
+		state.EXPECT().FindRow(gomock.Any(), syncwire.KindWebApp, "wa-1", gomock.Any()).Return(false, nil)
+		syncstate_repo.RegisterSyncState(state)
+		apps := mock_app_repo.NewMockWebAppRepo(ctrl)
+		apps.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, w *app_entity.WebApp) error {
+			panel, err := w.GetPanel()
+			require.NoError(t, err)
+			assert.Equal(t, syncwire.DefaultAppPanel(), panel)
+			assert.True(t, w.Shareable)
+			return nil
+		})
+		app_repo.RegisterWebApp(apps)
+		in := &inbound{Kind: syncwire.KindWebApp, SyncID: "wa-1", Payload: []byte(`{"name":"Calc","html":"<p/>"}`)}
+		require.NoError(t, syncwire.RequirePayloadFields(in.Kind, in.Payload))
+		require.NoError(t, webAppAdapter{}.apply(context.Background(), in, nil))
 	})
 
 	t.Run("超过 1 MiB 的网页应用在下行被守卫拒绝", func(t *testing.T) {

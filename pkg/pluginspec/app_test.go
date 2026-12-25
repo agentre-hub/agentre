@@ -4,8 +4,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
 func TestParseApp_HappyPaths(t *testing.T) {
@@ -93,6 +96,70 @@ func TestParseApp_HappyPaths(t *testing.T) {
 			t.Fatalf("unexpected web app: %+v", app)
 		}
 	})
+}
+
+// Given 清单里 panel 与 shareable 的各种写法，When 解析，Then 写了的值原样到达，没写的
+// 用默认值：右上、跟随设备、不要任何浏览器权限、可以分享。
+func TestParseApp_PanelAndShareable(t *testing.T) {
+	cases := []struct {
+		name      string
+		fields    string
+		wantPanel syncwire.AppPanel
+		wantShare bool
+	}{
+		{"not declared", ``, syncwire.AppPanel{DefaultSlot: "rightTop", Follow: true}, true},
+		{"null is not declared", `,"panel":null,"shareable":null`, syncwire.AppPanel{DefaultSlot: "rightTop", Follow: true}, true},
+		{"empty panel", `,"panel":{}`, syncwire.AppPanel{DefaultSlot: "rightTop", Follow: true}, true},
+		{
+			"everything declared",
+			`,"panel":{"defaultSlot":"bottomRight","follow":false,"permissions":["clipboard-read","clipboard-write","fullscreen"]},"shareable":false`,
+			syncwire.AppPanel{DefaultSlot: "bottomRight", Permissions: []string{"clipboard-read", "clipboard-write", "fullscreen"}},
+			false,
+		},
+		{"follow stays on", `,"panel":{"defaultSlot":"rightBottom"},"shareable":true`, syncwire.AppPanel{DefaultSlot: "rightBottom", Follow: true}, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeTestFile(t, dir, "app.json", `{"id":"ok-1","name":"X","version":"1.0.0","kind":"program","run":["node","a.js"]`+tc.fields+`}`)
+			app, err := ParseApp(dir)
+			if err != nil {
+				t.Fatalf("ParseApp failed: %v", err)
+			}
+			if !reflect.DeepEqual(app.Panel, tc.wantPanel) || app.Shareable != tc.wantShare {
+				t.Fatalf("got panel=%+v shareable=%v, want %+v %v", app.Panel, app.Shareable, tc.wantPanel, tc.wantShare)
+			}
+		})
+	}
+}
+
+// Given panel 或 shareable 里有非法值，When 解析，Then 整份清单被拒，错误里指出是哪个字段。
+func TestParseApp_InvalidPanelAndShareable(t *testing.T) {
+	for _, tc := range []struct{ name, fields, wantField string }{
+		{"unknown slot", `"panel":{"defaultSlot":"left"}`, "panel.defaultSlot"},
+		{"empty slot", `"panel":{"defaultSlot":""}`, "panel.defaultSlot"},
+		{"slot of another type", `"panel":{"defaultSlot":1}`, "panel.defaultSlot"},
+		{"follow is not a boolean", `"panel":{"follow":"false"}`, "panel.follow"},
+		{"unknown permission next to a known one", `"panel":{"permissions":["fullscreen","camera"]}`, "panel.permissions"},
+		{"permission with a policy list", `"panel":{"permissions":["clipboard-read *"]}`, "panel.permissions"},
+		{"permissions is not a list", `"panel":{"permissions":"fullscreen"}`, "panel.permissions"},
+		{"panel is not an object", `"panel":["fullscreen"]`, "panel"},
+		{"shareable is not a boolean", `"shareable":"false"`, "shareable"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeTestFile(t, dir, "index.html", "<html/>")
+			writeTestFile(t, dir, "app.json", `{"id":"ok-1","name":"X","version":"1.0.0","kind":"web","html":"index.html",`+tc.fields+`}`)
+			_, err := ParseApp(dir)
+			var se *SpecError
+			if !errors.Is(err, ErrInvalidField) || !errors.As(err, &se) {
+				t.Fatalf("expected ErrInvalidField, got %v", err)
+			}
+			if se.Field != tc.wantField || !strings.Contains(err.Error(), tc.wantField) {
+				t.Fatalf("field = %q (%v), want %q", se.Field, err, tc.wantField)
+			}
+		})
+	}
 }
 
 func TestParseApp_ValidationErrors(t *testing.T) {

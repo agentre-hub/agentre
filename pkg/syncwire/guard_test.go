@@ -488,8 +488,9 @@ func TestGuardPayload_GivenPluginConfig_ThenEnforcesManifestSecretAndDeclaredKey
 // 恰好等于 1 MiB 时放行。
 func TestGuardPayload_GivenWebAppHTMLSize_ThenEnforcesOneMiBLimit(t *testing.T) {
 	atLimit, err := json.Marshal(syncwire.WebAppPayload{
-		Name: "ok",
-		HTML: strings.Repeat("a", syncwire.MaxWebAppHTMLBytes),
+		Name:  "ok",
+		HTML:  strings.Repeat("a", syncwire.MaxWebAppHTMLBytes),
+		Panel: syncwire.DefaultAppPanel(),
 	})
 	require.NoError(t, err)
 	assert.NoError(t, syncwire.GuardPayload(syncwire.KindWebApp, atLimit))
@@ -500,4 +501,62 @@ func TestGuardPayload_GivenWebAppHTMLSize_ThenEnforcesOneMiBLimit(t *testing.T) 
 	})
 	require.NoError(t, err)
 	assert.ErrorIs(t, syncwire.GuardPayload(syncwire.KindWebApp, overLimit), syncwire.ErrPayloadWebAppHTMLTooLarge)
+}
+
+// Given kind=web_app 的同步载荷没有 panel 与 shareable，When 过守卫并解码，Then 收下，两项取
+// 清单没写时的默认值；面板一旦写了就要写全，免得缺的那一项被当成别的意思。
+func TestGuardPayload_GivenWebAppWithoutPanelOrShareable_ThenTheManifestDefaultsApply(t *testing.T) {
+	for _, payload := range []string{`{"name":"x","html":""}`, `{"name":"x","html":"","panel":null,"shareable":null}`} {
+		require.NoError(t, syncwire.GuardPayload(syncwire.KindWebApp, []byte(payload)))
+		var got syncwire.WebAppPayload
+		require.NoError(t, json.Unmarshal([]byte(payload), &got))
+		assert.Equal(t, syncwire.WebAppPayload{Name: "x", Panel: syncwire.DefaultAppPanel(), Shareable: true}, got)
+	}
+	for payload, field := range map[string]string{
+		`{"panel":{}}`:                                  "panel.default_slot",
+		`{"panel":{"follow":true}}`:                     "panel.default_slot",
+		`{"panel":{"default_slot":"rightTop"}}`:         "panel.follow",
+		`{"panel":{"default_slot":null,"follow":true}}`: "panel.default_slot",
+	} {
+		assertRequiredFieldError(t, syncwire.GuardPayload(syncwire.KindWebApp, []byte(payload)), syncwire.KindWebApp, field)
+	}
+}
+
+// shareable:false 必须显式上线，解码后还是 false。
+func TestWebAppPayload_ShareableFalseSurvivesTheRoundTrip(t *testing.T) {
+	raw, err := json.Marshal(syncwire.WebAppPayload{Name: "x", Panel: syncwire.DefaultAppPanel()})
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), `"shareable":false`)
+	require.NoError(t, syncwire.GuardPayload(syncwire.KindWebApp, raw))
+	got := syncwire.WebAppPayload{Shareable: true}
+	require.NoError(t, json.Unmarshal(raw, &got))
+	assert.False(t, got.Shareable)
+}
+
+func TestGuardPayload_GivenWebAppShareableOfAnotherType_ThenRejected(t *testing.T) {
+	assert.ErrorIs(t, syncwire.GuardPayload(syncwire.KindWebApp, []byte(`{"shareable":"false"}`)), syncwire.ErrPayloadInvalidValue)
+	assert.ErrorIs(t, syncwire.GuardPayload(syncwire.KindWebApp, []byte(`{"panel":["fullscreen"]}`)), syncwire.ErrPayloadInvalidValue)
+}
+
+// Given kind=web_app 的同步载荷，When 面板的位置或浏览器权限不在词表里，Then 守卫拒绝：
+// 这两个值会决定别的设备与控制台给这个页面开什么权限。
+func TestGuardPayload_GivenWebAppPanelValues_ThenOnlyTheVocabularyPasses(t *testing.T) {
+	for panel, ok := range map[string]bool{
+		`{"default_slot":"bottomRight","follow":true,"permissions":["clipboard-read","clipboard-write","fullscreen"]}`: true,
+		`{"default_slot":"rightTop","follow":true,"permissions":[]}`:                                                   true,
+		`{"default_slot":"left","follow":true}`:                                                                        false,
+		`{"default_slot":"","follow":true}`:                                                                            false,
+		`{"default_slot":"rightTop","follow":"true"}`:                                                                  false,
+		`{"default_slot":1,"follow":true}`:                                                                             false,
+		`{"default_slot":"rightTop","follow":true,"permissions":["fullscreen","camera"]}`:                              false,
+		`{"default_slot":"rightTop","follow":true,"permissions":[1]}`:                                                  false,
+		`{"default_slot":"rightTop","follow":true,"permissions":"fullscreen"}`:                                         false,
+	} {
+		err := syncwire.GuardPayload(syncwire.KindWebApp, []byte(`{"name":"x","html":"","shareable":true,"panel":`+panel+`}`))
+		if ok {
+			assert.NoError(t, err, panel)
+		} else {
+			assert.ErrorIs(t, err, syncwire.ErrPayloadInvalidValue, panel)
+		}
+	}
 }

@@ -1422,6 +1422,7 @@ export { AppSecretDialog } from "./apps/app-secret-dialog";
 export type { AppSecretDialogProps } from "./apps/app-secret-dialog";
 export { decodeProgramAppId, encodeProgramAppId } from "./apps/program-app-id";
 export {
+  APP_PANEL_PERMISSIONS,
   appOriginFromDevice,
   awaitsAgentAccess,
   effectiveAppStatus,
@@ -1438,6 +1439,8 @@ export type {
   AppEffectiveStatus,
   AppKind,
   AppOriginView,
+  AppPanelPermission,
+  AppPanelView,
   AppRegisterDirectoryInput,
   AppRuntimeState,
   AppShareExpiry,

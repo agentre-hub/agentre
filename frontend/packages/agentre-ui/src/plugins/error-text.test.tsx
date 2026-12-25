@@ -233,6 +233,9 @@ describe("PluginErrorText", () => {
     expect(formatPluginErrorText("share_agent_ack_required", tEn)).toMatch(
       /risk/i,
     );
+    expect(formatPluginErrorText("share_not_allowed", tEn)).toMatch(
+      /can't be shared/i,
+    );
     expect(formatPluginErrorText("share_password_too_short", tEn)).toMatch(/6/);
     expect(formatPluginErrorText("share_password_too_long", tEn)).toMatch(
       /too long/i,

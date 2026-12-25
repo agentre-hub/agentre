@@ -66,6 +66,12 @@ func ToWire(report syncwire.DeviceFactsReport) *agentrewire.DeviceFactsResponse 
 			UsesAgents:   a.UsesAgents,
 			VisitorAware: a.VisitorAware,
 			Entry:        a.Entry,
+			Panel: &agentrewire.DeviceAppPanel{
+				DefaultSlot: a.Panel.DefaultSlot,
+				Follow:      a.Panel.Follow,
+				Permissions: append([]string(nil), a.Panel.Permissions...),
+			},
+			Shareable: a.Shareable,
 		}
 		if a.AgentAccess != nil {
 			pb.AgentAccess = &agentrewire.DeviceAppAgentAccess{
@@ -155,6 +161,12 @@ func FromWire(resp *agentrewire.DeviceFactsResponse) syncwire.DeviceFactsReport 
 			UsesAgents:   a.GetUsesAgents(),
 			VisitorAware: a.GetVisitorAware(),
 			Entry:        a.GetEntry(),
+			Panel: syncwire.AppPanel{
+				DefaultSlot: a.GetPanel().GetDefaultSlot(),
+				Follow:      a.GetPanel().GetFollow(),
+				Permissions: append([]string(nil), a.GetPanel().GetPermissions()...),
+			},
+			Shareable: a.GetShareable(),
 		}
 		if acc := a.GetAgentAccess(); acc != nil {
 			da.AgentAccess = &syncwire.DeviceAppAgentAccess{

@@ -73,6 +73,7 @@ const EXPECTED_APP_REASON_CODES: Record<
   share_domain_not_configured: "share_domain_not_configured",
   share_not_found: "share_not_found",
   share_agent_ack_required: "share_agent_ack_required",
+  share_not_allowed: "share_not_allowed",
   share_password_too_short: "share_password_too_short",
   share_password_too_long: "share_password_too_long",
   share_content_too_large: "share_content_too_large",

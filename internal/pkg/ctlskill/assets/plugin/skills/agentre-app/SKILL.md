@@ -13,4 +13,7 @@ description: "Build a small program or web page that keeps running on the user's
      - 需要配置项或密钥时在 `app.json` 的 `config` 里声明，运行时以同名环境变量传入。
      - 需要后台调用 agent 时在 `app.json` 设 `"usesAgents": true`，程序里直接运行 `agrctl send --agent <agent> --wait <内容>`（首次使用会请求用户授权）。
    - **网页应用**（只靠一个网页文件就能完成、不需要后台运行，随账号同步、不占设备）：设 `"kind": "web"` 与 `"html": "index.html"`（单文件不超过 1 MB，不能用 `agrctl`，发消息按钮调 `window.ui.sendMessage(...)`）。
+   - 两种应用都能被用户放到对话右侧，不用声明。需要时再写：
+     - `"panel": {"defaultSlot": "rightTop", "follow": true, "permissions": []}`：`defaultSlot` 是默认位置（`rightTop`、`rightBottom`、`bottomLeft`、`bottomRight`）；`follow` 为 `false` 时程序应用默认固定在一台设备上，不随会话换设备；`permissions` 只写页面真正用到的浏览器权限（`clipboard-read`、`clipboard-write`、`fullscreen`）。写了别的值，整份清单会被拒绝。
+     - `"shareable": false`：应用不能分享。能操作这台设备或看到隐私内容的应用要写。
 2. 运行 `agrctl create app --dir <目录>` 登记。登记成功后告诉用户应用名。

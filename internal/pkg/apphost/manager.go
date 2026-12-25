@@ -18,6 +18,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/pkg/supervise"
 	"github.com/agentre-hub/agentre/pkg/pluginspec"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
 const (
@@ -1673,6 +1674,8 @@ func (m *Manager) releasePortLocked(appID string, port int) {
 func (m *Manager) snapshotLocked(entry *appEntry) App {
 	entryPath := "/"
 	var usesAgents, visitorAware bool
+	// 读不到清单就不知道作者允不允许分享，按不允许处理。
+	panel, shareable := syncwire.DefaultAppPanel(), false
 	var schema []pluginspec.ConfigField
 	if entry.manifest != nil {
 		if entry.manifest.Entry != "" {
@@ -1680,6 +1683,7 @@ func (m *Manager) snapshotLocked(entry *appEntry) App {
 		}
 		usesAgents = entry.manifest.UsesAgents
 		visitorAware = entry.manifest.VisitorAware
+		panel, shareable = cloneAppPanel(entry.manifest.Panel), entry.manifest.Shareable
 		schema = cloneConfigSchema(entry.manifest.Config)
 	}
 
@@ -1703,6 +1707,8 @@ func (m *Manager) snapshotLocked(entry *appEntry) App {
 		Autostart:     entry.rec.Autostart,
 		UsesAgents:    usesAgents,
 		VisitorAware:  visitorAware,
+		Panel:         panel,
+		Shareable:     shareable,
 		ConfigSchema:  schema,
 		Config:        cfgCopy,
 		SecretsSet:    slices.Clone(entry.secretsSet),

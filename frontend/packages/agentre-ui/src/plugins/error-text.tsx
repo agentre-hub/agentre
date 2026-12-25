@@ -72,6 +72,7 @@ export const PLUGIN_ERROR_CODES = [
   "share_domain_not_configured",
   "share_not_found",
   "share_agent_ack_required",
+  "share_not_allowed",
   "share_password_too_short",
   "share_password_too_long",
   "share_content_too_large",
@@ -400,6 +401,8 @@ export function formatPluginErrorText(
       return t("apps.error.shareNotFound");
     case "share_agent_ack_required":
       return t("apps.error.shareAgentAckRequired");
+    case "share_not_allowed":
+      return t("apps.error.shareNotAllowed");
     case "share_password_too_short":
       return t("apps.error.sharePasswordTooShort");
     case "share_password_too_long":

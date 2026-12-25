@@ -10465,6 +10465,26 @@ public nonisolated struct Agentre_Wire_DeviceAppConfigField: Sendable {
   public init() {}
 }
 
+/// DeviceAppPanel 是应用放到对话右侧时的样子，来自清单的 panel；没写的项已填上默认值。
+public nonisolated struct Agentre_Wire_DeviceAppPanel: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// "rightTop" | "rightBottom" | "bottomLeft" | "bottomRight"。
+  public var defaultSlot: String = String()
+
+  /// 默认是否跟随会话所在设备。
+  public var follow: Bool = false
+
+  /// "clipboard-read" | "clipboard-write" | "fullscreen"；空表示不给额外权限。
+  public var permissions: [String] = []
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
 /// DeviceAppState 是某台设备上单个程序应用的实时状态。
 public nonisolated struct Agentre_Wire_DeviceAppState: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
@@ -10568,6 +10588,21 @@ public nonisolated struct Agentre_Wire_DeviceAppState: @unchecked Sendable {
   public var missingConfig: [String] {
     get {_storage._missingConfig}
     set {_uniqueStorage()._missingConfig = newValue}
+  }
+
+  public var panel: Agentre_Wire_DeviceAppPanel {
+    get {_storage._panel ?? Agentre_Wire_DeviceAppPanel()}
+    set {_uniqueStorage()._panel = newValue}
+  }
+  /// Returns true if `panel` has been explicitly set.
+  public var hasPanel: Bool {_storage._panel != nil}
+  /// Clears the value of `panel`. Subsequent reads from it will return its default value.
+  public mutating func clearPanel() {_uniqueStorage()._panel = nil}
+
+  /// false 表示应用不能分享。
+  public var shareable: Bool {
+    get {_storage._shareable}
+    set {_uniqueStorage()._shareable = newValue}
   }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -30783,9 +30818,49 @@ nonisolated extension Agentre_Wire_DeviceAppConfigField: SwiftProtobuf.Message, 
   }
 }
 
+nonisolated extension Agentre_Wire_DeviceAppPanel: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".DeviceAppPanel"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}default_slot\0\u{1}follow\0\u{1}permissions\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.defaultSlot) }()
+      case 2: try { try decoder.decodeSingularBoolField(value: &self.follow) }()
+      case 3: try { try decoder.decodeRepeatedStringField(value: &self.permissions) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.defaultSlot.isEmpty {
+      try visitor.visitSingularStringField(value: self.defaultSlot, fieldNumber: 1)
+    }
+    if self.follow != false {
+      try visitor.visitSingularBoolField(value: self.follow, fieldNumber: 2)
+    }
+    if !self.permissions.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.permissions, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Agentre_Wire_DeviceAppPanel, rhs: Agentre_Wire_DeviceAppPanel) -> Bool {
+    if lhs.defaultSlot != rhs.defaultSlot {return false}
+    if lhs.follow != rhs.follow {return false}
+    if lhs.permissions != rhs.permissions {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
 nonisolated extension Agentre_Wire_DeviceAppState: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DeviceAppState"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}name\0\u{1}description\0\u{1}icon\0\u{1}version\0\u{1}kind\0\u{1}state\0\u{1}reason\0\u{1}source\0\u{1}autostart\0\u{3}uses_agents\0\u{3}visitor_aware\0\u{3}agent_access\0\u{1}entry\0\u{3}config_fields\0\u{1}config\0\u{3}secrets_set\0\u{3}missing_config\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}name\0\u{1}description\0\u{1}icon\0\u{1}version\0\u{1}kind\0\u{1}state\0\u{1}reason\0\u{1}source\0\u{1}autostart\0\u{3}uses_agents\0\u{3}visitor_aware\0\u{3}agent_access\0\u{1}entry\0\u{3}config_fields\0\u{1}config\0\u{3}secrets_set\0\u{3}missing_config\0\u{1}panel\0\u{1}shareable\0")
 
   fileprivate class _StorageClass {
     var _id: String = String()
@@ -30806,6 +30881,8 @@ nonisolated extension Agentre_Wire_DeviceAppState: SwiftProtobuf.Message, SwiftP
     var _config: Dictionary<String,String> = [:]
     var _secretsSet: [String] = []
     var _missingConfig: [String] = []
+    var _panel: Agentre_Wire_DeviceAppPanel? = nil
+    var _shareable: Bool = false
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -30834,6 +30911,8 @@ nonisolated extension Agentre_Wire_DeviceAppState: SwiftProtobuf.Message, SwiftP
       _config = source._config
       _secretsSet = source._secretsSet
       _missingConfig = source._missingConfig
+      _panel = source._panel
+      _shareable = source._shareable
     }
   }
 
@@ -30870,6 +30949,8 @@ nonisolated extension Agentre_Wire_DeviceAppState: SwiftProtobuf.Message, SwiftP
         case 16: try { try decoder.decodeMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: &_storage._config) }()
         case 17: try { try decoder.decodeRepeatedStringField(value: &_storage._secretsSet) }()
         case 18: try { try decoder.decodeRepeatedStringField(value: &_storage._missingConfig) }()
+        case 19: try { try decoder.decodeSingularMessageField(value: &_storage._panel) }()
+        case 20: try { try decoder.decodeSingularBoolField(value: &_storage._shareable) }()
         default: break
         }
       }
@@ -30936,6 +31017,12 @@ nonisolated extension Agentre_Wire_DeviceAppState: SwiftProtobuf.Message, SwiftP
       if !_storage._missingConfig.isEmpty {
         try visitor.visitRepeatedStringField(value: _storage._missingConfig, fieldNumber: 18)
       }
+      try { if let v = _storage._panel {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 19)
+      } }()
+      if _storage._shareable != false {
+        try visitor.visitSingularBoolField(value: _storage._shareable, fieldNumber: 20)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -30963,6 +31050,8 @@ nonisolated extension Agentre_Wire_DeviceAppState: SwiftProtobuf.Message, SwiftP
         if _storage._config != rhs_storage._config {return false}
         if _storage._secretsSet != rhs_storage._secretsSet {return false}
         if _storage._missingConfig != rhs_storage._missingConfig {return false}
+        if _storage._panel != rhs_storage._panel {return false}
+        if _storage._shareable != rhs_storage._shareable {return false}
         return true
       }
       if !storagesAreEqual {return false}

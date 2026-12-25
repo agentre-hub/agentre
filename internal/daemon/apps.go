@@ -395,6 +395,8 @@ func sanitizeDeviceAppFacts(apps []apphost.App, pendingFn func(appID string) boo
 			Autostart:    a.Autostart,
 			UsesAgents:   a.UsesAgents,
 			VisitorAware: a.VisitorAware,
+			Panel:        a.Panel,
+			Shareable:    a.Shareable,
 			AgentAccess: &syncwire.DeviceAppAgentAccess{
 				Enabled:      a.AgentAccess.Enabled,
 				AgentSyncIDs: slices.Clone(a.AgentAccess.AgentSyncIDs),

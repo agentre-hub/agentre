@@ -299,6 +299,12 @@ describe("typed protobuf RPC methods", () => {
               pending: false,
             },
             entry: "/",
+            panel: {
+              defaultSlot: "rightBottom",
+              follow: true,
+              permissions: ["clipboard-read"],
+            },
+            shareable: true,
           },
         ],
       },
@@ -307,7 +313,19 @@ describe("typed protobuf RPC methods", () => {
       decodeRpcMethodResponse(facts, rpcMethods.deviceFacts),
     ).toMatchObject({
       plugins: [{ syncId: "plg-1", key: "github", secretsSet: ["TOKEN"] }],
-      apps: [{ id: "status", kind: "program", state: "running" }],
+      apps: [
+        {
+          id: "status",
+          kind: "program",
+          state: "running",
+          panel: {
+            defaultSlot: "rightBottom",
+            follow: true,
+            permissions: ["clipboard-read"],
+          },
+          shareable: true,
+        },
+      ],
     });
   });
 

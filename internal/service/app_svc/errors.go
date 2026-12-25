@@ -32,6 +32,7 @@ const (
 	ReasonShareDomainNotConfigured = "share_domain_not_configured"
 	ReasonShareNotFound            = "share_not_found"
 	ReasonShareAgentAckRequired    = "share_agent_ack_required"
+	ReasonShareNotAllowed          = "share_not_allowed"
 	ReasonSharePasswordTooShort    = "share_password_too_short"
 	ReasonSharePasswordTooLong     = "share_password_too_long"
 	ReasonShareContentTooLarge     = "share_content_too_large"
@@ -48,6 +49,7 @@ var (
 	ErrShareNotLoggedIn         = &pluginrpc.Error{Code: -32130, Reason: ReasonShareNotLoggedIn, Message: "login required to share apps"}
 	ErrShareDomainNotConfigured = &pluginrpc.Error{Code: -32131, Reason: ReasonShareDomainNotConfigured, Message: "server app share domain is not configured"}
 	ErrShareAgentAckRequired    = &pluginrpc.Error{Code: -32132, Reason: ReasonShareAgentAckRequired, Message: "visitor risk acknowledgement is required"}
+	ErrShareNotAllowed          = &pluginrpc.Error{Code: -32133, Reason: ReasonShareNotAllowed, Message: "the app does not allow sharing"}
 )
 
 // ReasonCodeOf 从任意错误提取稳定的机器可读原因码，确保传给前端的错误不退化为裸英文文本。

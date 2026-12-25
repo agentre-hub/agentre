@@ -349,17 +349,19 @@ export function AppDetail({
           </div>
 
           <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant={shareActive || shareExpired ? "outline" : "default"}
-              className="h-8 px-2 text-xs sm:px-3"
-              aria-label={shareButtonLabel}
-              onClick={() => setShareOpen(true)}
-            >
-              <Globe className="size-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">{shareButtonLabel}</span>
-            </Button>
+            {app.shareable !== false ? (
+              <Button
+                type="button"
+                size="sm"
+                variant={shareActive || shareExpired ? "outline" : "default"}
+                className="h-8 px-2 text-xs sm:px-3"
+                aria-label={shareButtonLabel}
+                onClick={() => setShareOpen(true)}
+              >
+                <Globe className="size-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">{shareButtonLabel}</span>
+              </Button>
+            ) : null}
 
             {headerSlot ? null : moreMenu}
           </div>
@@ -630,7 +632,7 @@ export function AppDetail({
       </div>
 
       <ShareDialog
-        open={shareOpen}
+        open={shareOpen && app.shareable !== false}
         onOpenChange={setShareOpen}
         app={app}
         port={port}

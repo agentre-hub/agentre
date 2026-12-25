@@ -491,7 +491,9 @@ export function AppsView({
                   const isBusy = busyAppId === app.id;
                   const isWeb = app.kind === "web";
                   const shareActive =
-                    Boolean(app.share?.enabled) && !isShareExpired(app.share);
+                    app.shareable !== false &&
+                    Boolean(app.share?.enabled) &&
+                    !isShareExpired(app.share);
                   const hasMissingConfig =
                     !isWeb &&
                     (app.missingConfig?.filter(Boolean).length ?? 0) > 0;

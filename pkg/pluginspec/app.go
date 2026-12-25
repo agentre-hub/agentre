@@ -2,7 +2,11 @@ package pluginspec
 
 import (
 	"encoding/json"
+	"errors"
+	"slices"
 	"strings"
+
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
 const (
@@ -25,6 +29,9 @@ type App struct {
 	Config       []ConfigField `json:"config,omitempty"`
 	UsesAgents   bool          `json:"usesAgents,omitempty"`
 	VisitorAware bool          `json:"visitorAware,omitempty"`
+	// Panel 与 Shareable 在清单里没写时已填上默认值：syncwire.DefaultAppPanel()，可以分享。
+	Panel     syncwire.AppPanel `json:"panel"`
+	Shareable bool              `json:"shareable"`
 }
 
 // ParseApp 解析并校验应用目录中的 app.json 及目录内符号链接边界。
@@ -56,6 +63,8 @@ func ParseApp(dir string) (*App, error) {
 		Config       json.RawMessage `json:"config"`
 		UsesAgents   bool            `json:"usesAgents"`
 		VisitorAware bool            `json:"visitorAware"`
+		Panel        json.RawMessage `json:"panel"`
+		Shareable    json.RawMessage `json:"shareable"`
 	}
 	var doc rawAppDoc
 	if err := json.Unmarshal(raw, &doc); err != nil {
@@ -109,6 +118,14 @@ func ParseApp(dir string) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
+	panel, err := parseAppPanel(doc.Panel)
+	if err != nil {
+		return nil, err
+	}
+	shareable := true
+	if err := json.Unmarshal(orNull(doc.Shareable), &shareable); err != nil {
+		return nil, newSpecError(ErrInvalidField, "app.json", "shareable", "must be true or false", err)
+	}
 
 	return &App{
 		ID:           doc.ID,
@@ -124,5 +141,46 @@ func ParseApp(dir string) (*App, error) {
 		Config:       cfg,
 		UsesAgents:   doc.UsesAgents,
 		VisitorAware: doc.VisitorAware,
+		Panel:        panel,
+		Shareable:    shareable,
 	}, nil
+}
+
+// parseAppPanel 读清单的 panel，没写的项用默认值。位置与权限只收词表里的：清单不是可信来源，
+// 权限最后会原样写进内嵌框的 allow。
+func parseAppPanel(raw json.RawMessage) (syncwire.AppPanel, error) {
+	out := syncwire.DefaultAppPanel()
+	doc := struct {
+		DefaultSlot *string  `json:"defaultSlot"`
+		Follow      *bool    `json:"follow"`
+		Permissions []string `json:"permissions"`
+	}{DefaultSlot: &out.DefaultSlot, Follow: &out.Follow}
+	if err := json.Unmarshal(orNull(raw), &doc); err != nil {
+		field := "panel"
+		var typeErr *json.UnmarshalTypeError
+		if errors.As(err, &typeErr) && typeErr.Field != "" {
+			field += "." + typeErr.Field
+		}
+		return syncwire.AppPanel{}, newSpecError(ErrInvalidField, "app.json", field, "", err)
+	}
+	if !slices.Contains(syncwire.AppPanelSlots(), out.DefaultSlot) {
+		return syncwire.AppPanel{}, newSpecError(ErrInvalidField, "app.json", "panel.defaultSlot", out.DefaultSlot, nil)
+	}
+	for _, p := range doc.Permissions {
+		if !slices.Contains(syncwire.AppPanelPermissions(), p) {
+			return syncwire.AppPanel{}, newSpecError(ErrInvalidField, "app.json", "panel.permissions", p, nil)
+		}
+		if !slices.Contains(out.Permissions, p) {
+			out.Permissions = append(out.Permissions, p)
+		}
+	}
+	return out, nil
+}
+
+// orNull 把没写的字段当成 null，解码时保留目标原有的默认值。
+func orNull(raw json.RawMessage) json.RawMessage {
+	if len(raw) == 0 {
+		return json.RawMessage("null")
+	}
+	return raw
 }

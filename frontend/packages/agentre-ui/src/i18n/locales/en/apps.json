@@ -207,6 +207,7 @@
       "shareDomainNotConfigured": "The server's app sharing domain is not configured. Ask your administrator to configure it.",
       "shareNotFound": "That share was not found. It may have been revoked or expired; refresh and try again.",
       "shareAgentAckRequired": "Acknowledge the visitor risk warning before sharing an app with agent access.",
+      "shareNotAllowed": "This app can't be shared.",
       "sharePasswordTooShort": "The share password must be at least 6 characters long. Enter a longer password.",
       "sharePasswordTooLong": "The share password is too long. Shorten it and try again.",
       "shareContentTooLarge": "The shared content exceeds the size limit. Reduce the app size and try again.",

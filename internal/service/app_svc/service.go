@@ -1014,6 +1014,8 @@ func (s *Service) DeviceFactsApps(_ context.Context) []syncwire.DeviceApp {
 			Autostart:    a.Autostart,
 			UsesAgents:   a.UsesAgents,
 			VisitorAware: a.VisitorAware,
+			Panel:        a.Panel,
+			Shareable:    a.Shareable,
 			AgentAccess: &syncwire.DeviceAppAgentAccess{
 				Enabled:      a.AgentAccess.Enabled,
 				AgentSyncIDs: slices.Clone(a.AgentAccess.AgentSyncIDs),
@@ -1245,6 +1247,8 @@ func (s *Service) localAppToView(a apphost.App) AppView {
 		MissingConfig: slices.Clone(a.MissingConfig),
 		UsesAgents:    a.UsesAgents,
 		VisitorAware:  a.VisitorAware,
+		Panel:         AppPanelView(a.Panel),
+		Shareable:     a.Shareable,
 		AgentAccess: &AppAgentAccessView{
 			Enabled:      a.AgentAccess.Enabled,
 			AgentSyncIDs: ids,
@@ -1320,6 +1324,8 @@ func (s *Service) remoteAppToView(da pluginrpc.LiveApp, fp, devName string, onli
 		MissingConfig:     slices.Clone(da.MissingConfig),
 		UsesAgents:        da.UsesAgents,
 		VisitorAware:      da.VisitorAware,
+		Panel:             AppPanelView(da.Panel),
+		Shareable:         da.Shareable,
 		AgentAccess:       accessView,
 	}
 }

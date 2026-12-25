@@ -110,6 +110,8 @@ type App struct {
 	Autostart     bool                     `json:"autostart"`
 	UsesAgents    bool                     `json:"uses_agents"`
 	VisitorAware  bool                     `json:"visitor_aware"`
+	Panel         syncwire.AppPanel        `json:"panel"`
+	Shareable     bool                     `json:"shareable"`
 	ConfigSchema  []pluginspec.ConfigField `json:"config_schema,omitempty"`
 	Config        map[string]string        `json:"config,omitempty"`
 	SecretsSet    []string                 `json:"secrets_set,omitempty"`
@@ -176,6 +178,11 @@ func cloneAgentAccess(a AgentAccess) AgentAccess {
 		out.AgentSyncIDs = slices.Clone(a.AgentSyncIDs)
 	}
 	return out
+}
+
+func cloneAppPanel(p syncwire.AppPanel) syncwire.AppPanel {
+	p.Permissions = slices.Clone(p.Permissions)
+	return p
 }
 
 func cloneConfigSchema(fields []pluginspec.ConfigField) []pluginspec.ConfigField {

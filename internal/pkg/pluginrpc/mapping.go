@@ -185,6 +185,8 @@ func AppToSync(app apphost.App, pendingAccess bool) syncwire.DeviceApp {
 		Autostart:    app.Autostart,
 		UsesAgents:   app.UsesAgents,
 		VisitorAware: app.VisitorAware,
+		Panel:        app.Panel,
+		Shareable:    app.Shareable,
 		Entry:        app.Entry,
 		AgentAccess: &syncwire.DeviceAppAgentAccess{
 			Enabled:      app.AgentAccess.Enabled,
@@ -301,6 +303,12 @@ func DeviceAppToProto(a syncwire.DeviceApp) *agentrewire.DeviceAppState {
 		VisitorAware: a.VisitorAware,
 		AgentAccess:  access,
 		Entry:        sanitizeUTF8(a.Entry),
+		Panel: &agentrewire.DeviceAppPanel{
+			DefaultSlot: sanitizeUTF8(a.Panel.DefaultSlot),
+			Follow:      a.Panel.Follow,
+			Permissions: sanitizeUTF8Slice(a.Panel.Permissions),
+		},
+		Shareable: a.Shareable,
 	}
 }
 
@@ -332,6 +340,12 @@ func DeviceAppFromProto(a *agentrewire.DeviceAppState) syncwire.DeviceApp {
 		VisitorAware: a.VisitorAware,
 		AgentAccess:  access,
 		Entry:        a.Entry,
+		Panel: syncwire.AppPanel{
+			DefaultSlot: a.GetPanel().GetDefaultSlot(),
+			Follow:      a.GetPanel().GetFollow(),
+			Permissions: slices.Clone(a.GetPanel().GetPermissions()),
+		},
+		Shareable: a.Shareable,
 	}
 }
 

@@ -368,9 +368,12 @@ func payloadCases() []payloadCase {
 			full: syncwire.WebAppPayload{
 				Name: "Calculator", Icon: "calc", HTML: "<!doctype html><h1>Hi</h1>",
 				OriginConversationID: "conv-1",
+				Panel:                syncwire.AppPanel{DefaultSlot: "bottomLeft", Follow: true, Permissions: []string{"clipboard-write"}},
+				Shareable:            true,
 			},
-			zeroJSON: `{"name":"","html":""}`,
-			fullJSON: `{"name":"Calculator","icon":"calc","html":"\u003c!doctype html\u003e\u003ch1\u003eHi\u003c/h1\u003e","origin_conversation_id":"conv-1"}`,
+			zeroJSON: `{"name":"","html":"","panel":{"default_slot":"","follow":false},"shareable":false}`,
+			fullJSON: `{"name":"Calculator","icon":"calc","html":"\u003c!doctype html\u003e\u003ch1\u003eHi\u003c/h1\u003e","origin_conversation_id":"conv-1",` +
+				`"panel":{"default_slot":"bottomLeft","follow":true,"permissions":["clipboard-write"]},"shareable":true}`,
 		},
 		{
 			kind: syncwire.KindModelPrice,

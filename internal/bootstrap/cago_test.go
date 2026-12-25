@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -161,7 +162,7 @@ func TestInitCreatesOnlyCurrentDatabaseSchema(t *testing.T) {
 		"memories":       {"owner_kind", "owner_id", "summary", "prev_summary", "state", "changed_at", "sync_id", "sync_origin_fingerprint"},
 		"plugin_sources": {"name", "url", "ref", "status", "sync_id", "sync_origin_fingerprint"},
 		"plugins":        {"key", "name", "version", "enabled", "source_json", "manifest_json", "config_json", "placement_json", "tool_modes_json", "agent_sync_ids_json", "auto_grant", "excluded_agent_sync_ids_json", "link_json", "local_only", "local_dir", "status", "sync_id", "sync_origin_fingerprint"},
-		"web_apps":       {"name", "icon", "html", "origin_conversation_id", "status", "sync_id", "sync_origin_fingerprint"},
+		"web_apps":       {"name", "icon", "html", "origin_conversation_id", "panel_json", "shareable", "status", "sync_id", "sync_origin_fingerprint"},
 		"device_apps":    {"app_id", "name", "kind", "state", "source", "source_json", "dir", "managed", "autostart", "uses_agents", "visitor_aware", "entry", "config_json", "agent_access_json"},
 		"app_sessions":   {"conversation_id", "subject_kind", "subject_id", "kind", "person", "created_at"},
 		// 工作根认领集合(spec 2026-11-24「识别信号 · 认领」):重启后仍在。
@@ -1003,6 +1004,41 @@ VALUES (4, 1, 2, 'agent_call', 'old task', 1, 'running', 8, 100, 0), (6, 2, 1, '
 	pending, err := repo.ListPending(ctx, 7)
 	if err != nil || len(pending) != 1 || pending[0].ID != fresh.ID {
 		t.Fatalf("ListPending(7) = %+v, %v; want only the record made after the upgrade", pending, err)
+	}
+}
+
+// TestWebAppsMadeBeforePanelsKeepTheDefaults 已有的网页应用在升级后按「没有声明」读：默认面板、可以
+// 分享；声明了不能分享的照实存取。
+func TestWebAppsMadeBeforePanelsKeepTheDefaults(t *testing.T) {
+	gormDB := openMigratedSQLite(t, "web-apps-upgrade.db")
+	for _, stmt := range []string{
+		`ALTER TABLE web_apps DROP COLUMN panel_json`,
+		`ALTER TABLE web_apps DROP COLUMN shareable`,
+		`DELETE FROM migrations WHERE id = '202612250103'`,
+		`INSERT INTO web_apps (name, html, sync_id) VALUES ('Calc', '<p/>', 'calc')`,
+	} {
+		if err := gormDB.Exec(stmt).Error; err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	if err := migrations.RunMigrations(gormDB); err != nil {
+		t.Fatalf("RunMigrations() error = %v", err)
+	}
+
+	ctx := db.WithContextDB(context.Background(), gormDB)
+	repo := app_repo.NewWebApp()
+	old, err := repo.FindBySyncID(ctx, "calc")
+	if err != nil || old == nil || !old.Shareable {
+		t.Fatalf("FindBySyncID(calc) = %+v, %v; want a shareable app", old, err)
+	}
+	if panel, err := old.GetPanel(); err != nil || !reflect.DeepEqual(panel, syncwire.DefaultAppPanel()) {
+		t.Fatalf("GetPanel() = %+v, %v; want the default panel", panel, err)
+	}
+	if err := repo.Create(ctx, &app_entity.WebApp{Name: "Desk", SyncMeta: syncmeta_entity.SyncMeta{SyncID: "desk"}}); err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+	if desk, err := repo.FindBySyncID(ctx, "desk"); err != nil || desk == nil || desk.Shareable {
+		t.Fatalf("FindBySyncID(desk) = %+v, %v; want an app that cannot be shared", desk, err)
 	}
 }
 

@@ -3379,6 +3379,16 @@ message DeviceAppConfigField {
   string default_value = 8;
 }
 
+// DeviceAppPanel 是应用放到对话右侧时的样子，来自清单的 panel；没写的项已填上默认值。
+message DeviceAppPanel {
+  // "rightTop" | "rightBottom" | "bottomLeft" | "bottomRight"。
+  string default_slot = 1;
+  // 默认是否跟随会话所在设备。
+  bool follow = 2;
+  // "clipboard-read" | "clipboard-write" | "fullscreen"；空表示不给额外权限。
+  repeated string permissions = 3;
+}
+
 // DeviceAppState 是某台设备上单个程序应用的实时状态。
 message DeviceAppState {
   string id = 1;
@@ -3404,6 +3414,9 @@ message DeviceAppState {
   // 已保存密钥的键名列表，绝不包含密钥明文。
   repeated string secrets_set = 17;
   repeated string missing_config = 18;
+  DeviceAppPanel panel = 19;
+  // false 表示应用不能分享。
+  bool shareable = 20;
 }
 
 // PluginSetSecretsRequest 在目标设备上写入或清除插件/应用的密钥；插件与应用共用此方法。
