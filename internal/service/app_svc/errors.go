@@ -105,6 +105,8 @@ func ReasonCodeOf(err error) string {
 		return ReasonShareContentRequired
 	case errors.Is(err, server_svc.ErrAppShareInvalidExpiry):
 		return ReasonShareInvalidExpiry
+	case errors.Is(err, server_svc.ErrAppShareNotAllowed):
+		return ReasonShareNotAllowed
 	case errors.Is(err, server_svc.ErrServerUnreachable):
 		return ReasonShareFailed
 	default:

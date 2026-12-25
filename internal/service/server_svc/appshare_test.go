@@ -127,6 +127,7 @@ func TestAppShareClient(t *testing.T) {
 			{"content required", http.StatusBadRequest, 31505, server_svc.ErrAppShareContentRequired},
 			{"invalid expiry", http.StatusBadRequest, 31506, server_svc.ErrAppShareInvalidExpiry},
 			{"password too long", http.StatusBadRequest, 31507, server_svc.ErrAppSharePasswordTooLong},
+			{"not allowed", http.StatusBadRequest, 31508, server_svc.ErrAppShareNotAllowed},
 		}
 		for _, tc := range cases {
 			Convey(tc.name, func() {
