@@ -395,7 +395,10 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(normalizeStatus(head.GetStatus()))
 	_ = controller.Flush()
-	p.pumpDownload(ctx, streamID, stream, w, func() { _ = controller.Flush() })
+	complete := p.pumpDownload(ctx, streamID, stream, w, func() { _ = controller.Flush() })
+	if !complete && r.Context().Err() == nil {
+		abortResponse(w)
+	}
 }
 
 // waitHead 交出响应头,或者「没有响应头,而是这一种失败」。
@@ -426,19 +429,21 @@ func (p *Proxy) waitHead(
 	}
 }
 
-// pumpDownload 把设备回来的字节写给浏览器,并按约每消费四分之一个窗口回一次 ack。
+// pumpDownload 把设备回来的字节写给浏览器,并按约每消费四分之一个窗口回一次 ack。只有设备
+// 说了 eof、它之前的字节也都写出去了,才返回 true;其余的收场都是正文没送完。
 func (p *Proxy) pumpDownload(
 	ctx context.Context, streamID string, stream *hostStream, dst io.Writer, flush func(),
-) {
+) (complete bool) {
 	const ackEvery = windowBytes / 4
 	// acking 一旦落下就不再抬起来:设备已经把这条流收掉了,再回 ack 只会又得一个
 	// -32073。它管的只是「还发不发 ack」,收不收场另有出口(见下面那个 return)。
 	acking := true
+	connGone := false
 	for {
 		msgs, ended := stream.rx.Drain()
 		for _, msg := range msgs {
 			if _, err := dst.Write(msg.Data); err != nil {
-				return
+				return false
 			}
 		}
 		if len(msgs) > 0 {
@@ -461,7 +466,7 @@ func (p *Proxy) pumpDownload(
 						//
 						// 别的错都还按老样子收场:那是连接这一层没了,剩下的字节本来也来不了。
 						if !streamAlreadyEnded(err) {
-							return
+							return false
 						}
 						acking = false
 					}
@@ -469,15 +474,20 @@ func (p *Proxy) pumpDownload(
 			}
 		}
 		if ended {
-			return
+			outcome, _ := stream.closedOutcome()
+			return outcome.Reason == reasonEOF
+		}
+		if connGone {
+			return false
 		}
 		select {
 		case <-stream.rx.Ready():
 		case <-stream.rx.Done():
 		case <-ctx.Done():
-			return
+			return false
 		case <-p.conn.Done():
-			return
+			// 断开之前已经收进队列的(可能连 eof 都在里面)再取最后一遍。
+			connGone = true
 		}
 	}
 }
@@ -574,6 +584,8 @@ func (p *Proxy) closeStream(streamID string) {
 
 // 收尾原因的 token。按 token 分支,不按 message 的文本 —— 文案一改就静默失灵。
 const (
+	// reasonEOF 是唯一一个「正文送完了」的收尾,别的都不是。
+	reasonEOF           = "eof"
 	reasonUpstreamError = "upstream_error"
 	reasonHostGone      = "host_gone"
 	reasonConnClosed    = "connection_closed"

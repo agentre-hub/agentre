@@ -521,7 +521,8 @@ func TestFailure_GivenTheForwardIsAlreadyClosed_WhenARequestStillArrives_ThenItI
 
 // Given 被转发的服务已经答了 200 并送出了一段正文, When 它随后把这次请求断开
 // (closed 的 reason 是 upstream_error,也就是本会归因成 FailureUpstreamGone 的那个
-// token), Then 钩子一次都不被调用,已经出门的状态码与正文一个字节都不变。
+// token), Then 浏览器看到这次下载失败,而钩子一次都不被调用,已经出门的状态码与正文一个
+// 字节都不变。
 //
 // 响应头一出门,这一层就再没有归因的余地了:此刻再把一句失败文案写进去,用户拿到的
 // 是一个状态码 200、正文里却掺进一段错误页的下载。上面那条「应用自己答 5xx」的守卫
@@ -543,7 +544,7 @@ func TestFailure_GivenTheHeadIsAlreadyOut_WhenTheUpstreamBreaksMidBody_ThenNothi
 	require.NoError(t, err)
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(resp.Body)
-	require.NoError(t, err)
+	require.Error(t, err, "正文没送完,浏览器却当成下载完成")
 
 	assert.Empty(t, rec.calls(), "响应头已经出门了,这一层不该再往里写归因")
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
