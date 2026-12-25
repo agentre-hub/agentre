@@ -110,15 +110,24 @@ export function ToolWindowMenuContent({ id, items, ...contentProps }: Props) {
       {items && items.length > 0 ? (
         <>
           <DropdownMenuSeparator />
-          {items.map((item) => (
-            <DropdownMenuItem key={item.label} onSelect={item.onSelect}>
-              {item.label}
-            </DropdownMenuItem>
-          ))}
+          <ToolWindowOwnMenuItems items={items} />
         </>
       ) : null}
     </DropdownMenuContent>
   );
+}
+
+/** 窗口自己的菜单项（应用的「从右侧移除」等），图标条与手机弹层是同一份。 */
+export function ToolWindowOwnMenuItems({
+  items,
+}: {
+  items: NonNullable<ToolWindowDefinition["menuItems"]>;
+}) {
+  return items.map((item) => (
+    <DropdownMenuItem key={item.label} onSelect={item.onSelect}>
+      {item.label}
+    </DropdownMenuItem>
+  ));
 }
 
 function MenuShortcut({ label }: { label: string | undefined }) {

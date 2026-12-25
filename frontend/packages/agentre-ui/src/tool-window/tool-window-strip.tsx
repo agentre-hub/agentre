@@ -14,6 +14,7 @@ import {
 import { useLayoutState, useToolWindowLayoutContext } from "./layout-context";
 import { slotOfWindow, type SlotId } from "./layout-model";
 import { selectIsToolWindowShown } from "./layout-store";
+import { DRAG_THRESHOLD, useLongPress } from "./long-press";
 import { SLOT_LABEL_KEYS } from "./slot-labels";
 import { ToolWindowMenuContent } from "./tool-window-menu";
 import type { ToolWindowDefinition } from "./types";
@@ -27,12 +28,6 @@ type Props = {
   /** 拖动图标时指向的目标槽位（另一组）；null = 没在拖或指着原组 / 图标条外。 */
   onDragTargetChange?: (slot: SlotId | null) => void;
 };
-
-/** 指针移动超过它才算开始拖，免得点一下手抖就成了拖动。 */
-const DRAG_THRESHOLD = 4;
-
-/** 手指按住图标这么久弹出菜单，与系统长按相当。 */
-const LONG_PRESS_MS = 500;
 
 type DragState = { id: string; from: SlotId; over: SlotId | null };
 
@@ -386,49 +381,6 @@ function StripButton({ window: w }: { window: ToolWindowDefinition }) {
       </DropdownMenu>
     </div>
   );
-}
-
-/** 手指按住不动就触发；移开、松手都取消。鼠标有右键，不参与。 */
-function useLongPress(onLongPress: () => void) {
-  const cancelRef = React.useRef<(() => void) | null>(null);
-  const firedRef = React.useRef(false);
-  React.useEffect(() => () => cancelRef.current?.(), []);
-
-  const start = (down: React.PointerEvent) => {
-    cancelRef.current?.();
-    firedRef.current = false;
-    if (down.pointerType === "mouse") return;
-    const { clientX, clientY } = down;
-    const onMove = (ev: PointerEvent) => {
-      if (
-        Math.hypot(ev.clientX - clientX, ev.clientY - clientY) >= DRAG_THRESHOLD
-      ) {
-        cancel();
-      }
-    };
-    const cancel = () => {
-      clearTimeout(timer);
-      document.removeEventListener("pointermove", onMove);
-      document.removeEventListener("pointerup", cancel);
-      document.removeEventListener("pointercancel", cancel);
-      cancelRef.current = null;
-    };
-    const timer = setTimeout(() => {
-      cancel();
-      firedRef.current = true;
-      onLongPress();
-    }, LONG_PRESS_MS);
-    document.addEventListener("pointermove", onMove);
-    document.addEventListener("pointerup", cancel);
-    document.addEventListener("pointercancel", cancel);
-    cancelRef.current = cancel;
-  };
-  const consumeClick = () => {
-    const fired = firedRef.current;
-    firedRef.current = false;
-    return fired;
-  };
-  return { start, consumeClick };
 }
 
 /** 工具栏内 ↑/↓ 在图标之间移动焦点（Home / End 到两端）。 */

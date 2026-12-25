@@ -1,13 +1,21 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createInstance } from "i18next";
 import { GitCompareArrows, ListTree, Monitor } from "lucide-react";
 import * as React from "react";
 import { I18nextProvider, initReactI18next } from "react-i18next";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AGENTRE_UI_NAMESPACE, agentreUiResources } from "../../i18n";
 import type { ToolWindowDefinition } from "../types";
 import {
+  ToolWindowScreen,
   ToolWindowSheet,
   type ToolWindowSheetApp,
   type ToolWindowSheetProps,
@@ -194,5 +202,189 @@ describe("ToolWindowSheet", () => {
     expect(
       screen.getByRole("button", { name: "添加应用" }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("ToolWindowSheet app menu", () => {
+  const touch = { pointerType: "touch", button: 0, clientX: 5, clientY: 5 };
+  const menu = () => screen.queryByRole("menu");
+  const tile = (name: string) => screen.getByRole("button", { name });
+
+  /** 宿主：移除就是把应用从清单里拿掉，正占满一屏的窗口不在清单里就收起。 */
+  function Host({
+    onSelect = () => {},
+    openWindow,
+  }: {
+    onSelect?: (id: string) => void;
+    openWindow?: string;
+  }) {
+    const [open, setOpen] = React.useState(true);
+    const [ids, setIds] = React.useState(["app:vnc", "app:wiki"]);
+    const triggerRef = React.useRef<HTMLButtonElement>(null);
+    const apps = ids.map((id) => ({
+      ...VNC,
+      id,
+      label: id === "app:vnc" ? "Remote desktop" : "Wiki",
+      menuItems: [
+        {
+          label: "Remove from side",
+          onSelect: () => setIds((all) => all.filter((it) => it !== id)),
+        },
+      ],
+      content: <div>{id} body</div>,
+    }));
+    const shown = apps.find((app) => app.id === openWindow);
+    return (
+      <>
+        <button ref={triggerRef} type="button">
+          Page tools
+        </button>
+        {shown ? (
+          <ToolWindowScreen
+            window={shown}
+            onClose={() => {}}
+            onSwitchWindow={() => {}}
+            triggerRef={triggerRef}
+          />
+        ) : null}
+        <ToolWindowSheet
+          open={open}
+          onOpenChange={setOpen}
+          windows={[
+            { ...OUTLINE, menuItems: [{ label: "Never", onSelect() {} }] },
+          ]}
+          apps={apps}
+          onSelect={onSelect}
+          triggerRef={triggerRef}
+        />
+      </>
+    );
+  }
+
+  describe("by touch", () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it("Given an app held down, Then its menu opens and lifting the finger does not open the app", () => {
+      const onSelect = vi.fn();
+      renderWithLng(<Host onSelect={onSelect} />);
+      const vnc = tile("Remote desktop");
+      fireEvent.pointerDown(vnc, touch);
+      act(() => vi.advanceTimersByTime(600));
+      expect(menu()).not.toBeNull();
+      fireEvent.pointerUp(vnc, touch);
+      fireEvent.click(vnc);
+      expect(onSelect).not.toHaveBeenCalled();
+      expect(menu()).not.toBeNull();
+    });
+
+    it.each([
+      ["scrolls the list", "pointerCancel", touch],
+      ["moves away", "pointerMove", { ...touch, clientY: 40 }],
+      ["lifts early", "pointerUp", touch],
+    ] as const)(
+      "Given a finger that %s before the menu opens, Then no menu opens",
+      (_, event, init) => {
+        renderWithLng(<Host />);
+        const vnc = tile("Remote desktop");
+        fireEvent.pointerDown(vnc, touch);
+        act(() => vi.advanceTimersByTime(200));
+        fireEvent[event](vnc, init);
+        act(() => vi.advanceTimersByTime(600));
+        expect(menu()).toBeNull();
+      },
+    );
+
+    it("Given a built-in window or an app without menu items held down, Then no menu opens", () => {
+      const { unmount } = renderWithLng(<Host />);
+      fireEvent.pointerDown(tile("Outline"), touch);
+      act(() => vi.advanceTimersByTime(600));
+      expect(menu()).toBeNull();
+      expect(fireEvent.contextMenu(tile("Outline"))).toBe(true);
+      expect(menu()).toBeNull();
+      unmount();
+
+      renderWithLng(sheet());
+      fireEvent.pointerDown(tile("Remote desktop"), touch);
+      act(() => vi.advanceTimersByTime(600));
+      expect(menu()).toBeNull();
+    });
+  });
+
+  it("Given an app, When its tile is drawn, Then holding it cannot select text or raise the iOS callout", () => {
+    renderWithLng(<Host />);
+    expect(tile("Remote desktop")).toHaveClass(
+      "select-none",
+      "[-webkit-touch-callout:none]",
+    );
+  });
+
+  it("Given a right click, When Remove is chosen, Then the app leaves the list while the sheet and the other app stay", async () => {
+    const user = userEvent.setup();
+    renderWithLng(<Host />);
+    expect(fireEvent.contextMenu(tile("Remote desktop"))).toBe(false);
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Remove from side" }),
+    );
+
+    await waitFor(() => expect(menu()).toBeNull());
+    expect(screen.queryByRole("button", { name: "Remote desktop" })).toBeNull();
+    expect(tile("Wiki")).toBeInTheDocument();
+    const dialog = screen.getByRole("dialog", { name: "Tools" });
+    await waitFor(() =>
+      expect(dialog.contains(document.activeElement)).toBe(true),
+    );
+  });
+
+  it("Given the menu was dismissed, When the tile is then activated from the keyboard, Then the app opens", async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    renderWithLng(<Host onSelect={onSelect} />);
+    fireEvent.contextMenu(tile("Remote desktop"));
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(menu()).toBeNull());
+    expect(tile("Remote desktop")).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(onSelect).toHaveBeenCalledWith("app:vnc");
+  });
+
+  it("Given only a keyboard or a screen reader, When the app's options button is used, Then the same menu opens", async () => {
+    const user = userEvent.setup();
+    renderWithLng(<Host />);
+    act(() => tile("Remote desktop").focus());
+    await user.tab();
+    const options = tile("Remote desktop options");
+    expect(options).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(menu()).not.toBeNull();
+    expect(
+      screen.getByRole("menuitem", { name: "Remove from side" }),
+    ).toHaveFocus();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(menu()).toBeNull());
+
+    // 读屏的激活只发 click，没有指针事件。
+    fireEvent.click(options);
+    expect(menu()).not.toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Outline options" }),
+    ).toBeNull();
+  });
+
+  it("Given the app filling the screen is removed, Then its window goes away and the sheet keeps the focus", async () => {
+    const user = userEvent.setup();
+    renderWithLng(<Host openWindow="app:vnc" />);
+    expect(screen.getByText("app:vnc body")).toBeInTheDocument();
+    fireEvent.contextMenu(tile("Remote desktop"));
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Remove from side" }),
+    );
+
+    await waitFor(() => expect(screen.queryByText("app:vnc body")).toBeNull());
+    const dialog = screen.getByRole("dialog", { name: "Tools" });
+    await waitFor(() => expect(menu()).toBeNull());
+    await waitFor(() =>
+      expect(dialog.contains(document.activeElement)).toBe(true),
+    );
   });
 });
