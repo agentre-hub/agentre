@@ -892,7 +892,9 @@ func TestOpenCall_GivenThePluginProcessExits_ThenHeldAndOrdinaryEndDifferently(t
 
 	waitForCondition(t, 10*time.Second, "plugin restart", func() bool {
 		env.clk.Advance(time.Minute)
-		return env.h.Status(callPluginID).State == StateReady && !env.h.isRestarting(callPluginID)
+		// 刚退出、还没被发现时状态仍是就绪，所以要先看到第二个进程。
+		return len(readStartPIDs(t, env.stateDir, "calls")) == 2 &&
+			env.h.Status(callPluginID).State == StateReady && !env.h.isRestarting(callPluginID)
 	})
 	_, end = drain(t, env.open(t, "plain", callPluginArgs{Mode: "exit", Key: "o"}))
 	wantEnd(t, end, CallEndOutcomeUnknown)
