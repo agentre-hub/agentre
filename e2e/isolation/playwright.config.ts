@@ -19,7 +19,9 @@ export default defineConfig({
   use: {
     baseURL,
     headless: true,
-    trace: "retain-on-failure",
+    // Without DOM snapshots: they evaluate in every frame, which in WebKit counts as a user gesture
+    // and would grant the activation these specs prove is missing.
+    trace: { mode: "retain-on-failure", snapshots: false },
     screenshot: "only-on-failure",
   },
   projects: [
