@@ -67,6 +67,7 @@ const EXPECTED_APP_REASON_CODES: Record<
   app_failed: "app_failed",
   app_unsupported_kind: "app_unsupported_kind",
   app_device_offline: "device_offline",
+  app_cannot_embed: "app_failed",
   web_app_too_large: "web_app_too_large",
   invalid_params: "invalid_params",
   share_not_logged_in: "share_not_logged_in",

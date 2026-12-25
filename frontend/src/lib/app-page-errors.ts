@@ -40,6 +40,8 @@ export const APP_REASON_MAP: Readonly<Record<string, KnownAppErrorCode>> = {
   app_failed: "app_failed",
   app_unsupported_kind: "app_unsupported_kind",
   app_device_offline: "device_offline",
+  // 只有内嵌打开会返回它，应用面板自己换成「在浏览器中打开」，不走这里的文案。
+  app_cannot_embed: "app_failed",
   web_app_too_large: "web_app_too_large",
   invalid_params: "invalid_params",
   share_not_logged_in: "share_not_logged_in",
