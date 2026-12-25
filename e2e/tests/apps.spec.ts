@@ -102,7 +102,10 @@ test.describe.serial("program app using agent", () => {
     await startedSession.click();
     const strip = page.getByRole("toolbar", { name: "Tool windows" });
     await strip.getByRole("button", { name: "Add app" }).click();
-    await page.getByRole("button", { name: new RegExp(APP_NAME) }).click();
+    await page
+      .getByRole("dialog", { name: "Add app" })
+      .getByRole("button", { name: new RegExp(APP_NAME) })
+      .click();
     const panelFrame = page.frameLocator(`iframe[title^="${APP_NAME} · "]`);
     await expect(panelFrame.locator("#app-title")).toHaveText(APP_NAME, { timeout: 20_000 });
     await panelFrame.locator("#agent-prompt").fill("still here");
