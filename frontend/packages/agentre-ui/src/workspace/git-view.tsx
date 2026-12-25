@@ -43,6 +43,10 @@ export function GitView({
       return next;
     });
 
+  if (cwd === "") {
+    return <PanelNotice text={t("workspace.directory.noCwd")} />;
+  }
+
   if (state.status === "loading") {
     return <PanelSkeleton label={t("workspace.git.loading")} />;
   }

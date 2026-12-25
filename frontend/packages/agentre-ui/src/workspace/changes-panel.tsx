@@ -87,8 +87,10 @@ export function ChangesPanel({
 
   const state = externalState ?? fetched.state;
   const onRetry = externalRetry ?? fetched.reload;
-  const gitAvailable =
-    externalGitAvailable ?? (effectiveCwd !== "" && !fetched.notARepo);
+  const noWorkingDir = effectiveCwd === "";
+  const gitAvailable = noWorkingDir
+    ? false
+    : (externalGitAvailable ?? !fetched.notARepo);
 
   return (
     <>
@@ -101,7 +103,9 @@ export function ChangesPanel({
         </div>
       </ToolWindowTitleBarSlot>
       <div className="min-h-0 flex-1 overflow-auto">
-        {gitAvailable ? (
+        {noWorkingDir ? (
+          <PanelNotice text={t("workspace.directory.noCwd")} />
+        ) : gitAvailable ? (
           <GitView
             key={`${sourceKey}:${effectiveCwd ?? ""}:${effectiveRoot}`}
             cwd={effectiveCwd}

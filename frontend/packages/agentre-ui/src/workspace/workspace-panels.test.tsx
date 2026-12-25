@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   ChangesPanel,
   DirectoryPanel,
+  GitView,
   createWorkspaceError,
   type WorkRootsSnapshot,
   type WorkRootsSource,
@@ -224,6 +225,32 @@ describe("ChangesPanel (shared)", () => {
     expect(screen.queryByText("Copy absolute path")).not.toBeInTheDocument();
   });
 
+  it("Given the session has no working directory, When rendered, Then shows the no-cwd notice and does not fetch", () => {
+    const port = createFakePort();
+
+    render(<ChangesPanel port={port} sourceKey="s1" cwd="" />);
+
+    expect(
+      screen.getByText(/this session has no working directory/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/isn't a git repository/i),
+    ).not.toBeInTheDocument();
+    expect(port.gitChanges).not.toHaveBeenCalled();
+  });
+
+  it("Given workRoots reports no active root and no cwd, When rendered, Then shows the no-cwd notice and does not fetch", () => {
+    const port = createFakePort();
+    const workRoots = createFakeWorkRoots({ current: "", rootArg: "" });
+
+    render(<ChangesPanel port={port} sourceKey="s1" workRoots={workRoots} />);
+
+    expect(
+      screen.getByText(/this session has no working directory/i),
+    ).toBeInTheDocument();
+    expect(port.gitChanges).not.toHaveBeenCalled();
+  });
+
   it("Given workRoots source updates rootArg, When changed, Then refetches with new root", async () => {
     const port = createFakePort({
       gitChanges: async ({ root }) => ({
@@ -244,6 +271,23 @@ describe("ChangesPanel (shared)", () => {
     workRoots.update({ current: "/repo-wt", rootArg: "/repo-wt" });
     expect(await screen.findByText("wt.ts")).toBeInTheDocument();
     expect(port.gitChanges).toHaveBeenLastCalledWith({ root: "/repo-wt" });
+  });
+});
+
+describe("GitView (shared)", () => {
+  it("Given no working directory, When rendered, Then shows the no-cwd notice instead of the git state", () => {
+    render(
+      <GitView
+        cwd=""
+        view="tree"
+        state={{ status: "loading" }}
+        onRetry={() => {}}
+      />,
+    );
+
+    expect(
+      screen.getByText(/this session has no working directory/i),
+    ).toBeInTheDocument();
   });
 });
 

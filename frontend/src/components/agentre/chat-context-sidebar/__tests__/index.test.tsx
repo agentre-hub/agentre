@@ -265,9 +265,7 @@ describe("ChatContextToolWindows", () => {
     );
     await userEvent.click(stripButton("Changes"));
     expect(
-      screen.getByText(
-        "This folder isn't a git repository, so changes can't be listed",
-      ),
+      screen.getByText("This session has no working directory"),
     ).toBeInTheDocument();
     expect(isToolWindowShown("changes")).toBe(true);
   });
