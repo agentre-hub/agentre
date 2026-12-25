@@ -228,8 +228,8 @@ func (issueAdapter) remove(ctx context.Context, in *inbound) error {
 	if id == 0 {
 		return nil
 	}
-	// 会话 ↔ 任务关联只存本机、不同步:任务在本机一旦消失,指向它的关联随之清掉
-	// (与 issue_svc.Delete 同口径)。先清再删,清理失败时任务还在,重放能走完。
+	// 任务在本机一旦消失,会话对它的关联随之清掉(与 issue_svc.Delete 同口径)。先清再删,
+	// 清理失败时任务还在,重放能走完。
 	if err := session_issue_link_repo.SessionIssueLink().DeleteByIssue(ctx, id); err != nil {
 		return err
 	}

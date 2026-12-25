@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -33,6 +34,9 @@ var ErrPayloadPluginUndeclaredConfig = errors.New("sync payload plugin config ca
 
 // ErrPayloadWebAppHTMLTooLarge 表示 kind=web_app 载荷的 html 超过了 1 MiB 上限。
 var ErrPayloadWebAppHTMLTooLarge = errors.New("sync payload web_app html exceeds 1 MiB limit")
+
+// ErrPayloadUnknownField 表示只含标识的载荷里出现了别的键。
+var ErrPayloadUnknownField = errors.New("sync payload carries a field its kind does not allow")
 
 // MissingPayloadFieldError 点名缺的是哪个 kind 的哪个字段。它不携带载荷内容——
 // 错误文本会进日志,可能被上传或贴进对话。
@@ -71,6 +75,14 @@ var requiredPayloadFields = map[string][]string{
 	KindReviewThread:   {"review_sync_id", "anchor"},
 	KindReviewComment:  {"review_sync_id"},
 	KindReviewMark:     {"review_sync_id", "item_id"},
+
+	KindSessionIssueLink: {"conversation_id", "issue_sync_id"},
+}
+
+// onlyPayloadFields 列出只许带这几个顶层键的 kind：会话的标题、目录与正文只由会话镜像
+// 上传，关联载荷里多出来的键一律拒。
+var onlyPayloadFields = map[string][]string{
+	KindSessionIssueLink: {"conversation_id", "issue_sync_id"},
 }
 
 // GuardPayload 是同步载荷的结构守卫。kind 让唯一可携带 API Key 的
@@ -83,6 +95,8 @@ var requiredPayloadFields = map[string][]string{
 //     对象或数组）。只有 kind=llm_provider 能携带 api_key；其它对象只传
 //     provider_key 这个字符串。engine_profile 身份载荷也不得含 cli_path。
 //   - `avatar_data_url`：头像正文按内容哈希单独传，不进同步载荷。
+//
+// 只含标识的 kind（onlyPayloadFields）另按允许清单收：清单之外的键一律拒。
 //
 // **它挡不住、也没打算挡的：载荷里以 JSON 字符串形式携带的正文。** 最要紧的一处是
 // backend 的 `env_json`——它是用户自填的透传环境变量表，是 backend 配置的一部分，
@@ -272,6 +286,13 @@ func checkSecretEnvValues(kind string, obj map[string]any) error {
 }
 
 func checkKindSpecificPayload(kind string, obj map[string]any) error {
+	if allowed, ok := onlyPayloadFields[kind]; ok {
+		for key := range obj {
+			if !slices.Contains(allowed, key) {
+				return fmt.Errorf("sync payload kind %s field %q: %w", kind, key, ErrPayloadUnknownField)
+			}
+		}
+	}
 	switch kind {
 	case KindPlugin:
 		return checkPluginConfig(obj)

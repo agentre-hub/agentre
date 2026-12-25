@@ -184,7 +184,7 @@ func (s *chatSvc) Delete(ctx context.Context, req *DeleteRequest) (*DeleteRespon
 	if err := session_dispatch_repo.SessionDispatch().DeleteBySession(ctx, req.SessionID); err != nil {
 		return nil, operationFailedWithCause(ctx, err)
 	}
-	// 会话 ↔ 看板任务关联(只存本机,spec 2026-11-24 决策 23)。
+	// 会话 ↔ 看板任务关联:软删,已经传到账号的由同步层补推墓碑。
 	if err := session_issue_link_repo.SessionIssueLink().DeleteBySession(ctx, req.SessionID); err != nil {
 		return nil, operationFailedWithCause(ctx, err)
 	}

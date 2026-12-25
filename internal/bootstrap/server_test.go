@@ -2,21 +2,36 @@ package bootstrap
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
+	"sync"
 	"testing"
 
+	"github.com/cago-frame/cago/database/db"
+	"github.com/cago-frame/cago/pkg/consts"
 	"go.uber.org/mock/gomock"
 
+	"github.com/agentre-hub/agentre/internal/model/entity/issue_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/server_state_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/keychain"
+	"github.com/agentre-hub/agentre/internal/repository/issue_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_location_repo/mock_project_location_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo/mock_project_repo"
+	"github.com/agentre-hub/agentre/internal/repository/server_state_repo"
+	"github.com/agentre-hub/agentre/internal/repository/session_issue_link_repo"
 	"github.com/agentre-hub/agentre/internal/service/ctl_svc"
 	"github.com/agentre-hub/agentre/internal/service/hosting_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/internal/service/server_svc"
+	"github.com/agentre-hub/agentre/internal/service/sync_svc"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
 // capabilityServerStub 同时扮演 ServerSvc 与各能力接口，模拟生产里 *service 的完整能力集合。
@@ -226,5 +241,124 @@ func TestReplayOnLoginServer_GivenAnInstalledServer_ThenAppsCanBeShared(t *testi
 	}
 	if err := client.DeleteAppShare(context.Background(), 7); err != nil || stub.deleted != 7 {
 		t.Fatalf("DeleteAppShare() error = %v, forwarded id %d", err, stub.deleted)
+	}
+}
+
+// linkAccountServer 是只认得同步与会话查询的账号服务端：savedConversation 是账号里唯一保存着的会话。
+type linkAccountServer struct {
+	mu     sync.Mutex
+	asked  []string
+	pushed []syncwire.PushItem
+}
+
+const (
+	savedConversation   = "0194f3a2-7b1c-7d2e-8f30-000000000001"
+	unsavedConversation = "0194f3a2-7b1c-7d2e-8f30-000000000002"
+)
+
+func (s *linkAccountServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	reply := func(data any) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"code": 0, "data": data})
+	}
+	switch r.URL.Path {
+	case "/v1/oauth/token/refresh":
+		reply(map[string]any{"access_token": "at-1", "refresh_token": "rt-2"})
+	case "/v1/agent-sessions/lookup":
+		var body struct {
+			ConversationIDs []string `json:"conversation_ids"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		s.asked = append(s.asked, body.ConversationIDs...)
+		reply(map[string]any{"items": []map[string]any{{"conversation_id": savedConversation}}})
+	case "/v1/sync/push":
+		var body struct {
+			Items []syncwire.PushItem `json:"items"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		results := make([]syncwire.PushResult, 0, len(body.Items))
+		for _, item := range body.Items {
+			s.pushed = append(s.pushed, item)
+			results = append(results, syncwire.PushResult{
+				Kind: item.Kind, SyncID: item.SyncID, Version: int64(len(s.pushed)), Status: syncwire.PushStatusAccepted,
+			})
+		}
+		reply(map[string]any{"results": results})
+	case "/v1/sync/pull":
+		reply(syncwire.PullPage{Items: []syncwire.PullItem{}})
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+// Given 真实 Init + InitServer 装配完成且账号已登录 When 跑一轮同步 Then 同步引擎问得到哪些会话
+// 保存在账号里，并只上传那条会话的任务关联。装配里少了查询能力时引擎一条也不传、也不报错，
+// 只有这里看得出来。
+func TestInitServer_GivenLoggedInAccount_ThenSavedSessionLinksAreUploaded(t *testing.T) {
+	account := &linkAccountServer{}
+	srv := httptest.NewServer(account)
+	t.Cleanup(srv.Close)
+	kcDir := filepath.Join(t.TempDir(), "kc")
+	if err := os.MkdirAll(kcDir, 0o700); err != nil {
+		t.Fatalf("mkdir keychain dir: %v", err)
+	}
+	t.Setenv("AGENTRE_DATA_DIR", t.TempDir())
+	t.Setenv("AGENTRE_ENV", "test")
+	t.Setenv(KeychainDirEnv, kcDir)
+	prevKC := keychain.Default()
+	t.Cleanup(func() { keychain.SetDefault(prevKC) })
+
+	ctx := context.Background()
+	rt, err := Init(ctx)
+	if err != nil {
+		t.Fatalf("Init() error = %v", err)
+	}
+	t.Cleanup(rt.Close)
+	if err := keychain.Default().Set("agentre.server.refresh_token", "rt-1"); err != nil {
+		t.Fatalf("set refresh token: %v", err)
+	}
+	if err := server_state_repo.ServerState().Save(ctx, &server_state_entity.ServerState{
+		ID: 1, ServerURL: srv.URL, ServerUserID: 42, DeviceID: 7,
+		DeviceFingerprint: "sha256:self-boot", KeychainAccount: "agentre.server.refresh_token",
+	}); err != nil {
+		t.Fatalf("save server_state: %v", err)
+	}
+	if err := InitServer(ctx); err != nil {
+		t.Fatalf("InitServer() error = %v", err)
+	}
+	if err := server_svc.Server().Refresh(ctx); err != nil {
+		t.Fatalf("Refresh() error = %v", err)
+	}
+
+	issue := &issue_entity.Issue{Title: "t", Stage: issue_entity.StageTodo, Status: consts.ACTIVE}
+	if err := issue_repo.Issue().Create(ctx, issue); err != nil {
+		t.Fatalf("create issue: %v", err)
+	}
+	for i, conversationID := range []string{savedConversation, unsavedConversation} {
+		addSession(t, db.Default(), int64(i+1), conversationID)
+		if _, err := session_issue_link_repo.SessionIssueLink().Link(ctx, conversationID, issue.ID); err != nil {
+			t.Fatalf("Link() error = %v", err)
+		}
+	}
+	if err := sync_svc.Default().SyncOnce(ctx); err != nil {
+		t.Fatalf("SyncOnce() error = %v", err)
+	}
+
+	account.mu.Lock()
+	defer account.mu.Unlock()
+	if !slices.Equal(account.asked, []string{savedConversation, unsavedConversation}) {
+		t.Fatalf("asked about %v, want both linked sessions", account.asked)
+	}
+	var links []string
+	for _, item := range account.pushed {
+		if item.Kind == syncwire.KindSessionIssueLink {
+			links = append(links, string(item.Payload))
+		}
+	}
+	want := `{"conversation_id":"` + savedConversation + `","issue_sync_id":"` + issue.SyncID + `"}`
+	if !slices.Equal(links, []string{want}) {
+		t.Fatalf("uploaded links = %v, want only %s", links, want)
 	}
 }

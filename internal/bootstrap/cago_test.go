@@ -25,6 +25,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/plugin_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_location_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/session_dispatch_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/session_issue_link_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/workspace_fs_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/claudecode"
@@ -178,6 +180,8 @@ func TestInitCreatesOnlyCurrentDatabaseSchema(t *testing.T) {
 		// 累计计数的基线:按 (conversation_id, name) 唯一。
 		"usage_baselines": {"id", "conversation_id", "name", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_5m_tokens", "cache_write_1h_tokens", "updatetime"},
 		"model_prices":    {"provider_key", "name", "name_key", "input_rate", "output_rate", "cache_read_rate", "cache_write_5m_rate", "cache_write_1h_rate", "status", "createtime", "updatetime", "sync_id", "sync_account_id", "sync_version", "sync_updated_at", "sync_origin_fingerprint", "sync_deleted_at"},
+		// 会话关联按对话标识认会话，随账号同步。
+		"session_issue_links": {"id", "conversation_id", "issue_id", "status", "createtime", "sync_id", "sync_account_id", "sync_version", "sync_updated_at", "sync_origin_fingerprint", "sync_deleted_at"},
 	} {
 		if !gormDB.Migrator().HasTable(table) {
 			t.Errorf("current table %q was not created", table)
@@ -212,6 +216,8 @@ func TestInitCreatesOnlyCurrentDatabaseSchema(t *testing.T) {
 		// 审阅 v2 移除的旧列：描述归入轮次动态，审阅者收进 reviewers_json，评论不再挂 activity_id。
 		"reviews":         {"description", "reviewer_kind", "reviewer_agent_id", "reviewer_agent_sync_id", "reviewer_conversation", "reviewer_device_fingerprint"},
 		"review_comments": {"activity_id"},
+		// 会话的本机主键在别的机器上指向别的会话，关联行不带它。
+		"session_issue_links": {"session_id"},
 	} {
 		present := realColumns(t, gormDB, table)
 		for _, column := range columns {
@@ -1219,9 +1225,18 @@ WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name != 'migrations'`).Sca
 	}
 }
 
+// addSession 直接插一条存活的会话行，只填关联读口要的列。
+func addSession(t *testing.T, gormDB *gorm.DB, id int64, conversationID string) {
+	t.Helper()
+	if err := gormDB.Exec(`INSERT INTO chat_sessions (id, conversation_id, agent_id, status) VALUES (?, ?, 1, 1)`, id, conversationID).Error; err != nil {
+		t.Fatalf("insert session %d: %v", id, err)
+	}
+}
+
 // TestInitLetsASessionBeLinkedToAnIssue 证明全新库上会话 ↔ 任务关联表真能落库:重复关联幂等
-// (唯一索引 + 冲突忽略的真实 SQL)、按会话 / 按任务 / 计数互通、取消关联、按任务与按会话
-// 清理(repo 层 sqlmock 只验 SQL 拼写)。
+// (部分唯一索引 + 冲突忽略的真实 SQL)、按会话 / 按任务 / 计数互通、取消后能马上再关联、按任务
+// 与按会话清理;账号里来的关联在本机没有那条会话时留着不显示,会话出现后就看得见(repo 层
+// sqlmock 只验 SQL 拼写)。
 func TestInitLetsASessionBeLinkedToAnIssue(t *testing.T) {
 	dataDir := t.TempDir()
 	t.Setenv("AGENTRE_DATA_DIR", dataDir)
@@ -1238,40 +1253,141 @@ func TestInitLetsASessionBeLinkedToAnIssue(t *testing.T) {
 	if repo == nil {
 		t.Fatal("session_issue_link_repo.SessionIssueLink() = nil after Init; bootstrap forgot to RegisterSessionIssueLink")
 	}
-	for _, pair := range [][2]int64{{1, 10}, {1, 10}, {1, 11}, {2, 10}} {
-		if err := repo.Link(ctx, pair[0], pair[1]); err != nil {
-			t.Fatalf("Link(%v) error = %v", pair, err)
+	addSession(t, db.Default(), 1, "conv-1")
+	addSession(t, db.Default(), 2, "conv-2")
+	addSession(t, db.Default(), 3, "conv-3")
+	link := func(conversationID string, issueID int64, wantNew bool) {
+		t.Helper()
+		row, err := repo.Link(ctx, conversationID, issueID)
+		if err != nil || (row != nil) != wantNew {
+			t.Fatalf("Link(%s, %d) = %+v, %v; want new row = %v", conversationID, issueID, row, err, wantNew)
 		}
 	}
-	if rows, err := repo.ListBySession(ctx, 1); err != nil || len(rows) != 2 {
-		t.Fatalf("ListBySession(1) = %+v, %v; want two rows (duplicate link ignored)", rows, err)
+	link("conv-1", 10, true)
+	link("conv-1", 10, false)
+	link("conv-1", 11, true)
+	link("conv-2", 10, true)
+	if rows, err := repo.ListBySession(ctx, 1); err != nil || len(rows) != 2 || rows[0].SessionID != 1 {
+		t.Fatalf("ListBySession(1) = %+v, %v; want two rows of session 1 (duplicate link ignored)", rows, err)
 	}
-	if rows, err := repo.ListByIssues(ctx, []int64{10}); err != nil || len(rows) != 2 {
-		t.Fatalf("ListByIssues(10) = %+v, %v; want two rows", rows, err)
+	if rows, err := repo.ListByIssues(ctx, []int64{10}); err != nil || len(rows) != 2 || rows[1].SessionID != 2 {
+		t.Fatalf("ListByIssues(10) = %+v, %v; want sessions 1 and 2", rows, err)
 	}
 	if counts, err := repo.CountByIssues(ctx, []int64{10, 11, 12}); err != nil || counts[10] != 2 || counts[11] != 1 || len(counts) != 2 {
 		t.Fatalf("CountByIssues = %v, %v; want {10:2, 11:1}", counts, err)
 	}
-	if err := repo.Unlink(ctx, 1, 11); err != nil {
-		t.Fatalf("Unlink() error = %v", err)
+	removed, err := repo.Unlink(ctx, 1, 11)
+	if err != nil || removed == nil {
+		t.Fatalf("Unlink() = %+v, %v; want the removed row", removed, err)
 	}
-	if err := repo.Unlink(ctx, 1, 11); err != nil {
-		t.Fatalf("second Unlink() error = %v, want idempotent", err)
+	if again, err := repo.Unlink(ctx, 1, 11); err != nil || again != nil {
+		t.Fatalf("second Unlink() = %+v, %v; want nothing to remove", again, err)
 	}
+	link("conv-1", 11, true)
+	relinked, _ := repo.ListByIssues(ctx, []int64{11})
+	if len(relinked) != 1 || relinked[0].SyncID == removed.SyncID {
+		t.Fatalf("relinked rows = %+v, want one row with a sync id other than %s", relinked, removed.SyncID)
+	}
+
+	remote := func(conversationID, syncID string, issueID int64) {
+		t.Helper()
+		if err := repo.UpsertFromSync(ctx, &session_issue_link_entity.SessionIssueLink{
+			ConversationID: conversationID, IssueID: issueID, SyncMeta: syncmeta_entity.SyncMeta{SyncID: syncID},
+		}); err != nil {
+			t.Fatalf("UpsertFromSync(%s) error = %v", syncID, err)
+		}
+	}
+	remote("conv-1", "remote-11", 11)
+	if rows, _ := repo.ListByIssues(ctx, []int64{11}); len(rows) != 1 || rows[0].SyncID != "remote-11" {
+		t.Fatalf("after the account sends the same pair: %+v, want the local row under its sync id", rows)
+	}
+	remote("conv-elsewhere", "remote-12", 12)
+	if counts, _ := repo.CountByIssues(ctx, []int64{12}); len(counts) != 0 {
+		t.Fatalf("CountByIssues(12) = %v, want a link without a local session to stay hidden", counts)
+	}
+	addSession(t, db.Default(), 4, "conv-elsewhere")
+	if rows, _ := repo.ListBySession(ctx, 4); len(rows) != 1 || rows[0].IssueID != 12 {
+		t.Fatalf("ListBySession(4) = %+v, want the link to show once its session exists", rows)
+	}
+	if err := repo.DeleteBySyncID(ctx, "remote-12"); err != nil {
+		t.Fatalf("DeleteBySyncID() error = %v", err)
+	}
+	if rows, _ := repo.ListBySession(ctx, 4); len(rows) != 0 {
+		t.Fatalf("ListBySession(4) after DeleteBySyncID = %+v, want empty", rows)
+	}
+
 	if err := repo.DeleteByIssue(ctx, 10); err != nil {
 		t.Fatalf("DeleteByIssue() error = %v", err)
 	}
-	if rows, _ := repo.ListBySession(ctx, 1); len(rows) != 0 {
-		t.Fatalf("ListBySession(1) after DeleteByIssue(10) = %+v, want empty", rows)
+	if rows, _ := repo.ListByIssues(ctx, []int64{10}); len(rows) != 0 {
+		t.Fatalf("ListByIssues(10) after DeleteByIssue(10) = %+v, want empty", rows)
 	}
-	if err := repo.Link(ctx, 3, 20); err != nil {
-		t.Fatalf("Link() error = %v", err)
+	link("conv-3", 20, true)
+	if err := db.Default().Exec(`UPDATE chat_sessions SET status = 2 WHERE id = 3`).Error; err != nil {
+		t.Fatalf("soft delete session 3: %v", err)
 	}
 	if err := repo.DeleteBySession(ctx, 3); err != nil {
 		t.Fatalf("DeleteBySession() error = %v", err)
 	}
-	if rows, _ := repo.ListByIssues(ctx, []int64{20}); len(rows) != 0 {
-		t.Fatalf("ListByIssues(20) after DeleteBySession(3) = %+v, want empty", rows)
+	unclaimed, err := repo.ListUnclaimed(ctx, 7)
+	if err != nil || len(unclaimed) != 1 || unclaimed[0].IssueID != 11 {
+		t.Fatalf("ListUnclaimed(7) = %+v, %v; want only the live link to issue 11", unclaimed, err)
+	}
+	if err := repo.Claim(ctx, 7, []int64{unclaimed[0].ID}); err != nil {
+		t.Fatalf("Claim() error = %v", err)
+	}
+	if rows, _ := repo.ListUnclaimed(ctx, 7); len(rows) != 0 {
+		t.Fatalf("ListUnclaimed(7) after Claim = %+v, want empty", rows)
+	}
+	if err := repo.ReleaseUnversioned(ctx, 7); err != nil {
+		t.Fatalf("ReleaseUnversioned() error = %v", err)
+	}
+	if rows, _ := repo.ListUnclaimed(ctx, 7); len(rows) != 1 {
+		t.Fatalf("ListUnclaimed(7) after ReleaseUnversioned = %+v, want the link back", rows)
+	}
+}
+
+// TestSessionIssueLinksMadeBeforeSyncAreKept 已有的关联在升级后照常显示,并各有自己的同步标识、
+// 等着上传;会话已删的那条不搬。
+func TestSessionIssueLinksMadeBeforeSyncAreKept(t *testing.T) {
+	gormDB := openMigratedSQLite(t, "session-links-upgrade.db")
+	addSession(t, gormDB, 1, "conv-1")
+	addSession(t, gormDB, 2, "conv-2")
+	addSession(t, gormDB, 3, "conv-3")
+	for _, stmt := range []string{
+		`DROP TABLE session_issue_links`,
+		`DELETE FROM migrations WHERE id = '202612250101'`,
+		`CREATE TABLE session_issue_links (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	session_id INTEGER NOT NULL,
+	issue_id INTEGER NOT NULL,
+	createtime BIGINT NOT NULL DEFAULT 0
+)`,
+		`CREATE UNIQUE INDEX uk_session_issue_links_pair ON session_issue_links(session_id, issue_id)`,
+		`CREATE INDEX ix_session_issue_links_issue ON session_issue_links(issue_id)`,
+		`INSERT INTO session_issue_links (id, session_id, issue_id, createtime) VALUES (4, 1, 10, 100), (6, 2, 10, 200), (9, 3, 10, 300)`,
+		`UPDATE chat_sessions SET status = 2 WHERE id = 3`,
+	} {
+		if err := gormDB.Exec(stmt).Error; err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	if err := migrations.RunMigrations(gormDB); err != nil {
+		t.Fatalf("RunMigrations() error = %v", err)
+	}
+
+	ctx := db.WithContextDB(context.Background(), gormDB)
+	repo := session_issue_link_repo.NewSessionIssueLink()
+	rows, err := repo.ListByIssues(ctx, []int64{10})
+	if err != nil || len(rows) != 2 || rows[0].SessionID != 1 || rows[1].SessionID != 2 || rows[0].Createtime != 100 {
+		t.Fatalf("ListByIssues(10) = %+v, %v; want the links of sessions 1 and 2", rows, err)
+	}
+	pending, err := repo.ListUnclaimed(ctx, 7)
+	if err != nil || len(pending) != 2 || pending[0].SyncID == "" || pending[0].SyncID == pending[1].SyncID {
+		t.Fatalf("ListUnclaimed(7) = %+v, %v; want both links with their own sync ids", pending, err)
+	}
+	if _, err := repo.Link(ctx, "conv-1", 11); err != nil {
+		t.Fatalf("Link() after the upgrade error = %v", err)
 	}
 }
 

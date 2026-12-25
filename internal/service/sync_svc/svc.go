@@ -165,6 +165,8 @@ type service struct {
 	flushAgain bool
 	// lookupOff 是 lookUpMoved 没翻完时的退让，由 syncing 保护。
 	lookupOff backoff
+	// knownUnsaved 是问过账号、还没保存的会话（savedAmong），由 syncing 保护。
+	knownUnsaved map[string]bool
 	// 本机路径上报的整段（读路径 → 发送 → 保存指纹）必须串行：30 秒轮询与
 	// ReportLocalPathsNow 会重叠，晚到的旧快照不能覆盖较新的那份。用 channel 而不是
 	// sync.Mutex，等待才尊重 ctx；它不碰 syncing / mu，网络请求期间不持有任何锁。
@@ -564,6 +566,12 @@ func (s *service) syncLocked(ctx context.Context, recheckVersion bool) (caughtUp
 			return 0, err
 		}
 		s.flushAgain = true
+	}
+	if complete {
+		if err := s.claimSaved(ctx, accountID, recheckVersion); err != nil {
+			s.setLastErr(err)
+			return 0, err
+		}
 	}
 	if s.flushAgain {
 		if err := s.flush(ctx, accountID, devicefp.LastWriter(fingerprint)); err != nil {

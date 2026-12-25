@@ -41,7 +41,7 @@ func (a *priceAccount) SyncPush(ctx context.Context, items []syncwire.PushItem) 
 			return nil, err
 		}
 		res := results[0]
-		if it.Kind == syncwire.KindModelPrice && it.DeletedAt == 0 && res.Status != syncwire.PushStatusRejected {
+		if it.ScopeSyncID != "" && it.DeletedAt == 0 && res.Status != syncwire.PushStatusRejected {
 			row := a.rows[it.Kind+":"+it.SyncID]
 			row.ScopeSyncID = it.ScopeSyncID
 			for _, dup := range a.rows {

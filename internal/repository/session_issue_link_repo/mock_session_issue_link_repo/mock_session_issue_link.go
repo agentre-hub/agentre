@@ -41,6 +41,20 @@ func (m *MockSessionIssueLinkRepo) EXPECT() *MockSessionIssueLinkRepoMockRecorde
 	return m.recorder
 }
 
+// Claim mocks base method.
+func (m *MockSessionIssueLinkRepo) Claim(ctx context.Context, accountID int64, ids []int64) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Claim", ctx, accountID, ids)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// Claim indicates an expected call of Claim.
+func (mr *MockSessionIssueLinkRepoMockRecorder) Claim(ctx, accountID, ids any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Claim", reflect.TypeOf((*MockSessionIssueLinkRepo)(nil).Claim), ctx, accountID, ids)
+}
+
 // CountByIssues mocks base method.
 func (m *MockSessionIssueLinkRepo) CountByIssues(ctx context.Context, issueIDs []int64) (map[int64]int64, error) {
 	m.ctrl.T.Helper()
@@ -84,18 +98,33 @@ func (mr *MockSessionIssueLinkRepoMockRecorder) DeleteBySession(ctx, sessionID a
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteBySession", reflect.TypeOf((*MockSessionIssueLinkRepo)(nil).DeleteBySession), ctx, sessionID)
 }
 
-// Link mocks base method.
-func (m *MockSessionIssueLinkRepo) Link(ctx context.Context, sessionID, issueID int64) error {
+// DeleteBySyncID mocks base method.
+func (m *MockSessionIssueLinkRepo) DeleteBySyncID(ctx context.Context, syncID string) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Link", ctx, sessionID, issueID)
+	ret := m.ctrl.Call(m, "DeleteBySyncID", ctx, syncID)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
-// Link indicates an expected call of Link.
-func (mr *MockSessionIssueLinkRepoMockRecorder) Link(ctx, sessionID, issueID any) *gomock.Call {
+// DeleteBySyncID indicates an expected call of DeleteBySyncID.
+func (mr *MockSessionIssueLinkRepoMockRecorder) DeleteBySyncID(ctx, syncID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Link", reflect.TypeOf((*MockSessionIssueLinkRepo)(nil).Link), ctx, sessionID, issueID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteBySyncID", reflect.TypeOf((*MockSessionIssueLinkRepo)(nil).DeleteBySyncID), ctx, syncID)
+}
+
+// Link mocks base method.
+func (m *MockSessionIssueLinkRepo) Link(ctx context.Context, conversationID string, issueID int64) (*session_issue_link_entity.SessionIssueLink, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Link", ctx, conversationID, issueID)
+	ret0, _ := ret[0].(*session_issue_link_entity.SessionIssueLink)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Link indicates an expected call of Link.
+func (mr *MockSessionIssueLinkRepoMockRecorder) Link(ctx, conversationID, issueID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Link", reflect.TypeOf((*MockSessionIssueLinkRepo)(nil).Link), ctx, conversationID, issueID)
 }
 
 // ListByIssues mocks base method.
@@ -128,16 +157,60 @@ func (mr *MockSessionIssueLinkRepoMockRecorder) ListBySession(ctx, sessionID any
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListBySession", reflect.TypeOf((*MockSessionIssueLinkRepo)(nil).ListBySession), ctx, sessionID)
 }
 
-// Unlink mocks base method.
-func (m *MockSessionIssueLinkRepo) Unlink(ctx context.Context, sessionID, issueID int64) error {
+// ListUnclaimed mocks base method.
+func (m *MockSessionIssueLinkRepo) ListUnclaimed(ctx context.Context, accountID int64) ([]*session_issue_link_entity.SessionIssueLink, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Unlink", ctx, sessionID, issueID)
+	ret := m.ctrl.Call(m, "ListUnclaimed", ctx, accountID)
+	ret0, _ := ret[0].([]*session_issue_link_entity.SessionIssueLink)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListUnclaimed indicates an expected call of ListUnclaimed.
+func (mr *MockSessionIssueLinkRepoMockRecorder) ListUnclaimed(ctx, accountID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListUnclaimed", reflect.TypeOf((*MockSessionIssueLinkRepo)(nil).ListUnclaimed), ctx, accountID)
+}
+
+// ReleaseUnversioned mocks base method.
+func (m *MockSessionIssueLinkRepo) ReleaseUnversioned(ctx context.Context, accountID int64) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReleaseUnversioned", ctx, accountID)
 	ret0, _ := ret[0].(error)
 	return ret0
+}
+
+// ReleaseUnversioned indicates an expected call of ReleaseUnversioned.
+func (mr *MockSessionIssueLinkRepoMockRecorder) ReleaseUnversioned(ctx, accountID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReleaseUnversioned", reflect.TypeOf((*MockSessionIssueLinkRepo)(nil).ReleaseUnversioned), ctx, accountID)
+}
+
+// Unlink mocks base method.
+func (m *MockSessionIssueLinkRepo) Unlink(ctx context.Context, sessionID, issueID int64) (*session_issue_link_entity.SessionIssueLink, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Unlink", ctx, sessionID, issueID)
+	ret0, _ := ret[0].(*session_issue_link_entity.SessionIssueLink)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
 }
 
 // Unlink indicates an expected call of Unlink.
 func (mr *MockSessionIssueLinkRepoMockRecorder) Unlink(ctx, sessionID, issueID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Unlink", reflect.TypeOf((*MockSessionIssueLinkRepo)(nil).Unlink), ctx, sessionID, issueID)
+}
+
+// UpsertFromSync mocks base method.
+func (m *MockSessionIssueLinkRepo) UpsertFromSync(ctx context.Context, row *session_issue_link_entity.SessionIssueLink) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpsertFromSync", ctx, row)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpsertFromSync indicates an expected call of UpsertFromSync.
+func (mr *MockSessionIssueLinkRepoMockRecorder) UpsertFromSync(ctx, row any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertFromSync", reflect.TypeOf((*MockSessionIssueLinkRepo)(nil).UpsertFromSync), ctx, row)
 }

@@ -826,6 +826,8 @@ var payloadTypes = map[string]reflect.Type{
 	KindReviewThread:    reflect.TypeOf(ReviewThreadPayload{}),
 	KindReviewComment:   reflect.TypeOf(ReviewCommentPayload{}),
 	KindReviewMark:      reflect.TypeOf(ReviewMarkPayload{}),
+
+	KindSessionIssueLink: reflect.TypeOf(SessionIssueLinkPayload{}),
 }
 
 // PayloadFor 按对象类型造一份新的空载荷,返回的是**指针**,可以直接交给

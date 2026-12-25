@@ -254,7 +254,8 @@ func (s *service) buildPushItem(ctx context.Context, p *pending) (*syncwire.Push
 //
 //   - accepted：把 server 分配的版本写回本行，它就是下一次上行的基版本（R4a）。
 //   - conflict：本次上行照常生效（R4 后到者胜），但被覆盖的那一版按 R5 落一条
-//     「被覆盖」记录。
+//     「被覆盖」记录。会话关联不记：它没有可改的内容，两端至多是同时删了同一条
+//     （删除会话时 server 与本机各落一次墓碑）。
 //   - rejected / deleted：对象在 server 上已是墓碑，删除不被复活（R6）——本机跟着
 //     落墓碑，内容留进 R5 的列表，界面据此给「按这份内容新建」的出路（R5a）。
 //   - 路径记录被自然键合并掉时（R4b），落败的那一份同样进列表。
@@ -300,7 +301,7 @@ func (s *service) applyPushResult(
 		return err
 	}
 
-	if res.Status == syncwire.PushStatusConflict {
+	if res.Status == syncwire.PushStatusConflict && p.kind != syncwire.KindSessionIssueLink {
 		if err := s.recordLostChange(ctx, accountID, &syncqueue_entity.LostChange{
 			EntityType:   p.kind,
 			EntitySyncID: p.syncID,

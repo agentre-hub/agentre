@@ -389,6 +389,12 @@ func payloadCases() []payloadCase {
 			fullJSON: `{"issue_sync_id":"issue-1","label_sync_id":"label-1"}`,
 		},
 		{
+			kind:     syncwire.KindSessionIssueLink,
+			full:     syncwire.SessionIssueLinkPayload{ConversationID: "conv-1", IssueSyncID: "issue-1"},
+			zeroJSON: `{"conversation_id":"","issue_sync_id":""}`,
+			fullJSON: `{"conversation_id":"conv-1","issue_sync_id":"issue-1"}`,
+		},
+		{
 			kind: syncwire.KindReview,
 			full: syncwire.ReviewPayload{
 				ProjectSyncID: "proj-1", Title: "Add review module",

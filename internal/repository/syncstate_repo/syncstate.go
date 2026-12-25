@@ -161,6 +161,8 @@ func tableOf(kind string) (string, error) {
 		return "issues", nil
 	case syncwire.KindIssueLabel:
 		return "issue_labels", nil
+	case syncwire.KindSessionIssueLink:
+		return "session_issue_links", nil
 	case syncwire.KindAutomation:
 		return "automations", nil
 	case syncwire.KindMemory:

@@ -126,7 +126,7 @@ var errServerCapabilityUnavailable = errors.New("bootstrap: server service capab
 // 补发只是多挂了一个旁路，不阻塞事件分发（补发在 chat_svc 里后台单飞）。
 //
 // Go 嵌入接口只提升 ServerSvc 自身的方法，不会把内层动态具体类型满足的可选能力接口
-// （git 托管、附件、自动化、设备情况、应用分享、界面插件、账号通道）一并带出来。这里显式把所有能力转发给内层，
+// （git 托管、附件、自动化、设备情况、应用分享、界面插件、账号通道、已保存会话的查询）一并带出来。这里显式把所有能力转发给内层，
 // 避免经 server_svc.Server() 断言可选能力的调用方被装饰器静默遮断。
 type replayOnLoginServer struct {
 	server_svc.ServerSvc
@@ -143,6 +143,7 @@ var (
 	_ server_svc.ModelCatalogClient    = (*replayOnLoginServer)(nil)
 	_ server_svc.PluginUIClient        = (*replayOnLoginServer)(nil)
 	_ sync_svc.AccountChannelDialer    = (*replayOnLoginServer)(nil)
+	_ sync_svc.SavedConversationLookup = (*replayOnLoginServer)(nil)
 )
 
 func (s *replayOnLoginServer) ListGitRepos(ctx context.Context) ([]server_svc.GitRepoInfo, error) {
@@ -406,6 +407,14 @@ func (s *replayOnLoginServer) DialAccountChannel(ctx context.Context) (<-chan lo
 		return nil, errServerCapabilityUnavailable
 	}
 	return d.DialAccountChannel(ctx)
+}
+
+func (s *replayOnLoginServer) SavedConversations(ctx context.Context, conversationIDs []string) (map[string]bool, error) {
+	l, ok := s.ServerSvc.(sync_svc.SavedConversationLookup)
+	if !ok {
+		return nil, errServerCapabilityUnavailable
+	}
+	return l.SavedConversations(ctx, conversationIDs)
 }
 
 // SyncBoot 起 30 秒周期的下行轮询（R3）。与 ServerBoot 一样由 app.go.startup 调用。

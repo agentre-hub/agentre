@@ -61,7 +61,12 @@ func (s *service) NotifyLocalChange(ctx context.Context, ch LocalChange) {
 		return
 	}
 
-	if err := s.enqueue(ctx, accountID, ch, cascadeUpdates...); err != nil {
+	if _, ok := s.adapters[ch.Kind].(savedOnly); ok && !ch.Meta.IsClaimed() {
+		// 从没上传过的行：删掉它账号里没有副本要删；新建的传不传由下面这一轮的 claimSaved 决定。
+		if ch.Op == OpDelete {
+			return
+		}
+	} else if err := s.enqueue(ctx, accountID, ch, cascadeUpdates...); err != nil {
 		logger.Ctx(ctx).Warn("sync_svc.NotifyLocalChange: enqueue failed",
 			zap.String("kind", ch.Kind), zap.String("op", ch.Op), zap.Error(err))
 		return
@@ -122,11 +127,15 @@ func (s *service) claimAnonymousQueue(ctx context.Context, accountID int64) erro
 // 因此已经被新账号那份覆盖、归属也已改写；认领于是自然跳过它，不会把上一个账号的
 // 那份推上去。次序反过来这条保证就没了。
 //
-// accountFirst 的类型不在这里认领，它们等下行之后（claimAccountFirst）。held 是还没裁定的
+// accountFirst 与 savedOnly 的类型不在这里认领，它们等下行之后（claimAccountFirst、
+// claimSaved）。held 是还没裁定的
 // 暂定引擎配置（provisional.go），这一次不收。
 func (s *service) claimForCurrentAccount(ctx context.Context, accountID int64, held []string) error {
 	for _, kind := range syncKinds {
 		if _, ok := s.adapters[kind].(accountFirst); ok {
+			continue
+		}
+		if _, ok := s.adapters[kind].(savedOnly); ok {
 			continue
 		}
 		var except []string

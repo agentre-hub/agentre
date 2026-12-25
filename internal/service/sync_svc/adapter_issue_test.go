@@ -369,7 +369,7 @@ func TestIssueAdapter_RemoveSoftDeletes(t *testing.T) {
 }
 
 // TestIssueAdapter_RemoveCleansTheIssuesSessionLinks 同步下行的任务墓碑与本地删除一样:
-// 会话 ↔ 任务关联只存本机,任务一旦在本机消失,指向它的关联行必须随之清掉,否则会话的
+// 任务一旦在本机消失,指向它的会话关联必须随之清掉,否则会话的
 // 关联窗里留下指向不存在任务的行。先清关联再删任务:清理失败时任务还在,重放能走完。
 func TestIssueAdapter_RemoveCleansTheIssuesSessionLinks(t *testing.T) {
 	ctrl := gomock.NewController(t)

@@ -54,6 +54,9 @@ const (
 	KindLabel      = "label"
 	KindIssue      = "issue"
 	KindIssueLabel = "issue_label"
+	// KindSessionIssueLink 是会话 ↔ 任务的关联。自然键(会话, 任务)由 SessionIssueLinkKey
+	// 算出,放在 ScopeSyncID 列;只有已保存到账号的会话才上行。
+	KindSessionIssueLink = "session_issue_link"
 	// KindAutomation 是自动化定义（定时 / Webhook / 手动 / 远程触发后调用 Agent）。
 	// 执行归属与任务同一套写法：项目 / Agent / 引擎配置用同步标识，设备用承载者指纹。
 	KindAutomation = "automation"
@@ -101,6 +104,8 @@ var Kinds = []string{
 	KindLabel,
 	KindIssue,
 	KindIssueLabel,
+	// 会话关联只引用任务：会话在一台设备上没有时，关联照样落地。
+	KindSessionIssueLink,
 	// 审阅：审阅引用项目、Agent 与可选任务；动态、对话串与清单标记引用审阅；
 	// 评论引用审阅与可选对话串。
 	KindReview,
@@ -183,7 +188,8 @@ type PushItem struct {
 	DeletedAt           int64  `json:"deleted_at"`
 	AgentredFingerprint string `json:"agentred_fingerprint" binding:"max=128"`
 	// ScopeSyncID 装什么取决于 kind(project_location 装项目、device_cli_path
-	// 装运行时类型、model_price 装 ModelPriceKey),与 server 的 sync_objects.scope_sync_id 同义。
+	// 装运行时类型、model_price 装 ModelPriceKey、session_issue_link 装 SessionIssueLinkKey),
+	// 与 server 的 sync_objects.scope_sync_id 同义。
 	ScopeSyncID string `json:"scope_sync_id" binding:"max=128"`
 	// Payload 的 omitempty 是**承重的**:墓碑不带正文,而 json.RawMessage 的零值编出
 	// 来是 JSON null —— null 不是对象,server 的 GuardPayload 会把这一条拒掉,这次删除

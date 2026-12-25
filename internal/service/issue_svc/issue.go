@@ -231,7 +231,8 @@ func (s *issueSvc) Delete(ctx context.Context, id int64) error {
 	if issue == nil {
 		return i18n.NewError(ctx, code.IssueNotFound)
 	}
-	// 会话关联只存本机,先清再删:清理失败时任务还在,重试能走完整条路。
+	// 会话关联先清再删:清理失败时任务还在,重试能走完整条路。它们各自的墓碑由下面这次通知
+	// 触发的那一轮同步补推(sync_svc.reconcileLostTombstones)。
 	if err := session_issue_link_repo.SessionIssueLink().DeleteByIssue(ctx, id); err != nil {
 		return err
 	}

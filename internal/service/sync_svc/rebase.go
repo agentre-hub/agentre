@@ -191,8 +191,17 @@ func (s *service) forgetLocalPathReport(ctx context.Context, accountID int64) er
 // **墓碑不在其中。** 存活判据（ListUnversioned）排除了本机软删的行与墓碑，而快照里
 // 那些窗口内的删除刚刚在上一步落了地——被删的行此刻要么已经不存在，要么已经带着
 // 墓碑标记，两种都挑不到。这是 R6「删除不会被复活」在这条路径上的落点。
+//
+// savedOnly 的类型不直接重推：server 换过历史，会话还在不在账号里要重新问，所以退回未归属、
+// 交给 claimSaved。
 func (s *service) requeueUnknownRows(ctx context.Context, accountID int64) error {
 	for _, kind := range syncKinds {
+		if ad, ok := s.adapters[kind].(savedOnly); ok {
+			if err := ad.releaseUnversioned(ctx, accountID); err != nil {
+				return err
+			}
+			continue
+		}
 		syncIDs, err := syncstate_repo.SyncState().ListUnversioned(ctx, kind, accountID)
 		if err != nil {
 			return err
