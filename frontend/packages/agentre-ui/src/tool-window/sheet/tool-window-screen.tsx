@@ -27,10 +27,12 @@ export type ToolWindowScreenProps = {
   triggerRef?: React.RefObject<HTMLElement | null>;
   /** 触屏档，跟随最近的 TouchProvider。 */
   touch?: boolean;
+  /** 宿主算出的可视区域（软键盘以上）；给了就按它定高定位，null 时用整屏。 */
+  viewport?: { height: number; top: number } | null;
 };
 
 /**
- * 手机上的单个工具窗：占满一屏（dvh 随软键盘收缩），页头可返回或换窗口，
+ * 手机上的单个工具窗：占满一屏（或按宿主给的可视区域），页头可返回或换窗口，
  * 内容区自己滚动并让出顶部与底部安全区。
  *
  * 常驻内容挂在弹窗之外的常驻层里，模态弹窗会连它一起挡住，所以这里是非模态的，背后的
@@ -43,12 +45,24 @@ export function ToolWindowScreen({
   titleBarExtra,
   triggerRef,
   touch,
+  viewport,
 }: ToolWindowScreenProps) {
   const { t } = useUiTranslation();
   const isTouch = useTouch(touch);
   const openerRef = React.useRef<HTMLElement | null>(null);
   const [content, setContent] = React.useState<HTMLElement | null>(null);
   useIsolatedScreen(content);
+  // 键盘盖住了 home 条，这时底部再留安全区只会挡住按键。
+  const keyboardUp =
+    viewport != null && viewport.height + viewport.top < window.innerHeight;
+  const viewportStyle =
+    viewport != null
+      ? {
+          height: `${viewport.height}px`,
+          top: `${viewport.top}px`,
+          bottom: "auto",
+        }
+      : undefined;
 
   return (
     <Dialog
@@ -62,6 +76,7 @@ export function ToolWindowScreen({
         {isTouch ? <OpenerKeeper openerRef={openerRef} /> : null}
         <DialogPrimitive.Content
           ref={setContent}
+          style={viewportStyle}
           data-slot="tool-window-screen"
           aria-describedby={undefined}
           // 占满一屏，没有「点外面关闭」：落在外面的只会是常驻内容或盖在上面的弹层。
@@ -109,8 +124,10 @@ export function ToolWindowScreen({
             className={cn(
               "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain",
               w.keepAlive
-                ? "pb-[env(safe-area-inset-bottom)]"
-                : "px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]",
+                ? !keyboardUp && "pb-[env(safe-area-inset-bottom)]"
+                : keyboardUp
+                  ? "px-4 py-3"
+                  : "px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]",
             )}
           >
             {renderToolWindowContent(w)}

@@ -163,6 +163,94 @@ describe("ToolWindowScreen", () => {
       screen.getByRole("button", { name: "切换窗口" }),
     ).toBeInTheDocument();
   });
+
+  it("Given a viewport, When the screen opens, Then it takes the given height and top and falls back to the full screen without one", () => {
+    Object.defineProperty(window, "innerHeight", {
+      configurable: true,
+      value: 800,
+    });
+    const view = renderWithLng(
+      <ToolWindowScreen
+        {...screenProps({ viewport: { height: 500, top: 120 } })}
+      />,
+    );
+    const dialog = screen.getByRole("dialog", { name: "Changes" });
+    expect(dialog.style.height).toBe("500px");
+    expect(dialog.style.top).toBe("120px");
+
+    view.rerender(<ToolWindowScreen {...screenProps({ viewport: null })} />);
+    expect(dialog.style.height).toBe("");
+    expect(dialog.style.top).toBe("");
+    expect(dialog).toHaveClass("fixed", "inset-0", "h-dvh");
+  });
+
+  it("Given the keyboard is up, When a viewport leaves less than the window height, Then the content drops the bottom safe area only while it is up", () => {
+    Object.defineProperty(window, "innerHeight", {
+      configurable: true,
+      value: 800,
+    });
+    const view = renderWithLng(
+      <ToolWindowScreen
+        {...screenProps({ viewport: { height: 500, top: 120 } })}
+      />,
+    );
+    const content = () =>
+      screen
+        .getByRole("dialog", { name: "Changes" })
+        .querySelector('[data-slot="tool-window-screen-content"]');
+    expect(content()?.className).not.toContain("safe-area-inset-bottom");
+
+    view.rerender(
+      <ToolWindowScreen
+        {...screenProps({ viewport: { height: 800, top: 0 } })}
+      />,
+    );
+    expect(content()?.className).toContain("safe-area-inset-bottom");
+  });
+
+  it("Given the screen has focus and scrolled content, When the viewport changes, Then neither content, focus nor scroll position is lost", () => {
+    Object.defineProperty(window, "innerHeight", {
+      configurable: true,
+      value: 800,
+    });
+    const LONG: ToolWindowDefinition = {
+      id: "long",
+      label: "Long",
+      icon: Monitor,
+      content: (
+        <div>
+          <input aria-label="Command" />
+          <div style={{ height: 2000 }}>long body</div>
+        </div>
+      ),
+    };
+    const view = renderWithLng(
+      <ToolWindowScreen
+        {...screenProps({ window: LONG, viewport: { height: 500, top: 120 } })}
+      />,
+    );
+    const dialog = screen.getByRole("dialog", { name: "Long" });
+    const content = dialog.querySelector(
+      '[data-slot="tool-window-screen-content"]',
+    ) as HTMLElement;
+    const input = screen.getByRole("textbox", { name: "Command" });
+    content.scrollTop = 120;
+    input.focus();
+    expect(input).toHaveFocus();
+
+    view.rerender(
+      <ToolWindowScreen
+        {...screenProps({ window: LONG, viewport: { height: 420, top: 80 } })}
+      />,
+    );
+    expect(screen.getByRole("dialog", { name: "Long" })).toBe(dialog);
+    expect(
+      dialog.querySelector('[data-slot="tool-window-screen-content"]'),
+    ).toBe(content);
+    expect(screen.getByRole("textbox", { name: "Command" })).toBe(input);
+    expect(input).toHaveFocus();
+    expect(content.scrollTop).toBe(120);
+  });
 });
 
 describe("a window whose content is kept alive", () => {
@@ -179,6 +267,13 @@ describe("a window whose content is kept alive", () => {
     sheet = false,
     late = false,
     onClose = () => {},
+    viewport = null,
+  }: {
+    open?: boolean;
+    sheet?: boolean;
+    late?: boolean;
+    onClose?: () => void;
+    viewport?: { height: number; top: number } | null;
   }) {
     return (
       <KeepAliveProvider>
@@ -188,7 +283,9 @@ describe("a window whose content is kept alive", () => {
         {late ? <aside data-testid="late">late</aside> : null}
         <div inert data-testid="already-inert" />
         {open ? (
-          <ToolWindowScreen {...screenProps({ window: APP, onClose })} />
+          <ToolWindowScreen
+            {...screenProps({ window: APP, onClose, viewport })}
+          />
         ) : null}
         <ToolWindowSheet
           open={sheet}
@@ -269,5 +366,20 @@ describe("a window whose content is kept alive", () => {
     expect(sheet.contains(document.activeElement)).toBe(true);
     expect(reachable(text("remote control"))).toBe(false);
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("Given kept-alive content and the keyboard up, When a viewport leaves less than the window height, Then the content drops the bottom safe area only while it is up", () => {
+    Object.defineProperty(window, "innerHeight", {
+      configurable: true,
+      value: 800,
+    });
+    const view = renderWithLng(<Phone viewport={{ height: 500, top: 120 }} />);
+    const content = screen
+      .getByRole("dialog", { name: "Remote desktop" })
+      .querySelector('[data-slot="tool-window-screen-content"]');
+    expect(content?.className).not.toContain("safe-area-inset-bottom");
+
+    view.rerender(<Phone viewport={{ height: 800, top: 0 }} />);
+    expect(content?.className).toContain("safe-area-inset-bottom");
   });
 });
