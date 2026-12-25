@@ -140,6 +140,7 @@ func (s *Publisher) ListPeerSessions(ctx context.Context, params wire.SessionLis
 		}
 	}
 	self := dispatch_svc.SelfOnce() // 整份清单只读一次钥匙串
+	dirs := newSessionDirs(self)
 	for _, session := range sessions {
 		agent := agentByID[session.AgentID]
 		if agent == nil {
@@ -148,7 +149,7 @@ func (s *Publisher) ListPeerSessions(ctx context.Context, params wire.SessionLis
 				zap.Int64("sessionId", sessionID(session)), zap.Int64("agentId", session.AgentID))
 			continue
 		}
-		summary, err := peerSessionSummary(ctx, session, agent, fingerprint, projectSyncIDs, self, origins[session.ConversationID])
+		summary, err := peerSessionSummary(ctx, session, agent, fingerprint, projectSyncIDs, self, dirs, origins[session.ConversationID])
 		if err != nil {
 			// 一行缺元数据只影响这一行（R5 仍然成立：跳过它，绝不补一个编出来的
 			// 摘要）。整份清单不能跟着完蛋——它是 web 控制台进入这台机器的唯一入口，
@@ -262,7 +263,7 @@ func (s *Publisher) AttachPeerSession(ctx context.Context, params wire.SessionAt
 func peerSessionSummary(
 	ctx context.Context, session *chat_entity.Session, agent *agent_entity.Agent,
 	fingerprint devicefp.Initiator, projectSyncIDs map[int64]string, self func() devicefp.Carrier,
-	origin *agentruntime.TurnOrigin,
+	dirs *sessionDirs, origin *agentruntime.TurnOrigin,
 ) (wire.SessionSummary, error) {
 	if session == nil || agent == nil || strings.TrimSpace(session.Title) == "" || strings.TrimSpace(agent.Name) == "" || agent.SyncID == "" {
 		return wire.SessionSummary{}, fmt.Errorf("%w: session %d", ErrPeerSessionMetadata, sessionID(session))
@@ -294,6 +295,7 @@ func peerSessionSummary(
 		Title:             session.Title,
 		AgentSyncID:       agent.SyncID,
 		ProviderSessionID: session.ProviderSessionID,
+		Cwd:               dirs.of(ctx, session),
 		// 自由会话(ProjectID = 0)与还没认领同步标识的项目都留空,不猜。
 		ProjectSyncID:   projectSyncIDs[session.ProjectID],
 		BackendType:     backendType,
