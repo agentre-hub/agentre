@@ -36,3 +36,18 @@ func Settled(l *Listeners) bool {
 	}
 	return true
 }
+
+// PendingTickets 是还记着的票据数。
+func PendingTickets(l *Listeners) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	count := 0
+	for _, entry := range l.open {
+		if entry.app != nil {
+			entry.app.mu.Lock()
+			count += len(entry.app.tickets)
+			entry.app.mu.Unlock()
+		}
+	}
+	return count
+}

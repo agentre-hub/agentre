@@ -33,7 +33,8 @@ import (
 //     127.0.0.1 时浏览器会把这个应用的会话发给同一台电脑上任何别的端口。
 //   - 内嵌框:随机主机名本身就是会话。WKWebView 把 wails:// 页面里的 127.0.0.1、*.localhost 都算
 //     第三方,Cookie 一个也不带。代价是应用自己的脚本读得到这个主机名(location、跨源请求的
-//     Origin 头),这一点接受;它不进日志与错误信息,也不交给设备和应用。
+//     Origin 头),这一点接受;它不进日志与错误信息,也不交给设备和应用。交出去的地址就用这个主机名:
+//     iframe 的 allow 只对 src 那个源有效,跳到别的源权限就丢了。票据兑换之前它什么都不是。
 //
 // 两种会话都不能单独当作「用户同意」:别的网站能让浏览器带着它发请求。所以还要看请求是谁发起
 // 的,见 fromTheAppItself。
@@ -46,9 +47,8 @@ const (
 	browserIdleLifetime  = 12 * time.Hour
 	embeddedIdleLifetime = 2 * time.Hour
 
-	// 这两个路径由入口自己应答,从不转发给应用。
+	// ticketPath 由入口自己应答,从不转发给应用。
 	ticketPath  = "/__agentre/open"
-	enterPath   = "/__agentre/enter"
 	ticketParam = "ticket"
 
 	// 一次种下的两个 Cookie 装的是同一个会话,带上任一个就行:Chromium 在跨站的内嵌框里只收
@@ -110,10 +110,8 @@ type appTicket struct {
 
 // appSession 是一个会话。host 是它只在哪个 host[:port] 上有效。
 type appSession struct {
-	host     string
-	embedded bool
-	// enterAt 是内嵌会话还没走过的入口页要去的路径,走过就清空。
-	enterAt     string
+	host        string
+	embedded    bool
 	sameProcess func() bool
 	active      int
 	lastUsed    time.Time
@@ -167,7 +165,14 @@ func (e *appEntry) issue(target AppTarget) (string, error) {
 		target.Path = "/" + target.Path
 	}
 	host := e.host
-	if target.Loopback && !target.Embedded {
+	switch {
+	case target.Embedded:
+		raw, err := randomBytes(hostSecretBytes)
+		if err != nil {
+			return "", err
+		}
+		host = net.JoinHostPort(hex.EncodeToString(raw)+".localhost", e.port)
+	case target.Loopback:
 		host = e.loopback
 	}
 	e.mu.Lock()
@@ -189,23 +194,22 @@ func (e *appEntry) issue(target AppTarget) (string, error) {
 
 func (e *appEntry) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	host := strings.ToLower(r.Host)
-	embedded := e.embeddedSession(host)
-	switch {
-	case embedded != nil:
-		e.serveEmbedded(w, r, host, embedded)
-	case host != e.host && host != e.loopback:
-		// 有人把自己的域名指到了环回地址(DNS 重绑定),或者主机名对应的会话已经结束。
-		refuseApp(w, r)
-	case r.URL.Path == ticketPath:
+	if r.URL.Path == ticketPath {
 		e.redeem(w, r, host)
-	default:
-		session := e.cookieSession(r, host)
-		if session == nil || !fromTheAppItself(r, host, false) {
-			refuseApp(w, r)
-			return
-		}
-		e.forward(w, r, session)
+		return
 	}
+	if embedded := e.sessionOf(host, host); embedded != nil {
+		e.serveEmbedded(w, r, host, embedded)
+		return
+	}
+	// 走到这里只剩 Cookie 会话,而它只在开出票据的那个主机名上有效:别人把自己的域名指到环回地址
+	// (DNS 重绑定)、没兑换过或已经结束的内嵌主机名,都认不出会话。
+	session := e.cookieSession(r, host)
+	if session == nil || !fromTheAppItself(r, host, false) {
+		refuseApp(w, r)
+		return
+	}
+	e.forward(w, r, session)
 }
 
 // redeem 用票据换会话。取出票据与删掉它是同一步,并发使用时只有一个请求拿得到。
@@ -230,29 +234,31 @@ func (e *appEntry) redeem(w http.ResponseWriter, r *http.Request, host string) {
 		refuseApp(w, r)
 		return
 	}
-	w.Header().Set("Referrer-Policy", "no-referrer")
-	w.Header().Set("Cache-Control", "no-store")
-	var err error
-	if target.Embedded {
-		err = e.beginEmbedded(w, target, now)
-	} else {
-		err = e.beginBrowser(w, target, host, now)
+	nonce, err := newSecret()
+	if err == nil {
+		if target.Embedded {
+			w.Header().Set("Referrer-Policy", "origin") // 旧 WebKit 靠 Referer 认出下一个请求是同源的,见 fromTheAppItself
+			e.addSession(host, &appSession{host: host, embedded: true, sameProcess: target.SameProcess, lastUsed: now})
+		} else {
+			w.Header().Set("Referrer-Policy", "no-referrer")
+			err = e.beginBrowser(w, host, now)
+		}
 	}
 	if err != nil {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}
+	// 由这一页自己离开,而不是 303:跟着 303 过去的请求仍算是上一个网站发起的,刷新时也一样,会与
+	// 真正的跨站请求分不开。
+	writeEntryScript(w, nonce, host, target.Path)
 	if target.OnRedeemed != nil {
 		target.OnRedeemed()
 	}
 }
 
-func (e *appEntry) beginBrowser(w http.ResponseWriter, target AppTarget, host string, now time.Time) error {
+// beginBrowser 开一个 Cookie 会话。
+func (e *appEntry) beginBrowser(w http.ResponseWriter, host string, now time.Time) error {
 	value, err := newSecret()
-	if err != nil {
-		return err
-	}
-	nonce, err := newSecret()
 	if err != nil {
 		return err
 	}
@@ -265,21 +271,6 @@ func (e *appEntry) beginBrowser(w http.ResponseWriter, target AppTarget, host st
 	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124: WebKit 不收 http 上的 Secure;来源由 fromTheAppItself 把关
 		Name: e.cookie + compatCookieSuffix, Value: value, Path: "/", HttpOnly: true,
 	})
-	writeEntryScript(w, nonce, host, target.Path)
-	return nil
-}
-
-func (e *appEntry) beginEmbedded(w http.ResponseWriter, target AppTarget, now time.Time) error {
-	raw, err := randomBytes(hostSecretBytes)
-	if err != nil {
-		return err
-	}
-	host := net.JoinHostPort(hex.EncodeToString(raw)+".localhost", e.port)
-	e.addSession(host, &appSession{
-		host: host, embedded: true, enterAt: target.Path, sameProcess: target.SameProcess, lastUsed: now,
-	})
-	w.Header().Set("Location", "http://"+host+enterPath)
-	w.WriteHeader(http.StatusSeeOther)
 	return nil
 }
 
@@ -287,11 +278,6 @@ func (e *appEntry) addSession(secret string, session *appSession) {
 	e.mu.Lock()
 	e.sessions[hashSecret(secret)] = session
 	e.mu.Unlock()
-}
-
-// embeddedSession 按主机名认出还有效的内嵌会话。
-func (e *appEntry) embeddedSession(host string) *appSession {
-	return e.sessionOf(host, host)
 }
 
 // cookieSession 认出请求的 Cookie 带着的会话。
@@ -327,10 +313,6 @@ func (e *appEntry) serveEmbedded(w http.ResponseWriter, r *http.Request, host st
 		refuseApp(w, r)
 		return
 	}
-	if r.URL.Path == enterPath {
-		e.enterEmbedded(w, r, host, session)
-		return
-	}
 	if !fromTheAppItself(r, host, true) {
 		refuseApp(w, r)
 		return
@@ -338,26 +320,6 @@ func (e *appEntry) serveEmbedded(w http.ResponseWriter, r *http.Request, host st
 	// 设备和应用看到的是固定主机名:会话主机名到此为止。
 	replaceOwnOrigin(r, host, e.host)
 	e.forward(w, r, session)
-}
-
-// enterEmbedded 是内嵌会话的第一页,只能打开一次。跟着跳转过来的请求仍算是界面发起的,与真正的跨站
-// 请求分不开;由这一页自己离开,之后的请求才是同源的,刷新也是。
-func (e *appEntry) enterEmbedded(w http.ResponseWriter, r *http.Request, host string, session *appSession) {
-	if r.Method != http.MethodGet {
-		refuseApp(w, r)
-		return
-	}
-	e.mu.Lock()
-	path := session.enterAt
-	session.enterAt = ""
-	e.mu.Unlock()
-	nonce, err := newSecret()
-	if path == "" || err != nil {
-		refuseApp(w, r)
-		return
-	}
-	w.Header().Set("Referrer-Policy", embeddedReferrerPolicy)
-	writeEntryScript(w, nonce, host, path)
 }
 
 // forward 把请求交给应用。会话在请求(含升级后的长连接)结束之前不算闲置。

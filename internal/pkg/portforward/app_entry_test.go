@@ -576,26 +576,17 @@ func (d localDevices) Borrow(context.Context, int64) (portforward.DeviceConn, er
 
 // ---------- 内嵌框 ----------
 
-// embed 像内嵌框那样打开一个地址:跟着跳转走到会话主机名,再由入口页自己进到应用。
-func (w *appWorld) embed(t *testing.T, opened *url.URL) *url.URL {
-	t.Helper()
-	response, _ := send(t, http.MethodGet, opened, opened.RequestURI(), fromEmbedder(), "")
-	require.Equal(t, http.StatusSeeOther, response.StatusCode)
-	assert.Empty(t, response.Cookies(), "内嵌框里不靠 Cookie")
-	assert.Equal(t, "no-referrer", response.Header.Get("Referrer-Policy"))
-	assert.Equal(t, "no-store", response.Header.Get("Cache-Control"))
-	session, err := url.Parse(response.Header.Get("Location"))
-	require.NoError(t, err)
-	return session
-}
-
+// enterEmbed 像内嵌框那样打开一个地址,换到会话;会话就在这个地址自己的源上。
 func (w *appWorld) enterEmbed(t *testing.T, opened *url.URL) *url.URL {
 	t.Helper()
-	session := w.embed(t, opened)
-	page, body := send(t, http.MethodGet, session, session.RequestURI(), fromEmbedder(), "")
-	require.Equal(t, http.StatusOK, page.StatusCode)
-	require.Contains(t, body, "location.replace(")
-	return session
+	response, body := send(t, http.MethodGet, opened, opened.RequestURI(), fromEmbedder(), "")
+	require.Equal(t, http.StatusOK, response.StatusCode)
+	require.Contains(t, body, `location.replace("http://`+opened.Host+`/`)
+	assert.NotContains(t, body, opened.Query().Get("ticket"))
+	assert.Empty(t, response.Cookies(), "内嵌框里不靠 Cookie")
+	assert.Equal(t, "origin", response.Header.Get("Referrer-Policy"), "票据不进 Referer")
+	assert.Equal(t, "no-store", response.Header.Get("Cache-Control"))
+	return &url.URL{Scheme: opened.Scheme, Host: opened.Host, Path: "/"}
 }
 
 func fromEmbedder() http.Header {
@@ -610,25 +601,21 @@ func (w *appWorld) loads(t *testing.T, u *url.URL, headers http.Header) bool {
 	return response.StatusCode == http.StatusOK
 }
 
-// Given 应用要放进内嵌框,When 用交回的地址进去,Then 会话是一个随机主机名,交回的地址里没有它;页面、接口、
-// WebSocket 都到得了应用,而设备与应用都看不到这个主机名。
+// Given 应用要放进内嵌框,When 用交回的地址进去,Then 从头到尾在同一个源上(iframe 的 allow 只对 src 那个源
+// 有效),这个随机主机名就是会话;页面、接口、WebSocket 都到得了应用,而设备与应用都看不到它。
 func TestOpenApp_Embedded_GivenATicket_ThenTheHostnameIsTheSession(t *testing.T) {
 	t.Parallel()
 	w := newAppWorld(t)
 	w.headers.Set("Referrer-Policy", "unsafe-url")
 	opened := w.openAs(t, "1", "/ui/?tab=1", true)
-	session := w.embed(t, opened)
-	label := strings.TrimSuffix(session.Hostname(), ".localhost")
-	require.GreaterOrEqual(t, len(label), 32, "至少 128 位")
-	assert.NotContains(t, opened.String(), label)
-	assert.Equal(t, opened.Port(), session.Port())
-	assert.Zero(t, w.hits.Load())
-
-	page, body := send(t, http.MethodGet, session, session.RequestURI(), fromEmbedder(), "")
+	label := strings.TrimSuffix(opened.Hostname(), ".localhost")
+	require.Regexp(t, "^[0-9a-f]{32,}$", label, "至少 128 位")
+	page, body := send(t, http.MethodGet, opened, opened.RequestURI(), fromEmbedder(), "")
 	require.Equal(t, http.StatusOK, page.StatusCode)
-	assert.Contains(t, body, `location.replace("http://`+session.Host+`/ui/?tab=1")`)
+	assert.Contains(t, body, `location.replace("http://`+opened.Host+`/ui/?tab=1")`)
 	assert.NotContains(t, body, "postMessage")
-	w.requireRefused(t, http.MethodGet, session, session.RequestURI(), fromEmbedder())
+	assert.Zero(t, w.hits.Load())
+	session := &url.URL{Scheme: "http", Host: opened.Host}
 
 	own := "http://" + session.Host
 	got := func() *http.Request {
@@ -668,7 +655,53 @@ func TestOpenApp_Embedded_EveryOpenIsANewSessionAndTicketsAreSingleUse(t *testin
 	other := w.openAs(t, "2", "/", true)
 	w.requireRefused(t, http.MethodGet, other, "/", with(fromPage(), "Host", first.Hostname()+":"+other.Port()))
 	w.requireRefused(t, http.MethodGet, first, "/", with(fromPage(), "Host", strings.Repeat("0", 40)+".localhost:"+first.Port()))
-	w.requireRefused(t, http.MethodGet, opened, "/", fromPage())
+	w.requireRefused(t, http.MethodGet, w.open(t, "1", "/"), "/", fromPage())
+}
+
+// 地址里的主机名在票据兑换之前什么都不是:没兑换、过期、换错主机名都进不去,知道它也绕不过票据。
+func TestOpenApp_Embedded_TheHostnameMeansNothingUntilTheTicketIsRedeemed(t *testing.T) {
+	t.Parallel()
+	w := newAppWorld(t)
+	now := time.Now()
+	var mu sync.Mutex
+	portforward.SetClock(w.listeners, func() time.Time { mu.Lock(); defer mu.Unlock(); return now })
+	advance := func(d time.Duration) { mu.Lock(); now = now.Add(d); mu.Unlock() }
+	refusedEverywhere := func(u *url.URL) {
+		t.Helper()
+		own := "http://" + u.Host
+		w.requireRefused(t, http.MethodGet, u, "/", with(fromPage(), "Referer", own+"/"))
+		w.requireRefused(t, http.MethodGet, u, "/assets/app.js", fromPage())
+		w.requireRefused(t, http.MethodPost, u, "/api", with(fromPage(), "Origin", own))
+		w.requireRefused(t, http.MethodGet, u, "/ws", http.Header{"Origin": {own}, "Connection": {"Upgrade"}, "Upgrade": {"websocket"}})
+		w.requireRefused(t, http.MethodGet, u, u.Path, fromEmbedder())
+		w.requireRefused(t, http.MethodGet, u, u.Path+"?ticket=guess", fromEmbedder())
+	}
+
+	pending, another := w.openAs(t, "1", "/", true), w.openAs(t, "1", "/", true)
+	assert.NotEqual(t, pending.Host, another.Host)
+	refusedEverywhere(pending)
+	// 票据只在自己的主机名上有用;拿到别处试过不算用掉。
+	w.requireRefused(t, http.MethodGet, pending, another.RequestURI(), fromEmbedder())
+	stable := w.open(t, "1", "/")
+	w.requireRefused(t, http.MethodGet, stable, another.RequestURI(), fromEmbedder())
+	w.requireRefused(t, http.MethodGet, pending, stable.RequestURI(), fromEmbedder())
+	browser := w.enter(t, stable)
+	w.requireRefused(t, http.MethodGet, pending, "/", browser)
+	assert.True(t, w.loads(t, w.enterEmbed(t, another), fromPage()))
+	refusedEverywhere(pending)
+
+	advance(30 * time.Second)
+	w.requireRefused(t, http.MethodGet, pending, pending.RequestURI(), fromEmbedder())
+	refusedEverywhere(pending)
+
+	// 没人来换的地址随票据过期清掉,不积累。
+	for range 20 {
+		w.openAs(t, "1", "/", true)
+	}
+	assert.Equal(t, 20, portforward.PendingTickets(w.listeners))
+	advance(30 * time.Second)
+	w.openAs(t, "1", "/", true)
+	assert.Equal(t, 1, portforward.PendingTickets(w.listeners))
 }
 
 // 会话主机名等于秘密,所以比 Cookie 那一种多几条:顶层页面打不开,来源要有凭据。
@@ -720,11 +753,12 @@ func TestOpenApp_Embedded_SessionsEndWithTheProcess(t *testing.T) {
 	fresh := func() *url.URL { return w.enterEmbed(t, w.openAs(t, "1", "/", true)) }
 
 	session, pending := fresh(), w.openAs(t, "1", "/", true)
-	browser := w.enter(t, w.open(t, "1", "/"))
+	tab := w.open(t, "1", "/")
+	browser := w.enter(t, tab)
 	w.instance.Add(1)
 	w.requireRefused(t, http.MethodGet, session, "/", fromPage())
 	w.requireRefused(t, http.MethodGet, pending, pending.RequestURI(), fromEmbedder())
-	assert.True(t, w.loads(t, pending, browser), "浏览器标签页里的会话不因为崩溃重启而失效")
+	assert.True(t, w.loads(t, tab, browser), "浏览器标签页里的会话不因为崩溃重启而失效")
 
 	for name, down := range map[string]*atomic.Bool{"stopped": &w.stopped, "backing off": &w.backoff} {
 		session = fresh()
@@ -941,14 +975,14 @@ func TestOpenApp_Embedded_TheHostnameIsNotSentToTheDevice(t *testing.T) {
 	w := &appWorld{listeners: portforward.NewListeners(devices)}
 	portforward.SetLookup(w.listeners, false, answers(nil, "127.0.0.1"))
 	t.Cleanup(w.listeners.CloseAll)
-	opened := w.openAs(t, "1", "/", true)
-	session := w.enterEmbed(t, opened)
+	stable := w.open(t, "1", "/").Host
+	session := w.enterEmbed(t, w.openAs(t, "1", "/", true))
 	own := "http://" + session.Host
 	_, _ = send(t, http.MethodPost, session, "/api", with(fromPage(), "Origin", own, "Referer", own+"/x"), "x")
 
 	request := <-requests
-	assert.Equal(t, opened.Host, request.GetPublicHost())
-	assert.Equal(t, []string{"http://" + opened.Host}, request.GetHeaders()["Origin"].GetValues())
-	assert.Equal(t, []string{"http://" + opened.Host + "/x"}, request.GetHeaders()["Referer"].GetValues())
+	assert.Equal(t, stable, request.GetPublicHost())
+	assert.Equal(t, []string{"http://" + stable}, request.GetHeaders()["Origin"].GetValues())
+	assert.Equal(t, []string{"http://" + stable + "/x"}, request.GetHeaders()["Referer"].GetValues())
 	assert.NotContains(t, request.String(), strings.TrimSuffix(session.Hostname(), ".localhost"))
 }
