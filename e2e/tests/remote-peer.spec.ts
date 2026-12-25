@@ -25,6 +25,9 @@ async function pickAgent(page: Page, name: string) {
   await expect(
     page.getByRole("button", { name: `Agent: ${name}` }),
   ).toBeVisible();
+  // 选择列表收完（含退场动画）之后，焦点在输入框里，能接着写。
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+  await expect(page.locator(".ProseMirror")).toBeFocused();
 }
 
 async function createRemoteChat(page: Page) {

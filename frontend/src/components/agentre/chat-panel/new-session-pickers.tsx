@@ -38,6 +38,8 @@ type SelectionProps = {
   /** 发送在途：不能再改。 */
   disabled?: boolean;
   onSelect: (selection: NewSessionSelection) => void;
+  /** 用户选定了一项（取消不算）：宿主把焦点放回输入框。 */
+  onPicked: () => void;
 };
 
 function useAgentOptions() {
@@ -56,6 +58,7 @@ export function NewSessionPickers({
   chipSlot,
   disabled,
   onSelect,
+  onPicked,
 }: SelectionProps & {
   /** 输入框底栏里放芯片的那一格；命令模式下它不在。 */
   chipSlot: HTMLElement | null;
@@ -69,6 +72,13 @@ export function NewSessionPickers({
   const projects = React.useMemo(() => newConversationProjects(tree), [tree]);
   const memberIds = useProjectMemberIds(projectId);
   const [creating, setCreating] = React.useState(false);
+  // 对话框开着时焦点出不去：建好之后等它关了再放回输入框。
+  const createdRef = React.useRef(false);
+  React.useEffect(() => {
+    if (creating || !createdRef.current) return;
+    createdRef.current = false;
+    onPicked();
+  }, [creating, onPicked]);
 
   return (
     <>
@@ -91,7 +101,10 @@ export function NewSessionPickers({
                 onRetry={() => void reloadAgents()}
                 onConfigure={(id) => openAgentSetup(navigate, Number(id))}
                 disabled={disabled}
-                onPick={(id) => onSelect({ agentId: Number(id) })}
+                onPick={(id) => {
+                  onSelect({ agentId: Number(id) });
+                  onPicked();
+                }}
               />
               <ProjectPickerChip
                 projects={projects}
@@ -100,7 +113,10 @@ export function NewSessionPickers({
                 onRetry={invalidate}
                 onCreate={() => setCreating(true)}
                 disabled={disabled}
-                onPick={(id) => onSelect({ projectId: Number(id || 0) })}
+                onPick={(id) => {
+                  onSelect({ projectId: Number(id || 0) });
+                  onPicked();
+                }}
               />
             </>,
             chipSlot,
@@ -114,6 +130,7 @@ export function NewSessionPickers({
           invalidate();
           reloadSidebarSources();
           onSelect({ projectId: created });
+          createdRef.current = true;
         }}
       />
     </>
@@ -125,6 +142,7 @@ export function NewSessionRecents({
   projectId,
   disabled,
   onSelect,
+  onPicked,
 }: SelectionProps) {
   const agents = useAgentOptions();
   const { tree } = useProjectTree();
@@ -142,12 +160,13 @@ export function NewSessionRecents({
         projectId: projectKey(projectId),
       }}
       disabled={disabled}
-      onPick={(combo) =>
+      onPick={(combo) => {
         onSelect({
           agentId: Number(combo.agentId),
           projectId: Number(combo.projectId || 0),
-        })
-      }
+        });
+        onPicked();
+      }}
     />
   );
 }

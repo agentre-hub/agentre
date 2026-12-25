@@ -18,6 +18,7 @@ import {
   TranscriptJumpControl,
   TranscriptPortsProvider,
   TranscriptSkeleton,
+  type AIChatInputHandle,
   type ChatComposerDraft,
   type FillComposerInput,
   type PickerEngineSection,
@@ -362,6 +363,12 @@ function ChatPanel({
   // ChatComposer 命令式句柄:doSend 失败时用它恢复草稿（restoreDraft）/ 丢弃草稿
   // （clearDraft）。ChatComposer 内部已清空输入框,不恢复用户刚打的内容会永久丢失。
   const composerRef = React.useRef<ChatComposerHandle>(null);
+  const composerInputRef = React.useRef<AIChatInputHandle>(null);
+  /** 新建对话页选完 Agent、项目或设备：接着写，不停在选择按钮上（再按空格会又打开它）。 */
+  const focusComposer = React.useCallback(
+    () => composerInputRef.current?.focus(),
+    [],
+  );
   // 分叉成功打开的新 tab 一进来就能打字（spec 2026-12-04「分叉流程」3）：chat-tabs
   // store 给这条会话记过一条一次性的「打开后聚焦输入框」请求，本次挂载读一次就消费掉。
   // 用 state 初值而不是订阅，是因为请求只对“挂载这一下”有意义：之后 Composer 的
@@ -1912,6 +1919,7 @@ function ChatPanel({
                     {/* ── Composer ── */}
                     <ChatComposer
                       ref={composerRef}
+                      inputHandleRef={composerInputRef}
                       sending={sendInFlight}
                       // 已有会话的这一轮在跑时提交位让给停止键,Esc 也能停(C2)。
                       running={!!session && canStop}
@@ -1979,6 +1987,7 @@ function ChatPanel({
                             chipSlot={chipSlot}
                             disabled={sendInFlight}
                             onSelect={onNewSessionSelect}
+                            onPicked={focusComposer}
                           />
                         ) : null}
                         {newSessionAgent ? (
@@ -1993,6 +2002,7 @@ function ChatPanel({
                             profiles={engineProfiles}
                             onManualDevice={setManualDevice}
                             onUseEngineProfile={setEngineOverride}
+                            onPicked={focusComposer}
                             onTarget={setNewSessionTarget}
                             onPending={setNewSessionTargetPending}
                           />
@@ -2003,6 +2013,7 @@ function ChatPanel({
                             projectId={newSessionProjectId}
                             disabled={sendInFlight}
                             onSelect={onNewSessionSelect}
+                            onPicked={focusComposer}
                           />
                         ) : null}
                         {/* 收起时不卸载：卡片里写到一半的回复与在途的提交还在。 */}

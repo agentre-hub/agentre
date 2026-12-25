@@ -636,6 +636,83 @@ describe("新建对话页", () => {
     expect(editorOf(container)).toHaveTextContent("draft");
   });
 
+  describe("选完之后焦点回到输入框，能接着写", () => {
+    async function openFocused() {
+      const user = userEvent.setup();
+      recordRecentCombo({ agentId: "6", projectId: "2" });
+      useChatTabsStore.getState().openNewSession(0, 5, "", { text: "draft" });
+      const { container } = renderHost();
+      await waitFor(() => expect(sendButton()).toBeEnabled());
+      const editor = editorOf(container);
+      await waitFor(() => expect(editor).toHaveFocus());
+      return { user, editor };
+    }
+    const settledOn = async (editor: HTMLElement) => {
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+      );
+      await waitFor(() => expect(editor).toHaveFocus());
+    };
+
+    it("Given the agent or project picker, When one is picked by mouse or keyboard, Then the editor has the focus", async () => {
+      const { user, editor } = await openFocused();
+      await pickAgent(user, "Reviewer");
+      await settledOn(editor);
+      await pickProject(user, "api");
+      await settledOn(editor);
+
+      await user.click(screen.getByRole("button", { name: /^Agent: / }));
+      await user.type(await screen.findByRole("combobox"), "Build{Enter}");
+      expect(
+        await screen.findByRole("button", { name: "Agent: Builder" }),
+      ).toBeInTheDocument();
+      await settledOn(editor);
+      expect(app.SendChatMessage).not.toHaveBeenCalled();
+      expect(editor).toHaveTextContent("draft");
+    });
+
+    it("Given the device picker, When a device is picked, Then the editor has the focus", async () => {
+      const { user, editor } = await openFocused();
+      await user.click(screen.getByTestId("new-session-device-chip"));
+      await user.click(
+        await screen.findByRole("radio", { name: /build-server/ }),
+      );
+      await settledOn(editor);
+    });
+
+    it("Given a recent pair, When it is clicked, Then the editor has the focus", async () => {
+      const { user, editor } = await openFocused();
+      await user.click(
+        await screen.findByRole("button", { name: /Reviewer · api/ }),
+      );
+      await settledOn(editor);
+    });
+
+    it("Given a project created from the picker, When the dialog closes, Then the editor has the focus", async () => {
+      const { user, editor } = await openFocused();
+      app.ProjectCreate = vi.fn(async () => ({ id: 3, name: "fresh" }));
+      await user.click(screen.getByRole("button", { name: /^Project: / }));
+      await user.click(
+        await screen.findByRole("button", { name: "New project" }),
+      );
+      await user.type(
+        await screen.findByTestId("project-create-name"),
+        "fresh",
+      );
+      await user.click(screen.getByTestId("project-create-submit"));
+      await settledOn(editor);
+    });
+
+    it("Given an open picker, When Escape closes it without a pick, Then the focus returns to its button", async () => {
+      const { user } = await openFocused();
+      const chip = screen.getByRole("button", { name: /^Agent: / });
+      await user.click(chip);
+      await screen.findByRole("combobox");
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(chip).toHaveFocus());
+    });
+  });
+
   it("Given no agent can chat at all, When + opens a page, Then the two-step guide is shown instead of an unusable composer", async () => {
     app.ListChatAgents.mockResolvedValue({ agents: [AGENTS[3]] });
     useChatTabsStore.getState().openNewSession(0, 0, "");

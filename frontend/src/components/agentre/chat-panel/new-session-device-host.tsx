@@ -86,6 +86,8 @@ export type NewSessionDeviceHostProps = {
   profiles: readonly HostEngineProfile[];
   onManualDevice: (fingerprint: string) => void;
   onUseEngineProfile: (id: number) => void;
+  /** 用户选定了设备或改用的引擎配置：宿主把焦点放回输入框。 */
+  onPicked?: () => void;
   onTarget: (target: NewSessionTarget | null | undefined) => void;
   /** 参数变了、新方案还没回来：true 时父级拦住发送（手里的派发结果是旧参数算的）。 */
   onPending: (pending: boolean) => void;
@@ -154,6 +156,7 @@ export function NewSessionDeviceHost({
   profiles,
   onManualDevice,
   onUseEngineProfile,
+  onPicked,
   onTarget,
   onPending,
 }: NewSessionDeviceHostProps) {
@@ -329,7 +332,10 @@ export function NewSessionDeviceHost({
     agentName,
     projectName: projectId > 0 ? projectName : undefined,
     projectDefault,
-    onPickDevice: onManualDevice,
+    onPickDevice: (fingerprint: string) => {
+      onManualDevice(fingerprint);
+      onPicked?.();
+    },
     onSetProjectDefault:
       projectId > 0
         ? (fingerprint: string) => {
@@ -353,7 +359,10 @@ export function NewSessionDeviceHost({
           {...common}
           agentId={agentId}
           alternative={alternative}
-          onUseAlternative={(id) => onUseEngineProfile(Number(id))}
+          onUseAlternative={(id) => {
+            onUseEngineProfile(Number(id));
+            onPicked?.();
+          }}
           onAddPath={(device) => setPathsDevice(device.fingerprint)}
         />
       ) : null}
