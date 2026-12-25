@@ -173,6 +173,7 @@ func TestTerminal_Pump_EmitsExitAndClearsMap(t *testing.T) {
 
 	exitCh <- pty.ExitInfo{Code: 0, Reason: "natural"}
 	close(exitCh)
+	close(dataCh)
 
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {

@@ -43,6 +43,7 @@ func (h *terminalHandle) Close() error {
 		close(h.closed)
 		h.exit <- pty.ExitInfo{Code: -1, Reason: "killed"}
 		close(h.exit)
+		close(h.data)
 	})
 	return nil
 }

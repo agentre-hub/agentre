@@ -52,12 +52,13 @@ func TestTerminal_EndAll_TellsThePeerAndStaysUsable(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
-	exit := make(chan pty.ExitInfo, 1)
+	data, exit := make(chan []byte), make(chan pty.ExitInfo, 1)
 	live := mock_handlers.NewMockPTYHandle(ctrl)
-	live.EXPECT().Data().AnyTimes().Return(make(chan []byte))
+	live.EXPECT().Data().AnyTimes().Return(data)
 	live.EXPECT().Exit().AnyTimes().Return(exit)
 	live.EXPECT().Close().DoAndReturn(func() error {
 		exit <- pty.ExitInfo{Code: -1, Reason: "killed"}
+		close(data)
 		return nil
 	})
 	next := mock_handlers.NewMockPTYHandle(ctrl)

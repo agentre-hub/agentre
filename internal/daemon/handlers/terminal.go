@@ -252,43 +252,23 @@ func (h *TerminalHandlers) pump(ctx context.Context, id string, entry *terminalE
 		}
 	}
 
-	// Data() and Exit() are independent channels with no ordering guarantee.
-	// Drain every data chunk AND read the single exit value before tearing
-	// down — a naive select that returns on a closed Data() channel races the
-	// buffered Exit() value and drops the exit ~50% of the time (remote
-	// terminal stuck "open"), or returns on Exit() while data is still
-	// buffered and drops the trailing output.
+	// Data() and Exit() are independent channels with no ordering guarantee:
+	// the exit may arrive before the last output. Read both to their end — only
+	// a closed Data() says no more output will come.
 	dataCh := entry.handle.Data()
 	exitCh := entry.handle.Exit()
 	var exitInfo pty.ExitInfo
-stream:
-	for {
+	exited := false
+	for dataCh != nil || !exited {
 		select {
 		case data, ok := <-dataCh:
 			if !ok {
-				// Data closed before we observed exit; block for the single
-				// exit value (real handles always deliver it).
-				exitInfo = <-exitCh
-				break stream
+				dataCh = nil
+				continue
 			}
 			enqueue(data)
-		case info := <-exitCh:
-			exitInfo = info
-			// Drain any already-buffered data so trailing output is queued
-			// before the exit event.
-			for drained := false; !drained; {
-				select {
-				case data, ok := <-dataCh:
-					if !ok {
-						drained = true
-					} else {
-						enqueue(data)
-					}
-				default:
-					drained = true
-				}
-			}
-			break stream
+		case exitInfo = <-exitCh:
+			exited, exitCh = true, nil
 		}
 	}
 

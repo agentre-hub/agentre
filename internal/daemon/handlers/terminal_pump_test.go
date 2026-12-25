@@ -108,3 +108,30 @@ func TestTerminal_Pump_DataFlushedBeforeExit(t *testing.T) {
 	}
 	require.Equal(t, 2, dataCount, "both data chunks must be emitted")
 }
+
+// TestTerminal_Pump_OutputArrivingAfterExitIsKept: a PTY may deliver its exit
+// before its last output, and only a closed Data() says no more will come.
+func TestTerminal_Pump_OutputArrivingAfterExitIsKept(t *testing.T) {
+	data := make(chan []byte)
+	exit := make(chan pty.ExitInfo, 1)
+	rec := &recordingEmitter{}
+	h := handlers.NewTerminalHandlers(&fakeTermBackend{h: &fakeTermHandle{data: data, exit: exit}}, rec)
+	_, err := h.Open(t.Context(), protocol.TerminalOpenParams{Cols: 80, Rows: 24})
+	require.NoError(t, err)
+
+	exit <- pty.ExitInfo{Code: 3, Reason: "natural"}
+	close(exit)
+	require.Eventually(t, func() bool { return len(exit) == 0 }, 2*time.Second, time.Millisecond)
+	select {
+	case data <- []byte("last line"):
+	case <-time.After(2 * time.Second):
+		t.Fatal("the pump stopped reading before Data() was closed")
+	}
+	close(data)
+
+	require.Eventually(t, func() bool { return sawDaemonExit(rec.snapshot()) }, 2*time.Second, time.Millisecond)
+	evs := rec.snapshot()
+	require.Len(t, evs, 2)
+	require.Equal(t, "last line", string(evs[0].Payload.(handlers.TerminalDataEvent).Data))
+	require.Equal(t, 3, evs[1].Payload.(protocol.TerminalExitEvent).Code)
+}

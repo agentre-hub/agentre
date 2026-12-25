@@ -10,6 +10,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/pkg/pty"
 	"github.com/agentre-hub/agentre/internal/service/terminal_svc"
+	"github.com/agentre-hub/agentre/pkg/agentred/protocol"
 
 	"github.com/stretchr/testify/require"
 )
@@ -123,4 +124,30 @@ func TestService_Pump_FlushesLoneChunkPromptly(t *testing.T) {
 		time.Sleep(2 * time.Millisecond)
 	}
 	t.Fatal("lone chunk was never flushed — time-based flush missing")
+}
+
+// TestService_Pump_OutputArrivingAfterExitIsKept: a PTY may deliver its exit
+// before its last output, and only a closed Data() says no more will come.
+func TestService_Pump_OutputArrivingAfterExitIsKept(t *testing.T) {
+	data := make(chan []byte)
+	exit := make(chan pty.ExitInfo, 1)
+	rec := openPump(t, data, exit)
+
+	exit <- pty.ExitInfo{Code: 3, Reason: "natural"}
+	close(exit)
+	require.Eventually(t, func() bool { return len(exit) == 0 }, 2*time.Second, time.Millisecond)
+	select {
+	case data <- []byte("last line"):
+	case <-time.After(2 * time.Second):
+		t.Fatal("the pump stopped reading before Data() was closed")
+	}
+	close(data)
+	waitForExit(t, rec)
+
+	evs := rec.Snapshot()
+	got, _ := decodeDataEvents(t, evs, "1")
+	require.Equal(t, "last line", string(got))
+	last := evs[len(evs)-1]
+	require.Equal(t, terminal_svc.ExitEventName("1"), last.Name, "exit must be the last event")
+	require.Equal(t, 3, last.Payload.(protocol.TerminalExitEvent).Code)
 }
