@@ -47,9 +47,11 @@ import {
 } from "../index";
 import {
   CancelSchema,
+  PortForwardClosedNotificationSchema,
   RpcErrorSchema,
   RpcFrameSchema,
   RpcMethod,
+  RpcNotificationSchema,
   type SessionPullResponse,
 } from "../gen/agentre/wire/wire_pb";
 
@@ -1314,5 +1316,125 @@ describe("插件调用的三种通知", () => {
     expect(
       ProtobufRpcCodec.decode(ProtobufRpcCodec.encode({ id: 7n, body })),
     ).toEqual({ id: 7n, body });
+  });
+});
+
+describe("终端输出与退出通知", () => {
+  // 固定字节由 Go 侧 agentrewire.RpcFrame 经 proto.Marshal 产出，钉住跨语言字节互认。
+  const goTerminalDataBytes = new Uint8Array([
+    0x22, 0x16, 0x32, 0x14, 0x0a, 0x06, 0x74, 0x65, 0x72, 0x6d, 0x2d, 0x31,
+    0x12, 0x0a, 0x1b, 0x5b, 0x33, 0x31, 0x6d, 0x68, 0x69, 0x00, 0x80, 0xff,
+  ]);
+  const goTerminalDataEmptyBytes = new Uint8Array([
+    0x08, 0x09, 0x22, 0x0e, 0x32, 0x0c, 0x0a, 0x0a, 0x74, 0x65, 0x72, 0x6d,
+    0x2d, 0x65, 0x6d, 0x70, 0x74, 0x79,
+  ]);
+  const goTerminalExitBytes = new Uint8Array([
+    0x22, 0x1d, 0x3a, 0x1b, 0x0a, 0x06, 0x74, 0x65, 0x72, 0x6d, 0x2d, 0x31,
+    0x10, 0x82, 0x01, 0x1a, 0x06, 0x73, 0x69, 0x67, 0x6e, 0x61, 0x6c, 0x22,
+    0x06, 0x53, 0x49, 0x47, 0x49, 0x4e, 0x54,
+  ]);
+  const goTerminalExitNegativeBytes = new Uint8Array([
+    0x08, 0x0c, 0x22, 0x28, 0x3a, 0x26, 0x0a, 0x06, 0x74, 0x65, 0x72, 0x6d,
+    0x2d, 0x32, 0x10, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0x01, 0x1a, 0x05, 0x65, 0x72, 0x72, 0x6f, 0x72, 0x22, 0x0a, 0x70, 0x74,
+    0x79, 0x20, 0x63, 0x6c, 0x6f, 0x73, 0x65, 0x64,
+  ]);
+
+  it("terminal_data：与 Go 侧字节逐字节互认，保留原始非 UTF-8 字节", () => {
+    const expected = {
+      id: 0n,
+      body: {
+        case: "terminalDataNotification" as const,
+        terminalId: "term-1",
+        data: new Uint8Array([
+          0x1b, 0x5b, 0x33, 0x31, 0x6d, 0x68, 0x69, 0x00, 0x80, 0xff,
+        ]),
+      },
+    };
+    expect(ProtobufRpcCodec.decode(goTerminalDataBytes)).toEqual(expected);
+    expect(ProtobufRpcCodec.encode(expected)).toEqual(goTerminalDataBytes);
+  });
+
+  it("terminal_data：解码出的 data 不与输入缓冲共享内存", () => {
+    const input = goTerminalDataBytes.slice();
+    const decoded = ProtobufRpcCodec.decode(input);
+    expect(decoded.body.case).toBe("terminalDataNotification");
+    if (decoded.body.case !== "terminalDataNotification") return;
+
+    expect(decoded.body.data.buffer).not.toBe(input.buffer);
+    input.fill(0);
+    expect(Array.from(decoded.body.data)).toEqual([
+      0x1b, 0x5b, 0x33, 0x31, 0x6d, 0x68, 0x69, 0x00, 0x80, 0xff,
+    ]);
+  });
+
+  it("terminal_data：空字节块与 Go 侧互认", () => {
+    const expected = {
+      id: 9n,
+      body: {
+        case: "terminalDataNotification" as const,
+        terminalId: "term-empty",
+        data: new Uint8Array(),
+      },
+    };
+    expect(ProtobufRpcCodec.decode(goTerminalDataEmptyBytes)).toEqual(expected);
+    expect(ProtobufRpcCodec.encode(expected)).toEqual(goTerminalDataEmptyBytes);
+  });
+
+  it("terminal_exit：正/负退出码与 Go 侧字节逐字节互认", () => {
+    const normal = {
+      id: 0n,
+      body: {
+        case: "terminalExitNotification" as const,
+        terminalId: "term-1",
+        code: 130,
+        reason: "signal",
+        message: "SIGINT",
+      },
+    };
+    expect(ProtobufRpcCodec.decode(goTerminalExitBytes)).toEqual(normal);
+    expect(ProtobufRpcCodec.encode(normal)).toEqual(goTerminalExitBytes);
+
+    const negative = {
+      id: 12n,
+      body: {
+        case: "terminalExitNotification" as const,
+        terminalId: "term-2",
+        code: -1,
+        reason: "error",
+        message: "pty closed",
+      },
+    };
+    expect(ProtobufRpcCodec.decode(goTerminalExitNegativeBytes)).toEqual(
+      negative,
+    );
+    expect(ProtobufRpcCodec.encode(negative)).toEqual(
+      goTerminalExitNegativeBytes,
+    );
+  });
+
+  it("未登记的通知仍按未知通知抛错", () => {
+    const unknown = toBinary(
+      RpcFrameSchema,
+      create(RpcFrameSchema, {
+        id: 0n,
+        body: {
+          case: "notification",
+          value: create(RpcNotificationSchema, {
+            payload: {
+              case: "portForwardClosed",
+              value: create(PortForwardClosedNotificationSchema, {
+                streamId: "s1",
+                reason: "eof",
+              }),
+            },
+          }),
+        },
+      }),
+    );
+    expect(() => ProtobufRpcCodec.decode(unknown)).toThrow(
+      new TypeError("wire: 未知 RPC 通知"),
+    );
   });
 });

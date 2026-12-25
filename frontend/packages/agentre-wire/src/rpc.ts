@@ -261,6 +261,20 @@ export interface SessionHintNotificationFrame {
   promptSuggestion?: string;
   title?: string;
 }
+/** 终端 PTY 原始输出字节块，不转文本；解码侧拷贝出独立缓冲，不与输入帧共享内存。 */
+export interface TerminalDataNotificationFrame {
+  case: "terminalDataNotification";
+  terminalId: string;
+  data: Uint8Array;
+}
+/** 终端进程退出通知。 */
+export interface TerminalExitNotificationFrame {
+  case: "terminalExitNotification";
+  terminalId: string;
+  code: number;
+  reason: string;
+  message: string;
+}
 export type RpcNotificationBody =
   | PluginCallMessagesNotificationFrame
   | PluginCallAckNotificationFrame
@@ -272,7 +286,9 @@ export type RpcNotificationBody =
   | AutonomousTurnDoneNotificationFrame
   | TurnStartedNotificationFrame
   | BackgroundWorkNotificationFrame
-  | SessionHintNotificationFrame;
+  | SessionHintNotificationFrame
+  | TerminalDataNotificationFrame
+  | TerminalExitNotificationFrame;
 
 export type ProtobufRpcFrame =
   | RpcNotificationFrame
@@ -791,6 +807,30 @@ function encodeNotification(value: RpcNotificationBody) {
       },
     });
   }
+  if (value.case === "terminalDataNotification") {
+    return create(RpcNotificationSchema, {
+      payload: {
+        case: "terminalData",
+        value: create(pb.TerminalDataNotificationSchema, {
+          terminalId: value.terminalId,
+          data: value.data,
+        }),
+      },
+    });
+  }
+  if (value.case === "terminalExitNotification") {
+    return create(RpcNotificationSchema, {
+      payload: {
+        case: "terminalExit",
+        value: create(pb.TerminalExitNotificationSchema, {
+          terminalId: value.terminalId,
+          code: value.code,
+          reason: value.reason,
+          message: value.message,
+        }),
+      },
+    });
+  }
   return create(RpcNotificationSchema, {
     payload: {
       case: "autonomousTurnStarted",
@@ -939,6 +979,25 @@ function decodeNotification(
       messages: safeNumber(v.messages, "messages"),
     };
   }
+  if (value.payload.case === "terminalData") {
+    const v = value.payload.value;
+    return {
+      case: "terminalDataNotification",
+      terminalId: v.terminalId,
+      // fromBinary 返回输入缓冲的 subarray 视图；拷贝一份免得复用帧缓冲污染下游。
+      data: v.data.slice(),
+    };
+  }
+  if (value.payload.case === "terminalExit") {
+    const v = value.payload.value;
+    return {
+      case: "terminalExitNotification",
+      terminalId: v.terminalId,
+      code: v.code,
+      reason: v.reason,
+      message: v.message,
+    };
+  }
   throw new TypeError("wire: 未知 RPC 通知");
 }
 
@@ -972,7 +1031,9 @@ export const ProtobufRpcCodec = {
       frame.body.case === "autonomousTurnDoneNotification" ||
       frame.body.case === "pluginCallMessagesNotification" ||
       frame.body.case === "pluginCallAckNotification" ||
-      frame.body.case === "pluginCallEndNotification"
+      frame.body.case === "pluginCallEndNotification" ||
+      frame.body.case === "terminalDataNotification" ||
+      frame.body.case === "terminalExitNotification"
     ) {
       return toBinary(
         RpcFrameSchema,
