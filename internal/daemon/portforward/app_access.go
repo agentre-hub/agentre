@@ -37,12 +37,14 @@ func dropAppAccessHeader(headers http.Header) {
 
 // isAppAccessHeader 不区分大小写，并把字母数字以外的字符都当成连字符：CGI、WSGI 这类接口会把
 // X_Agentre_App_Access 与 X-Agentre-App-Access 读成同一个变量。
-func isAppAccessHeader(name string) bool {
+func isAppAccessHeader(name string) bool { return readsAsHeader(name, appAccessHeader) }
+
+func readsAsHeader(name, want string) bool {
 	normalized := strings.Map(func(r rune) rune {
 		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' {
 			return r
 		}
 		return '-'
 	}, name)
-	return strings.EqualFold(normalized, appAccessHeader)
+	return strings.EqualFold(normalized, want)
 }

@@ -169,6 +169,11 @@ func (h *Handlers) revoke(mappingID int64, reason flowstream.Outcome) {
 // 顺序是这个方法唯一的实质内容——先拨再拒,错误码照样是对的,而目标上的服务已经
 // 收到了一次未授权的连接。
 func (h *Handlers) DialDeclared(ctx context.Context, mappingID int64) (net.Conn, Target, error) {
+	return h.dialDeclared(ctx, mappingID, false)
+}
+
+// dialDeclared 的 visitor 为真时，不能分享的应用交回 errVisitorForbidden；手动映射不看它。
+func (h *Handlers) dialDeclared(ctx context.Context, mappingID int64, visitor bool) (net.Conn, Target, error) {
 	mapping, err := h.repo.Get(ctx, mappingID)
 	if err != nil {
 		// 读不出来不能当作「没声明」:那会把一次故障说成一条用户能自己改正的输入
@@ -183,7 +188,7 @@ func (h *Handlers) DialDeclared(ctx context.Context, mappingID int64) (net.Conn,
 		return nil, Target{}, ErrDisabled
 	}
 	if appID, ok := AppIDFromPortForwardName(mapping.Name); ok {
-		return h.dialApp(ctx, mapping, appID)
+		return h.dialApp(ctx, mapping, appID, visitor)
 	}
 	target, err := storedTarget(mapping)
 	if err != nil {
@@ -200,13 +205,18 @@ func (h *Handlers) DialDeclared(ctx context.Context, mappingID int64) (net.Conn,
 //
 // 声明里只有应用 ID:端口会被应用重启后换掉,也会在应用退出后被别的程序占去。拨通之后
 // 再问一次,答案变了就说明拨号期间换了进程或已经退出,对面是谁说不准,一个字节都不写。
-func (h *Handlers) dialApp(ctx context.Context, mapping *port_forward_entity.PortForward, appID string) (net.Conn, Target, error) {
+func (h *Handlers) dialApp(
+	ctx context.Context, mapping *port_forward_entity.PortForward, appID string, visitor bool,
+) (net.Conn, Target, error) {
 	if h.apps == nil {
 		return nil, Target{}, ErrNoListener
 	}
 	app, ok := h.apps(appID)
 	if !ok {
 		return nil, Target{}, ErrNoListener
+	}
+	if visitor && !app.Shareable() {
+		return nil, Target{}, errVisitorForbidden
 	}
 	target := Target{Scheme: "http", Host: "127.0.0.1", Port: app.Port, accessKey: app.Key}
 	named := *mapping
@@ -218,6 +228,10 @@ func (h *Handlers) dialApp(ctx context.Context, mapping *port_forward_entity.Por
 	if now, ok := h.apps(appID); !ok || now != app {
 		_ = conn.Close()
 		return nil, Target{}, withDeclaredTarget(ErrNoListener, &named)
+	}
+	if visitor && !app.Shareable() { // 拨号期间改的
+		_ = conn.Close()
+		return nil, Target{}, errVisitorForbidden
 	}
 	return conn, target, nil
 }

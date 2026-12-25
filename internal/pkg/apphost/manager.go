@@ -1678,11 +1678,13 @@ func (m *Manager) releasePortLocked(appID string, port int) {
 	}
 }
 
+// shareable 读不到清单就不知道作者允不允许分享，按不允许处理。
+func (e *appEntry) shareable() bool { return e.manifest != nil && e.manifest.Shareable }
+
 func (m *Manager) snapshotLocked(entry *appEntry) App {
 	entryPath := "/"
 	var usesAgents, visitorAware bool
-	// 读不到清单就不知道作者允不允许分享，按不允许处理。
-	panel, shareable := syncwire.DefaultAppPanel(), false
+	panel := syncwire.DefaultAppPanel()
 	var schema []pluginspec.ConfigField
 	if entry.manifest != nil {
 		if entry.manifest.Entry != "" {
@@ -1690,7 +1692,7 @@ func (m *Manager) snapshotLocked(entry *appEntry) App {
 		}
 		usesAgents = entry.manifest.UsesAgents
 		visitorAware = entry.manifest.VisitorAware
-		panel, shareable = cloneAppPanel(entry.manifest.Panel), entry.manifest.Shareable
+		panel = cloneAppPanel(entry.manifest.Panel)
 		schema = cloneConfigSchema(entry.manifest.Config)
 	}
 
@@ -1715,7 +1717,7 @@ func (m *Manager) snapshotLocked(entry *appEntry) App {
 		UsesAgents:    usesAgents,
 		VisitorAware:  visitorAware,
 		Panel:         panel,
-		Shareable:     shareable,
+		Shareable:     entry.shareable(),
 		ConfigSchema:  schema,
 		Config:        cfgCopy,
 		SecretsSet:    slices.Clone(entry.secretsSet),

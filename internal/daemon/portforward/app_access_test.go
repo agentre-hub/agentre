@@ -167,7 +167,9 @@ func TestStreamOpen_GivenAnApp_WhenForwarding_ThenOnlyTheRealAccessKeyArrives(t 
 	} {
 		t.Run(name, func(t *testing.T) {
 			up := newRecordingUpstream(t, tc.response)
-			apps := &fakeApps{running: map[string]apphost.RunningApp{"vnc": running(up.port, "real-key")}}
+			app := running(up.port, "real-key")
+			app.Sharing = sharing(true) // 伪造的头里有访客标记
+			apps := &fakeApps{running: map[string]apphost.RunningApp{"vnc": app}}
 			gate := NewHandlers(Options{Repo: mappingsRepo(t, appRow(5, "vnc", true)), Dial: DialTarget, Apps: apps.lookup})
 			headers := forgedHeaders()
 			for k, v := range tc.extra {

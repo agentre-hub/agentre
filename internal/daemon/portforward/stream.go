@@ -923,7 +923,10 @@ func (s *Streams) Open(ctx context.Context, request *agentrewire.PortForwardOpen
 	defer s.release(id)
 
 	// 拨号在闸门里,判定先于它 —— 这里没有第二条拨号路径。
-	conn, target, err := s.gate.DialDeclared(ctx, request.GetMappingId())
+	conn, target, err := s.gate.dialDeclared(ctx, request.GetMappingId(), fromVisitor(request))
+	if errors.Is(err, errVisitorForbidden) {
+		return s.forbidVisitor(id, plan)
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
@@ -230,4 +231,41 @@ func triggerCrash(t *testing.T, port int) {
 	resp, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/crash", port))
 	require.NoError(t, err)
 	require.NoError(t, resp.Body.Close())
+}
+
+// Given 运行中的应用，When 它的清单改了能不能分享而进程没换，Then 已经取到的那一份也答新的值，且
+// 仍与新取的相等；清单读不出来按不能分享算。
+func TestManager_Running_AnswersWhetherTheAppAllowsSharingRightNow(t *testing.T) {
+	mgr, _, _, _, _ := newTestManager(t, nil)
+	installed, err := installHelperApp(t, mgr, "one", modeHTTPServer, nil)
+	require.NoError(t, err)
+	running := mustRunning(t, mgr, "one")
+	assert.True(t, running.Shareable(), "清单没写就可以分享")
+
+	manifest := filepath.Join(installed.Dir, "app.json")
+	raw, err := os.ReadFile(manifest) //nolint:gosec // 用例自己写的清单
+	require.NoError(t, err)
+	var fields map[string]any
+	require.NoError(t, json.Unmarshal(raw, &fields))
+	fields["shareable"] = false
+	writeAppManifest(t, installed.Dir, fields)
+	_, err = mgr.Update(context.Background(), "one", UpdateRequest{})
+	require.NoError(t, err)
+	assert.False(t, running.Shareable())
+	assert.Equal(t, running, mustRunning(t, mgr, "one"))
+	assert.True(t, running == mustRunning(t, mgr, "one"), "进程没换")
+
+	fields["shareable"] = true
+	writeAppManifest(t, installed.Dir, fields)
+	_, err = mgr.Update(context.Background(), "one", UpdateRequest{})
+	require.NoError(t, err)
+	assert.True(t, running.Shareable())
+
+	mgr.mu.Lock()
+	mgr.apps["one"].manifest = nil
+	mgr.mu.Unlock()
+	assert.False(t, running.Shareable())
+	require.NoError(t, mgr.Delete(context.Background(), "one"))
+	assert.False(t, running.Shareable())
+	assert.False(t, RunningApp{}.Shareable())
 }

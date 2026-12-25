@@ -39,7 +39,16 @@ func (k AccessKey) Reveal() string {
 type RunningApp struct {
 	Port int
 	Key  AccessKey
+	// Sharing 答这个应用此刻能不能分享；缺席按不能算。它不是进程的一部分：值变了，两次取到的
+	// RunningApp 仍然相等。
+	Sharing Sharing
 }
+
+// Sharing 每次都按应用此刻的清单回答。实现必须可以用 == 比较。
+type Sharing interface{ Shareable() bool }
+
+// Shareable 见 Sharing。
+func (a RunningApp) Shareable() bool { return a.Sharing != nil && a.Sharing.Shareable() }
 
 // Running 返回应用此刻的进程；没有就绪、崩溃后等待重启、正在停止都返回 false。同一个应用
 // 换了进程后两次返回值不相等。
@@ -57,7 +66,20 @@ func (m *Manager) Running(appID string) (RunningApp, bool) {
 	if key == nil || !entry.attempt.proc.Alive() {
 		return RunningApp{}, false
 	}
-	return RunningApp{Port: entry.port, Key: AccessKey{value: key}}, true
+	return RunningApp{Port: entry.port, Key: AccessKey{value: key}, Sharing: appSharing{manager: m, appID: appID}}, true
+}
+
+// appSharing 与设备情况里报出去的 shareable 同一个来源：清单读不出来、应用已经移除都是不能。
+type appSharing struct {
+	manager *Manager
+	appID   string
+}
+
+func (s appSharing) Shareable() bool {
+	s.manager.mu.Lock()
+	defer s.manager.mu.Unlock()
+	entry, ok := s.manager.apps[s.appID]
+	return ok && entry.shareable()
 }
 
 // perStart 为每一次启动（包括崩溃后的自动拉起）换一份新凭据。

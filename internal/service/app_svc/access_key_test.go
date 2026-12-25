@@ -26,6 +26,7 @@ func TestRunningApp_IsOnlyReachableInsideTheProcess(t *testing.T) {
 	running, ok := svc.RunningApp("vnc")
 	require.True(t, ok)
 	require.NotEmpty(t, running.Key.Reveal())
+	require.True(t, running.Shareable(), "端口转发按它判断访客能不能进")
 	svc.SetAppForwarder(&fakeForwarder{})
 	opened, err := svc.OpenApp(ctx, "vnc", "", app_svc.OpenModeEmbed)
 	require.NoError(t, err)
