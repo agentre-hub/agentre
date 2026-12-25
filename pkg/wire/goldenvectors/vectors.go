@@ -215,7 +215,7 @@ func Vectors() []Vector {
 			ConversationId: sid, QueuedId: "q-1", Mode: "after_turn", ChangeMode: true,
 		}},
 		{"runtime-steer-response", &agentrewire.RuntimeSteerResponse{
-			QueuedId: "q-1", Mode: "insert", State: "waiting_step", Cancellable: true, CanSendNow: true,
+			QueuedId: "q-1", Mode: "insert", State: "waiting_step", Cancellable: true, CanSendNow: true, QueueRevision: 41,
 		}},
 		{"runtime-capabilities-response", &agentrewire.RuntimeCapabilitiesResponse{
 			Capabilities: []*agentrewire.CapabilityEntry{{Name: "image_input", Enabled: true}},
@@ -281,6 +281,21 @@ func Vectors() []Vector {
 			Payload: &agentrewire.RpcNotification_BackgroundWork{
 				BackgroundWork: &agentrewire.BackgroundWorkNotification{
 					ConversationId: sid, Work: &agentrewire.BackgroundWork{Agents: 2, Commands: 1},
+				},
+			},
+		}},
+		{"rpc-notification-message-queue", &agentrewire.RpcNotification{
+			Payload: &agentrewire.RpcNotification_MessageQueue{
+				MessageQueue: &agentrewire.MessageQueueNotification{
+					ConversationId: sid, HostRunId: "run-1", Revision: 6_000_000_000,
+					Queued: []*agentrewire.QueuedMessage{{
+						QueuedId: "q-1", Text: "先别改数据库", ImageCount: 1, SourceDevice: "sha256:phone", SourceDeviceName: "iPhone",
+						Mode: "after_turn", State: "after_turn", Cancellable: true, CanSendNow: true, CanSwitchMode: true,
+						SurfaceReplies: []*agentrewire.SurfaceReply{{Surface: "tag:choice", Digest: "d1", Values: []byte(`{"a":1}`), Text: "好"}},
+					}},
+					Undelivered: []*agentrewire.QueuedMessage{{
+						QueuedId: "q-0", Text: "没送到", TextTruncated: true, Origin: &agentrewire.TurnOrigin{Kind: "agrctl"}, Mode: "insert",
+					}},
 				},
 			},
 		}},

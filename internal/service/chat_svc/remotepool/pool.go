@@ -1,20 +1,23 @@
 // Package remotepool 持有「一台配对 daemon 上共享的 *remote.Runtime + 它的池化租约」
 // 这一套引用计数缓存。
 //
-// 它从 chat_svc 拆出来的判据是自足性:整套状态就是 mu + cache 两个字段,对外只有
+// 它从 chat_svc 拆出来的判据是自足性:整套状态就是 mu 护着的几张按设备的表,对外只有
 // (设备, 会话) 这一组键,不认识 turn / 转录 / 前端投影。宿主(chat_svc)通过 Host
 // 交出四件它自己才知道的事:连接池、设备解析、实例标识、以及怎么把一条连接装配成
 // *remote.Runtime(五类通知 observer 与重连端口都留在宿主侧)。
 //
 // 生命周期不变量(每一条都对应过一次真实事故,改动前先读 adoptLease / releaseGeneration
 // 的注释):
-//   - 一条池化连接上只能有一个 *remote.Runtime —— 它是那条连接上通知 handler 的属主;
+//   - 一条池化连接上只能有一个 *remote.Runtime —— 它是那条连接上通知 handler 的属主,第二个
+//     来登记时 protorpc 会 panic、整个 App 退出。所以为一台设备造 runtime 是一次一个(lockDevice),
+//     而断线后还会自己重连的那个优先接手新连接(reconnecting);
 //   - 引用归零只把 lease 还给池,**不摘 cache entry**;
 //   - 只有池那侧宣告连接失效(Lease.Closed())才摘 entry。
 package remotepool
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"sync/atomic"
 
@@ -69,6 +72,10 @@ type Pool struct {
 	host  Host
 	mu    sync.Mutex
 	cache map[int64]*Entry
+	// reconnecting 是连接已失效、但 runtime 还可能自己重连上来的 entry。
+	reconnecting map[int64]*Entry
+	// building 是每台设备一把锁,见 lockDevice。
+	building map[int64]chan struct{}
 	// holdSeq 给 Hold 发不与任何真实会话 ID 相撞的引用键(负数递减)。
 	holdSeq atomic.Int64
 }
@@ -221,61 +228,141 @@ func (p *Pool) Peek(deviceID int64) *remote.Runtime {
 func (p *Pool) ForDevice(
 	ctx context.Context, deviceID int64, sessionIDs []int64, owner *Generation,
 ) (*remote.Runtime, devicefp.Carrier, error) {
-	// Fast path: cache hit —— entry 手上还握着 lease,连借都不用借。
-	p.mu.Lock()
-	if p.cache == nil {
-		p.cache = map[int64]*Entry{}
+	for {
+		// Fast path: cache hit —— entry 手上还握着 lease,连借都不用借。
+		if rt := p.addToLeased(deviceID, sessionIDs, owner); rt != nil {
+			return rt, p.host.DaemonFingerprint(ctx, deviceID), nil
+		}
+		// Cold path: 借 lease,再看能不能沿用留在 cache 里的那个 runtime。借在 lockDevice 之外:同时来的
+		// 几次共用连接池的同一次拨号,设备离线时一起失败,而不是一个等完再等下一个。
+		lease, err := p.host.ConnPool().Borrow(ctx, deviceID)
+		if err != nil {
+			return nil, "", err
+		}
+		fp := p.host.DaemonFingerprint(ctx, deviceID)
+		rt, err := p.useLease(ctx, deviceID, lease, fp, sessionIDs, owner)
+		if rt != nil || err != nil {
+			return rt, fp, err
+		}
 	}
-	if entry, ok := p.cache[deviceID]; ok && entry.leased {
-		addSessionRefs(entry, sessionIDs, owner)
-		p.mu.Unlock()
-		return entry.runtime, p.host.DaemonFingerprint(ctx, deviceID), nil
+}
+
+// useLease 让 lease 那条连接有且只有一个 runtime,把 sessionIDs 记进它的引用集并交回它。交回 nil 且没有
+// 错误时由调用方重来一次:等锁或等别人重连期间,这条连接断了或已经有人接上了。没用上的 lease 都已归还。
+func (p *Pool) useLease(
+	ctx context.Context, deviceID int64, lease remote_device_svc.Lease, fp devicefp.Carrier,
+	sessionIDs []int64, owner *Generation,
+) (*remote.Runtime, error) {
+	unlock, err := p.lockDevice(ctx, deviceID)
+	if err != nil {
+		lease.Release()
+		return nil, err
+	}
+	defer unlock()
+	select {
+	case <-lease.Closed():
+		// 等锁期间它断了。拿它去比,会把别人刚在新连接上建好的 runtime 当成断线的。
+		lease.Release()
+		return nil, nil
+	default:
+	}
+	entry, installed, reconnecting := p.adoptLease(deviceID, lease, sessionIDs, owner)
+	if reconnecting != nil {
+		if gone, err := p.awaitReconnect(ctx, deviceID, reconnecting, lease); !gone {
+			lease.Release()
+			return nil, err
+		}
+	}
+	if entry == nil {
+		entry, installed = p.install(deviceID, lease, fp, sessionIDs, owner), true
+	}
+	if installed {
+		go p.watchLeaseClosed(deviceID, entry, lease)
+	} else {
+		lease.Release()
+	}
+	return entry.runtime, nil
+}
+
+// addToLeased 在 entry 手上还握着 lease 时把 sessionIDs 记进它的引用集并交回 runtime,否则交 nil。
+func (p *Pool) addToLeased(deviceID int64, sessionIDs []int64, owner *Generation) *remote.Runtime {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	entry, ok := p.cache[deviceID]
+	if !ok || !entry.leased {
+		return nil
+	}
+	addSessionRefs(entry, sessionIDs, owner)
+	return entry.runtime
+}
+
+// lockDevice 让一台设备的冷路径一次只走一条。造 runtime 就会在那条连接上登记 handler,两条冷路径
+// 各造一个再比谁先装进 cache 就晚了。
+func (p *Pool) lockDevice(ctx context.Context, deviceID int64) (unlock func(), err error) {
+	p.mu.Lock()
+	sem := p.building[deviceID]
+	if sem == nil {
+		if p.building == nil {
+			p.building = map[int64]chan struct{}{}
+		}
+		sem = make(chan struct{}, 1)
+		p.building[deviceID] = sem
 	}
 	p.mu.Unlock()
-
-	// Cold path: 借 lease,再看能不能沿用留在 cache 里的那个 runtime
-	lease, err := p.host.ConnPool().Borrow(ctx, deviceID)
-	if err != nil {
-		return nil, "", err
+	select {
+	case sem <- struct{}{}:
+		return func() { <-sem }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
-	fp := p.host.DaemonFingerprint(ctx, deviceID)
+}
 
-	if entry, installed := p.adoptLease(deviceID, lease, sessionIDs, owner, nil); entry != nil {
-		if installed {
-			go p.watchLeaseClosed(deviceID, entry, lease)
-		} else {
-			lease.Release()
-		}
-		return entry.runtime, fp, nil
-	}
-
+// install 为 lease 那条连接造一个 runtime 并装进 cache。调用方持 lockDevice,且 adoptLease 刚说过
+// 这台设备既没有可沿用的、也没有正在重连的。
+func (p *Pool) install(
+	deviceID int64, lease remote_device_svc.Lease, fp devicefp.Carrier, sessionIDs []int64, owner *Generation,
+) *Entry {
 	// entry 先建出来:重连端口要往里换 lease,所以它必须先于 runtime 存在。
 	entry := &Entry{lease: lease, leased: true, sessions: map[int64]*Generation{}}
 	addSessionRefs(entry, sessionIDs, owner)
 	entry.runtime = p.host.NewRuntime(deviceID, entry, lease.Client(), fp)
-
-	// TOCTOU 输家:用赢家的 entry,自己刚建的这个丢掉。「查」与「装」交给 adoptLease
-	// 在同一个临界区里做完 —— 分成两次上锁的话两条冷路径会各自查到「没有」,后装的那个
-	// 把先装的整个覆盖掉(见 adoptLease 的说明)。fresh 非 nil,交回的 entry 因此非 nil。
-	installedEntry, installed := p.adoptLease(deviceID, lease, sessionIDs, owner, entry)
-	if installed {
-		go p.watchLeaseClosed(deviceID, installedEntry, lease)
-	} else {
-		lease.Release()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.cache == nil {
+		p.cache = map[int64]*Entry{}
 	}
-	return installedEntry.runtime, fp, nil
+	p.cache[deviceID] = entry
+	return entry
+}
+
+// awaitReconnect 等 entry 的 runtime 接上 lease 这条新连接(由它经 Reattach 把自己装回 cache)。gone 表示
+// 它确定不再重连、已从 reconnecting 摘掉,可以另造。两样都不是、err 又为 nil,是 lease 自己先断了:重来一次。
+func (p *Pool) awaitReconnect(
+	ctx context.Context, deviceID int64, entry *Entry, lease remote_device_svc.Lease,
+) (gone bool, err error) {
+	wait, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		select {
+		case <-lease.Closed():
+			cancel()
+		case <-wait.Done():
+		}
+	}()
+	if !errors.Is(entry.runtime.AwaitConnection(wait, lease.Client()), remote.ErrDaemonDisconnected) {
+		return false, ctx.Err()
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.reconnecting[deviceID] == entry {
+		delete(p.reconnecting, deviceID)
+	}
+	return true, nil
 }
 
 // adoptLease 试着把这次借到的 lease 交给 deviceID 在 cache 里已有的那个 entry,并把
-// sessionIDs 记进它的引用集。交回 (要用的 entry, 这条 lease 是否被装了进去)。
-//
-// 没有可用的 entry(没有条目、或它那条池化连接已经被回收)时:fresh 非 nil 就把它装
-// 进 cache 并交回它,fresh 为 nil 则交回 nil,调用方据此去新建。「查」与「装」因此在
-// **同一个临界区**里 —— 分开两次上锁的话,两条同时走冷路径的 borrow 会各自查到「没有」,
-// 后装的那个把先装的整个覆盖掉。代价有两条:被覆盖的那个 entry 的 lease 从此没人还
-// (那一轮的 release 按 deviceID 查 cache,查到的是覆盖它的那个,generation 比不上就
-// 直接返回),它那条池化连接再也不会空闲回收;而两个 runtime 同时挂在同一条连接上抢注
-// 同名 handler —— 正是下面这一段说的 R18 / R10。
+// sessionIDs 记进它的引用集。交回 (要用的 entry, 这条 lease 是否被装了进去);没有可沿用的时
+// entry 为 nil,而 reconnecting 非 nil 表示这台设备上还有一个可能自己重连上来的,得先等它。
 //
 // 为什么非沿用不可:entry.runtime 是**那条连接**上五类通知 handler 的属主,也是自主
 // 续轮消费方(chat_svc 每会话只订阅一次)订阅的那个实例。连接还活着却为它另造一个
@@ -292,39 +379,36 @@ func (p *Pool) adoptLease(
 	lease remote_device_svc.Lease,
 	sessionIDs []int64,
 	owner *Generation,
-	fresh *Entry,
-) (*Entry, bool) {
+) (entry *Entry, installed bool, reconnecting *Entry) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.cache == nil {
-		p.cache = map[int64]*Entry{}
-	}
 	entry, ok := p.cache[deviceID]
 	if ok && entry.leased {
-		// 期间已经有人给它借了一条(并发的另一次 borrow / 重连端口换过 lease):
-		// 用它手上那条,自己这条还回去。
+		// 期间已经有人给它借了一条(重连端口换过 lease):用它手上那条,自己这条还回去。
 		addSessionRefs(entry, sessionIDs, owner)
-		return entry, false
+		return entry, false, nil
 	}
-	if ok && !samePooledConn(entry.lease, lease) {
-		// 借到的是另一条连接 —— 上一条已经被池摘走(daemon drop / 空闲回收 /
-		// Pool.Close),这个 entry 连同它的 runtime 一起作废(它自己的 watchClose
-		// 会收尾挂在上面的会话与消费方)。
-		delete(p.cache, deviceID)
-		ok = false
+	if ok && samePooledConn(entry.lease, lease) {
+		entry.lease = lease
+		entry.leased = true
+		addSessionRefs(entry, sessionIDs, owner)
+		return entry, true, nil
 	}
-	if !ok {
-		if fresh == nil {
-			return nil, false
-		}
-		// fresh 由调用方建好(lease / leased / 引用集都已就位),这里只负责装。
-		p.cache[deviceID] = fresh
-		return fresh, true
+	if ok {
+		// 借到的是另一条连接 —— 上一条已经被池摘走(daemon drop / 空闲回收 / Pool.Close)。
+		p.detachLocked(deviceID, entry)
 	}
-	entry.lease = lease
-	entry.leased = true
-	addSessionRefs(entry, sessionIDs, owner)
-	return entry, true
+	return nil, false, p.reconnecting[deviceID]
+}
+
+// detachLocked 把连接已失效的 entry 从 cache 摘下。它的 runtime 可能会自己重连上来,所以先记在
+// reconnecting 里,直到它装回来(Reattach)或确定不再重连(awaitReconnect)。调用方持 Pool.mu。
+func (p *Pool) detachLocked(deviceID int64, entry *Entry) {
+	delete(p.cache, deviceID)
+	if p.reconnecting == nil {
+		p.reconnecting = map[int64]*Entry{}
+	}
+	p.reconnecting[deviceID] = entry
 }
 
 // samePooledConn 报告两条 lease 是不是同一条池化连接上的 —— 也就是挂在前者上的
@@ -363,7 +447,7 @@ func addSessionRefs(entry *Entry, sessionIDs []int64, owner *Generation) {
 }
 
 // watchLeaseClosed 监听某条 lease 的 Closed()(池那侧通知它失效),然后把这边的 cache
-// entry 摘掉,下次 borrow 走冷路径重建 runtime。
+// entry 摘掉,下次 borrow 走冷路径:runtime 会自己重连就等它,不会就重建。
 //
 // 只在**这条** lease 仍是该 entry 当前那条时才摘:runtime 已经自己重连换过 lease 的话
 // entry 还活着,摘掉它会让下一轮 borrow 为同一台设备造出第二个 *remote.Runtime,两个
@@ -374,7 +458,7 @@ func (p *Pool) watchLeaseClosed(deviceID int64, entry *Entry, lease remote_devic
 	p.mu.Lock()
 	cur, ok := p.cache[deviceID]
 	if ok && cur == entry && entry.lease == lease {
-		delete(p.cache, deviceID)
+		p.detachLocked(deviceID, entry)
 	}
 	p.mu.Unlock()
 }
@@ -384,8 +468,11 @@ func (p *Pool) watchLeaseClosed(deviceID int64, entry *Entry, lease remote_devic
 // 它的 runtime 留着 —— 见 ReleaseGeneration。
 func (p *Pool) Release(deviceID, sessionID int64) {
 	p.mu.Lock()
-	entry, ok := p.cache[deviceID]
-	if !ok {
+	entry := p.cache[deviceID]
+	if entry == nil {
+		entry = p.reconnecting[deviceID]
+	}
+	if entry == nil {
 		p.mu.Unlock()
 		return
 	}
@@ -400,8 +487,12 @@ func (p *Pool) Release(deviceID, sessionID int64) {
 // release 因此顶不掉同会话新一轮的引用。
 func (p *Pool) ReleaseGeneration(deviceID, sessionID int64, generation *Generation) {
 	p.mu.Lock()
-	entry, ok := p.cache[deviceID]
-	if !ok || entry.sessions[sessionID] != generation {
+	entry := p.cache[deviceID]
+	if entry == nil {
+		// 断线期间归还的也算数:runtime 重连上来会把这个 entry 原样装回来。
+		entry = p.reconnecting[deviceID]
+	}
+	if entry == nil || entry.sessions[sessionID] != generation {
 		p.mu.Unlock()
 		return
 	}
@@ -443,6 +534,9 @@ func (p *Pool) Reattach(deviceID int64, entry *Entry, lease remote_device_svc.Le
 			p.cache = map[int64]*Entry{}
 		}
 		p.cache[deviceID] = entry
+	}
+	if p.reconnecting[deviceID] == entry {
+		delete(p.reconnecting, deviceID)
 	}
 	p.mu.Unlock()
 	go p.watchLeaseClosed(deviceID, entry, lease)

@@ -125,6 +125,11 @@ func (s *chatSvc) catchUpDevice(ctx context.Context, deviceID int64, sessions []
 			zap.Int64("deviceId", deviceID), zap.Int64s("sessionIds", sids), zap.Error(err))
 		return
 	}
+	if err := rt.AwaitCaughtUp(ctx); err != nil {
+		logger.Ctx(ctx).Warn("chat_svc.catchUpDevice: connection lost while reconnecting, deferring catch-up",
+			zap.Int64("deviceId", deviceID), zap.Int64s("sessionIds", sids), zap.Error(err))
+		return
+	}
 	// 消费方必须在补齐**之前**接上:没人 drain 就会把通知读循环顶住,内容也永远进不了
 	// 转录。
 	//
@@ -149,6 +154,9 @@ func (s *chatSvc) catchUpDevice(ctx context.Context, deviceID int64, sessions []
 	// 判据只覆盖**真的问过 daemon 的那批**:解析不出后端的会话没进 ready,daemon 也就
 	// 没为它表过态 —— 拿全量来判等于把「我补不了它」当成「daemon 说它没在跑」。
 	s.failSessionsNotLiveOnDaemon(ctx, ready, live)
+	for _, sid := range ready {
+		s.hostedQueueConfirmed(sid) // 没落下内容的不会报「已接上」,在这里补
+	}
 	s.releaseCatchUpRefs(deviceID, sids, live)
 }
 
@@ -239,6 +247,7 @@ func (s *chatSvc) watchCatchUpTurns(
 		return false
 	}
 	s.startAutonomousWatcher(sess.ID, 0, be, src)
+	s.observeHostedQueue(sess.ID, src)
 	s.observeBackgroundWork(sess.ID, src)
 	return true
 }

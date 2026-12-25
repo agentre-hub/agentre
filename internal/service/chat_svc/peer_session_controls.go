@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/agentre-hub/agentre/internal/pkg/transcript"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
@@ -54,8 +55,8 @@ type peerMessageSource struct {
 	Name   string
 }
 
-// PeerSessionSource is the account-authorized caller identity captured by the
-// relay connection. The request cannot nominate a different fingerprint.
+// PeerSessionSource 是提交一条消息的设备。取自连接上认证过的身份;插话还可以由转交它的一方写明是
+// 替谁提交的(见 internal/peer 的 steerSource)。
 type PeerSessionSource struct {
 	Device devicefp.Initiator
 	Name   string
@@ -240,7 +241,8 @@ func (s *chatSvc) EnqueuePeerSession(ctx context.Context, params wire.SteerParam
 		return nil, err
 	}
 	return s.enqueue(ctx, &EnqueueRequest{
-		SessionID: sessionID, Text: params.Text, Mode: params.Mode, SurfaceReplies: params.SurfaceReplies,
+		SessionID: sessionID, QueuedID: params.QueuedID, Text: params.Text, Mode: params.Mode,
+		SurfaceReplies: params.SurfaceReplies, Origin: params.Origin,
 		peerSource: source.messageSource(), peerBlocks: attachments,
 	})
 }
@@ -256,6 +258,38 @@ func (s *chatSvc) CancelPeerSessionQueued(ctx context.Context, params wire.Cance
 		return nil, err
 	}
 	return s.CancelQueued(ctx, &CancelQueuedRequest{SessionID: sessionID, QueuedID: params.QueuedID})
+}
+
+// stopSettleLimit 是停止的应答最多等多久,好说出有几条排着的消息没有送到(同 agentred 的
+// abortSettleLimit)。没有排着的不等。
+const stopSettleLimit = 2 * time.Second
+
+// trackUndelivered 在停止之前记下本机会话此刻排着的消息。交回的函数在停止之后调,报出其中几条没有送到:
+// 这要等那一轮收场才定,而停不下来的一轮不能让停止一直等着。
+func (s *chatSvc) trackUndelivered(sessionID int64) func(ctx context.Context) int {
+	fate := s.turnHandover.TrackFate(sessionID)
+	return func(ctx context.Context) int {
+		settled, cancel := context.WithTimeout(ctx, stopSettleLimit)
+		defer cancel()
+		return fate(settled)
+	}
+}
+
+// StopPeerSession 停下这条会话正在跑的那一轮,报出排着的消息里有几条因此没有送到。
+func (s *chatSvc) StopPeerSession(ctx context.Context, conversationID string) (undelivered int, err error) {
+	sessionID, err := ResolvePeerConversation(ctx, conversationID)
+	if err != nil {
+		return 0, err
+	}
+	undeliveredHere := s.trackUndelivered(sessionID)
+	stopped, err := s.Stop(ctx, &StopRequest{SessionID: sessionID})
+	if err != nil {
+		return 0, err
+	}
+	if s.hostedQueueOf(sessionID) != nil {
+		return stopped.Undelivered, nil // agentred 等过那一轮收场才应答
+	}
+	return undeliveredHere(ctx), nil
 }
 
 // PendingPeerSessionWaiters 是 AnswerPeerToolPermission / AnswerPeerUserQuestion 这两个
@@ -435,28 +469,6 @@ func persistUserSurfaceReplies(message *chat_entity.Message, replies []agentrunt
 	}
 	message.BlocksJSON = stamped
 	return nil
-}
-
-func (s *chatSvc) withPeerSteerSources(steers []agentruntime.ConsumedSteer) []agentruntime.ConsumedSteer {
-	for index := range steers {
-		if steers[index].QueuedID == "" {
-			continue
-		}
-		if steers[index].SourcePeer == "" {
-			if value, ok := s.peerSteerSources.LoadAndDelete(steers[index].QueuedID); ok {
-				if source, ok := value.(peerMessageSource); ok {
-					steers[index].SourcePeer = source.Device
-					steers[index].SourceName = source.Name
-				}
-			}
-		}
-		if value, ok := s.steerSurfaceReplies.LoadAndDelete(steers[index].QueuedID); ok && len(steers[index].SurfaceReplies) == 0 {
-			if replies, ok := value.([]agentruntime.SurfaceReply); ok {
-				steers[index].SurfaceReplies = replies
-			}
-		}
-	}
-	return steers
 }
 
 // decodePeerUserBlocks 把 runtime.run / runtime.steer 带来的附件解成内容块。

@@ -40,6 +40,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
+	"github.com/agentre-hub/agentre/internal/pkg/turnhandover"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
@@ -2232,30 +2233,34 @@ func TestRuntime_Steer_Success(t *testing.T) {
 // backend 可能在 Steer 返回之前就消费这条插话(SteerConsumed 由另一条 goroutine 盖来源):
 // 来源必须在交给 backend 之前记好。
 func TestRuntime_Steer_GivenTheBackendConsumesItAtOnce_ThenTheSubmitterIsAlreadyRecorded(t *testing.T) {
-	src := newFakeSteerSource()
-	var recorded bool
-	rt := &fullRT{steerFn: func(id string) { _, recorded = src.Consume(id) }}
-	ctx, _, h, live := newRuntimeHandlersOnWithSource(t, rt, src)
+	rt := &fullRT{}
+	ctx, notif, h, live := runtimeWithLiveSession(t, rt, 2)
 	defer close(live)
+	rt.steerFn = func(id string) {
+		live <- agentruntime.SteerConsumed{Steers: []agentruntime.ConsumedSteer{{QueuedID: id, Text: "more"}}}
+		live <- agentruntime.TextDelta{Text: "answer"} // 收到这一条时上一条已经处理完
+	}
 
-	_, err := h.Steer(ctx, &agentrewire.RuntimeSteerRequest{ConversationId: convID(2), QueuedId: "q-1", Text: "more"})
+	_, err := h.Steer(ctx, &agentrewire.RuntimeSteerRequest{ConversationId: convID(2), QueuedId: "q-1", Text: "more", SourceDevice: "sha256:phone"})
 	require.NoError(t, err)
-	assert.True(t, recorded, "the submitter must be recorded before the backend gets the steer")
-	_, left := src.Consume("q-1")
-	assert.False(t, left, "a consumed steer must not be recorded again")
+	consumed := consumedIn(notif.snapshot(), wire.NotifyEvent)
+	require.Len(t, consumed, 1)
+	assert.Equal(t, devicefp.Initiator("sha256:phone"), consumed[0].SourcePeer, "the submitter must be recorded before the backend gets the steer")
+	assert.Nil(t, lastQueue(notif.snapshot()), "读走在先，它没有排过队")
 }
 
-// 没交出去的插话不会再被消费:不留下它的来源。
-func TestRuntime_Steer_GivenTheBackendRefuses_ThenNoSubmitterIsLeft(t *testing.T) {
-	src := newFakeSteerSource()
+// 没交出去的插话不会再被消费:不进队列，编号也不算用过。
+func TestRuntime_Steer_GivenTheBackendRefuses_ThenItNeverEntersTheQueue(t *testing.T) {
 	rt := &fullRT{steerErr: errors.New("refused")}
-	ctx, _, h, live := newRuntimeHandlersOnWithSource(t, rt, src)
+	ctx, notif, h, live := runtimeWithLiveSession(t, rt, 2)
 	defer close(live)
 
-	_, err := h.Steer(ctx, &agentrewire.RuntimeSteerRequest{ConversationId: convID(2), QueuedId: "q-1", Text: "more"})
-	require.EqualError(t, err, "refused")
-	_, left := src.Consume("q-1")
-	assert.False(t, left)
+	req := &agentrewire.RuntimeSteerRequest{ConversationId: convID(2), QueuedId: "q-1", Text: "more"}
+	for range 2 {
+		_, err := h.Steer(ctx, req)
+		require.EqualError(t, err, "refused")
+	}
+	assert.Nil(t, lastQueue(notif.snapshot()))
 }
 
 // steerOnlyRT 实现 Runtime + Steerer,但**没有** SteerCanceler
@@ -2418,39 +2423,7 @@ func TestRuntime_CancelSteer_NotFound_RehydrateSentinel(t *testing.T) {
 	require.ErrorIs(t, err, agentruntime.ErrSteerNotFound)
 }
 
-// fakeSteerSource 是 handlers.SteerSourcePort 的内存实现,供单元测试直接注入来源映射。
-type fakeSteerSource struct {
-	mu sync.Mutex
-	m  map[string]handlers.SteerSourceEntry
-}
-
-func newFakeSteerSource() *fakeSteerSource {
-	return &fakeSteerSource{m: map[string]handlers.SteerSourceEntry{}}
-}
-
-func (f *fakeSteerSource) Record(id string, e handlers.SteerSourceEntry) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.m[id] = e
-}
-
-func (f *fakeSteerSource) Consume(id string) (handlers.SteerSourceEntry, bool) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	e, ok := f.m[id]
-	if ok {
-		delete(f.m, id)
-	}
-	return e, ok
-}
-
-func (f *fakeSteerSource) Forget(id string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	delete(f.m, id)
-}
-
-func newRuntimeHandlersOnWithSource(t *testing.T, rt agentruntime.Runtime, src handlers.SteerSourcePort) (
+func newRuntimeHandlersOnWithQueue(t *testing.T, rt agentruntime.Runtime, queue *handlers.SessionQueue) (
 	context.Context,
 	*recordingOutbound,
 	*handlers.RuntimeHandlers,
@@ -2463,7 +2436,7 @@ func newRuntimeHandlersOnWithSource(t *testing.T, rt agentruntime.Runtime, src h
 		NotifyFor:    notif.notifierFor,
 		Sessions:     sess,
 		SessionQuery: sess,
-		SteerSource:  src,
+		Queue:        queue,
 		RuntimeFor: func(_ engine_profile_entity.BackendType) agentruntime.Runtime {
 			return rt
 		},
@@ -2480,9 +2453,8 @@ func newRuntimeHandlersOnWithSource(t *testing.T, rt agentruntime.Runtime, src h
 // Steer RPC 记下的提交方盖到 SteerConsumed 的每条 steer 上,并随密封 EventFrame 流出。
 func TestRuntime_Fanout_StampsSteerConsumedSource(t *testing.T) {
 	rt := &fullRT{}
-	src := newFakeSteerSource()
-	src.Record("q-live", handlers.SteerSourceEntry{Peer: "sha256:other-device", Name: "iPad"})
-	_, notif, _, live := newRuntimeHandlersOnWithSource(t, rt, src)
+	queue := queueHolding(convID(2), turnhandover.Message{ID: "q-live", Source: turnhandover.Source{Device: "sha256:other-device", Name: "iPad"}})
+	_, notif, _, live := newRuntimeHandlersOnWithQueue(t, rt, queue)
 
 	live <- agentruntime.SteerConsumed{
 		Steers: []agentruntime.ConsumedSteer{{QueuedID: "q-live", Text: "go on"}},
@@ -5217,7 +5189,7 @@ func TestRuntime_Run_GivenSegmentTurnFails_ThenTheSteerIsRetriedNotDropped(t *te
 		segmentTexts []string
 	)
 	tp.EXPECT().SegmentTurn(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
-		DoAndReturn(func(_ context.Context, _ *transcript_entity.Message, _ []*transcript_entity.MessageBlock, _ int, steers []agentruntime.ConsumedSteer) ([]*transcript_entity.Message, *transcript_entity.Message, error) {
+		DoAndReturn(func(_ context.Context, _ *transcript_entity.Message, _ []*transcript_entity.MessageBlock, _ int, steers []handlers.SteerRow) ([]*transcript_entity.Message, *transcript_entity.Message, error) {
 			segmentMu.Lock()
 			defer segmentMu.Unlock()
 			for _, s := range steers {

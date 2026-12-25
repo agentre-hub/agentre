@@ -1,16 +1,25 @@
-import type { ChatImageAttachment } from "@agentre-hub/agentre-ui";
+import {
+  queueView,
+  settleMissing,
+  type ChatImageAttachment,
+} from "@agentre-hub/agentre-ui";
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { queueEntry, showQueue } from "@/__tests__/helpers/message-queue";
 import i18n from "@/i18n";
-import { useQueuedMessagesStore } from "@/stores/queued-messages-store";
+import {
+  messageQueueStore,
+  useMessageQueueStore,
+} from "@/stores/message-queue-store";
+import { useSessionConnStore } from "@/stores/session-conn-store";
 
 import { toDeliveryProfile } from "../capability/types";
 import { useChatActions } from "./use-chat-actions";
 
 const api = vi.hoisted(() => ({
-  cancel: vi.fn(),
   changeMode: vi.fn(),
+  claim: vi.fn(),
   compact: vi.fn(),
   enqueue: vi.fn(),
   send: vi.fn(),
@@ -18,8 +27,8 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("../../../../wailsjs/go/app/App", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  CancelQueuedChatMessage: api.cancel,
   ChangeQueuedChatMessageMode: api.changeMode,
+  ClaimQueuedChatMessages: api.claim,
   CompactChatSession: api.compact,
   EnqueueChatMessage: api.enqueue,
   SendChatMessage: api.send,
@@ -44,6 +53,8 @@ const shot = {
 
 function renderActions(
   overrides: {
+    sessionId?: number;
+    messages?: { seq: number }[];
     supportsCompactRPC?: boolean;
     supportsImageInput?: boolean;
     delivery?: Parameters<typeof toDeliveryProfile>[0];
@@ -51,11 +62,13 @@ function renderActions(
 ) {
   const delivery = toDeliveryProfile(overrides.delivery ?? CLAUDE);
   const setNotice = vi.fn();
+  const refreshDelivery = vi.fn(async () => delivery);
   const composer = { appendDraft: vi.fn(), restoreDraft: vi.fn() };
   const hook = renderHook(() =>
     useChatActions({
-      sessionId: 42,
+      sessionId: overrides.sessionId ?? 42,
       session: null,
+      messages: (overrides.messages ?? []) as never,
       setMessages: vi.fn(),
       reloadSession: vi.fn(() => Promise.resolve()),
       openStream: vi.fn(),
@@ -71,7 +84,7 @@ function renderActions(
       permissionModeValue: "",
       supportsImageInput: overrides.supportsImageInput ?? true,
       delivery,
-      loadDelivery: async () => delivery,
+      refreshDelivery,
       supportsCompactRPC: overrides.supportsCompactRPC ?? true,
       newSessionTarget: null,
       execDevice: "",
@@ -84,24 +97,12 @@ function renderActions(
       confirmEdit: vi.fn(),
     }),
   );
-  return { ...hook, setNotice, composer };
+  return { ...hook, setNotice, composer, refreshDelivery };
 }
 
-const queue = () => useQueuedMessagesStore.getState();
-const queued = () => queue().queuedBySession.get(42)?.items ?? [];
-const dropped = (sid = 42) =>
-  (queue().droppedBySession.get(sid) ?? []).map((q) => q.id);
-
-const receipt = (id: string, over: Record<string, unknown> = {}) => ({
-  sessionId: 42,
-  queued: true,
-  queuedId: id,
-  mode: "insert",
-  state: "waiting_step",
-  cancellable: true,
-  canSendNow: true,
-  ...over,
-});
+const queued = () => queueView(messageQueueStore(42).get()).queued;
+const undelivered = (sid = 42) =>
+  queueView(messageQueueStore(sid).get()).undelivered;
 
 /** 一次挂着不回的调用；用完由用例决定它怎么收场。 */
 function deferred<T>() {
@@ -116,131 +117,252 @@ function deferred<T>() {
 
 const READ = new Error("排队消息已被处理或不存在");
 const NO_TURN = new Error("没有进行中的对话可以插入消息");
+const shotImage = { name: "", dataUrl: shot.dataUrl, mediaType: "image/png" };
 
-function dropTwo() {
-  queue().append(42, { id: "a", text: "first", cancellable: true });
-  queue().append(42, { id: "b", text: "second", cancellable: false });
-  queue().settleTurn(42, false);
-}
+/** 执行端收下了刚发出去的那一条，照它的编号列出来。 */
+const listSent = (over: Parameters<typeof queueEntry>[1] = {}) => {
+  const { queuedId, text } = api.enqueue.mock.lastCall![0];
+  showQueue(42, { queued: [queueEntry(queuedId, { text, ...over })] });
+};
 
 beforeEach(() => {
-  queue().__reset();
+  useMessageQueueStore.getState().__reset();
+  useSessionConnStore.getState().__reset();
   Object.values(api).forEach((fn) => fn.mockReset());
 });
 
 describe("useChatActions · undelivered messages", () => {
-  it("Given undelivered messages, When they are restored, Then the backend copies are withdrawn before the text reaches the composer", async () => {
+  const dropTwo = () =>
+    showQueue(42, {
+      undelivered: [
+        queueEntry("a", { text: "first", imageCount: 1 }),
+        queueEntry("b", { text: "seco…", source: { device: "sha256:phone" } }),
+      ],
+    });
+
+  it("Given undelivered messages from anywhere, When they are restored, Then the full text and images are claimed once and reach the composer in order", async () => {
     dropTwo();
-    api.cancel.mockImplementation(
-      async ({ queuedId }: { queuedId: string }) => ({ removed: [queuedId] }),
-    );
+    api.claim.mockResolvedValue({
+      messages: [
+        { id: "a", text: "first", images: [{ dataUrl: shot.dataUrl }] },
+        { id: "b", text: "second", images: [] },
+      ],
+    });
     const { result, composer } = renderActions();
 
-    await act(() => result.current.doSettleDropped(true));
+    await act(async () => {
+      void result.current.doSettleDropped(true);
+      await result.current.doSettleDropped(true);
+    });
 
-    expect(api.cancel.mock.calls.map(([req]) => req)).toEqual([
-      { sessionId: 42, queuedId: "a" },
-      { sessionId: 42, queuedId: "b" },
-    ]);
+    expect(api.claim).toHaveBeenCalledExactlyOnceWith({
+      sessionId: 42,
+      claimId: expect.stringMatching(/.+/),
+      scope: "undelivered",
+      ids: ["a", "b"],
+    });
     expect(composer.appendDraft).toHaveBeenCalledExactlyOnceWith(
       "first\n\nsecond",
-      [],
+      [shotImage],
     );
-    expect(dropped()).toEqual([]);
+    expect(undelivered()).toEqual([]);
   });
 
-  it("Given undelivered messages, When they are discarded, Then the backend copies go too and nothing reaches the composer", async () => {
+  it("Given undelivered messages, When they are discarded, Then the host drops them and nothing reaches the composer", async () => {
     dropTwo();
-    api.cancel.mockResolvedValue({ removed: [] });
+    api.claim.mockResolvedValue({ messages: [] });
     const { result, composer } = renderActions();
 
     await act(() => result.current.doSettleDropped(false));
 
-    expect(api.cancel).toHaveBeenCalledTimes(2);
+    expect(api.claim).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ ids: ["a", "b"], discard: true }),
+    );
     expect(composer.appendDraft).not.toHaveBeenCalled();
-    expect(dropped()).toEqual([]);
   });
 
-  it.each([
-    "没有进行中的对话可以插入消息",
-    "No in-flight conversation to enqueue into",
-    "排队消息已被处理或不存在",
-    "Queued message is already processed or does not exist",
-    "当前后端不支持撤回排队消息",
-    "This backend does not support canceling queued messages",
-  ])(
-    "Given the backend holds no copy (%s), When restoring, Then the text still comes back",
-    async (message) => {
-      dropTwo();
-      api.cancel.mockRejectedValue(new Error(message));
-      const { result, composer, setNotice } = renderActions();
-
-      await act(() => result.current.doSettleDropped(true));
-
-      expect(composer.appendDraft).toHaveBeenCalledWith("first\n\nsecond", []);
-      expect(setNotice).not.toHaveBeenCalled();
-    },
-  );
-
-  it("Given the withdrawal itself fails, When restoring, Then the banner stays so nothing is sent twice", async () => {
+  it("Given another interface took them first, When restoring, Then nothing reaches the composer and no error shows", async () => {
     dropTwo();
-    api.cancel.mockRejectedValue(new Error("daemon unreachable"));
+    api.claim.mockImplementation(async () => {
+      showQueue(42);
+      return { messages: [] };
+    });
     const { result, composer, setNotice } = renderActions();
 
     await act(() => result.current.doSettleDropped(true));
 
     expect(composer.appendDraft).not.toHaveBeenCalled();
-    expect(dropped()).toEqual(["a", "b"]);
+    expect(setNotice).not.toHaveBeenCalled();
+    expect(undelivered()).toEqual([]);
+  });
+
+  it("Given the claim itself fails, When restoring, Then the banner stays and the error shows", async () => {
+    dropTwo();
+    api.claim.mockRejectedValue(new Error("daemon unreachable"));
+    const { result, composer, setNotice } = renderActions();
+
+    await act(() => result.current.doSettleDropped(true));
+
+    expect(composer.appendDraft).not.toHaveBeenCalled();
+    expect(undelivered().map((q) => q.id)).toEqual(["a", "b"]);
     expect(setNotice).toHaveBeenCalledWith(
       expect.objectContaining({ kind: "error" }),
     );
   });
 
-  it("Given one message is delivered while restoring, Then only the other one comes back", async () => {
-    dropTwo();
-    api.cancel.mockImplementation(
-      async ({ queuedId }: { queuedId: string }) => {
-        if (queuedId === "a") queue().consume(42, ["a"]);
-        return { removed: [] };
-      },
-    );
-    const { result, composer } = renderActions();
-
-    await act(() => result.current.doSettleDropped(true));
-
-    expect(composer.appendDraft).toHaveBeenCalledExactlyOnceWith("second", []);
-  });
-
   it("Given another session's messages are undelivered, When this panel settles its banner, Then they are left alone", async () => {
-    queue().append(7, { id: "x", text: "other", cancellable: true });
-    queue().settleTurn(7, false);
+    showQueue(7, { undelivered: [queueEntry("x")] });
     const { result } = renderActions();
 
     await act(() => result.current.doSettleDropped(false));
 
-    expect(api.cancel).not.toHaveBeenCalled();
-    expect(dropped(7)).toEqual(["x"]);
+    expect(api.claim).not.toHaveBeenCalled();
+    expect(undelivered(7).map((q) => q.id)).toEqual(["x"]);
+  });
+
+  it("Given the tab was closed while the claim was in flight, When the session is shown again, Then its composer gets the text and another session's does not", async () => {
+    dropTwo();
+    const answer = deferred<unknown>();
+    api.claim.mockReturnValue(answer.promise);
+    const closed = renderActions();
+    act(() => void closed.result.current.doSettleDropped(true));
+    closed.unmount();
+    const other = renderActions({ sessionId: 7 });
+    await act(async () =>
+      answer.resolve({ messages: [{ id: "a", text: "first", images: [] }] }),
+    );
+    expect(other.composer.appendDraft).not.toHaveBeenCalled();
+
+    const reopened = renderActions();
+    expect(reopened.composer.appendDraft).toHaveBeenCalledExactlyOnceWith(
+      "first",
+      [],
+    );
+  });
+});
+
+describe("useChatActions · a withdrawal whose answer was lost", () => {
+  const LOST = new Error("agentre-code:20502 connection lost");
+  const setConn = (state: "connected" | "reconnecting") =>
+    act(async () => useSessionConnStore.getState().setConnState(42, state));
+
+  async function loseWithdrawal() {
+    showQueue(42, { queued: [queueEntry("a", { text: "first" })] });
+    api.claim.mockRejectedValue(LOST);
+    const panel = renderActions();
+    await act(() => panel.result.current.doWithdrawQueued(42, "a"));
+    expect(queued().map((q) => q.id)).toEqual(["a"]);
+    expect(panel.setNotice).toHaveBeenCalledTimes(1);
+    const [request] = api.claim.mock.calls[0];
+    api.claim.mockReset();
+    return { ...panel, request };
+  }
+
+  it("Given another interface deleted the message, When the host's queue arrives, Then the row leaves by itself without another error", async () => {
+    const { composer, setNotice, request } = await loseWithdrawal();
+    api.claim.mockRejectedValue(READ);
+
+    await act(async () => showQueue(42));
+
+    expect(api.claim).toHaveBeenCalledExactlyOnceWith(request);
+    expect(queued()).toEqual([]);
+    expect(composer.appendDraft).not.toHaveBeenCalled();
+    expect(setNotice).toHaveBeenCalledTimes(1);
+  });
+
+  it("Given the host had handed the content over, When the connection comes back without a newer queue, Then it reaches the composer", async () => {
+    showQueue(42, { queued: [queueEntry("a", { text: "first" })] });
+    api.claim.mockImplementation(async () => {
+      showQueue(42);
+      throw LOST;
+    });
+    const { result, composer } = renderActions();
+    await setConn("reconnecting");
+    await act(() => result.current.doWithdrawQueued(42, "a"));
+    api.claim.mockReset();
+    api.claim.mockResolvedValue({
+      messages: [{ id: "a", text: "first", images: [] }],
+    });
+
+    await setConn("connected");
+
+    expect(api.claim).toHaveBeenCalledTimes(1);
+    expect(composer.appendDraft).toHaveBeenCalledExactlyOnceWith("first", []);
+    expect(queued()).toEqual([]);
+  });
+
+  it("Given the repeated claim gets no answer either, When the panel keeps rendering, Then it is asked again only after the next reconnect", async () => {
+    const { rerender, setNotice, request } = await loseWithdrawal();
+    api.claim.mockRejectedValue(LOST);
+    await act(async () => showQueue(42));
+    await act(async () => rerender());
+    await act(async () => rerender());
+    expect(api.claim).toHaveBeenCalledTimes(1);
+    expect(queued().map((q) => q.id)).toEqual(["a"]);
+
+    await setConn("reconnecting");
+    expect(api.claim).toHaveBeenCalledTimes(1);
+    api.claim.mockResolvedValue({ messages: [] });
+    await setConn("connected");
+    expect(api.claim).toHaveBeenCalledTimes(2);
+    expect(api.claim).toHaveBeenLastCalledWith(request);
+    expect(queued()).toEqual([]);
+    expect(setNotice).toHaveBeenCalledTimes(1);
+  });
+
+  it("Given the user moved to another session while it was repeated, When the content comes back, Then only the original session gets it", async () => {
+    const { unmount } = await loseWithdrawal();
+    const answer = deferred<unknown>();
+    api.claim.mockReturnValue(answer.promise);
+    await act(async () => showQueue(42));
+    unmount();
+    const other = renderActions({ sessionId: 7 });
+    await act(async () =>
+      answer.resolve({ messages: [{ id: "a", text: "first", images: [] }] }),
+    );
+    expect(other.composer.appendDraft).not.toHaveBeenCalled();
+    expect(renderActions().composer.appendDraft).toHaveBeenCalledWith(
+      "first",
+      [],
+    );
   });
 });
 
 describe("useChatActions · queueing", () => {
   it("Given a turn is running on a backend with its own compaction call, When /compact is submitted, Then it is queued", async () => {
-    api.enqueue.mockResolvedValue({ queuedId: "c", cancellable: true });
+    api.enqueue.mockResolvedValue({});
     const { result, setNotice } = renderActions();
 
     await act(async () => result.current.handleComposerSubmit(" /compact "));
 
     expect(api.enqueue).toHaveBeenCalledWith({
       sessionId: 42,
+      queuedId: expect.stringMatching(/.+/),
       text: "/compact",
     });
     expect(api.compact).not.toHaveBeenCalled();
     expect(setNotice).not.toHaveBeenCalled();
-    expect(queue().queuedBySession.get(42)?.items).toHaveLength(1);
+    expect(queued()).toEqual([
+      expect.objectContaining({ text: "/compact", mode: "after_turn" }),
+    ]);
+  });
+
+  it("Given the AI reads the message before the host answers, When the queue and the answer arrive, Then nothing is left being sent", async () => {
+    api.enqueue.mockImplementation(async () => {
+      showQueue(42);
+      const { snapshot } = messageQueueStore(42).get();
+      return { queueRevision: snapshot!.revision };
+    });
+    const { result } = renderActions();
+
+    await act(async () => result.current.handleComposerSubmit("quick"));
+
+    expect(api.enqueue).toHaveBeenCalledTimes(1);
+    expect(queued()).toEqual([]);
   });
 
   it("Given the turn just ended, When /compact could not be queued, Then it compacts instead of being sent as text", async () => {
-    api.enqueue.mockRejectedValue(new Error("没有进行中的对话可以插入消息"));
+    api.enqueue.mockRejectedValue(NO_TURN);
     api.compact.mockResolvedValue({ sessionId: 42, assistantMessageId: 9 });
     const { result } = renderActions();
 
@@ -250,19 +372,7 @@ describe("useChatActions · queueing", () => {
     expect(api.send).not.toHaveBeenCalled();
   });
 
-  it("Given queueing fails, Then the text goes back to the composer", async () => {
-    api.enqueue.mockRejectedValue(new Error("rpc broken"));
-    const { result, composer, setNotice } = renderActions();
-
-    await act(async () => result.current.handleComposerSubmit("keep me"));
-
-    expect(composer.appendDraft).toHaveBeenCalledExactlyOnceWith("keep me", []);
-    expect(setNotice).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: "error" }),
-    );
-  });
-
-  it("Given a turn is running, When text and an image are submitted, Then they go out without a mode, sit in the bar at once and take the engine's receipt", async () => {
+  it("Given a turn is running, When text and an image are submitted, Then the page's id goes along, the message shows at once and only once after the host lists it", async () => {
     const answer = deferred<unknown>();
     api.enqueue.mockReturnValue(answer.promise);
     const { result, setNotice } = renderActions();
@@ -273,11 +383,14 @@ describe("useChatActions · queueing", () => {
 
     expect(api.enqueue).toHaveBeenCalledWith({
       sessionId: 42,
+      queuedId: expect.stringMatching(/.+/),
       text: "look",
       images: [{ name: "shot.png", dataUrl: shot.dataUrl }],
     });
+    const { queuedId } = api.enqueue.mock.lastCall![0];
     expect(queued()).toEqual([
       expect.objectContaining({
+        id: queuedId,
         text: "look",
         images: [shot],
         pending: true,
@@ -285,40 +398,31 @@ describe("useChatActions · queueing", () => {
       }),
     ]);
 
-    await act(async () => answer.resolve(receipt("q1")));
+    act(() => listSent({ imageCount: 1 }));
+    await act(async () => answer.resolve({}));
 
     expect(queued()).toEqual([
       expect.objectContaining({
-        id: "q1",
-        text: "look",
-        images: [shot],
-        pending: false,
-        mode: "insert",
+        id: queuedId,
+        imageCount: 1,
+        own: true,
         state: "waiting_step",
         cancellable: true,
-        canSendNow: true,
-        canSwitchMode: true,
-        nowKeepsCommands: true,
       }),
     ]);
+    expect(queued()[0].pending).toBeUndefined();
     expect(setNotice).not.toHaveBeenCalled();
   });
 
-  it("Given an engine whose running turn takes no images, When an image is submitted, Then it waits for the turn and says why", async () => {
-    api.enqueue.mockResolvedValue(
-      receipt("q1", { mode: "after_turn", state: "after_turn" }),
-    );
+  it("Given an engine whose running turn takes no images, When an image is submitted, Then it shows as waiting for the turn right away", () => {
+    api.enqueue.mockReturnValue(new Promise(() => {}));
     const { result } = renderActions({ delivery: HERMES });
 
-    await act(async () =>
+    act(() =>
       result.current.handleComposerSubmit({ text: "", images: [shot] }),
     );
 
-    expect(queued()[0]).toMatchObject({
-      mode: "after_turn",
-      imagesBlockInsert: true,
-      canSwitchMode: false,
-    });
+    expect(queued()[0]).toMatchObject({ mode: "after_turn", pending: true });
   });
 
   it("Given an engine that takes no images at all, When an image is submitted, Then nothing is sent and the notice is today's", async () => {
@@ -333,27 +437,6 @@ describe("useChatActions · queueing", () => {
       kind: "error",
       text: i18n.t("chatPanel.errors.imageUnsupported"),
     });
-  });
-
-  it("Given /compact waits for the turn, Then it can neither be inserted nor sent now", async () => {
-    api.enqueue.mockResolvedValue(
-      receipt("c", {
-        mode: "after_turn",
-        state: "after_turn",
-        canSendNow: false,
-      }),
-    );
-    const { result } = renderActions();
-
-    await act(async () => result.current.handleComposerSubmit("/compact"));
-
-    expect(queued()).toEqual([
-      expect.objectContaining({
-        mode: "after_turn",
-        canSwitchMode: false,
-        canSendNow: false,
-      }),
-    ]);
   });
 
   it("Given the turn ended normally before the message got in, Then it starts the next turn with its image and leaves the bar", async () => {
@@ -374,40 +457,36 @@ describe("useChatActions · queueing", () => {
     expect(queued()).toEqual([]);
   });
 
-  it("Given the user stops while a message is still on its way, When the engine has no turn left for it, Then it is handed back instead of starting a turn", async () => {
+  it("Given the user stops while a message is still on its way, When the engine has no turn left for it, Then it is undelivered instead of starting a turn, and comes back whole", async () => {
     const answer = deferred<unknown>();
     api.enqueue.mockReturnValue(answer.promise);
     api.stop.mockResolvedValue({});
-    const { result } = renderActions();
-    act(() => result.current.handleComposerSubmit("too late"));
+    const { result, composer } = renderActions();
+    act(() =>
+      result.current.handleComposerSubmit({ text: "too late", images: [shot] }),
+    );
 
     await act(() => result.current.doStop(42));
     await act(async () => answer.reject(NO_TURN));
 
     expect(api.send).not.toHaveBeenCalled();
+    expect(composer.appendDraft).not.toHaveBeenCalled();
     expect(queued()).toEqual([]);
-    expect(queue().droppedBySession.get(42)).toEqual([
+    expect(undelivered()).toEqual([
       expect.objectContaining({ text: "too late" }),
     ]);
+
+    await act(() => result.current.doSettleDropped(true));
+    expect(api.claim).not.toHaveBeenCalled();
+    expect(composer.appendDraft).toHaveBeenCalledExactlyOnceWith("too late", [
+      shot,
+    ]);
+    expect(undelivered()).toEqual([]);
   });
 
-  it("Given the turn failed while a message was still on its way, Then it is only in the undelivered ones", async () => {
-    const answer = deferred<unknown>();
-    api.enqueue.mockReturnValue(answer.promise);
-    const { result, composer } = renderActions();
-    act(() => result.current.handleComposerSubmit("too late"));
-
-    act(() => queue().settleTurn(42, false));
-    await act(async () => answer.reject(NO_TURN));
-
-    expect(api.send).not.toHaveBeenCalled();
-    expect(composer.appendDraft).not.toHaveBeenCalled();
-    expect(queue().droppedBySession.get(42)).toHaveLength(1);
-  });
-
-  it("Given queueing an image fails, Then text and image both go back to the composer", async () => {
+  it("Given queueing fails, Then text and image both go back to the composer and the error shows", async () => {
     api.enqueue.mockRejectedValue(new Error("rpc broken"));
-    const { result, composer } = renderActions();
+    const { result, composer, setNotice } = renderActions();
 
     await act(async () =>
       result.current.handleComposerSubmit({ text: "look", images: [shot] }),
@@ -416,28 +495,51 @@ describe("useChatActions · queueing", () => {
     expect(composer.appendDraft).toHaveBeenCalledExactlyOnceWith("look", [
       shot,
     ]);
+    expect(setNotice).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "error" }),
+    );
     expect(queued()).toEqual([]);
+  });
+
+  it("Given the turn was just started with the same words, When the host restarts and forgets the queued message, Then that earlier row does not count as its delivery", async () => {
+    api.enqueue.mockResolvedValue({});
+    // 刚发起的一轮（提问与回复占位）还没有 seq，落库后是 4 和 5。
+    const { result } = renderActions({
+      messages: [{ seq: 3 }, { seq: 0 }, { seq: 0 }],
+    });
+    await act(async () => result.current.handleComposerSubmit("go on"));
+    act(() => listSent());
+    act(() => showQueue(42, { hostRunId: "run-2" }));
+
+    messageQueueStore(42).update((queue) =>
+      settleMissing(queue, [{ seq: 4, text: "go on" }]),
+    );
+    expect(undelivered().map((q) => q.text)).toEqual(["go on"]);
+    messageQueueStore(42).update((queue) =>
+      settleMissing(queue, [{ seq: 6, text: "go on" }]),
+    );
+    expect(undelivered()).toEqual([]);
+  });
+
+  it("Given the engine only learns its CLI version once it runs, When a message is queued, Then the delivery profile is asked again", async () => {
+    api.enqueue.mockResolvedValue({});
+    const { result, refreshDelivery } = renderActions();
+
+    await act(async () => result.current.handleComposerSubmit("look"));
+
+    expect(refreshDelivery).toHaveBeenCalledTimes(1);
   });
 });
 
 describe("useChatActions · acting on a queued message", () => {
-  const waiting = (id = "q1") =>
-    queue().append(42, {
-      id,
-      text: "look",
-      images: [shot],
-      cancellable: true,
-      canSendNow: true,
-      canSwitchMode: true,
-      mode: "insert",
-      state: "waiting_step",
-    });
+  const waiting = () =>
+    showQueue(42, { queued: [queueEntry("q1", { text: "look" })] });
 
   it.each([
     ["after_turn", "mode"],
     ["now", "now"],
   ] as const)(
-    "Given a waiting message, When it is changed to %s twice in a row, Then one request goes out and its receipt lands",
+    "Given a waiting message, When it is changed to %s twice in a row, Then one request goes out and the bar follows the host's queue",
     async (mode, changing) => {
       waiting();
       const answer = deferred<unknown>();
@@ -456,79 +558,43 @@ describe("useChatActions · acting on a queued message", () => {
       });
       expect(queued()[0].changing).toBe(changing);
 
-      await act(async () =>
-        answer.resolve(
-          receipt("q1", { mode, state: "sent", canSendNow: false }),
-        ),
-      );
-      expect(queued()[0]).toMatchObject({
-        mode,
-        state: "sent",
-        canSendNow: false,
-        canSwitchMode: true,
-        images: [shot],
-      });
-      expect(queued()[0].changing).toBeUndefined();
+      act(() => showQueue(42, { queued: [queueEntry("q1", { mode })] }));
+      await act(async () => answer.resolve({}));
+      expect(queued()[0]).toMatchObject({ mode, changing: undefined });
       expect(setNotice).not.toHaveBeenCalled();
     },
   );
 
-  it("Given a request is in flight on a message, When it is withdrawn or deleted meanwhile, Then the withdrawal does not go out", async () => {
-    waiting();
-    api.changeMode.mockReturnValue(new Promise(() => {}));
-    const { result } = renderActions();
-
-    act(() => void result.current.doChangeQueuedMode(42, "q1", "now"));
-    await act(() => result.current.doWithdrawQueued(42, "q1"));
-
-    expect(api.cancel).not.toHaveBeenCalled();
-  });
-
   it.each(["change", "withdraw", "delete", "clear"] as const)(
-    "Given the AI read the message meanwhile, When the user asks to %s, Then it settles as read without an error",
+    "Given the AI read the message meanwhile, When the user asks to %s, Then the bar follows the host without an error or a draft",
     async (action) => {
       waiting();
-      api.changeMode.mockRejectedValue(READ);
-      api.cancel.mockRejectedValue(READ);
+      const read = async () => {
+        showQueue(42);
+        throw READ;
+      };
+      api.changeMode.mockImplementation(read);
+      api.claim.mockImplementation(read);
       const { result, setNotice, composer } = renderActions();
 
-      await act(() =>
-        action === "change"
-          ? result.current.doChangeQueuedMode(42, "q1", "now")
-          : action === "withdraw"
-            ? result.current.doWithdrawQueued(42, "q1")
-            : result.current.doCancelQueued(42, action === "clear" ? "" : "q1"),
-      );
+      await act(() => request(result.current, action));
 
       expect(setNotice).not.toHaveBeenCalled();
       expect(composer.appendDraft).not.toHaveBeenCalled();
-      expect(queued()[0]).toMatchObject({
-        id: "q1",
-        state: "sent",
-        cancellable: false,
-        canSendNow: false,
-      });
-      expect(queued()[0].changing).toBeUndefined();
-      expect(queued()[0].withdrawing).toBeUndefined();
+      expect(queued()).toEqual([]);
     },
   );
 
-  it.each(["change", "withdraw", "delete"] as const)(
+  it.each(["change", "withdraw", "delete", "clear"] as const)(
     "Given the request to %s fails for another reason, Then the error shows and the message can be used again",
     async (action) => {
       waiting();
+      const before = queued();
       api.changeMode.mockRejectedValue(new Error("daemon unreachable"));
-      api.cancel.mockRejectedValue(new Error("daemon unreachable"));
+      api.claim.mockRejectedValue(new Error("daemon unreachable"));
       const { result, setNotice } = renderActions();
-      const before = queued()[0];
 
-      await act(() =>
-        action === "change"
-          ? result.current.doChangeQueuedMode(42, "q1", "after_turn")
-          : action === "withdraw"
-            ? result.current.doWithdrawQueued(42, "q1")
-            : result.current.doCancelQueued(42, "q1"),
-      );
+      await act(() => request(result.current, action));
 
       expect(setNotice).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -536,55 +602,78 @@ describe("useChatActions · acting on a queued message", () => {
           text: expect.stringContaining("daemon unreachable"),
         }),
       );
-      expect(queued()).toEqual([before]);
+      expect(queued()).toEqual(before);
     },
   );
 
-  it("Given a waiting message with an image, When it is withdrawn twice in a row, Then text and image come back once", async () => {
-    waiting();
+  it("Given a message someone else sent, When it is withdrawn twice in a row, Then the whole message comes back once", async () => {
+    showQueue(42, {
+      queued: [
+        queueEntry("q1", {
+          text: "lo…",
+          imageCount: 1,
+          source: { origin: { kind: "agrctl", name: "" } },
+        }),
+      ],
+    });
     const answer = deferred<unknown>();
-    api.cancel.mockReturnValue(answer.promise);
+    api.claim.mockReturnValue(answer.promise);
     const { result, composer } = renderActions();
 
     act(() => {
       void result.current.doWithdrawQueued(42, "q1");
       void result.current.doWithdrawQueued(42, "q1");
     });
-    expect(composer.appendDraft).not.toHaveBeenCalled();
-    await act(async () => answer.resolve({ removed: ["q1"] }));
+    expect(queued()[0].withdrawing).toBe(true);
+    await act(async () =>
+      answer.resolve({
+        messages: [
+          { id: "q1", text: "look", images: [{ dataUrl: shot.dataUrl }] },
+        ],
+      }),
+    );
 
-    expect(api.cancel).toHaveBeenCalledTimes(1);
+    expect(api.claim).toHaveBeenCalledExactlyOnceWith({
+      sessionId: 42,
+      claimId: expect.stringMatching(/.+/),
+      scope: "queued",
+      ids: ["q1"],
+    });
     expect(composer.appendDraft).toHaveBeenCalledExactlyOnceWith("look", [
-      shot,
+      shotImage,
     ]);
     expect(queued()).toEqual([]);
   });
 
-  it("Given a waiting message, When delete is clicked twice in a row, Then one request goes out", async () => {
-    waiting();
-    api.cancel.mockResolvedValue({ removed: ["q1"] });
-    const { result } = renderActions();
-
-    await act(async () => {
-      void result.current.doCancelQueued(42, "q1");
-      await result.current.doCancelQueued(42, "q1");
-    });
-
-    expect(api.cancel).toHaveBeenCalledTimes(1);
-    expect(queued()).toEqual([]);
-  });
-
-  it("Given undelivered messages with images, When they are restored, Then the images come back too", async () => {
-    waiting();
-    act(() => queue().settleTurn(42, false));
-    api.cancel.mockRejectedValue(READ);
+  it("Given waiting messages, When one is deleted and the rest are cleared, Then the host is told to drop them", async () => {
+    showQueue(42, { queued: [queueEntry("q1"), queueEntry("q2")] });
+    api.claim.mockResolvedValue({ messages: [] });
     const { result, composer } = renderActions();
 
-    await act(() => result.current.doSettleDropped(true));
+    await act(() => request(result.current, "delete"));
+    await act(() => request(result.current, "clear"));
 
-    expect(composer.appendDraft).toHaveBeenCalledExactlyOnceWith("look", [
-      shot,
+    const claimed = api.claim.mock.calls.map(([{ claimId: _, ...req }]) => req);
+    expect(claimed).toEqual([
+      { sessionId: 42, scope: "queued", ids: ["q1"], discard: true },
+      { sessionId: 42, scope: "queued", discard: true },
     ]);
-    expect(dropped()).toEqual([]);
+    expect(composer.appendDraft).not.toHaveBeenCalled();
   });
 });
+
+function request(
+  actions: ReturnType<typeof useChatActions>,
+  action: "change" | "withdraw" | "delete" | "clear",
+): Promise<void> {
+  switch (action) {
+    case "change":
+      return actions.doChangeQueuedMode(42, "q1", "after_turn");
+    case "withdraw":
+      return actions.doWithdrawQueued(42, "q1");
+    case "delete":
+      return actions.doCancelQueued(42, "q1");
+    case "clear":
+      return actions.doClearQueued(42);
+  }
+}

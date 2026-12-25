@@ -33,6 +33,7 @@ import {
   AutonomousTurnStartedNotificationSchema,
   TurnStartedNotificationSchema,
   BackgroundWorkNotificationSchema,
+  MessageQueueNotificationSchema,
   SessionHintNotificationSchema,
 } from "./gen/agentre/wire/wire_pb";
 
@@ -254,6 +255,36 @@ export interface PluginCallEndNotificationFrame {
   isError: boolean;
   messages: number;
 }
+/** 见 wire.proto 的 QueuedMessage。`textTruncated` 时 `text` 只有开头一段。 */
+export interface QueuedMessageValue {
+  queuedId: string;
+  text: string;
+  textTruncated: boolean;
+  imageCount: number;
+  sourceDevice: string;
+  sourceDeviceName: string;
+  origin?: { kind: string; name: string; person: string };
+  mode: string;
+  state: string;
+  cancellable: boolean;
+  canSendNow: boolean;
+  canSwitchMode: boolean;
+  nowKeepsCommands: boolean;
+  imagesBlockInsert: boolean;
+  surfaceReplies: SurfaceReplyValue[];
+}
+/**
+ * 一条会话此刻排队中与未发送的消息，总是完整的一份。没有 seq：不补发，对端每次重新接上时
+ * 重发一遍。`revision` 在同一个 `hostRunId` 内只增不减，比手里那份小的丢掉。
+ */
+export interface MessageQueueNotificationFrame {
+  case: "messageQueueNotification";
+  conversationId: string;
+  hostRunId: string;
+  revision: number;
+  queued: QueuedMessageValue[];
+  undelivered: QueuedMessageValue[];
+}
 /** CLI 在轮次之间报出的提示，恰有一格非空。没有 seq，不补发。 */
 export interface SessionHintNotificationFrame {
   case: "sessionHintNotification";
@@ -272,6 +303,7 @@ export type RpcNotificationBody =
   | AutonomousTurnDoneNotificationFrame
   | TurnStartedNotificationFrame
   | BackgroundWorkNotificationFrame
+  | MessageQueueNotificationFrame
   | SessionHintNotificationFrame;
 
 export type ProtobufRpcFrame =
@@ -742,6 +774,21 @@ function encodeNotification(value: RpcNotificationBody) {
       },
     });
   }
+  if (value.case === "messageQueueNotification") {
+    const { conversationId, hostRunId, revision, queued, undelivered } = value;
+    return create(RpcNotificationSchema, {
+      payload: {
+        case: "messageQueue",
+        value: create(MessageQueueNotificationSchema, {
+          conversationId,
+          hostRunId,
+          revision: BigInt(revision),
+          queued,
+          undelivered,
+        }),
+      },
+    });
+  }
   if (value.case === "backgroundWorkNotification") {
     return create(RpcNotificationSchema, {
       payload: {
@@ -875,6 +922,17 @@ function decodeNotification(
       ...(hint.case === undefined ? {} : { [hint.case]: hint.value }),
     };
   }
+  if (value.payload.case === "messageQueue") {
+    const v = value.payload.value;
+    return {
+      case: "messageQueueNotification",
+      conversationId: v.conversationId,
+      hostRunId: v.hostRunId,
+      revision: safeNumber(v.revision, "revision"),
+      queued: plainProto(v.queued) as QueuedMessageValue[],
+      undelivered: plainProto(v.undelivered) as QueuedMessageValue[],
+    };
+  }
   if (value.payload.case === "backgroundWork") {
     const v = value.payload.value;
     return {
@@ -967,6 +1025,7 @@ export const ProtobufRpcCodec = {
       frame.body.case === "autonomousTurnStartedNotification" ||
       frame.body.case === "turnStartedNotification" ||
       frame.body.case === "backgroundWorkNotification" ||
+      frame.body.case === "messageQueueNotification" ||
       frame.body.case === "sessionHintNotification" ||
       frame.body.case === "autonomousTurnEventNotification" ||
       frame.body.case === "autonomousTurnDoneNotification" ||

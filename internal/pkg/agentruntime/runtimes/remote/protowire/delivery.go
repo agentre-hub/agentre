@@ -40,6 +40,7 @@ func SteerParamsToProto(p wire.SteerParams) *agentrewire.RuntimeSteerRequest {
 		ConversationId: p.ConversationID, PeerFingerprint: string(p.PeerFingerprint),
 		QueuedId: p.QueuedID, Text: p.Text, SurfaceReplies: SurfaceRepliesToProto(p.SurfaceReplies),
 		Mode: string(p.Mode), ChangeMode: p.ChangeMode,
+		SourceDevice: string(p.SourceDevice), SourceDeviceName: p.SourceDeviceName, Origin: turnOriginToProto(p.Origin),
 	}
 	if len(p.UserBlocks) > 0 {
 		out.UserBlocks = blocksToProto(p.UserBlocks)
@@ -53,6 +54,8 @@ func SteerParamsFromProto(r *agentrewire.RuntimeSteerRequest) wire.SteerParams {
 		ConversationID: r.GetConversationId(), PeerFingerprint: devicefp.Initiator(r.GetPeerFingerprint()),
 		QueuedID: r.GetQueuedId(), Text: r.GetText(), SurfaceReplies: SurfaceRepliesFromProto(r.GetSurfaceReplies()),
 		Mode: agentruntime.DeliveryMode(r.GetMode()), ChangeMode: r.GetChangeMode(),
+		SourceDevice: devicefp.Initiator(r.GetSourceDevice()), SourceDeviceName: r.GetSourceDeviceName(),
+		Origin: turnOriginFromProto(r.GetOrigin()),
 	}
 	if len(r.GetUserBlocks()) > 0 {
 		out.UserBlocks = blocksFromProto(r.GetUserBlocks())
@@ -60,11 +63,26 @@ func SteerParamsFromProto(r *agentrewire.RuntimeSteerRequest) wire.SteerParams {
 	return out
 }
 
+func turnOriginToProto(o *agentruntime.TurnOrigin) *agentrewire.TurnOrigin {
+	if o == nil {
+		return nil
+	}
+	return &agentrewire.TurnOrigin{Kind: o.Kind, Name: o.Name, Person: o.Person}
+}
+
+// turnOriginFromProto 没有种类的当作没填。
+func turnOriginFromProto(o *agentrewire.TurnOrigin) *agentruntime.TurnOrigin {
+	if o.GetKind() == "" {
+		return nil
+	}
+	return &agentruntime.TurnOrigin{Kind: o.GetKind(), Name: o.GetName(), Person: o.GetPerson()}
+}
+
 // SteerResultToProto 把执行端的句柄与引擎的回执编上线。
 func SteerResultToProto(r wire.SteerResult) *agentrewire.RuntimeSteerResponse {
 	return &agentrewire.RuntimeSteerResponse{
 		QueuedId: r.QueuedID, Mode: string(r.Mode), State: string(r.State),
-		Cancellable: r.Cancellable, CanSendNow: r.CanSendNow,
+		Cancellable: r.Cancellable, CanSendNow: r.CanSendNow, QueueRevision: r.QueueRevision,
 	}
 }
 
@@ -72,7 +90,7 @@ func SteerResultToProto(r wire.SteerResult) *agentrewire.RuntimeSteerResponse {
 func SteerResultFromProto(r *agentrewire.RuntimeSteerResponse) wire.SteerResult {
 	return wire.SteerResult{
 		QueuedID: r.GetQueuedId(), Mode: agentruntime.DeliveryMode(r.GetMode()), State: agentruntime.SteerState(r.GetState()),
-		Cancellable: r.GetCancellable(), CanSendNow: r.GetCanSendNow(),
+		Cancellable: r.GetCancellable(), CanSendNow: r.GetCanSendNow(), QueueRevision: r.GetQueueRevision(),
 	}
 }
 

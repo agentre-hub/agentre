@@ -53,7 +53,7 @@ type sessionWork struct {
 	sends     map[int64]struct{} // 按子会话 id
 	published bgwork.Counts
 
-	// hold 是远程会话还有后台工作时占着的连接引用,见 syncWorkHold。先于 mu 取 holdMu。
+	// hold 是远程会话还有后台工作或没处理的消息时占着的连接引用,见 syncWorkHold。先于 mu 取 holdMu。
 	holdMu  sync.Mutex
 	heldBy  *remote.Runtime
 	release func()
@@ -128,21 +128,28 @@ func (s *chatSvc) observeBackgroundWork(sessionID int64, runner any) {
 			w.observed[work.ProcessID] = work.Counts
 			return true
 		})
-		if rt, ok := runner.(*remote.Runtime); ok {
-			go s.syncWorkHold(sessionID, rt) // 借连接可能要拨号,不能占着通知循环
+		if _, ok := runner.(*remote.Runtime); ok {
+			go s.syncWorkHold(sessionID) // 借连接可能要拨号,不能占着通知循环
 		}
 	})
 }
 
-// syncWorkHold 让远程会话在还有后台工作时占着它那台 agentred 的连接,没有了就放掉。会话自己那份
-// 引用随一轮收尾归还,而后台工作活过那一轮:连接被空闲回收,它的变化和跑完后的自主续轮就都收不
-// 到了。每次都按此刻的值判断,所以并发的几次谁先谁后都一样。
-func (s *chatSvc) syncWorkHold(sessionID int64, rt *remote.Runtime) {
+// syncWorkHold 让远程会话在还有后台工作、或还有排队中与未发送的消息时占着它那台 agentred 的连接,都没
+// 有了就放掉。会话自己那份引用随一轮收尾归还,而它们活过那一轮:连接被空闲回收,它们的变化和跑完后的
+// 自主续轮就都收不到了。每次都按此刻的值判断,所以并发的几次谁先谁后都一样。
+func (s *chatSvc) syncWorkHold(sessionID int64) {
+	q := s.hostedQueueOf(sessionID)
+	if q == nil {
+		return
+	}
 	w := s.workOf(sessionID)
 	w.holdMu.Lock()
 	defer w.holdMu.Unlock()
+	q.mu.Lock()
+	rt, holding := q.rt, holdsMessages(q.snap)
+	q.mu.Unlock()
 	w.mu.Lock()
-	working := w.observed[0].Any()
+	working := w.observed[0].Any() || holding
 	w.mu.Unlock()
 	if w.release != nil && (!working || w.heldBy != rt) {
 		w.release()
@@ -154,7 +161,7 @@ func (s *chatSvc) syncWorkHold(sessionID int64, rt *remote.Runtime) {
 	ctx := context.Background()
 	release, err := s.remotePool().HoldRuntime(ctx, rt)
 	if err != nil {
-		logger.Ctx(ctx).Warn("chat_svc.syncWorkHold: hold connection failed; background work of this session may go unnoticed",
+		logger.Ctx(ctx).Warn("chat_svc.syncWorkHold: hold connection failed; changes of this idle session may go unnoticed",
 			zap.Int64("sessionId", sessionID), zap.Error(err))
 		return
 	}

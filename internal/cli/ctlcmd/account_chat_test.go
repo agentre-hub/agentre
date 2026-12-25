@@ -253,6 +253,7 @@ func TestAccountSend_GivenARunningSessionThenSteerOrSayItIsBusy(t *testing.T) {
 	assert.Equal(t, "also this", steers[0].GetText())
 	assert.Empty(t, steers[0].GetPeerFingerprint(), "a session the caller started carries no origin (omitted = the caller, as agentred lists it)")
 	assert.NotEmpty(t, steers[0].GetQueuedId())
+	assert.Equal(t, "agrctl", steers[0].GetOrigin().GetKind())
 	assert.Empty(t, w.box.runRequests())
 
 	// 会话不在运行时 --steer 按普通继续处理。
@@ -396,32 +397,44 @@ func TestAccountSendWait_GivenTheTurnEndsThenItPrintsTheAnswer(t *testing.T) {
 
 // ─── 停止 ───
 
-func TestAccountStop_GivenARunningTurnThenUndeliveredSteersAreDroppedAndCounted(t *testing.T) {
-	w := newWorld(t)
-	s := w.box.seed(sessA, "sha256:desk", "sha256:desk", "running")
-	s.queued = []*agentrewire.ConsumedSteer{{QueuedId: "a", Text: "x"}, {QueuedId: "b", Text: "y"}}
-	w.relay.Save(sessA, boxFP)
-	r := runWith([]string{"stop", sessA}, envMap(), human)
-	require.Equal(t, exitOK, r.code, r.stderr)
-	assert.Contains(t, r.stdout, "dropped 2 undelivered steer message(s)")
-	assert.Equal(t, []string{"withdraw", "abort:sha256:desk"}, w.box.callLog(),
-		"steers are dropped before the turn ends, so agentred has none left to replay")
+func TestAccountStop_GivenQueuedSteersThenTheyAreKeptAsUndeliveredAndCounted(t *testing.T) {
+	for _, tc := range []struct {
+		name, want string
+		args       []string
+	}{
+		{"text", "stopped — 2 message(s) were not delivered; they stay in the session's undelivered list", []string{"stop", sessA}},
+		{"json", `"droppedSteers": 2`, []string{"stop", sessA, "-o", "json"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWorld(t)
+			s := w.box.seed(sessA, "sha256:desk", "sha256:desk", "running")
+			s.queued = []*agentrewire.ConsumedSteer{{QueuedId: "a", Text: "x"}, {QueuedId: "b", Text: "y"}}
+			w.relay.Save(sessA, boxFP)
+			r := runWith(tc.args, envMap(), human)
+			require.Equal(t, exitOK, r.code, r.stderr)
+			assert.Contains(t, r.stdout, tc.want)
+			assert.Equal(t, []string{"abort:sha256:desk"}, w.box.callLog(),
+				"withdrawing first would destroy the messages the user is meant to get back")
 
-	idle := runWith([]string{"stop", sessA, "-o", "json"}, envMap(), human)
-	assert.Equal(t, exitOK, idle.code)
-	assert.Contains(t, idle.stdout, `"running": false`)
+			idle := runWith([]string{"stop", sessA, "-o", "json"}, envMap(), human)
+			assert.Equal(t, exitOK, idle.code)
+			assert.Contains(t, idle.stdout, `"running": false`)
+		})
+	}
 }
 
-// ACP 这类运行时不能排队，撤回一律答 Unsupported：没有插话可撤，这一轮照样要停。
-func TestAccountStop_GivenARuntimeThatCannotQueueSteersThenTheTurnIsStillAborted(t *testing.T) {
+// 摘要还说在跑、这一轮其实刚收尾：中止答「no active turn」，没有消息因此丢失，条数是 0。
+func TestAccountStop_GivenNoActiveTurnThenNothingIsReportedUndelivered(t *testing.T) {
 	w := newWorld(t)
-	w.box.seed(sessA, "sha256:desk", "sha256:desk", "running")
-	w.box.withdrawErr = &rpcerror.Error{Code: rpcerror.CodeRuntimeUnsupported, Message: "agentruntime: unsupported"}
+	s := w.box.seed(sessA, "sha256:desk", "sha256:desk", "running")
+	s.queued = []*agentrewire.ConsumedSteer{{QueuedId: "a", Text: "x"}}
+	w.box.abortErr = &rpcerror.Error{Code: rpcerror.CodeRuntimeNoActiveTurn, Message: "agentruntime: no active turn"}
 	w.relay.Save(sessA, boxFP)
-	r := runWith([]string{"stop", sessA}, envMap(), human)
+	r := runWith([]string{"stop", sessA, "-o", "json"}, envMap(), human)
 	require.Equal(t, exitOK, r.code, r.stderr)
-	assert.Equal(t, []string{"abort:sha256:desk"}, w.box.callLog())
-	assert.Contains(t, r.stdout, "dropped 0 undelivered steer message(s)")
+	assert.Contains(t, r.stdout, `"droppedSteers": 0`)
+	assert.Contains(t, r.stdout, `"stopped": false`)
+	assert.Empty(t, w.box.callLog())
 }
 
 func TestAccountStop_GivenAnIdleSessionThenItSaysSo(t *testing.T) {

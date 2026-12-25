@@ -30,7 +30,12 @@ func ConnStateStreamName(sessionID int64) string {
 // onRemoteConnState 是 remote.ConnStateObserver 的实现:把会话级连接态播到前端,
 // 并把最新值留一份给 LoadSession 同步读。
 func (s *chatSvc) onRemoteConnState(sessionID int64, st remote.SessionConnState) {
+	heldBack := s.catchingUp(sessionID)
 	s.rememberConnState(sessionID, st.State)
+	if st.State == remote.ConnStateConnected {
+		go s.syncWorkHold(sessionID) // 断着的时候借不到连接,这时补上
+	}
+	s.publishQueueHeldBack(sessionID, st.State, heldBack)
 	s.emitter.Emit(context.Background(), ConnStateStreamName(sessionID), ChatStreamEvent{
 		Kind:             StreamConnectionState,
 		ConnectionState:  string(st.State),
@@ -52,12 +57,8 @@ func (s *chatSvc) onRemoteConnState(sessionID int64, st remote.SessionConnState)
 // 的终态泄漏给下一轮。
 //
 // 且只记「此刻确有在飞 turn」的会话 —— 与 LoadSession 判定 ActiveStream 用的是同一份
-// activeCancels:没有在飞 turn 就没有那条要被修饰的活信号,前端也不会播种。更要紧的是
-// 这类帧永远等不到收尾帧:remote.Runtime 按 liveSessionIDs()(sessions ∪ 自主续轮镜像)
-// 播 reconnecting,而收尾只走 failAllSessions / failSession,两者都只覆盖 sessions ——
-// 只剩镜像的那条会话收得到 reconnecting、收不到 connected/lost。记住它就是记一条永远
-// 清不掉的旧态,等这条会话下一轮真的跑起来,它会让一条连接完全正常的 turn 全程顶着
-// 断连指示器。
+// activeCancels:没有在飞 turn 就没有那条要被修饰的活信号,前端也不会播种。remote.Runtime 还会为
+// 只剩自主续轮镜像的会话播 reconnecting;记住它,重连期间开起来的下一轮就会顶着上一轮的断连指示器。
 func (s *chatSvc) rememberConnState(sessionID int64, st remote.ConnState) {
 	s.connMu.Lock()
 	defer s.connMu.Unlock()
@@ -83,6 +84,36 @@ func (s *chatSvc) sessionConnState(sessionID int64) remote.ConnState {
 		return st
 	}
 	return remote.ConnStateConnected
+}
+
+// catchingUp 报告在跑的一轮是否断了线、还没补齐。这时到的队列先不给对端:它们拿对话核对去向不明的消息,
+// 而这里的对话还缺着一段,已经送达的会被当成没送到。本机界面自己看连接态。
+func (s *chatSvc) catchingUp(sessionID int64) bool {
+	_, active := s.activeCancels.Load(sessionID)
+	return active && s.sessionConnState(sessionID) == remote.ConnStateReconnecting
+}
+
+// publishQueueHeldBack 把 catchingUp 期间没给对端的队列补上。补齐了的总要给一份,见 RepublishMessageQueue,本机
+// 界面在补齐之后(heldBack)、或有过没等到应答的请求时同样要一份;放弃重连的只给真有变化的,而且还没核对过:
+// 断线前没等到应答的那几条,去向仍然不明,见 hostedQueue.lastSeen。
+func (s *chatSvc) publishQueueHeldBack(sessionID int64, state remote.ConnState, heldBack bool) {
+	q := s.hostedQueueOf(sessionID)
+	if q == nil {
+		return
+	}
+	snap := q.snapshot()
+	switch {
+	case snap.HostRunID == "":
+	case state == remote.ConnStateConnected:
+		if q.confirmed() || heldBack {
+			s.emitter.Emit(context.Background(), MessageQueueEvent, ChatMessageQueue{SessionID: sessionID, Snapshot: snap})
+		}
+		s.peerStream().RepublishMessageQueue(sessionID, snap)
+	case state == remote.ConnStateLost:
+		if snap = q.lastSeen(); snap.HostRunID != "" {
+			s.peerStream().PublishMessageQueue(sessionID, snap)
+		}
+	}
 }
 
 // reconnectRemote 是注入给 *remote.Runtime 的重连端口:重新从池里借一条已鉴权连接,

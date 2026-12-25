@@ -1,3 +1,4 @@
+import { noteDelivered } from "@agentre-hub/agentre-ui";
 import * as React from "react";
 
 import { useChatStream, type ChatStreamEvent } from "@/hooks/use-chat-stream";
@@ -6,8 +7,8 @@ import {
   streamForMessage,
   useChatStreamsStore,
 } from "@/stores/chat-streams-store";
+import { useMessageQueueStore } from "@/stores/message-queue-store";
 import { usePromptSuggestionStore } from "@/stores/prompt-suggestion-store";
-import { useQueuedMessagesStore } from "@/stores/queued-messages-store";
 import { useSessionMetaStore } from "@/stores/session-meta-store";
 import {
   sessionWorkOf,
@@ -179,11 +180,12 @@ function useAutonomousTurnEvents({
       if (ev.kind !== "autonomous_started") {
         return;
       }
-      // 引擎为排着的消息开的一轮：它回答的那几条离开排队条（已经摆成「未送达」的也收回），
+      // 引擎为排着的消息开的一轮：它回答的那几条离开排队条（已经列为「未发送」的也收回），
       // 还等着的不动。
-      if (ev.queuedIds?.length) {
-        useQueuedMessagesStore.getState().consume(sessionId, ev.queuedIds);
-      }
+      const delivered = ev.queuedIds ?? [];
+      useMessageQueueStore
+        .getState()
+        .update(sessionId, (queue) => noteDelivered(queue, delivered));
       // 先翻转后台任务状态 (completedTask 可能在没有 assistantMessage 时也存在)。
       // 后台任务完成是跨轮的:发起它的主轮早已结束,那条 tool_use block 已从 liveBlocks
       // 落进 messages。mergeSubagentMeta 只翻 liveBlocks(覆盖极少数仍在流的竞态),真正

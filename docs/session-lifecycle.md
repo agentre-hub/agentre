@@ -47,15 +47,35 @@ The engine opens it a moment after the previous turn ends. `internal/pkg/turnhan
 - the engine can no longer open one: its process or connection is gone, or `agentred`, which the desktop asks every five seconds, says it is not running that session. The messages go back to the user and the log names their ids at warn;
 - the user stops the session, or starts another turn.
 
-A turn that failed or was stopped waits for nothing and withdraws what is queued.
+A turn that failed or was stopped waits for nothing, withdraws what is queued and lists it as undelivered ([Queued And Undelivered Messages](#queued-and-undelivered-messages)).
 
-When the connection to `agentred` is given up, the desktop can only show the queued messages as "not sent", although the turn there may go on and deliver them. The table therefore keeps recognising them (`Lose`), so the rows that arrive after a reconnect clear that notice, and withdrawing one is always answered by `agentred`: while the device cannot be reached the message stays in the notice.
+When the connection to `agentred` is lost, the turn there may go on and deliver the queued messages. The desktop's table therefore keeps recognising them (`Lose`), so the rows that arrive after a reconnect are matched to them; what the lists show meanwhile is decided by `agentred` alone ([Queued And Undelivered Messages](#queued-and-undelivered-messages)).
 
 If `agentred` took held messages for the next turn and that turn cannot start, they become the opening user row of a turn that ends with the reason. The desktop does the same with its own; when it cannot even save the next turn, the messages go back to the user.
 
 A turn with an empty `Queued` is not the user's, also when it answers a message that is already in the transcript. Hermes does that for a message it accepted in the last moments of a turn: the message is written with the note that reading was not confirmed, and the late answer is an ordinary autonomous turn.
 
 The rule producers must follow is on `AutonomousTurn.Queued` in `internal/pkg/agentruntime/runner.go`.
+
+## Queued And Undelivered Messages
+
+The host that executes the session owns both lists, in the same `internal/pkg/turnhandover` table, in memory only. A message from any source (the host's own input box, another device, an app, a plugin, `agrctl`) is **queued** once the engine accepts it, and **undelivered** once it is known not to have reached the AI, because the turn failed or was stopped. Interfaces show what the host says and keep no verdict of their own.
+
+Every visible change, and every message the engine accepts, produces a full `Snapshot` (both lists, the host's `hostRunId`, a `revision` that only grows within that run). The answer to a send names the revision that first accounts for the message (`queueRevision`): a snapshot at or above it that does not list the message means it was delivered or handled elsewhere, also when the AI read it before the answer; a snapshot below it says nothing. Snapshots are live frames, not transcript: they have no `seq` and are not replayed. An interface that opens the session gets the current one instead: a host sends `runtime.messageQueue` to a peer that attaches, and the desktop's own UI gets `LoadSession`'s `messageQueue` and then the `chat:message-queue` event (`ListChatMessageQueues` returns every non-empty queue at once, for a reloaded window). A desktop watching another desktop's session forwards what that host sends as `peer.message-queue` and keeps only the last one. `agrctl tail` does not print them.
+
+An undelivered message stays until it is handled (claimed into a draft or discarded, `Table.Claim`), the session is deleted, or the host exits; sending new messages does not touch it. Any peer of the conversation claims over `runtime.cancelSteer` (a claim is a request with a `claim_id`; on `agentred`, a personal token only for sessions it started; the desktop accepts no such peer): `queued` withdraws one message at a time from the engine first, `undelivered` takes the table entry, and both return the full text and original images, at most one frame's worth per response (`protowire.ClaimOneResponse`) — what does not fit stays put and the response says `more`, to be claimed with a new `claim_id`. The desktop's own UI claims in-process, without that limit.
+
+A stop (`agrctl stop`, a peer's stop, `runtime.abort`) reports how many messages it left undelivered. Both hosts count with `Table.TrackFate`: what was queued or already handed to the engine when the stop was requested, plus what was accepted before that turn ended. A message claimed the moment it became undelivered still counts; one that was undelivered before the stop does not. The answer waits for that turn to end, at most 2 seconds, and not at all when nothing was queued.
+
+For a session on `agentred`, the desktop is a relay (`chat_svc/hosted_queue.go`, `remote.Runtime.ObserveMessageQueue`):
+
+- It passes the snapshot of `agentred` on unchanged, to its own UI and to its attached peers. Its own table only waits for the engine's next turn and recognises durable rows; it is never shown. Until `agentred` has answered, the snapshot has an empty `hostRunId` and is not sent to peers.
+- A message it forwards names the original submitter (device, name, origin), and every claim, from its own UI or from a peer, goes to `agentred`, which decides who gets the messages.
+- While the queue is not empty it holds the connection, also for an idle session, and catch-up attaches again when `SessionSummary.queued_messages` is above zero. An empty queue releases the connection.
+- While disconnected it keeps the last snapshot; the one sent after reconnecting replaces it. A different `host_run_id` in the handshake means `agentred` was restarted and its queue is gone: the desktop publishes an empty snapshot with the new run id.
+- A send, mode change, withdrawal or claim whose answer was lost with the connection fails with code 20502 (`code.RemoteRunnerConnectionLost`): it may have taken effect. Retry a claim with the same `claim_id`; any other code means that nothing was done. A peer gets `ErrCodeOutcomeUnknown` (-32018) for it, which `peer_svc` turns back into 20502. Such a message stays shown as being sent until a snapshot and the transcript decide, so the desktop holds snapshots back from its peers — including one that attaches meanwhile — while a running turn is catching up after a reconnect, and then sends the current one to them and to its own UI even if its revision did not change.
+- When reconnecting is given up (about one minute), the turn ends as failed but the queue stays as last seen and nothing becomes undelivered: `agentred` may still be running and delivering. As long as a request is unanswered, an interface that opens the session gets the last snapshot with its revision one lower, or no queue when it is empty (`hostedQueue.lastSeen`): a page that already has it must not take it as confirmation. The current snapshot follows once `agentred` is back and the session is caught up (`hostedQueueConfirmed`).
+- `agrctl stop` does not withdraw first (`DiscardCtlSteers` does nothing): `agentred` moves what is queued to undelivered when the turn stops and reports how many.
 
 ### Issue And Automation Dispatch
 

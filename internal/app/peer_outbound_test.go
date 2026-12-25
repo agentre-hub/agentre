@@ -5,11 +5,14 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/cago-frame/cago/pkg/utils/httputils"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
+	"github.com/agentre-hub/agentre/internal/pkg/code"
+	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 	"github.com/agentre-hub/agentre/internal/service/peer_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
@@ -20,7 +23,8 @@ type stubPeerSvc struct {
 	lastAttach          peer_svc.AttachRequest
 	lastSteer           peer_svc.SteerRequest
 	lastChangeMode      peer_svc.ChangeSteerModeRequest
-	lastCancel          peer_svc.CancelSteerRequest
+	lastClaim           peer_svc.ClaimQueuedRequest
+	claimResult         *chat_svc.ClaimQueuedMessagesResponse
 	lastCapabilities    peer_svc.CapabilitiesRequest
 	capabilities        *peer_svc.SessionCapabilities
 	lastRun             peer_svc.RunRequest
@@ -64,9 +68,12 @@ func (s *stubPeerSvc) ChangeSteerMode(_ context.Context, req peer_svc.ChangeStee
 	s.lastChangeMode = req
 	return s.steerResult, s.err
 }
-func (s *stubPeerSvc) CancelSteer(_ context.Context, req peer_svc.CancelSteerRequest) (wire.CancelSteerResult, error) {
-	s.lastCancel = req
-	return wire.CancelSteerResult{Removed: []string{req.QueuedID}}, s.err
+func (s *stubPeerSvc) ClaimQueued(_ context.Context, req peer_svc.ClaimQueuedRequest) (*chat_svc.ClaimQueuedMessagesResponse, error) {
+	s.lastClaim = req
+	return s.claimResult, s.err
+}
+func (s *stubPeerSvc) MessageQueue(fingerprint devicefp.Carrier, conversationID string) *peer_svc.PeerMessageQueue {
+	return &peer_svc.PeerMessageQueue{Fingerprint: fingerprint, ConversationID: conversationID}
 }
 func (s *stubPeerSvc) Capabilities(_ context.Context, req peer_svc.CapabilitiesRequest) (*peer_svc.SessionCapabilities, error) {
 	s.lastCapabilities = req
@@ -127,11 +134,6 @@ func TestAppPeerBindings_GivenWiredService_WhenCalled_ThenPassThrough(t *testing
 	assert.Equal(t, agentruntime.DeliverNow, stub.lastChangeMode.Mode)
 	assert.Equal(t, stub.steerResult, receipt)
 
-	removed, err := a.PeerCancelSteer(peer_svc.CancelSteerRequest{Fingerprint: "sha256:peer-desktop", ConversationID: convID(7), QueuedID: "desktop-42"})
-	require.NoError(t, err)
-	assert.Equal(t, convID(7), stub.lastCancel.ConversationID)
-	assert.Equal(t, []string{"desktop-42"}, removed.Removed)
-
 	caps, err := a.PeerCapabilities(peer_svc.CapabilitiesRequest{Fingerprint: "sha256:peer-desktop", ConversationID: convID(7), BackendType: "codex"})
 	require.NoError(t, err)
 	assert.Equal(t, "codex", stub.lastCapabilities.BackendType)
@@ -177,4 +179,22 @@ func TestAppPeerBindings_GivenNoService_WhenCalled_ThenFailOpen(t *testing.T) {
 	_, err := a.PeerListSessions(peer_svc.ListSessionsRequest{Fingerprint: "sha256:peer-desktop", Limit: 20})
 	require.Error(t, err)
 	assert.True(t, errors.Is(err, errPeerServiceUnavailable))
+}
+
+// 动远端队列的几个绑定都要把业务码带过桥:前端据它分「没有在跑的一轮」「没有这一条」「不知道对端收没
+// 收到」。
+func TestAppPeerQueueBindings_CarryTheBusinessCode(t *testing.T) {
+	stub := &stubPeerSvc{err: &httputils.Error{Code: code.RemoteRunnerConnectionLost, Msg: "relay closed"}}
+	previous := peerSvcAccessor
+	peerSvcAccessor = func() peer_svc.PeerSvc { return stub }
+	t.Cleanup(func() { peerSvcAccessor = previous })
+	a := &App{ctx: context.Background()}
+
+	for name, call := range map[string]func() error{
+		"PeerSteer":           func() error { _, err := a.PeerSteer(peer_svc.SteerRequest{}); return err },
+		"PeerChangeSteerMode": func() error { _, err := a.PeerChangeSteerMode(peer_svc.ChangeSteerModeRequest{}); return err },
+		"PeerClaimQueued":     func() error { _, err := a.PeerClaimQueued(peer_svc.ClaimQueuedRequest{}); return err },
+	} {
+		assert.EqualError(t, call(), "agentre-code:20502 relay closed", name)
+	}
 }

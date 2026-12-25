@@ -8,6 +8,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/bgwork"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript"
+	"github.com/agentre-hub/agentre/internal/pkg/turnhandover"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/peerstream"
 )
 
@@ -38,7 +39,8 @@ func (s *chatSvc) peerStream() *peerstream.Publisher {
 	s.peerStreamOnce.Do(func() {
 		s.peerStreamImpl = peerstream.New().
 			WithOriginLookup(lookupRegisteredSessionOrigins).
-			WithBackgroundWork(peerBackgroundWork{s})
+			WithBackgroundWork(peerBackgroundWork{s}).
+			WithMessageQueue(peerMessageQueue{s})
 	})
 	return s.peerStreamImpl
 }
@@ -50,6 +52,20 @@ func (p peerBackgroundWork) Counts(sessionID int64) bgwork.Counts { return p.s.w
 
 func (p peerBackgroundWork) SessionsWorkingOutsideTurns(ctx context.Context) (int64, error) {
 	return p.s.countWorkingOutsideTurns(ctx)
+}
+
+// peerMessageQueue 把会话的排队消息交给对端出口。
+type peerMessageQueue struct{ s *chatSvc }
+
+func (p peerMessageQueue) MessageQueue(sessionID int64) turnhandover.Snapshot {
+	if q := p.s.hostedQueueOf(sessionID); q != nil {
+		return q.lastSeen()
+	}
+	return p.s.messageQueueOf(sessionID)
+}
+
+func (p peerMessageQueue) MessageQueueHeldBack(sessionID int64) bool {
+	return p.s.catchingUp(sessionID)
 }
 
 func (s *chatSvc) ListPeerSessions(ctx context.Context, params wire.SessionListParams) (*wire.SessionListResult, error) {

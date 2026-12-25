@@ -33,7 +33,8 @@ vi.mock("sonner", () => sonnerMocks);
 // ── wailsjs App RPC mocks ────────────────────────────────────────────────────
 
 const appMocks = vi.hoisted(() => ({
-  CancelQueuedChatMessage: vi.fn(),
+  ClaimQueuedChatMessages: vi.fn(),
+  ServerListDevices: vi.fn().mockResolvedValue([]),
   ChangeQueuedChatMessageMode: vi.fn(),
   CompactChatSession: vi.fn(),
   DeleteChatSession: vi.fn(),
@@ -513,7 +514,9 @@ import {
   TOOL_WINDOW_LAYOUT_KEY,
   useToolWindowLayout,
 } from "@/stores/tool-window-layout-store";
-import { useQueuedMessagesStore } from "@/stores/queued-messages-store";
+import { queueEntry, showQueue } from "@/__tests__/helpers/message-queue";
+import { useDeviceListStore } from "@/stores/device-list-store";
+import { useMessageQueueStore } from "@/stores/message-queue-store";
 import { useSessionConnStore } from "@/stores/session-conn-store";
 import { localCommandRuntimeStore } from "@/stores/local-command-runtime-store";
 import { useLocalCommandsStore } from "@/stores/local-commands-store";
@@ -746,23 +749,68 @@ describe("ChatPanel error recovery actions", () => {
   });
 });
 
-describe("ChatPanel · 排队消息撤回到输入框", () => {
+describe("ChatPanel · 排队条与输入框", () => {
   // 本文件不挂 beforeEach，每条用例自己清场。
-  function queue(...items: Array<{ id: string; text: string }>) {
+  function setUp(queue: Parameters<typeof showQueue>[1]) {
     resetStore();
-    useQueuedMessagesStore.getState().__reset();
-    appMocks.CancelQueuedChatMessage.mockReset();
+    useMessageQueueStore.getState().__reset();
+    useDeviceListStore.getState().__reset();
+    appMocks.ClaimQueuedChatMessages.mockReset();
+    appMocks.ChangeQueuedChatMessageMode.mockReset();
     mockSessionStore.session = makeSession({ id: 42, agentId: 9 });
-    for (const item of items) {
-      useQueuedMessagesStore
-        .getState()
-        .append(42, { ...item, cancellable: true });
-    }
+    showQueue(42, queue);
   }
+  const texts = (...list: string[]) =>
+    list.map((text, i) => queueEntry(`q${i + 1}`, { text }));
 
-  it("Given a queued message, When it is moved back and the backend confirms the removal, Then its text is appended to the composer and the chip is gone", async () => {
-    queue({ id: "q1", text: "first" }, { id: "q2", text: "second" });
-    appMocks.CancelQueuedChatMessage.mockResolvedValue({ removed: ["q2"] });
+  it("Given messages wait on the host after a reload, Then the bar and the undelivered banner show them with where they came from", async () => {
+    setUp({
+      queued: [
+        queueEntry("a", { text: "mine", source: {} }),
+        queueEntry("b", {
+          text: "from here",
+          source: { device: "sha256:local-desktop" },
+        }),
+        queueEntry("c", {
+          text: "from afar",
+          source: { device: "sha256:laptop" },
+        }),
+        queueEntry("d", {
+          text: "scripted",
+          source: { origin: { kind: "agrctl", name: "" } },
+        }),
+      ],
+      undelivered: [
+        queueEntry("e", {
+          text: "too late",
+          source: { device: "sha256:phone", name: "iPhone" },
+        }),
+      ],
+    });
+    appMocks.RemoteDeviceList.mockResolvedValue([
+      { daemonFingerprint: "sha256:laptop", name: "Laptop" },
+    ]);
+
+    render(<ChatPanel active sessionId={42} />);
+
+    expect(await screen.findByText("From Laptop")).toBeInTheDocument();
+    expect(screen.getByText("From iPhone")).toBeInTheDocument();
+    expect(screen.getAllByText(/^From /).map((el) => el.textContent)).toEqual([
+      "From iPhone",
+      "From Laptop",
+      "From agrctl",
+    ]);
+    for (const text of ["mine", "from here", "from afar", "scripted"]) {
+      expect(screen.getByText(text)).toBeInTheDocument();
+    }
+    expect(screen.getByText("too late")).toBeInTheDocument();
+  });
+
+  it("Given two queued messages, When one is moved back, Then its full text is appended to the composer and the chip is gone", async () => {
+    setUp({ queued: texts("first", "second") });
+    appMocks.ClaimQueuedChatMessages.mockResolvedValue({
+      messages: [{ id: "q2", text: "second", images: [] }],
+    });
 
     render(<ChatPanel active sessionId={42} />);
     fireEvent.click(
@@ -775,129 +823,44 @@ describe("ChatPanel · 排队消息撤回到输入框", () => {
         [],
       ),
     );
-    expect(appMocks.CancelQueuedChatMessage).toHaveBeenCalledWith({
-      sessionId: 42,
-      queuedId: "q2",
-    });
+    expect(appMocks.ClaimQueuedChatMessages).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ sessionId: 42, scope: "queued", ids: ["q2"] }),
+    );
     expect(screen.queryByText("second")).toBeNull();
     expect(screen.getByText("first")).toBeInTheDocument();
   });
 
-  it("Given the AI already took the message, When it is moved back and the backend refuses, Then the composer is untouched and the chip locks as sent without an error", async () => {
-    queue({ id: "q1", text: "first" });
-    appMocks.CancelQueuedChatMessage.mockRejectedValue(
-      new Error("Queued message is already processed or does not exist"),
-    );
-
-    render(<ChatPanel active sessionId={42} />);
-    fireEvent.click(screen.getByRole("button", { name: "Move back to input" }));
-
-    expect(
-      await screen.findByRole("img", {
-        name: "Already sent, can't be withdrawn",
-      }),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("alert")).toBeNull();
-    expect(componentMocks.composerHandle.appendDraft).not.toHaveBeenCalled();
-    expect(
-      screen.queryByRole("button", { name: "Move back to input" }),
-    ).toBeNull();
-  });
-
-  it("Given a message that can be delivered otherwise, When its mode icon and the send-now icon are clicked, Then the backend is asked for each and the bar follows the receipts", async () => {
-    queue();
-    useQueuedMessagesStore.getState().append(42, {
-      id: "q1",
-      text: "first",
-      cancellable: true,
-      canSendNow: true,
-      canSwitchMode: true,
-      nowKeepsCommands: true,
-      mode: "insert",
-      state: "waiting_step",
-    });
-    const receipt = {
-      sessionId: 42,
-      queued: true,
-      queuedId: "q1",
-      cancellable: true,
-      canSendNow: true,
-    };
-    appMocks.ChangeQueuedChatMessageMode.mockResolvedValueOnce({
-      ...receipt,
-      mode: "after_turn",
-      state: "after_turn",
-    });
+  it("Given a message that can be delivered otherwise, When its mode icon, send-now and clear are clicked, Then the backend is asked for each", async () => {
+    setUp({ queued: texts("first", "second") });
+    appMocks.ChangeQueuedChatMessageMode.mockResolvedValue({});
+    appMocks.ClaimQueuedChatMessages.mockResolvedValue({ messages: [] });
 
     render(<ChatPanel active sessionId={42} />);
     fireEvent.click(
-      screen.getByRole("button", { name: /after the current step\. Click/ }),
+      screen.getAllByRole("button", {
+        name: /after the current step\. Click/,
+      })[0],
     );
-    const back = await screen.findByRole("button", {
-      name: /^Sent after it finishes\. Click/,
-    });
-    await waitFor(() => expect(back).toBeEnabled());
+    fireEvent.click(screen.getAllByRole("button", { name: "Insert now" })[1]);
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Clear queued messages" })[0],
+    );
 
-    appMocks.ChangeQueuedChatMessageMode.mockResolvedValueOnce({
-      ...receipt,
-      mode: "now",
-      state: "waiting_step",
-      canSendNow: false,
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Insert now" }));
     await waitFor(() =>
-      expect(screen.queryByRole("button", { name: "Insert now" })).toBeNull(),
+      expect(appMocks.ClaimQueuedChatMessages).toHaveBeenCalledWith(
+        expect.objectContaining({ scope: "queued", discard: true }),
+      ),
     );
-
     expect(
-      appMocks.ChangeQueuedChatMessageMode.mock.calls.map(([req]) => req.mode),
-    ).toEqual(["after_turn", "now"]);
-  });
-
-  it("Given a move-back is in flight, When the item is rendered, Then its buttons are disabled until the backend answers", async () => {
-    queue({ id: "q1", text: "first" });
-    let answer: (v: { removed: string[] }) => void = () => {};
-    appMocks.CancelQueuedChatMessage.mockReturnValue(
-      new Promise((resolve) => {
-        answer = resolve;
-      }),
-    );
-
-    render(<ChatPanel active sessionId={42} />);
-    fireEvent.click(screen.getByRole("button", { name: "Move back to input" }));
-
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Delete this queued message" }),
-      ).toBeDisabled(),
-    );
-    await act(async () => answer({ removed: ["q1"] }));
-    expect(componentMocks.composerHandle.appendDraft).toHaveBeenCalledWith(
-      "first",
-      [],
-    );
-  });
-
-  it("Given the backend answers without removing that message, When it is moved back, Then nothing is appended", async () => {
-    queue({ id: "q1", text: "first" });
-    appMocks.CancelQueuedChatMessage.mockResolvedValue({ removed: [] });
-
-    render(<ChatPanel active sessionId={42} />);
-    fireEvent.click(screen.getByRole("button", { name: "Move back to input" }));
-
-    await waitFor(() =>
-      expect(appMocks.CancelQueuedChatMessage).toHaveBeenCalledOnce(),
-    );
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Move back to input" }),
-      ).toBeEnabled(),
-    );
-    expect(componentMocks.composerHandle.appendDraft).not.toHaveBeenCalled();
+      appMocks.ChangeQueuedChatMessageMode.mock.calls.map(([req]) => req),
+    ).toEqual([
+      { sessionId: 42, queuedId: "q1", mode: "after_turn" },
+      { sessionId: 42, queuedId: "q2", mode: "now" },
+    ]);
   });
 
   it("Given the composer is editing a message, When the queue renders, Then move-back is disabled", () => {
-    queue({ id: "q1", text: "first" });
+    setUp({ queued: texts("first") });
     mockSessionStore.messages = [
       { blocks: [{ text: "earlier", type: "text" }], id: 1, role: "user" },
     ];
@@ -916,25 +879,20 @@ describe("ChatPanel · 排队消息撤回到输入框", () => {
     ).toBeEnabled();
   });
 
-  it("Given messages were not sent when the turn ended, When restored as draft, Then they are appended to the composer in order with a blank line between and nothing is re-queued", async () => {
-    queue({ id: "q1", text: "first" }, { id: "q2", text: "second" });
-    useQueuedMessagesStore.getState().settleTurn(42, false);
-    appMocks.CancelQueuedChatMessage.mockResolvedValue({ removed: [] });
-
+  it("Given undelivered messages, When another interface handles them, Then the banner leaves without an error", () => {
+    setUp({ undelivered: texts("first") });
     render(<ChatPanel active sessionId={42} />);
-    fireEvent.click(screen.getByRole("button", { name: "Restore as draft" }));
-
-    await waitFor(() =>
-      expect(componentMocks.composerHandle.appendDraft).toHaveBeenCalledOnce(),
-    );
-    expect(componentMocks.composerHandle.appendDraft).toHaveBeenCalledWith(
-      "first\n\nsecond",
-      [],
-    );
     expect(
-      useQueuedMessagesStore.getState().queuedBySession.get(42)?.items ?? [],
-    ).toEqual([]);
-    expect(useQueuedMessagesStore.getState().droppedBySession.size).toBe(0);
+      screen.getByRole("button", { name: "Restore as draft" }),
+    ).toBeInTheDocument();
+
+    act(() => showQueue(42));
+
+    expect(
+      screen.queryByRole("button", { name: "Restore as draft" }),
+    ).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(componentMocks.composerHandle.appendDraft).not.toHaveBeenCalled();
   });
 });
 
@@ -4870,6 +4828,7 @@ describe("ChatPanel · Codex collaboration mode", () => {
     await waitFor(() =>
       expect(appMocks.EnqueueChatMessage).toHaveBeenCalledWith({
         sessionId: 42,
+        queuedId: expect.any(String),
         text: "/compact",
       }),
     );

@@ -246,6 +246,7 @@ function View({
   const actions = useChatActions({
     sessionId: sid,
     session,
+    messages,
     setMessages,
     reloadSession: reload,
     openStream,

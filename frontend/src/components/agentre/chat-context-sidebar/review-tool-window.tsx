@@ -32,10 +32,7 @@ import { parseCodedError } from "@/lib/app-error";
 import { useChatTabsStore } from "@/stores/chat-tabs-store";
 import { useFilePreviewTabsStore } from "@/stores/file-preview-tabs-store";
 
-import {
-  getDesktopReviewPorts,
-  recordQueuedDeliveries,
-} from "../reviews/review-ports-desktop";
+import { getDesktopReviewPorts } from "../reviews/review-ports-desktop";
 
 /** internal/pkg/code/code.go 中的 code.ReviewNotFound 数值码。 */
 const CODE_REVIEW_NOT_FOUND = 21318;
@@ -196,7 +193,7 @@ function localizedAgrctlReason(
 /**
  * 维护「整理成审阅」按钮的状态机：
  * - 能力与「整理中」均以 Go 侧 review_svc.SessionArrangeStatus 为单一真源，在挂载与 ports.subscribe 变更事件时刷新；
- * - 点击后调 ReviewRequestReview：若排队则同步进 useQueuedMessagesStore；投递失败或异常时停在 idle 并在原位展示错误。
+ * - 点击后调 ReviewRequestReview：投递失败或异常时停在 idle 并在原位展示错误。
  */
 export function useArrangeReviewState({
   sessionId,
@@ -279,7 +276,6 @@ export function useArrangeReviewState({
           setArrangeError(res.err || t("chatContext.review.arrangeFailed"));
           return;
         }
-        recordQueuedDeliveries(res);
         setArranging(true);
       })
       .catch((err) => {

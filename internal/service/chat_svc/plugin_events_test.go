@@ -27,6 +27,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/transcript"
 	transcriptblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
+	"github.com/agentre-hub/agentre/internal/pkg/turnhandover"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo/mock_chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
@@ -371,8 +372,11 @@ func TestPluginEvents_SteeredPluginOriginSetsUserOriginAndTurnEndEventOrigin(t *
 	sessRepo.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 
 	// 模拟 SteerCtlConversation 入队时登记的插件来源。
-	svc.steerOrigins.Store("q-tg-1", &agentruntime.TurnOrigin{Kind: "plugin", Name: "Telegram", Person: "Bob"})
-	svc.steerEventOrigins.Store("q-tg-1", &pluginevents.Origin{PluginSyncID: "plg-tg", ExternalID: "tg:99"})
+	svc.turnHandover.Accept(88, turnhandover.Message{
+		ID:          "q-tg-1",
+		Source:      turnhandover.Source{Origin: &agentruntime.TurnOrigin{Kind: "plugin", Name: "Telegram", Person: "Bob"}},
+		EventOrigin: &pluginevents.Origin{PluginSyncID: "plg-tg", ExternalID: "tg:99"},
+	})
 
 	tr := &turnRun{
 		svc:          svc,
@@ -404,7 +408,7 @@ func TestPluginEvents_SteeredPluginOriginSetsUserOriginAndTurnEndEventOrigin(t *
 	assert.Equal(t, &pluginevents.Origin{PluginSyncID: "plg-tg", ExternalID: "tg:99"}, evs[0].TurnOrigin)
 }
 
-func TestPersistAutoContinueTurn_DrainsAllSteerDisplayOrigins(t *testing.T) {
+func TestPersistAutoContinueTurn_MergedMessageKeepsTheFirstOrigin(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	ctx, _, dbMock := testutils.Database(t)
 	dbMock.ExpectBegin()
@@ -429,8 +433,11 @@ func TestPersistAutoContinueTurn_DrainsAllSteerDisplayOrigins(t *testing.T) {
 	msgRepo.EXPECT().Create(gomock.Any(), gomock.Any()).Return(nil).Times(2)
 	sessRepo.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil)
 
-	svc.steerOrigins.Store("q-1", &agentruntime.TurnOrigin{Kind: "plugin", Name: "Telegram", Person: "Alice"})
-	svc.steerOrigins.Store("q-2", &agentruntime.TurnOrigin{Kind: "plugin", Name: "Telegram", Person: "Bob"})
+	for id, person := range map[string]string{"q-1": "Alice", "q-2": "Bob"} {
+		svc.turnHandover.Accept(90, turnhandover.Message{
+			ID: id, Source: turnhandover.Source{Origin: &agentruntime.TurnOrigin{Kind: "plugin", Name: "Telegram", Person: person}},
+		})
+	}
 
 	userMsg, _, _, err := svc.persistAutoContinueTurn(ctx, sess, be, prevAssistant, "claude-test", StreamName(90, 901), []agentruntime.ConsumedSteer{
 		{QueuedID: "q-1", Text: "first"},
@@ -438,9 +445,4 @@ func TestPersistAutoContinueTurn_DrainsAllSteerDisplayOrigins(t *testing.T) {
 	}, false, func() {})
 	require.NoError(t, err)
 	assert.Equal(t, &agentruntime.TurnOrigin{Kind: "plugin", Name: "Telegram", Person: "Alice"}, transcript.UserMessageSource(userMsg.BlocksJSON).Origin)
-
-	_, q1Left := svc.steerOrigins.Load("q-1")
-	_, q2Left := svc.steerOrigins.Load("q-2")
-	assert.False(t, q1Left)
-	assert.False(t, q2Left, "all consumed steer origins must be drained to avoid map leak")
 }

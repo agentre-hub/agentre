@@ -10,6 +10,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginevents"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
+	"github.com/agentre-hub/agentre/internal/pkg/turnhandover"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/view"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
@@ -929,6 +930,8 @@ type LoadSessionResponse struct {
 	// 后移,而那一轮 user 消息上的锚点要等它收尾才落库,其间 Fork 定不下位置。前端的可分叉
 	// 列表在轮中不重拉,所以有一轮在跑时这几条不给分叉图标,轮次收尾的那次加载再按新转录重算。
 	ForkableUntilNextTurnIDs []int64 `json:"forkableUntilNextTurnIds"`
+	// MessageQueue 是此刻排队中与未发送的消息，之后的变化见 MessageQueueEvent。
+	MessageQueue turnhandover.Snapshot `json:"messageQueue"`
 }
 
 // LoadMessageBlocksRequest 是「向上滚动继续取更早的正文」的入参。
@@ -1400,14 +1403,16 @@ type ForkResponse struct {
 // EnqueueRequest 是 AI 还在回答时用户发的「下一条」消息，由引擎按 Mode 送达（见
 // agentruntime.Steerer）。送达之前不落 chat_messages 表。
 type EnqueueRequest struct {
-	SessionID int64  `json:"sessionId"`
-	Text      string `json:"text"`
+	SessionID int64 `json:"sessionId"`
+	// QueuedID 是发送方给这条消息编的号，执行端沿用；空则由执行端编一个。
+	QueuedID string `json:"queuedId,omitempty"`
+	Text     string `json:"text"`
 	// Mode 是用户选的送达方式；空 = 引擎的默认方式。
 	Mode agentruntime.DeliveryMode `json:"mode,omitempty"`
 	// Images 与 SendRequest.Images 同形同限制，可以只有图片没有文字。
 	Images         []SendImage                 `json:"images,omitempty"`
 	SurfaceReplies []agentruntime.SurfaceReply `json:"surfaceReplies,omitempty"`
-	// Origin / EventOrigin 标记插话来自哪个应用或插件（不进 Wails JSON，由控制网关填入）。
+	// Origin / EventOrigin 标记插话来自哪个应用、插件或 agrctl（不进 Wails JSON，由控制网关填入）。
 	Origin      *agentruntime.TurnOrigin `json:"-"`
 	EventOrigin *pluginevents.Origin     `json:"-"`
 	// peerSource is private to the authenticated peer adapter; local enqueue
@@ -1429,6 +1434,9 @@ type EnqueueResponse struct {
 	State       agentruntime.SteerState   `json:"state"`
 	Cancellable bool                      `json:"cancellable"`
 	CanSendNow  bool                      `json:"canSendNow"`
+	// QueueRevision 是执行端收下之后的队列版本：不低于它的快照没有列出这一条，就是已经送达或处理掉了。
+	// ChangeQueuedMode 不填。
+	QueueRevision uint64 `json:"queueRevision"`
 }
 
 // ChangeQueuedModeRequest 给一条还没送达的排队消息改送达方式。
@@ -1460,6 +1468,9 @@ type StopRequest struct {
 // —— 异步 cleanup 在 runTurn goroutine 完成）。前端按 StreamAborted 事件翻 UI。
 type StopResponse struct {
 	Stopped bool `json:"stopped"`
+
+	// Undelivered 是 agentred 报的、因此没有送到的排队消息条数；在本机执行的会话由 turnHandover 答。
+	Undelivered int `json:"-"`
 }
 
 // StopBackgroundTaskRequest 用户点某条后台任务 / 子 agent 的「停止」。ToolCallID 是发起它

@@ -18,6 +18,7 @@ function renderActions(initial: Props) {
       useChatActions({
         sessionId,
         session: null,
+        messages: [],
         setMessages: vi.fn(),
         reloadSession: vi.fn(() => Promise.resolve()),
         openStream: vi.fn(),

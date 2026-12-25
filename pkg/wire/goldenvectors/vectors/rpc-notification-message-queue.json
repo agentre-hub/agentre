@@ -1,0 +1,40 @@
+{
+  "messageQueue": {
+    "conversationId": "00000000-0000-7000-8000-000000000042",
+    "hostRunId": "run-1",
+    "queued": [
+      {
+        "canSendNow": true,
+        "canSwitchMode": true,
+        "cancellable": true,
+        "imageCount": 1,
+        "mode": "after_turn",
+        "queuedId": "q-1",
+        "sourceDevice": "sha256:phone",
+        "sourceDeviceName": "iPhone",
+        "state": "after_turn",
+        "surfaceReplies": [
+          {
+            "digest": "d1",
+            "surface": "tag:choice",
+            "text": "好",
+            "values": "eyJhIjoxfQ=="
+          }
+        ],
+        "text": "先别改数据库"
+      }
+    ],
+    "revision": "6000000000",
+    "undelivered": [
+      {
+        "mode": "insert",
+        "origin": {
+          "kind": "agrctl"
+        },
+        "queuedId": "q-0",
+        "text": "没送到",
+        "textTruncated": true
+      }
+    ]
+  }
+}

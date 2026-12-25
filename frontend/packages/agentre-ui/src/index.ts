@@ -464,40 +464,50 @@ export type {
 } from "./composer/chat-composer";
 export { ContextMeter } from "./composer/context-meter";
 export { QueuedMessagesBar } from "./composer/queued-messages-bar";
-// 排队队列的状态迁移:两个宿主共用同一份归约,只有键控与「被丢弃的字去哪儿」归宿主。
-export {
-  adoptSteerHandle,
-  applySteerReceipt,
-  clearSteerQueue,
-  consumeSteers,
-  dropSteers,
-  emptySteerQueue,
-  enqueueSettledSteer,
-  enqueueSteer,
-  expectedSteerMode,
-  landSteerReplies,
-  markSteerChanging,
-  markSteerNotCancellable,
-  markSteerTaken,
-  markSteerWithdrawing,
-  settleSteerTurn,
-  steerDeliveryTraits,
-  steerDraft,
-  steerSurfaceReplies,
-  toSteerReceipt,
-  withdrawSteer,
-} from "./composer/steer-queue";
+export { expectedSteerMode } from "./composer/steer-queue";
 export type {
   ConsumedSteerRef,
   QueuedItem,
+  QueuedItemSource,
   SteerDeliveryMode,
   SteerDeliveryProfile,
   SteerDraft,
   SteerItemState,
-  SteerQueueState,
-  SteerReceipt,
-  SteerResponse,
 } from "./composer/steer-queue";
+// 以执行端发来的完整队列为准的那一份：状态迁移与动作两个宿主共用，宿主只提供 RPC 与存放的地方。
+export {
+  addSending,
+  applyQueueSnapshot,
+  createMessageQueue,
+  noteDelivered,
+  noteInterrupted,
+  noteTurnEnded,
+  ownMessageIds,
+  queuedReplies,
+  queueView,
+  settleMissing,
+  settleSending,
+} from "./composer/message-queue";
+export type {
+  DeliveredRow,
+  MessageClaimRequest,
+  MessageQueueEntry,
+  MessageQueueSnapshot,
+  MessageQueueSource,
+  MessageQueueState,
+  MessageQueueViewer,
+  OutgoingMessage,
+} from "./composer/message-queue";
+export { messageQueueActions } from "./composer/message-queue-actions";
+export type {
+  ClaimedMessage,
+  MessageQueueActions,
+  MessageQueueFailure,
+  MessageQueuePorts,
+  MessageQueueStore,
+  SubmitStatus,
+} from "./composer/message-queue-actions";
+export { useUnansweredClaims } from "./composer/use-unanswered-claims";
 export { ReasoningEffortPicker } from "./composer/reasoning-effort-picker";
 export {
   NewSessionDeviceLine,

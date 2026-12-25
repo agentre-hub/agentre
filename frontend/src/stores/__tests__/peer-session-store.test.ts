@@ -9,14 +9,19 @@ const mocks = vi.hoisted(() => ({
   PeerSubmitAnswer: vi.fn(),
   PeerSubmitToolPermission: vi.fn(),
   PeerDetach: vi.fn().mockResolvedValue(undefined),
+  PeerMessageQueue: vi.fn(),
 }));
 vi.mock("../../../wailsjs/go/app/App", () => mocks);
 
 type EventsOnHandler = (payload: unknown) => void;
 const eventsOn = vi.hoisted(() => {
-  const holder: { handler: EventsOnHandler | null } = { handler: null };
-  const fn = vi.fn((_name: string, h: EventsOnHandler) => {
-    holder.handler = h;
+  const holder: {
+    handler: EventsOnHandler | null;
+    named: Record<string, EventsOnHandler>;
+  } = { handler: null, named: {} };
+  const fn = vi.fn((name: string, h: EventsOnHandler) => {
+    holder.named[name] = h;
+    if (name === "peer.event") holder.handler = h;
     return vi.fn();
   });
   return { holder, fn };
@@ -36,7 +41,9 @@ import {
   PeerDetach,
 } from "../../../wailsjs/go/app/App";
 import { usePeerSessionsStore, peerKeyOf } from "../peer-session-store";
-import { useQueuedMessagesStore } from "../queued-messages-store";
+import { queueEntry, queueSnapshot } from "@/__tests__/helpers/message-queue";
+import { addSending, queueView, settleSending } from "@agentre-hub/agentre-ui";
+import { queuedIdsOf, useMessageQueueStore } from "../message-queue-store";
 
 // conv 是这些用例里第 n 条对话的身份 —— 一个 uuid 字符串。Peer Tab 按它寻址,
 // 而不是按对端机器上那条会话的本地主键。
@@ -69,7 +76,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.PeerCapabilities.mockResolvedValue({ capabilities: [] });
   usePeerSessionsStore.setState({ sessions: {} });
-  useQueuedMessagesStore.getState().__reset();
+  useMessageQueueStore.getState().__reset();
+  mocks.PeerMessageQueue.mockResolvedValue(null);
 });
 
 afterEach(() => {
@@ -709,11 +717,36 @@ describe("peer-session-store", () => {
 
 describe("peer-session-store:排队的消息", () => {
   const key = peerKeyOf("sha256:peer-desktop", conv(7));
-  const queue = () => useQueuedMessagesStore.getState();
-  const queuedIds = () =>
-    (queue().queuedBySession.get(key)?.items ?? []).map((item) => item.id);
-  const droppedIds = () =>
-    (queue().droppedBySession.get(key) ?? []).map((item) => item.id);
+  const queue = () => useMessageQueueStore.getState().queues.get(key)!;
+  const undeliveredIds = () =>
+    queueView(queue()).undelivered.map((item) => item.id);
+  const pushQueue = (over: Parameters<typeof queueSnapshot>[0]) =>
+    eventsOn.holder.named["peer.message-queue"]({
+      fingerprint: "sha256:peer-desktop",
+      conversationId: conv(7),
+      ...queueSnapshot(over),
+    });
+  const disconnect = () =>
+    eventsOn.holder.named["peer.disconnected"]({
+      fingerprint: "sha256:peer-desktop",
+      conversationIds: [conv(7)],
+    });
+  const listed = (...ids: string[]) => ({
+    queued: ids.map((id) => queueEntry(id)),
+  });
+  const sending = (id: string, text = id) =>
+    useMessageQueueStore
+      .getState()
+      .update(key, (state) =>
+        addSending(state, { id, text, images: [], afterSeq: 0 }),
+      );
+  const userFrame = (seq: number, text: string) => ({
+    seq,
+    params: {
+      conversationId: conv(7),
+      event: { kind: "user_message", text },
+    },
+  });
   const session = () => usePeerSessionsStore.getState().sessions[key];
   const attach = async (attached: Record<string, unknown> = {}) => {
     mocks.PeerAttach.mockResolvedValue({
@@ -735,11 +768,6 @@ describe("peer-session-store:排队的消息", () => {
     });
   };
   const push = (...frames: unknown[]) => eventsOn.holder.handler!(frames);
-  beforeEach(() => {
-    for (const id of ["q-1", "q-2"]) {
-      queue().append(key, { id, text: id, cancellable: true });
-    }
-  });
 
   it("Given 接入了对端会话, Then 问到它的送达方式与能不能带图;一轮开始时重问", async () => {
     mocks.PeerCapabilities.mockResolvedValue({
@@ -767,30 +795,149 @@ describe("peer-session-store:排队的消息", () => {
     expect(session().caps?.has("image_input")).toBe(true);
   });
 
+  it("Given 打开前对端已经发过队列, Then 接入时取回它;之后以事件为准", async () => {
+    mocks.PeerMessageQueue.mockResolvedValue({
+      fingerprint: "sha256:peer-desktop",
+      conversationId: conv(7),
+      ...queueSnapshot(listed("q-1")),
+    });
+    await attach();
+    expect(mocks.PeerMessageQueue).toHaveBeenCalledWith(
+      "sha256:peer-desktop",
+      conv(7),
+    );
+    await vi.waitFor(() => expect(queuedIdsOf(key)).toEqual(["q-1"]));
+    pushQueue(listed("q-1", "q-2"));
+    expect(queuedIdsOf(key)).toEqual(["q-1", "q-2"]);
+  });
+
   it("Given 排着两条, When AI 读到其中一条, Then 那一条离开排队条", async () => {
     await attach();
+    pushQueue(listed("q-1", "q-2"));
     push({
       ...frame(0, "steer_consumed", { steers: [{ QueuedID: "q-1" }] }),
       preview: true,
     });
-    expect(queuedIds()).toEqual(["q-2"]);
+    expect(queuedIdsOf(key)).toEqual(["q-2"]);
   });
 
-  it("Given 排着两条, When 引擎自己开一轮回答其中一条, Then 那一条离开排队条,会话在跑", async () => {
-    await attach({ lifecycleState: "idle" });
-    push(turn({ queuedIds: ["q-2"] }));
-    expect(queuedIds()).toEqual(["q-1"]);
-    expect(session().lifecycleState).toBe("running");
-  });
-
-  it("Given 排着两条, When 这一轮正常结束, Then 留在排队条;出错或被停止收场则进未送达", async () => {
+  it("Given 一条还在发送, When 那一轮出错或被停止, Then 记下它被打断", async () => {
     await attach();
-    push(turn({ ended: true, ok: true }));
-    expect(queuedIds()).toEqual(["q-1", "q-2"]);
-    expect(droppedIds()).toEqual([]);
-    push(turn({}), turn({ ended: true }));
-    expect(queuedIds()).toEqual([]);
-    expect(droppedIds()).toEqual(["q-1", "q-2"]);
+    sending("q-1");
+    push(turn({ ended: true }));
+    expect(queue().local[0].interrupted).toBe(true);
+  });
+
+  it("Given 连接断了, Then 留着最后看到的队列并重新接入,按已归约到的位置补拉", async () => {
+    await attach();
+    push(frame(1, "user_message", { text: "hi" }));
+    pushQueue(listed("q-1"));
+    mocks.PeerAttach.mockClear();
+    mocks.PeerPull.mockClear();
+
+    disconnect();
+    expect(queuedIdsOf(key)).toEqual(["q-1"]);
+    await vi.waitFor(() => expect(mocks.PeerPull).toHaveBeenCalled());
+    expect(mocks.PeerAttach).toHaveBeenCalledTimes(1);
+    expect(mocks.PeerPull.mock.calls[0][0]).toMatchObject({ cursor: 1 });
+    expect(session().status).toBe("ready");
+  });
+
+  it("Given 重连一时不成, Then 过一会儿再试", async () => {
+    await attach();
+    vi.useFakeTimers();
+    try {
+      mocks.PeerAttach.mockClear();
+      mocks.PeerPull.mockRejectedValueOnce(new Error("offline"));
+      disconnect();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mocks.PeerAttach).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(mocks.PeerAttach).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(mocks.PeerAttach).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("Given 接入途中就断了, When 历史拉完, Then 再接一次实时流", async () => {
+    vi.useFakeTimers();
+    try {
+      let answer!: (value: unknown) => void;
+      mocks.PeerAttach.mockResolvedValue({ latestSeq: 0 });
+      mocks.PeerPull.mockReturnValueOnce(new Promise((r) => (answer = r)));
+      mocks.PeerPull.mockResolvedValue({ notifications: [], cursor: 0 });
+      const attaching = usePeerSessionsStore.getState().attach({
+        fingerprint: "sha256:peer-desktop",
+        conversationId: conv(7),
+        title: "t",
+        deviceName: "d",
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      disconnect();
+      await vi.advanceTimersByTimeAsync(0);
+      answer({ notifications: [], cursor: 0 });
+      await attaching;
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(mocks.PeerAttach).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("Given 对端重启过, When 重连补齐, Then 对话里有的算送达,没有的列为未发送", async () => {
+    await attach();
+    sending("q-1");
+    sending("q-2");
+    pushQueue(listed("q-1", "q-2"));
+    mocks.PeerAttach.mockImplementation(async () => {
+      pushQueue({ hostRunId: "run-2", revision: 1 });
+      return { latestSeq: 1, lifecycleState: "idle" };
+    });
+    mocks.PeerPull.mockResolvedValue({
+      notifications: [userFrame(1, "q-1")],
+      cursor: 1,
+      hasMore: false,
+    });
+
+    disconnect();
+
+    await vi.waitFor(() => expect(undeliveredIds()).toEqual(["q-2"]));
+    expect(queuedIdsOf(key)).toEqual([]);
+    expect(session().lifecycleState).toBe("idle");
+  });
+
+  it("Given 补拉还在路上, When 实时帧先到, Then 补拉的内容不因它而丢", async () => {
+    await attach();
+    let answer!: (value: unknown) => void;
+    mocks.PeerPull.mockReturnValue(new Promise((r) => (answer = r)));
+    disconnect();
+    await vi.waitFor(() => expect(mocks.PeerPull).toHaveBeenCalledTimes(2));
+    push(frame(2, "user_message", { text: "second" }));
+    answer({
+      notifications: [userFrame(1, "first")],
+      cursor: 1,
+      hasMore: false,
+    });
+
+    await vi.waitFor(() =>
+      expect(session().transcript.messages).toHaveLength(2),
+    );
+  });
+
+  it("Given 应答丢了的一条后来不在快照里, When 对话里找不到它, Then 补拉后列为未发送", async () => {
+    await attach();
+    sending("q-1");
+    useMessageQueueStore
+      .getState()
+      .update(key, (state) => settleSending(state, "q-1", "lost"));
+    mocks.PeerPull.mockClear();
+
+    pushQueue({});
+
+    await vi.waitFor(() => expect(undeliveredIds()).toEqual(["q-1"]));
+    expect(mocks.PeerPull).toHaveBeenCalledTimes(1);
   });
 
   it("Given 接入的应答还没回来, When 对端宣告那一轮已经结束, Then 应答里的旧状态不把它写回在跑", async () => {
@@ -811,7 +958,8 @@ describe("peer-session-store:排队的消息", () => {
 
   it("Given 标签页关掉, Then 它的排队条一起清掉", async () => {
     await attach();
+    pushQueue(listed("q-1"));
     usePeerSessionsStore.getState().detach("sha256:peer-desktop", conv(7));
-    expect(queuedIds()).toEqual([]);
+    expect(queuedIdsOf(key)).toEqual([]);
   });
 });

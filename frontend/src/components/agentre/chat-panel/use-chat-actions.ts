@@ -3,10 +3,16 @@ import { useTranslation } from "react-i18next";
 
 import { splitErrorDetail } from "@/lib/error-detail";
 import { projectKey } from "@/lib/new-conversation";
-import type { useChatSession } from "@/hooks/use-chat-session";
+import type { ChatMessage, useChatSession } from "@/hooks/use-chat-session";
 import { useChatTabsStore } from "@/stores/chat-tabs-store";
 import { writeLastAgentId } from "@/stores/last-agent-persistence";
 import { useChatStreamsStore } from "@/stores/chat-streams-store";
+import {
+  messageQueueStore,
+  useMessageQueue,
+  useMessageQueueStore,
+} from "@/stores/message-queue-store";
+import { useSessionConnectionState } from "@/stores/session-conn-store";
 
 import type { DeliveryProfile } from "../capability/types";
 import {
@@ -23,24 +29,14 @@ import {
   optimisticAssistantPlaceholder,
   optimisticUser,
 } from "./optimistic";
-import {
-  cancelSteers,
-  changeSteerMode,
-  noteStop,
-  submitSteer,
-  takeUndelivered,
-  withdrawToDraft,
-  type SteerQueuePorts,
-} from "./steer-queue-actions";
+import { desktopQueueActions } from "./queue-actions-desktop";
+import { queueErrorDetail } from "./queue-failure";
 
 import type { ChatComposerHandle, ChatComposerSubmit } from "../chat";
 
 import {
-  CancelQueuedChatMessage,
-  ChangeQueuedChatMessageMode,
   ClearChatGoal,
   CompactChatSession,
-  EnqueueChatMessage,
   GetChatGoal,
   GetChatLaunchCommand,
   PeerRunFresh,
@@ -54,7 +50,10 @@ import { chat_svc } from "../../../../wailsjs/go/models";
 import {
   copyTextWithToast,
   expectedSteerMode,
+  noteInterrupted,
   recordRecentCombo,
+  useUnansweredClaims,
+  type OutgoingMessage,
   type SendSurfaceReplyInput,
   type SteerDeliveryMode,
 } from "@agentre-hub/agentre-ui";
@@ -77,6 +76,7 @@ type UseChatActionsOptions = {
   newSessionContext?: { projectId?: number };
   /** 仅新建会话生效：未绑定项目但有明确工作目录（如「让 agent 修改」应用目录）时透传给 SendChatMessage。 */
   newSessionCwd?: string;
+  messages: readonly ChatMessage[];
   setMessages: ChatSession["setMessages"];
   reloadSession: ChatSession["reload"];
   openStream: ReturnType<typeof useChatStreamsStore.getState>["openStream"];
@@ -104,8 +104,8 @@ type UseChatActionsOptions = {
   canSteer: boolean;
   /** 最近一次知道的送达能力；null / 省略 = 还不知道。 */
   delivery?: DeliveryProfile | null;
-  /** 当场重问一次送达能力，问不到时交回上一份。 */
-  loadDelivery?: () => Promise<DeliveryProfile | null>;
+  /** 重问一次送达能力。 */
+  refreshDelivery?: () => Promise<unknown>;
   isModeSwitchable: boolean;
   permissionModeValue: string;
   supportsImageInput: boolean;
@@ -152,17 +152,26 @@ type ChatActions = {
   /** 当前会话已点停止、这一轮还没结束。提交位与顶带的停止键共用这一份。 */
   stopping: boolean;
   doCancelQueued: (sid: number, queuedId: string) => Promise<void>;
+  doClearQueued: (sid: number) => Promise<void>;
   doWithdrawQueued: (sid: number, queuedId: string) => Promise<void>;
   doChangeQueuedMode: (
     sid: number,
     queuedId: string,
     mode: SteerDeliveryMode,
   ) => Promise<void>;
-  /** 处理「未送达」的排队消息：恢复到输入框（restore）或丢弃。 */
+  /** 处理「未发送」的消息：恢复到输入框（restore）或丢弃。 */
   doSettleDropped: (restore: boolean) => Promise<void>;
   handleCopyLaunchCommand: (sid: number) => Promise<void>;
   handleComposerSubmit: (message: ChatComposerSubmit | string) => void;
 };
+
+/** 对话里最后一条消息的 seq。刚发出、还没重取的行没有 seq，各算作往后一条。 */
+function lastSeqOf(messages: readonly ChatMessage[]): number {
+  return messages.reduce(
+    (last, { seq }) => (seq ? Math.max(last, seq) : last + 1),
+    0,
+  );
+}
 
 // useChatActions 收拢 composer / 头部触发的那一族会话 RPC:首发与续发、压缩、目标
 // (goal) 命令、排队与撤销、软中断、复制启动命令,以及把回车分派到它们身上的那段
@@ -174,6 +183,7 @@ function useChatActions({
   newSessionAgent,
   newSessionContext,
   newSessionCwd,
+  messages,
   setMessages,
   reloadSession,
   openStream,
@@ -189,7 +199,7 @@ function useChatActions({
   activeBackendType,
   canSteer,
   delivery = null,
-  loadDelivery,
+  refreshDelivery,
   isModeSwitchable,
   permissionModeValue,
   supportsImageInput,
@@ -220,6 +230,15 @@ function useChatActions({
   }, [canStop]);
   const stopping =
     canStop && stoppingSessionId !== null && stoppingSessionId === sessionId;
+
+  // 排队动作交回来的内容，哪个面板显示这条会话就由哪个放进输入框。
+  const returnedDraft = useMessageQueueStore((s) => s.drafts.get(sessionId));
+  React.useEffect(() => {
+    const composer = composerRef.current;
+    if (!returnedDraft || !composer) return;
+    const draft = useMessageQueueStore.getState().takeDraft(sessionId);
+    if (draft) composer.appendDraft(draft.text, draft.images);
+  }, [composerRef, returnedDraft, sessionId]);
 
   // 用户从新建对话页发出的第一条成功了：记下这次的选择，下次打开沿用。
   function recordStarted(agentId: number) {
@@ -540,65 +559,70 @@ function useChatActions({
     });
   }
 
-  // steerPorts 是一条本机会话的排队通道；enqueue 投递的内容由调用方给。
-  const steerPorts = (
-    sid: number,
-    message: Record<string, unknown> = {},
-  ): SteerQueuePorts => ({
-    enqueue: () =>
-      EnqueueChatMessage(
-        chat_svc.EnqueueRequest.createFrom({ sessionId: sid, ...message }),
-      ),
-    changeMode: (queuedId, mode) =>
-      ChangeQueuedChatMessageMode({ sessionId: sid, queuedId, mode }),
-    cancel: (queuedId) => CancelQueuedChatMessage({ sessionId: sid, queuedId }),
-    delivery: loadDelivery ?? (async () => delivery),
+  const returnDraft = useMessageQueueStore.getState().returnDraft;
+  useUnansweredClaims({
+    queue: useMessageQueue(sessionId),
+    store: messageQueueStore(sessionId),
+    connected: useSessionConnectionState(sessionId) === "connected",
+    actions: () => desktopQueueActions(sessionId),
+    giveBack: (draft) => returnDraft(sessionId, draft),
   });
 
   function notifyQueueError(
     e: unknown,
     key: "chatPanel.errors.enqueue" | "chatPanel.errors.cancelQueued",
   ) {
-    const { msg, detail } = splitErrorDetail(e);
+    const { msg, detail } = queueErrorDetail(e);
     console.error("[chat] queued message request failed", e);
     setNotice({ kind: "error", text: t(key, { msg }), detail });
   }
 
-  // doEnqueue：streaming 中按回车走这里，消息按引擎默认的方式送达并进入排队条。
-  // onNoActiveTurn 是这一轮恰好已经正常结束时改走的路。
+  // submitQueued 把一条消息发进正在跑的这一轮，按引擎默认的方式送达；提交那一刻就进排队条。
+  // 交回 false 表示那一轮恰好已经正常结束，要改走开新一轮的路。
+  async function submitQueued(
+    sid: number,
+    message: Pick<OutgoingMessage, "text" | "images" | "surfaceReply">,
+    options?: { keepUndelivered?: boolean },
+  ): Promise<boolean> {
+    void refreshDelivery?.();
+    const { status } = await desktopQueueActions(sid).submit(
+      {
+        ...message,
+        mode: expectedSteerMode(delivery, message),
+        afterSeq: lastSeqOf(messages),
+      },
+      options,
+    );
+    return status !== "turn_ended";
+  }
+
+  // doEnqueue：streaming 中按回车走这里。onNoActiveTurn 是这一轮恰好已经正常结束时改走的路。
   async function doEnqueue(
     sid: number,
     { text, images = [] }: ChatComposerSubmit,
     onNoActiveTurn: () => Promise<void>,
   ) {
     try {
-      const delivered = await submitSteer(
-        sid,
-        steerPorts(sid, {
-          text,
-          ...(images.length > 0
-            ? {
-                images: images.map(({ name, dataUrl }) => ({ name, dataUrl })),
-              }
-            : {}),
-        }),
-        {
-          text,
-          images,
-          mode: expectedSteerMode(delivery, { text, images }),
-        },
-      );
-      if (!delivered) await onNoActiveTurn();
+      const queued = await submitQueued(sid, { text, images });
+      if (!queued) await onNoActiveTurn();
     } catch (e: unknown) {
       // 提交时输入框已经清空，没排上就把内容还回去（接在此刻的草稿后面）。
-      composerRef.current?.appendDraft(text, images);
+      returnDraft(sid, { text, images });
       notifyQueueError(e, "chatPanel.errors.enqueue");
     }
   }
 
   async function doCancelQueued(sid: number, queuedId: string) {
     try {
-      await cancelSteers(sid, steerPorts(sid), queuedId);
+      await desktopQueueActions(sid).remove(queuedId);
+    } catch (e: unknown) {
+      notifyQueueError(e, "chatPanel.errors.cancelQueued");
+    }
+  }
+
+  async function doClearQueued(sid: number) {
+    try {
+      await desktopQueueActions(sid).clear();
     } catch (e: unknown) {
       notifyQueueError(e, "chatPanel.errors.cancelQueued");
     }
@@ -607,8 +631,8 @@ function useChatActions({
   // doWithdrawQueued 把一条排队消息连图片撤回到输入框。
   async function doWithdrawQueued(sid: number, queuedId: string) {
     try {
-      const draft = await withdrawToDraft(sid, steerPorts(sid), queuedId);
-      if (draft) composerRef.current?.appendDraft(draft.text, draft.images);
+      const draft = await desktopQueueActions(sid).withdraw(queuedId);
+      if (draft) returnDraft(sid, draft);
     } catch (e: unknown) {
       notifyQueueError(e, "chatPanel.errors.cancelQueued");
     }
@@ -620,22 +644,19 @@ function useChatActions({
     mode: SteerDeliveryMode,
   ) {
     try {
-      await changeSteerMode(sid, steerPorts(sid), queuedId, mode);
+      await desktopQueueActions(sid).changeMode(queuedId, mode);
     } catch (e: unknown) {
       notifyQueueError(e, "chatPanel.errors.enqueue");
     }
   }
 
-  // doSettleDropped 处理这条会话「未送达」的排队消息：恢复为草稿或丢弃。
+  // doSettleDropped 处理这条会话「未发送」的消息：恢复为草稿或丢弃。
   async function doSettleDropped(restore: boolean) {
+    const actions = desktopQueueActions(sessionId);
     try {
-      const { text, images } = await takeUndelivered(
-        sessionId,
-        steerPorts(sessionId),
-      );
-      if (restore && (text || images.length > 0)) {
-        composerRef.current?.appendDraft(text, images);
-      }
+      if (!restore) return await actions.discard();
+      const draft = await actions.restore();
+      if (draft) returnDraft(sessionId, draft);
     } catch (e: unknown) {
       notifyQueueError(e, "chatPanel.errors.cancelQueued");
     }
@@ -647,7 +668,7 @@ function useChatActions({
   // 停止键自己先进 stopping（spinner + 禁用），回合结束或停止失败时才放开。
   async function doStop(sid: number) {
     setStoppingSessionId(sid);
-    noteStop(sid);
+    useMessageQueueStore.getState().update(sid, noteInterrupted);
     try {
       await StopChatMessage({ sessionId: sid });
       // 「重启遗孤」会话(DB 卡在 running/waiting 但本地无活跃 stream):后端已把它
@@ -819,11 +840,6 @@ function useChatActions({
     if (!targetSessionId || !agentId || !text) {
       throw new Error(t("common.operationFailed"));
     }
-    // 绑定把 values 的类型写成 number[]，实际收发的是 JSON 对象本身。
-    const surfaceReplies = [
-      { ...reply, values: reply.values as unknown as number[] },
-    ];
-
     const sendDirect = async () => {
       followTranscriptBottom();
       setSendInFlight(true);
@@ -835,7 +851,7 @@ function useChatActions({
             text,
             projectId: 0,
             permissionMode: isModeSwitchable ? permissionModeValue : "",
-            surfaceReplies,
+            surfaceReplies: [reply],
           }),
         );
         setMessages((prev) =>
@@ -863,19 +879,13 @@ function useChatActions({
       if (!canSteer) {
         throw new Error(t("chatPanel.errors.steerUnsupported"));
       }
-      // 没送进去就抛错让页面恢复，不把它的文字留在「未送达」里。
-      const delivered = await submitSteer(
+      // 没送进去就抛错让页面恢复，不把它的文字留在「未发送」里。
+      const queued = await submitQueued(
         targetSessionId,
-        steerPorts(targetSessionId, { text, surfaceReplies }),
-        {
-          text,
-          images: [],
-          mode: expectedSteerMode(delivery, { text }),
-          surfaceReply: reply,
-        },
+        { text, images: [], surfaceReply: reply },
         { keepUndelivered: false },
       );
-      if (delivered) return;
+      if (queued) return;
     }
 
     await sendDirect();
@@ -887,6 +897,7 @@ function useChatActions({
     doStop,
     stopping,
     doCancelQueued,
+    doClearQueued,
     doWithdrawQueued,
     doChangeQueuedMode,
     doSettleDropped,

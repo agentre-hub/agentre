@@ -18,6 +18,7 @@ import (
 	remotewire "github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/extidentity"
+	"github.com/agentre-hub/agentre/internal/pkg/turnhandover"
 	"github.com/agentre-hub/agentre/internal/pkg/wireinbound"
 	"github.com/agentre-hub/agentre/internal/service/app_svc"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
@@ -322,13 +323,8 @@ func productionProtobufInboundDeps(portForward *portforward.Handlers) ProtobufIn
 		// **不设 requireOwnOrigin**,与同族的 run / steer / 回答提问一致:停一轮是轮内
 		// 控制,谁在看这条会话谁就该停得下来。Delete 那一条要求自己是发起端,是因为
 		// 它销毁数据 —— 两者不是同一类动作(agentred 那一侧同样只解析对端、不限发起端)。
-		AbortSession: func(ctx context.Context, conversationID string) error {
-			sessionID, err := chat_svc.ResolvePeerConversation(ctx, conversationID)
-			if err != nil {
-				return err
-			}
-			_, err = adapter().Stop(ctx, &chat_svc.StopRequest{SessionID: sessionID})
-			return err
+		AbortSession: func(ctx context.Context, conversationID string) (int, error) {
+			return adapter().StopPeerSession(ctx, conversationID)
 		},
 		SetModelTarget: func(ctx context.Context, conversationID string, providerKey, modelKey string) error {
 			sessionID, err := chat_svc.ResolvePeerConversation(ctx, conversationID)
@@ -370,6 +366,9 @@ func productionProtobufInboundDeps(portForward *portforward.Handlers) ProtobufIn
 		},
 		CancelSteerSession: func(ctx context.Context, params remotewire.CancelSteerParams) (*chat_svc.CancelQueuedResponse, error) {
 			return adapter().CancelPeerSessionQueued(ctx, params)
+		},
+		ClaimQueued: func(ctx context.Context, conversationID string, req chat_svc.ClaimQueuedMessagesRequest) (turnhandover.Claimed, error) {
+			return adapter().ClaimPeerSessionQueued(ctx, conversationID, req)
 		},
 		SubmitAnswer: func(ctx context.Context, params remotewire.SubmitAnswerParams) (chat_svc.PeerSessionControlResult, error) {
 			return adapter().AnswerPeerUserQuestion(ctx, params)

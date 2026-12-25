@@ -17,6 +17,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
+	"github.com/agentre-hub/agentre/internal/pkg/turnhandover"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
@@ -30,6 +31,8 @@ type Dialer interface {
 // Emitter 把 Attach 后的实时事件帧推给上层（生产是 Wails EventsEmit，单测是 spy）。
 type Emitter interface {
 	Emit(event PeerEvent)
+	EmitQueue(queue PeerMessageQueue)
+	EmitDisconnected(gone PeerDisconnected)
 }
 
 // FingerprintProvider 交出本机设备指纹（R5 硬不变量）。真实现是 remote_device_svc。
@@ -66,12 +69,31 @@ type PeerTurn struct {
 	Ended bool `json:"ended,omitempty"`
 	// OK 只在 Ended 时有意义：这一轮正常结束（没出错、没被停止）。
 	OK bool `json:"ok,omitempty"`
-	// QueuedIDs 是这一轮回答的排队消息，只在引擎自己开的一轮开始时有。
-	QueuedIDs []string `json:"queuedIds,omitempty"`
 }
 
 // EventName 是 peer_svc → 前端的事件通道名（Wails EventsOn 用同名订阅）。
 const EventName = "peer.event"
+
+// QueueEventName 是「一条对端会话的排队消息变了」的事件通道名,载荷是 PeerMessageQueue。
+const QueueEventName = "peer.message-queue"
+
+// PeerMessageQueue 是对端会话此刻排队中与未发送的消息,以对端为准;快照的形状同本机会话的
+// chat_svc.ChatMessageQueue。
+type PeerMessageQueue struct {
+	Fingerprint    devicefp.Carrier `json:"fingerprint"`
+	ConversationID string           `json:"conversationId"`
+	turnhandover.Snapshot
+}
+
+// DisconnectedEventName 是「到一台对端的连接断了」的事件通道名,载荷是 PeerDisconnected。
+const DisconnectedEventName = "peer.disconnected"
+
+// PeerDisconnected 列出因此不再收到实时事件的会话。重新 Attach 会再拨一次;拉平历史之后对端把此刻的
+// 队列发过来,它重启过的话 HostRunID 已经换新。
+type PeerDisconnected struct {
+	Fingerprint     devicefp.Carrier `json:"fingerprint"`
+	ConversationIDs []string         `json:"conversationIds"`
+}
 
 // RunFreshRequest 是「把一条新对话派到一台具名桌面端」（R18）的入参。peer_svc 把
 // agentId / projectId 翻成本机已知的账号级 AgentSyncID 与该项目在本机的 cwd，
@@ -126,7 +148,9 @@ type PullRequest struct {
 type SteerRequest struct {
 	Fingerprint    devicefp.Carrier `json:"fingerprint"`
 	ConversationID string           `json:"conversationId"`
-	Text           string           `json:"text"`
+	// QueuedID 由前端生成,对端沿用;空 = 对端生成。
+	QueuedID string `json:"queuedId,omitempty"`
+	Text     string `json:"text"`
 	// SurfaceReplies 见 RunRequest.SurfaceReplies。
 	SurfaceReplies []agentruntime.SurfaceReply `json:"surfaceReplies,omitempty"`
 	// Mode 是送达方式;空 = 对端那条会话的默认方式。
@@ -142,11 +166,14 @@ type ChangeSteerModeRequest struct {
 	Mode           agentruntime.DeliveryMode `json:"mode"`
 }
 
-// CancelSteerRequest 撤回对端会话上还没送达的排队消息；QueuedID 为空 = 清空整条队列。
-type CancelSteerRequest struct {
-	Fingerprint    devicefp.Carrier `json:"fingerprint"`
-	ConversationID string           `json:"conversationId"`
-	QueuedID       string           `json:"queuedId,omitempty"`
+// ClaimQueuedRequest 领走对端会话上排队中或未发送的消息,字段同 chat_svc.ClaimQueuedMessagesRequest。
+type ClaimQueuedRequest struct {
+	Fingerprint    devicefp.Carrier    `json:"fingerprint"`
+	ConversationID string              `json:"conversationId"`
+	ClaimID        string              `json:"claimId"`
+	Scope          chat_svc.ClaimScope `json:"scope"`
+	IDs            []string            `json:"ids,omitempty"`
+	Discard        bool                `json:"discard,omitempty"`
 }
 
 // CapabilitiesRequest 问对端一条会话的能力。BackendType 是 Attach 交回的那个。
@@ -211,8 +238,14 @@ type PeerSvc interface {
 	Steer(ctx context.Context, req SteerRequest) (wire.SteerResult, error)
 	// ChangeSteerMode 给对端一条还没送达的排队消息改送达方式（长连接），交回新的回执。
 	ChangeSteerMode(ctx context.Context, req ChangeSteerModeRequest) (wire.SteerResult, error)
-	// CancelSteer 撤回对端还没送达的排队消息（长连接），交回对端确认撤掉的编号。
-	CancelSteer(ctx context.Context, req CancelSteerRequest) (wire.CancelSteerResult, error)
+	// ClaimQueued 把对端会话上排队中或未发送的消息领走（长连接）,对端一次装不下时自己领完。
+	//
+	// Steer / ChangeSteerMode / ClaimQueued 的错误码:ChatSteerNoActive 没有在跑的
+	// 一轮;ChatCancelNotFound 已经没有这一条;RemoteRunnerConnectionLost 不知道执行端收没收到;其余
+	// 是拒绝（Steer 拨不通也在其中:确知没有发出去）。
+	ClaimQueued(ctx context.Context, req ClaimQueuedRequest) (*chat_svc.ClaimQueuedMessagesResponse, error)
+	// MessageQueue 是对端会话最后发来的一份队列,给收到它之后才打开的界面用;没收到过为 nil。
+	MessageQueue(fingerprint devicefp.Carrier, conversationID string) *PeerMessageQueue
 	// Capabilities 问对端一条会话的能力（长连接）。
 	Capabilities(ctx context.Context, req CapabilitiesRequest) (*SessionCapabilities, error)
 	// SubmitAnswer 回答对端会话上挂起的提问（长连接），AlreadyHandled 如实上浮。

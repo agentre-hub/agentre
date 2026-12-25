@@ -2,6 +2,7 @@
  * queued-turn.test.tsx — 引擎为排着的消息自己开的一轮（autonomous_started 带 queuedIds），
  * 在前端就是用户的一轮：提问先于回复、排队条收掉它回答的那几条，还等着的留着。
  */
+import { queueView } from "@agentre-hub/agentre-ui";
 import { act, renderHook } from "@testing-library/react";
 import * as React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -17,8 +18,13 @@ vi.mock("../../../../../wailsjs/runtime/runtime", () => ({
   EventsOff: vi.fn(),
 }));
 
+import { queueEntry, showQueue } from "@/__tests__/helpers/message-queue";
 import { useChatStreamsStore } from "@/stores/chat-streams-store";
-import { useQueuedMessagesStore } from "@/stores/queued-messages-store";
+import {
+  messageQueueStore,
+  queuedIdsOf,
+  useMessageQueueStore,
+} from "@/stores/message-queue-store";
 
 import type { chat_svc } from "../../../../../wailsjs/go/models";
 
@@ -33,15 +39,6 @@ function message(id: number, role: string, text = "") {
     role,
     blocks: text ? [{ type: "text", text }] : [],
   } as unknown as chat_svc.ChatMessage;
-}
-
-function queued(id: string) {
-  return { id, text: id, status: "queued", cancellable: true } as never;
-}
-
-function queueIds() {
-  const { queuedBySession } = useQueuedMessagesStore.getState();
-  return (queuedBySession.get(SID)?.items ?? []).map((item) => item.id);
 }
 
 function setup() {
@@ -75,44 +72,37 @@ function emit(ev: unknown) {
 
 beforeEach(() => {
   bus.handlers.clear();
-  useQueuedMessagesStore.getState().__reset();
+  useMessageQueueStore.getState().__reset();
   useChatStreamsStore.setState({ streams: new Map() });
 });
 
 describe("a turn the engine opens for queued messages", () => {
   it("shows the question before the reply and only takes its own messages off the queue", () => {
-    const { append } = useQueuedMessagesStore.getState();
-    append(SID, queued("a"));
-    append(SID, queued("b"));
+    showQueue(SID, { queued: [queueEntry("a"), queueEntry("b")] });
     const { result } = setup();
 
     emit(started);
 
     expect(result.current.map((m) => m.id)).toEqual([1, 2, 3, 4]);
-    expect(queueIds()).toEqual(["b"]);
+    expect(queuedIdsOf(SID)).toEqual(["b"]);
     expect(useChatStreamsStore.getState().streams.get(SID)?.has(4)).toBe(true);
   });
 
-  it("clears a message that was already handed back as undelivered", () => {
-    const { append, settleTurn } = useQueuedMessagesStore.getState();
-    append(SID, queued("a"));
-    settleTurn(SID, false);
-    expect(
-      useQueuedMessagesStore.getState().droppedBySession.get(SID),
-    ).toHaveLength(1);
+  it("clears a message that was already listed as undelivered", () => {
+    showQueue(SID, { undelivered: [queueEntry("a")] });
     setup();
 
     emit(started);
 
-    expect(useQueuedMessagesStore.getState().droppedBySession.size).toBe(0);
+    expect(queueView(messageQueueStore(SID).get()).undelivered).toEqual([]);
   });
 
   it("leaves the queue alone for a background-task turn", () => {
-    useQueuedMessagesStore.getState().append(SID, queued("a"));
+    showQueue(SID, { queued: [queueEntry("a")] });
     setup();
 
     emit({ ...started, queuedIds: undefined, userMessages: undefined });
 
-    expect(queueIds()).toEqual(["a"]);
+    expect(queuedIdsOf(SID)).toEqual(["a"]);
   });
 });

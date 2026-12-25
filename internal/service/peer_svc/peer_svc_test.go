@@ -75,10 +75,14 @@ func (d directDialer) DialDesktopRelay(_ context.Context, desktopFingerprint dev
 }
 
 type spyEmitter struct {
-	events chan peer_svc.PeerEvent
+	events       chan peer_svc.PeerEvent
+	queues       chan peer_svc.PeerMessageQueue
+	disconnected chan peer_svc.PeerDisconnected
 }
 
-func (s *spyEmitter) Emit(e peer_svc.PeerEvent) { s.events <- e }
+func (s *spyEmitter) Emit(e peer_svc.PeerEvent)                       { s.events <- e }
+func (s *spyEmitter) EmitQueue(q peer_svc.PeerMessageQueue)           { s.queues <- q }
+func (s *spyEmitter) EmitDisconnected(gone peer_svc.PeerDisconnected) { s.disconnected <- gone }
 
 type stubSelf struct{ fp devicefp.Carrier }
 
@@ -104,9 +108,17 @@ func (s stubProjects) Find(_ context.Context, id int64) (*project_entity.Project
 
 func newTestSvc(t *testing.T, url string) (peer_svc.PeerSvc, *spyEmitter) {
 	t.Helper()
-	emitter := &spyEmitter{events: make(chan peer_svc.PeerEvent, 16)}
+	return newTestSvcWith(t, directDialer{url: url})
+}
+
+func newTestSvcWith(t *testing.T, dialer peer_svc.Dialer) (peer_svc.PeerSvc, *spyEmitter) {
+	t.Helper()
+	emitter := &spyEmitter{
+		events: make(chan peer_svc.PeerEvent, 16), queues: make(chan peer_svc.PeerMessageQueue, 16),
+		disconnected: make(chan peer_svc.PeerDisconnected, 16),
+	}
 	svc := peer_svc.New(
-		directDialer{url: url},
+		dialer,
 		emitter,
 		stubSelf{fp: "sha256:local-desktop"},
 		stubAgents{agent: &agent_entity.Agent{ID: 3, SyncMeta: syncmeta_entity.SyncMeta{SyncID: "01HXAGENTIDENTITY0000000000"}}},

@@ -105,12 +105,12 @@ type TranscriptPort interface {
 	// 用户消息行与一条空的新 assistant 行,一并交回。一次事务:半截分段会让转录里
 	// 出现一条没有下文的用户消息。steers 为空时是 no-op。current 的块行只写 rows /
 	// truncateFrom(与 UpsertBlocks 同义,收尾那一发的增量写集合),不整条删了重插。
-	SegmentTurn(ctx context.Context, current *transcript_entity.Message, rows []*transcript_entity.MessageBlock, truncateFrom int, steers []agentruntime.ConsumedSteer) (users []*transcript_entity.Message, next *transcript_entity.Message, err error)
+	SegmentTurn(ctx context.Context, current *transcript_entity.Message, rows []*transcript_entity.MessageBlock, truncateFrom int, steers []SteerRow) (users []*transcript_entity.Message, next *transcript_entity.Message, err error)
 	// PrecedeReply 把每条插话建成一行用户消息,排在还没开口的 reply 前面,一次事务。reply 连同已经
 	// 记在它上面的东西挪到末尾接着用(桌面端是 chat_svc.precedeReply)。
-	PrecedeReply(ctx context.Context, reply *transcript_entity.Message, steers []agentruntime.ConsumedSteer) ([]*transcript_entity.Message, error)
+	PrecedeReply(ctx context.Context, reply *transcript_entity.Message, steers []SteerRow) ([]*transcript_entity.Message, error)
 	// AppendUserMessages 在转录末尾依次给每条插话建一行用户消息并交回,一次事务。
-	AppendUserMessages(ctx context.Context, sessionID int64, steers []agentruntime.ConsumedSteer) ([]*transcript_entity.Message, error)
+	AppendUserMessages(ctx context.Context, sessionID int64, steers []SteerRow) ([]*transcript_entity.Message, error)
 	// FinishTurn 收口 m:元数据整行写库,块行只写 rows / truncateFrom(与 UpsertBlocks 同义)。
 	FinishTurn(ctx context.Context, m *transcript_entity.Message, rows []*transcript_entity.MessageBlock, truncateFrom int) error
 	// AllocateFrameSeqs 依次给这些帧位置取下一个号并落库,返回与 keys 一一对应的编号。
@@ -122,6 +122,13 @@ type TranscriptPort interface {
 	// StartTurn 成功时已经替这一轮占上,调用方在最后一次发布之后放开。
 	HoldFrames(sessionID int64)
 	ReleaseFrames(sessionID int64)
+}
+
+// SteerRow 是一条要写成一行用户消息的插话。
+type SteerRow struct {
+	agentruntime.ConsumedSteer
+	// Origin 是发来它的应用或插件;ConsumedSteer 不带这一格(见 transcript.SourceOf)。
+	Origin *agentruntime.TurnOrigin
 }
 
 // SubagentCardPort 找回一张**住在已收口消息里**的后台任务派遣卡,供轮外改写它。
@@ -373,26 +380,6 @@ type SessionReasoningEffortPort interface {
 // 已落库的转录消失的路径。
 type TranscriptPurgePort interface {
 	DeleteAll(ctx context.Context, peerFingerprint devicefp.Initiator, peerSessionID string) (int64, error)
-}
-
-// SteerSourceEntry 是一条 mid-turn steer 的提交方信息。Record 时由 Steer RPC
-// 从调用连接的对端鉴权状态里取,Consume 时盖回被消费的 steer 上。
-type SteerSourceEntry struct {
-	Peer           devicefp.Initiator          // 提交方设备指纹;空 = 本机/未知
-	Name           string                      // 提交方设备名(auth.pair 时上报);空 = 无可用名字
-	SurfaceReplies []agentruntime.SurfaceReply // 这条插话回答的是哪几段由界面插件显示的内容
-}
-
-// SteerSourcePort 记录并消费「queuedID → 提交方对端」的映射。它是 **Daemon 级**
-// 的:Steer RPC 可能落在任意一条连接上(同设备多条连接 / 他端接管别人的会话),而
-// SteerConsumed 由发起会话那条连接的 fanout 发出 —— 映射必须在两者之间共享,per-conn
-// 存就会在「提交落在连接 B、fanout 跑在连接 A」时查不到。
-type SteerSourcePort interface {
-	Record(queuedID string, entry SteerSourceEntry)
-	// Consume 取走并删除 queuedID 对应的提交方;查不到返回零值 + false。
-	Consume(queuedID string) (SteerSourceEntry, bool)
-	// Forget 删除一个 queuedID 的映射(steer 被撤回等不再会被消费的场景)。
-	Forget(queuedID string)
 }
 
 // DurableFrameRow 是补齐交出的一行。Notification 是那一帧已经转成的 protobuf 通知,

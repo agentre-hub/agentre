@@ -2,6 +2,7 @@
   "chat": {
     "message": {
       "fromDevice": "From {{device}}",
+      "originAgrctl": "From agrctl",
       "originApp": "From \"{{name}}\"",
       "originPlugin": "From {{plugin}}",
       "originPluginPerson": "From {{plugin}} · {{person}}",

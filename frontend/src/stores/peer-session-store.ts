@@ -8,13 +8,19 @@
 //
 // 事件通道是单条 Wails 广播（peer.event），按 fingerprint+conversationId 路由到各 Peer Tab。
 //
-// 运行中发出的消息排在 queued-messages-store 里（与本机会话同一套动作，见
-// steer-queue-actions），键是 peerKeyOf；这里只按对端的事件把送达的摘掉、在一轮结束时
-// 定去向。
+// 排队中与未发送的消息在 message-queue-store（与本机会话同一份状态），键是 peerKeyOf：队列以
+// 对端发来的快照为准，这里按对端的事件记送达与轮次收场。连接断了（peer.disconnected）就重新
+// 接入并补拉，Go 那一侧不自己重拨。
 
-import type {
-  ChatImageAttachment,
-  SurfaceReply,
+import {
+  applyQueueSnapshot,
+  noteDelivered,
+  noteInterrupted,
+  noteTurnEnded,
+  settleMissing,
+  type ChatImageAttachment,
+  type MessageQueueSnapshot,
+  type SurfaceReply,
 } from "@agentre-hub/agentre-ui";
 import { EventSteerConsumed } from "@agentre-hub/agentre-wire";
 import { create } from "zustand";
@@ -22,6 +28,7 @@ import { create } from "zustand";
 import {
   PeerAttach,
   PeerCapabilities,
+  PeerMessageQueue,
   PeerPull,
   PeerRun,
   PeerSubmitAnswer,
@@ -42,9 +49,17 @@ import {
   toCapabilities,
   type Capabilities,
 } from "../components/agentre/capability/types";
-import { useQueuedMessagesStore } from "./queued-messages-store";
+import {
+  hasMissingMessages,
+  messageQueueStore,
+  useMessageQueueStore,
+} from "./message-queue-store";
 
 export const PEER_EVENT_CHANNEL = "peer.event";
+export const PEER_QUEUE_EVENT_CHANNEL = "peer.message-queue";
+export const PEER_DISCONNECTED_EVENT_CHANNEL = "peer.disconnected";
+
+const RECONNECT_MAX_DELAY_MS = 30_000;
 
 export type PeerDecisionView =
   | {
@@ -180,6 +195,8 @@ export const usePeerSessionsStore = create<State>((set, get) => ({
         },
       },
     }));
+    // 标签页打开前对端可能已经发过队列。
+    void seedQueue(fingerprint, conversationId);
 
     let highWater = 0;
     // attach（接回实时流）与 pull（读历史）是两件事，**接不回不等于读不到**。
@@ -217,57 +234,22 @@ export const usePeerSessionsStore = create<State>((set, get) => ({
     }
 
     // pull 补齐：从 0 拉到高水位（对端桌面端历史不回收，OldestSeq 恒为第一条）。
-    let pullCursor = 0;
-    for (;;) {
-      let page: wire.SessionPullResult;
-      try {
-        page = await PeerPull({
-          fingerprint,
-          conversationId,
-          cursor: pullCursor,
-        } as Parameters<typeof PeerPull>[0]);
-      } catch (e) {
-        set((state) => ({
-          sessions: {
-            ...state.sessions,
-            [key]: {
-              ...state.sessions[key],
-              status: "error",
-              error: errorMessage(e),
-            },
+    // 高水位只有 attach 成功那一路才有。接不回时它是 0，拿它当停止判据的话
+    // `cursor >= 0` 第一页就成立，历史会被截成一页——那一路只认对端说没有更多。
+    try {
+      await pullHistory(key, 0, attached ? highWater : Infinity);
+    } catch (e) {
+      set((state) => ({
+        sessions: {
+          ...state.sessions,
+          [key]: {
+            ...state.sessions[key],
+            status: "error",
+            error: errorMessage(e),
           },
-        }));
-        return;
-      }
-      const current = get().sessions[key];
-      if (!current) return; // 拉取期间被关闭
-      set((state) => {
-        const session = state.sessions[key];
-        if (!session) return state; // detach 竞态：连接中已被关闭
-        return {
-          sessions: {
-            ...state.sessions,
-            [key]: {
-              ...session,
-              transcript: reducePeerPullPage(
-                session.transcript,
-                (page?.notifications ?? []).map((n) => ({
-                  seq: n.seq,
-                  params: n.params as unknown as {
-                    conversationId: string;
-                    event: unknown;
-                  },
-                })),
-              ),
-            },
-          },
-        };
-      });
-      pullCursor = page?.cursor ?? pullCursor;
-      if (!page?.hasMore) break;
-      // 高水位只有 attach 成功那一路才有。接不回时它是 0，拿它当停止判据的话
-      // `cursor >= 0` 第一页就成立，历史会被截成一页——那一路只认对端说没有更多。
-      if (attached && pullCursor >= highWater) break;
+        },
+      }));
+      return;
     }
 
     // attach 期间 ≤ 高水位的实时帧已由 pull 覆盖；这里把游标抬到高水位，
@@ -321,7 +303,7 @@ export const usePeerSessionsStore = create<State>((set, get) => ({
       return { sessions };
     });
     // 不再接收对端的事件，排队条留着也没人来摘。
-    useQueuedMessagesStore.getState().clear(key);
+    useMessageQueueStore.getState().forget(key);
     // 只结束本端接入，不删除对端会话（R19）。
     void Promise.resolve(PeerDetach(fingerprint, conversationId)).catch(
       () => {},
@@ -476,81 +458,287 @@ function ensureSubscribed() {
   // 一批里可以混着不同对端 / 不同会话的帧,所以要按 key 分别落。
   EventsOn(PEER_EVENT_CHANNEL, (payload: unknown) => {
     if (!Array.isArray(payload) || payload.length === 0) return;
-    const frames = payload as PeerBroadcast[];
-    usePeerSessionsStore.setState((state) => {
-      let sessions = state.sessions;
-      let changed = false;
-      for (const frame of frames) {
-        if (!frame || typeof frame !== "object") continue;
-        const key = peerKeyOf(frame.fingerprint, frame.conversationId);
-        // 从**已经应用过本批前面几帧**的那份里取,同一条会话的连续帧才能顺序累积。
-        const session = sessions[key];
-        if (!session) continue;
-        if (frame.turn) {
-          if (!changed) {
-            sessions = { ...sessions };
-            changed = true;
-          }
-          sessions[key] = {
-            ...session,
-            lifecycleState: !frame.turn.ended
-              ? "running"
-              : frame.turn.ok
-                ? "idle"
-                : "failed",
-          };
-          continue;
-        }
-        if (
-          session.status === "attaching" &&
-          (frame.seq ?? 0) <= session.highWater
-        ) {
-          continue;
-        }
+    const frames = (payload as PeerBroadcast[]).filter(
+      (frame) => !!frame && typeof frame === "object",
+    );
+    applyFrames(frames.filter((frame) => !holdBack(frame)));
+    for (const frame of frames) applyToQueue(frame);
+  });
+  EventsOn(PEER_QUEUE_EVENT_CHANNEL, (payload: unknown) => {
+    applyPeerQueue(payload as PeerQueue);
+  });
+  EventsOn(PEER_DISCONNECTED_EVENT_CHANNEL, (payload: unknown) => {
+    const { fingerprint, conversationIds } = payload as {
+      fingerprint: string;
+      conversationIds: string[];
+    };
+    for (const id of conversationIds) {
+      void reconnect(peerKeyOf(fingerprint, id));
+    }
+  });
+}
+
+/** 把实时帧归约进各自的会话。 */
+function applyFrames(frames: PeerBroadcast[]) {
+  if (frames.length === 0) return;
+  usePeerSessionsStore.setState((state) => {
+    let sessions = state.sessions;
+    let changed = false;
+    for (const frame of frames) {
+      const key = peerKeyOf(frame.fingerprint, frame.conversationId);
+      // 从**已经应用过本批前面几帧**的那份里取,同一条会话的连续帧才能顺序累积。
+      const session = sessions[key];
+      if (!session) continue;
+      if (frame.turn) {
         if (!changed) {
           sessions = { ...sessions };
           changed = true;
         }
         sessions[key] = {
           ...session,
-          lifecycleState: nextLifecycleState(
-            session.lifecycleState,
-            frame.event?.kind,
-          ),
-          transcript: reducePeerEvent(session.transcript, frame),
+          lifecycleState: !frame.turn.ended
+            ? "running"
+            : frame.turn.ok
+              ? "idle"
+              : "failed",
         };
+        continue;
       }
-      // 整批都被去重丢掉时保持同一个引用,不制造一次无意义的更新。
-      return changed ? { sessions } : state;
-    });
-    for (const frame of frames) applyToQueue(frame);
+      if (
+        session.status === "attaching" &&
+        (frame.seq ?? 0) <= session.highWater
+      ) {
+        continue;
+      }
+      if (!changed) {
+        sessions = { ...sessions };
+        changed = true;
+      }
+      sessions[key] = {
+        ...session,
+        lifecycleState: nextLifecycleState(
+          session.lifecycleState,
+          frame.event?.kind,
+        ),
+        transcript: reducePeerEvent(session.transcript, frame),
+      };
+    }
+    // 整批都被去重丢掉时保持同一个引用,不制造一次无意义的更新。
+    return changed ? { sessions } : state;
   });
+}
+
+/** 拉一段历史进这条会话的转录；标签页关掉就停，拉不到时抛出。 */
+async function pullHistory(key: string, from: number, highWater = Infinity) {
+  let cursor = from;
+  for (;;) {
+    const session = usePeerSessionsStore.getState().sessions[key];
+    if (!session) return;
+    const page: wire.SessionPullResult = await PeerPull({
+      fingerprint: session.fingerprint,
+      conversationId: session.conversationId,
+      cursor,
+    } as Parameters<typeof PeerPull>[0]);
+    usePeerSessionsStore.setState((state) => {
+      const current = state.sessions[key];
+      if (!current) return state; // detach 竞态：连接中已被关闭
+      return {
+        sessions: {
+          ...state.sessions,
+          [key]: {
+            ...current,
+            transcript: reducePeerPullPage(
+              current.transcript,
+              (page?.notifications ?? []).map((n) => ({
+                seq: n.seq,
+                params: n.params as unknown as {
+                  conversationId: string;
+                  event: unknown;
+                },
+              })),
+            ),
+          },
+        },
+      };
+    });
+    cursor = page?.cursor ?? cursor;
+    if (!page?.hasMore || cursor >= highWater) return;
+  }
+}
+
+/** 正在补拉的会话扣下的实时帧。 */
+const held = new Map<string, PeerBroadcast[]>();
+
+function holdBack(frame: PeerBroadcast): boolean {
+  if (frame.turn) return false;
+  const frames = held.get(peerKeyOf(frame.fingerprint, frame.conversationId));
+  // 预览帧丢掉:它的持久帧要么在补拉里,要么紧跟着到。
+  if (frames && !frame.preview) frames.push(frame);
+  return !!frames;
+}
+
+/**
+ * 从已归约到的位置补拉。其间到的实时帧先扣着,否则它们会把游标抬过还没拉到的那一段。
+ * 交回补齐了没有;已经在补的交给那一次。
+ */
+async function catchUp(
+  key: string,
+  before?: () => Promise<void>,
+): Promise<boolean> {
+  if (held.has(key)) return false;
+  held.set(key, []);
+  try {
+    await before?.();
+    const session = usePeerSessionsStore.getState().sessions[key];
+    if (!session) return false;
+    await pullHistory(key, session.transcript.cursor);
+    return true;
+  } catch (e) {
+    console.warn("[peer] catch up failed", e);
+    return false;
+  } finally {
+    const frames = held.get(key) ?? [];
+    held.delete(key);
+    applyFrames(frames);
+  }
+}
+
+/** 重新接回实时流;对端接上时会发来此刻的队列。 */
+async function attachAgain(key: string) {
+  const session = usePeerSessionsStore.getState().sessions[key];
+  if (!session) return;
+  const { fingerprint, conversationId, lifecycleState: before } = session;
+  let lifecycleState: string;
+  try {
+    const att = await PeerAttach({
+      fingerprint,
+      conversationId,
+    } as Parameters<typeof PeerAttach>[0]);
+    lifecycleState = att?.lifecycleState ?? "";
+  } catch {
+    return; // 接不回实时流而已:历史照拉,与首次接入同一口径。
+  }
+  usePeerSessionsStore.setState((state) => {
+    const current = state.sessions[key];
+    // 应答在路上时对端宣告过的轮次边界比应答新。
+    if (!current || !lifecycleState || current.lifecycleState !== before) {
+      return state;
+    }
+    return {
+      sessions: {
+        ...state.sessions,
+        [key]: { ...current, lifecycleState },
+      },
+    };
+  });
+  // 断线期间结束的那一轮,结束帧收不到了。
+  if (lifecycleState !== "running") {
+    messageQueueStore(key).update(noteTurnEnded);
+  }
+  void usePeerSessionsStore
+    .getState()
+    .loadCapabilities(fingerprint, conversationId);
+}
+
+const reconnecting = new Set<string>();
+/** 重连途中又断了的会话。 */
+const droppedAgain = new Set<string>();
+
+/** 连接断了:留着最后看到的队列,重新接入直到补齐或标签页关掉。 */
+async function reconnect(key: string) {
+  droppedAgain.add(key);
+  if (reconnecting.has(key)) return;
+  reconnecting.add(key);
+  try {
+    for (
+      let delay = 0;
+      ;
+      delay = Math.min(delay * 2 || 1000, RECONNECT_MAX_DELAY_MS)
+    ) {
+      if (delay) await new Promise((done) => setTimeout(done, delay));
+      // 接入失败的标签页有自己的重试；还在接入的等它拉完。
+      const status = usePeerSessionsStore.getState().sessions[key]?.status;
+      if (!status || status === "error") return;
+      if (status === "attaching") continue;
+      droppedAgain.delete(key);
+      const caughtUp = await catchUp(key, () => attachAgain(key));
+      if (caughtUp && !droppedAgain.has(key)) break;
+    }
+    settleFromTranscript(key);
+  } finally {
+    reconnecting.delete(key);
+  }
+}
+
+type PeerQueue = MessageQueueSnapshot & {
+  fingerprint: string;
+  conversationId: string;
+};
+
+function applyPeerQueue(queue: PeerQueue) {
+  const { fingerprint, conversationId, ...snapshot } = queue;
+  const key = peerKeyOf(fingerprint, conversationId);
+  if (!usePeerSessionsStore.getState().sessions[key]) return;
+  messageQueueStore(key).update((state) => applyQueueSnapshot(state, snapshot));
+  void recoverMissing(key);
+}
+
+async function seedQueue(fingerprint: string, conversationId: string) {
+  try {
+    const queue = await PeerMessageQueue(fingerprint, conversationId);
+    if (queue) applyPeerQueue(queue as unknown as PeerQueue);
+  } catch (e) {
+    console.warn("[peer] message queue not loaded", e);
+  }
+}
+
+/** 对端重启或应答丢失后有去向不明的消息:先把对话补齐,再拿它核对。 */
+async function recoverMissing(key: string) {
+  const session = usePeerSessionsStore.getState().sessions[key];
+  if (session?.status !== "ready") return;
+  if (!hasMissingMessages(messageQueueStore(key).get())) return;
+  if (await catchUp(key)) settleFromTranscript(key);
+}
+
+/** 拿对话里的用户消息核对去向不明的那几条;对话没补齐时不要调。 */
+function settleFromTranscript(key: string) {
+  const session = usePeerSessionsStore.getState().sessions[key];
+  if (!session) return;
+  const rows = session.transcript.messages
+    .filter((m) => m.role === "user")
+    .map((m) => ({
+      seq: m.seq,
+      text: m.blocks.find((b) => b.type === "text")?.text ?? "",
+    }));
+  messageQueueStore(key).update((state) => settleMissing(state, rows));
 }
 
 /** 对端推来的一条：一帧事件，或者（带 turn、没有 event）一轮的开始或结束。 */
 type PeerBroadcast = PeerEventFrame & {
-  turn?: { ended?: boolean; ok?: boolean; queuedIds?: string[] };
+  turn?: { ended?: boolean; ok?: boolean };
 };
 
-/** 对端送达了哪几条、一轮怎么结束的，落到这条会话的排队条上。 */
+/** 对端送达了哪几条、一轮怎么结束的,记到这条会话的队列上。 */
 function applyToQueue(frame: PeerBroadcast) {
-  if (!frame || typeof frame !== "object") return;
   const { fingerprint, conversationId, turn } = frame;
   const key = peerKeyOf(fingerprint, conversationId);
   const { sessions, loadCapabilities } = usePeerSessionsStore.getState();
   if (!sessions[key]) return;
-  const queue = useQueuedMessagesStore.getState();
+  const queue = messageQueueStore(key);
   if (turn?.ended) {
-    queue.settleTurn(key, !!turn.ok);
+    queue.update((state) =>
+      noteTurnEnded(turn.ok ? state : noteInterrupted(state)),
+    );
   } else if (turn) {
-    if (turn.queuedIds?.length) queue.consume(key, turn.queuedIds);
-    // 送达方式随会话此刻的情形变（claudecode 要等 CLI 起来才知道版本）。
+    // 送达方式随会话此刻的情形变(claudecode 要等 CLI 起来才知道版本)。
     void loadCapabilities(fingerprint, conversationId);
   } else if (frame.event?.kind === EventSteerConsumed) {
     const steers = (frame.event.steers ?? []) as { QueuedID?: string }[];
-    queue.consume(
-      key,
-      steers.flatMap((steer) => steer.QueuedID || []),
+    queue.update((state) =>
+      noteDelivered(
+        state,
+        steers.flatMap((steer) => steer.QueuedID || []),
+      ),
     );
   }
 }

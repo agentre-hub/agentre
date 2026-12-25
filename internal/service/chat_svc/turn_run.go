@@ -198,6 +198,7 @@ func (t *turnRun) attachRuntime(ctx context.Context) {
 	if t.engine != nil {
 		// 进程早就在跑,它的 watcher 都在;result 要到事件流关闭才可读。
 		t.usage = t.svc.processTurnUsage(t.sess, t.be, t.processID(), nil)
+		t.svc.observeHostedQueue(t.sess.ID, t.runner)
 		t.svc.observeBackgroundWork(t.sess.ID, t.runner)
 		return
 	}
@@ -212,6 +213,7 @@ func (t *turnRun) attachRuntime(ctx context.Context) {
 	// 跑这一轮的本机进程退出时,收尾它仍拥有的任务卡;这一轮与下面起的 watcher 都处理完
 	// 才收。必须先于 watcher 登记:watcher 的那份消费挂在这里建出的条目上。
 	t.watchProcessExit()
+	t.svc.observeHostedQueue(t.sess.ID, t.runner)
 	t.svc.observeBackgroundWork(t.sess.ID, t.runner)
 	t.svc.followSubagentCards(t.sess.ID, t.runner)
 	// runtime 若支持「自主续轮」(claudecode / remote claudecode 在 run_in_background
@@ -288,7 +290,7 @@ func (t *turnRun) flushPendingSteers(ctx context.Context) {
 	}
 	steers := t.pendingSteers
 	t.pendingSteers = nil
-	if steerEventOrigin := t.svc.consumeSteerEventOrigin(steers); steerEventOrigin != nil {
+	if steerEventOrigin := t.svc.queuedEventOrigin(t.sess.ID, steers); steerEventOrigin != nil {
 		// 中途由聊天插件插话：让本轮后续的等待与收尾事件归属到该插件与发话人。
 		t.extras.eventOrigin = steerEventOrigin
 	}
@@ -306,6 +308,7 @@ func (t *turnRun) flushPendingSteers(ctx context.Context) {
 			zap.Int64("assistantMsgId", t.assistantMsg.ID),
 			zap.Error(perr))
 		t.streamStopErr = perr
+		t.svc.steersNotWritten(t.sess.ID, steers)
 		return
 	}
 	if nextAssistant != nil && payload != nil {
@@ -371,7 +374,7 @@ func (t *turnRun) takeTrailingSteers(ctx context.Context) []agentruntime.Consume
 	defer t.mu.Unlock()
 	steers := t.pendingSteers
 	t.pendingSteers = nil
-	if origin := t.svc.consumeSteerEventOrigin(steers); origin != nil {
+	if origin := t.svc.queuedEventOrigin(t.sess.ID, steers); origin != nil {
 		t.extras.eventOrigin = origin
 	}
 	if len(steers) > 0 && (t.joinsOpening(ctx, steers) || t.precedesReply(ctx, steers)) {
@@ -594,13 +597,14 @@ func (t *turnRun) applyLive(ctx context.Context, ev agentruntime.Event, preview 
 		// (spec 2026-09-07-host-transcript-user-input 决策 2)。chip 仍在这一刻清掉:
 		// 它是呈现,不是转录。
 		if preview {
-			if steerEventOrigin := t.svc.consumeSteerEventOrigin(e.Steers); steerEventOrigin != nil {
+			if steerEventOrigin := t.svc.queuedEventOrigin(t.sess.ID, e.Steers); steerEventOrigin != nil {
 				t.extras.eventOrigin = steerEventOrigin
 			}
 			t.previewAcc = nil
 			t.svc.emitter.Emit(ctx, t.stream, ChatStreamEvent{
 				Kind: StreamSteerConsumed, QueuedIDs: consumedSteerIDs(e.Steers),
 			})
+			t.svc.takeSteers(t.sess.ID, e.Steers)
 			return
 		}
 		// 先攒着,后面有内容了再分段,见 transcript.SplitsBefore。
@@ -978,7 +982,7 @@ func (t *turnRun) nextFromQueue(ctx, finalCtx context.Context) (
 	if engine, ok := seat.Take(); ok {
 		return engine, nil, false, false
 	}
-	if ctx.Err() != nil && len(t.svc.turnHandover.Owed(sid)) > 0 {
+	if ctx.Err() != nil && t.svc.turnHandover.Queued(sid) {
 		// 停止赶在这一轮收尾的途中到:还没送出去的不能再作为下一轮跑起来。
 		t.svc.aborted.Delete(sid)
 		return nil, nil, true, false

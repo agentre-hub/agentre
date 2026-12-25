@@ -243,6 +243,7 @@ export function SurfaceFrame(props: SurfaceFrameProps) {
   const pageRef = React.useRef(0);
   const callsRef = React.useRef(new Map<string, OpenCall>());
   const sendPhaseRef = React.useRef<"idle" | "sending" | "sent">("idle");
+  const sendAttemptRef = React.useRef(0);
   const pendingLinkRef = React.useRef<PendingLink | null>(null);
 
   const post = React.useCallback((message: unknown) => {
@@ -314,6 +315,7 @@ export function SurfaceFrame(props: SurfaceFrameProps) {
   React.useEffect(() => {
     const frozen = reply !== null;
     if (wasFrozenRef.current && !frozen) {
+      sendAttemptRef.current += 1;
       sendPhaseRef.current = "idle";
       setSendResult(null);
     }
@@ -392,15 +394,20 @@ export function SurfaceFrame(props: SurfaceFrameProps) {
     }
     sendPhaseRef.current = "sending";
     setSendResult(null);
+    const attempt = ++sendAttemptRef.current;
+    const settle = (result: "sent" | "failed") => {
+      // 应答之前已经定格又撤回过，这一段重新开放了。
+      if (attempt !== sendAttemptRef.current) return;
+      sendPhaseRef.current = result === "sent" ? "sent" : "idle";
+      setSendResult(result);
+    };
     void (async () => onSend(request))().then(
       () => {
-        sendPhaseRef.current = "sent";
-        setSendResult("sent");
+        settle("sent");
         respond.ok();
       },
       (error) => {
-        sendPhaseRef.current = "idle";
-        setSendResult("failed");
+        settle("failed");
         respond.refuse("send_failed", errorText(error));
       },
     );

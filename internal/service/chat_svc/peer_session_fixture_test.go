@@ -206,8 +206,8 @@ func newRecordingPeerSubscriber() *peerRecordingSubscriber {
 }
 
 func (s *peerRecordingSubscriber) Notify(method string, params any) error {
-	if method == wire.NotifyBackgroundWork {
-		return nil // 接上时必发一条当前值,由 peerstream 的用例覆盖;这里的用例只看轮次与转录。
+	if method == wire.NotifyBackgroundWork || method == wire.NotifyMessageQueue {
+		return nil // 接上时各必发一条当前值,由 peerstream 与 queuetest 的用例覆盖;这里的用例只看轮次与转录。
 	}
 	s.mu.Lock()
 	s.records = append(s.records, peerNotification{method: method, params: params})

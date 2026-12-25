@@ -241,8 +241,9 @@ order, at the start of the next one.
 - `tail <session>` prints the session's events as NDJSON lines, each with an opaque `cursor`;
   `--from <cursor>` resumes after it, `--until-idle` exits when the session goes idle (`0`) or
   waits for input (`4`).
-- `stop <session>` stops the running turn and drops the steers not yet delivered, printing how
-  many. You cannot stop a session from inside an Agentre session.
+- `stop <session>` stops the running turn. Queued messages not yet delivered stay in the
+  session's undelivered list (未发送) for the user to restore or discard; it prints how many
+  were not delivered. You cannot stop a session from inside an Agentre session.
 - `list sessions`, `get session`, `messages` and `pending` read any session on this desktop
   (`commands.md` has the output shapes). From inside an Agentre session you can read, but
   `answer` is refused: pending items are answered by a person or by a program outside a session.

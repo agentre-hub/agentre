@@ -1,9 +1,13 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { SurfaceReply } from "@agentre-hub/agentre-ui";
+import { queueView, type SurfaceReply } from "@agentre-hub/agentre-ui";
 
 import i18n from "@/i18n";
-import { useQueuedMessagesStore } from "@/stores/queued-messages-store";
+import {
+  messageQueueStore,
+  queuedSurfaceReplies,
+  useMessageQueueStore,
+} from "@/stores/message-queue-store";
 import type { ChatMessage } from "@/hooks/use-chat-session";
 
 import { useChatActions } from "./use-chat-actions";
@@ -40,6 +44,7 @@ function renderActions(
     useChatActions({
       sessionId: 42,
       session: { id: 42, agentId: 7 } as never,
+      messages,
       setMessages,
       reloadSession: vi.fn(() => Promise.resolve()),
       openStream,
@@ -70,10 +75,12 @@ function renderActions(
 }
 
 beforeEach(() => {
-  useQueuedMessagesStore.getState().__reset();
+  useMessageQueueStore.getState().__reset();
   api.enqueue.mockReset();
   api.send.mockReset();
 });
+
+const queue = () => queueView(messageQueueStore(42).get());
 
 const reply: SurfaceReply = {
   message: 0,
@@ -117,7 +124,7 @@ describe("useChatActions · doSendSurfaceReply", () => {
   });
 
   it("Given a running turn that accepts messages, When a surface sends, Then the message is queued together with the reply", async () => {
-    api.enqueue.mockResolvedValue({ queuedId: "q-1", cancellable: true });
+    api.enqueue.mockResolvedValue({});
     const { result } = renderActions({ streaming: true });
 
     await act(() =>
@@ -128,19 +135,15 @@ describe("useChatActions · doSendSurfaceReply", () => {
     expect(api.enqueue).toHaveBeenCalledWith(
       expect.objectContaining({
         sessionId: 42,
+        queuedId: expect.stringMatching(/.+/),
         text: "每月读取 8 TB",
         surfaceReplies: [expect.objectContaining(reply)],
       }),
     );
-    expect(
-      useQueuedMessagesStore.getState().queuedBySession.get(42)?.items,
-    ).toEqual([
-      expect.objectContaining({
-        id: "q-1",
-        text: "每月读取 8 TB",
-        surfaceReply: reply,
-      }),
+    expect(queue().queued).toEqual([
+      expect.objectContaining({ text: "每月读取 8 TB" }),
     ]);
+    expect(queuedSurfaceReplies.getSnapshot(42)).toEqual([reply]);
   });
 
   it("Given the turn ended just before the message was queued, When a surface sends, Then the message starts a new turn instead", async () => {
@@ -161,9 +164,7 @@ describe("useChatActions · doSendSurfaceReply", () => {
 
     expect(api.send).toHaveBeenCalledTimes(1);
     expect(messages[0]?.surfaceReplies).toEqual([reply]);
-    expect(useQueuedMessagesStore.getState().queuedBySession.has(42)).toBe(
-      false,
-    );
+    expect(queue().queued).toEqual([]);
   });
 
   it("Given a running turn that takes no messages, When a surface sends, Then it rejects and nothing is sent", async () => {
@@ -214,8 +215,6 @@ describe("useChatActions · doSendSurfaceReply", () => {
 
     await expect(answer).rejects.toThrow();
     expect(api.send).not.toHaveBeenCalled();
-    const { queuedBySession, droppedBySession } =
-      useQueuedMessagesStore.getState();
-    expect(queuedBySession.size + droppedBySession.size).toBe(0);
+    expect(queue()).toEqual({ queued: [], undelivered: [] });
   });
 });

@@ -258,8 +258,8 @@ type fakeAgentred struct {
 	// cliModels 是 cli.models.list 的作答（nil = 方法未注册的设备一样答不出）；cliRequests 记下收到的请求。
 	cliModels   func(*agentrewire.CLIModelsListRequest) (*agentrewire.CLIModelsListResponse, error)
 	cliRequests []*agentrewire.CLIModelsListRequest
-	// withdrawErr 是 runtime.cancelSteer 的拒绝（nil = 照常撤回）：不能排队的运行时答 Unsupported。
-	withdrawErr error
+	// abortErr 是 runtime.abort 的拒绝（nil = 照常中止）。
+	abortErr error
 
 	// taken 是每条连接自己的会话表：runtime.run 与 session.attach 往里放。
 	taken map[*protorpc.Conn]map[string]bool
@@ -471,9 +471,6 @@ func (f *fakeAgentred) registry() *protorpc.Registry {
 			if req.GetQueuedId() != "" {
 				return nil, &rpcerror.Error{Code: rpcerror.CodeInvalidParams, Message: "only clearing the whole queue is expected"}
 			}
-			if f.withdrawErr != nil {
-				return nil, f.withdrawErr
-			}
 			removed := make([]string, 0, len(s.queued))
 			for _, st := range s.queued {
 				removed = append(removed, st.GetQueuedId())
@@ -494,13 +491,18 @@ func (f *fakeAgentred) registry() *protorpc.Registry {
 			}
 			f.mu.Lock()
 			defer f.mu.Unlock()
+			if f.abortErr != nil {
+				return nil, f.abortErr
+			}
 			s.summary.LifecycleState = "interrupted"
 			origin := req.GetPeerFingerprint()
 			if origin == "" { // 省略 = 调用方自己的对端（ResolveSessionPeer）
 				origin = caller(ctx)
 			}
 			f.calls = append(f.calls, "abort:"+origin)
-			return &agentrewire.RuntimeAbortResponse{}, nil
+			undelivered := len(s.queued)
+			s.queued = nil
+			return &agentrewire.RuntimeAbortResponse{Undelivered: int32(undelivered)}, nil
 		})
 	protorpc.RegisterMethod(reg, m(agentrewire.RpcMethod_RPC_METHOD_SESSION_ATTACH),
 		func() *agentrewire.SessionAttachRequest { return &agentrewire.SessionAttachRequest{} },

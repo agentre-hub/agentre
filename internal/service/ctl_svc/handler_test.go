@@ -47,6 +47,7 @@ type fakeChat struct {
 	lastSend   *chat_svc.SendRequest
 	lastStop   *chat_svc.StopRequest
 	stopped    bool
+	stopResp   chat_svc.StopResponse
 
 	streamCh        chan chat_svc.ChatStreamEvent
 	streamSessionID int64
@@ -76,7 +77,7 @@ func (f *fakeChat) FinalAssistantText(context.Context, int64) (string, error) {
 func (f *fakeChat) Stop(_ context.Context, req *chat_svc.StopRequest) (*chat_svc.StopResponse, error) {
 	f.stopped = true
 	f.lastStop = req
-	return &chat_svc.StopResponse{}, nil
+	return &f.stopResp, nil
 }
 func (f *fakeChat) SessionProjectID(context.Context, int64) (int64, error) {
 	return 0, nil

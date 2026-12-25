@@ -17,6 +17,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/daemon/transcriptimport"
 	"github.com/agentre-hub/agentre/internal/daemon/workspacefs"
 	"github.com/agentre-hub/agentre/internal/pkg/ccoauth"
+	"github.com/agentre-hub/agentre/internal/pkg/turnhandover"
 	"github.com/agentre-hub/agentre/internal/pkg/wireinbound"
 	"github.com/agentre-hub/agentre/internal/pkg/wireversion"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
@@ -91,6 +92,7 @@ func (d *Daemon) registerProtobufMethods() {
 			return &agentrewire.AuthPairResponse{
 				DeviceToken: result.DeviceToken, DaemonFingerprint: result.DaemonFingerprint,
 				InstanceUuid: result.InstanceUUID, ProtocolVersion: wireversion.Protocol,
+				HostRunId: turnhandover.HostRunID(),
 			}, nil
 		})
 
@@ -115,7 +117,10 @@ func (d *Daemon) registerProtobufMethods() {
 				conn.SetAuth(protorpc.AuthState{Authenticated: true, DeviceFingerprint: request.DeviceFingerprint, DeviceName: peer.DeviceName})
 				d.conns.add(conn, notifier.NewProtobuf(conn))
 			}
-			return &agentrewire.AuthConnectResponse{Ok: result.OK, InstanceUuid: result.InstanceUUID, ProtocolVersion: wireversion.Protocol}, nil
+			return &agentrewire.AuthConnectResponse{
+				Ok: result.OK, InstanceUuid: result.InstanceUUID, ProtocolVersion: wireversion.Protocol,
+				HostRunId: turnhandover.HostRunID(),
+			}, nil
 		})
 
 	protorpc.RegisterMethod(d.protobufRegistry, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_ACCOUNT),
@@ -161,7 +166,7 @@ func (d *Daemon) registerProtobufMethods() {
 			d.authenticateAccountConn(ctx, protorpc.AuthState{DeviceFingerprint: result.PeerFingerprint})
 			return &agentrewire.AuthDirectResponse{
 				Ok: result.OK, InstanceUuid: result.InstanceUUID, PeerFingerprint: result.PeerFingerprint,
-				ProtocolVersion: wireversion.Protocol,
+				ProtocolVersion: wireversion.Protocol, HostRunId: turnhandover.HostRunID(),
 			}, nil
 		})
 
@@ -458,6 +463,7 @@ func protobufAuthAccountResponse(result *auth.AccountResult) *agentrewire.AuthAc
 		Ok: result.OK, InstanceUuid: result.InstanceUUID,
 		PeerFingerprint: result.PeerFingerprint,
 		ProtocolVersion: wireversion.Protocol,
+		HostRunId:       turnhandover.HostRunID(),
 		DaemonVersion:   configs.Version,
 		DaemonCommit:    buildinfo.ShortCommitID(),
 	}

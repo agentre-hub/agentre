@@ -61,6 +61,7 @@ type fakeConversations struct {
 	steered         []string
 	lastSteerOrigin *chat_svc.CtlSteerOrigin
 	discardN        int
+	discardErr      error
 	discarded       bool
 	pending         wire.SessionPendingWaitersResult
 	tail            *chat_svc.CtlTail
@@ -203,11 +204,11 @@ func (f *fakeConversations) SteerCtlConversation(_ context.Context, _ int64, tex
 	return "q-1", nil
 }
 
-func (f *fakeConversations) DiscardCtlSteers(context.Context, int64) (int, error) {
+func (f *fakeConversations) DiscardCtlSteers(context.Context, int64) (func(context.Context) int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.discarded = true
-	return f.discardN, nil
+	return func(context.Context) int { return f.discardN }, f.discardErr
 }
 
 func (f *fakeConversations) PendingCtlWaiters(context.Context, int64) (wire.SessionPendingWaitersResult, error) {
@@ -545,7 +546,7 @@ func mustJSON(t *testing.T, v any) string {
 
 // ---- stop ----
 
-func TestStop_DropsUndeliveredSteers(t *testing.T) {
+func TestStop_ReportsUndeliveredSteers(t *testing.T) {
 	t.Run("running → stop and report dropped steers", func(t *testing.T) {
 		convs := newFakeConversations(conv(100, convA, chat_svc.CtlStatusRunning))
 		convs.discardN = 2
@@ -558,6 +559,20 @@ func TestStop_DropsUndeliveredSteers(t *testing.T) {
 		assert.True(t, convs.discarded)
 		require.NotNil(t, rig.chat.lastStop)
 		assert.Equal(t, int64(100), rig.chat.lastStop.SessionID)
+	})
+	t.Run("runs on agentred → reports what it counted once stopped", func(t *testing.T) {
+		rig := newConvRig(t, newFakeConversations(conv(100, convA, chat_svc.CtlStatusRunning)))
+		rig.chat.stopResp.Undelivered = 3
+		out := decode(t, do(t, rig.h, http.MethodPost, "/ctl/v1/stop", testToken, `{"conversationId":"`+convA+`"}`))
+		assert.Equal(t, float64(3), out["droppedSteers"])
+	})
+	t.Run("withdrawing fails half way → still stops and reports what it withdrew", func(t *testing.T) {
+		convs := newFakeConversations(conv(100, convA, chat_svc.CtlStatusRunning))
+		convs.discardN, convs.discardErr = 1, errors.New("write: broken pipe")
+		rig := newConvRig(t, convs)
+		out := decode(t, do(t, rig.h, http.MethodPost, "/ctl/v1/stop", testToken, `{"conversationId":"`+convA+`"}`))
+		assert.Equal(t, true, out["stopped"])
+		assert.Equal(t, float64(1), out["droppedSteers"])
 	})
 	t.Run("not running → nothing to stop", func(t *testing.T) {
 		convs := newFakeConversations(conv(100, convA, chat_svc.CtlStatusIdle))

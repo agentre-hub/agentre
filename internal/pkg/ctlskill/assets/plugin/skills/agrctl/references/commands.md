@@ -457,8 +457,12 @@ goes idle and `4` when it waits for input; without it, `tail` follows until Ctrl
 
 ```
 {{AGRCTL_PATH}} stop <session>
-stopped — dropped 1 undelivered steer message(s)
+stopped — 1 message(s) were not delivered; they stay in the session's undelivered list
 ```
+
+Stopping drops nothing: queued messages not yet delivered stay in the session's undelivered
+list (未发送), where the user restores or discards them. The count (`droppedSteers` with
+`-o json`) is how many were not delivered; do not send them again yourself.
 
 A session that is not running prints `session is not running` (exit `0`). Stopping is refused
 from inside an Agentre session.

@@ -99,6 +99,26 @@ describe("protobuf response to domain wire", () => {
     expect(quiet.backgroundWork).toBeUndefined();
   });
 
+  it("given a session with queued messages, then their count crosses; one without omits the key", () => {
+    const response = create(SessionListResponseSchema, {
+      sessions: [
+        create(SessionSummarySchema, {
+          conversationId: CONVERSATION_ID,
+          lifecycleState: "idle",
+          queuedMessages: 3,
+        }),
+        create(SessionSummarySchema, {
+          conversationId: "conv-quiet",
+          lifecycleState: "idle",
+        }),
+      ],
+    });
+
+    const [waiting, quiet] = sessionListFromProtobuf(response).sessions;
+    expect(waiting.queuedMessages).toBe(3);
+    expect(quiet.queuedMessages).toBeUndefined();
+  });
+
   it("given a remote-executed session, then carrierFingerprint crosses; a local one omits it", () => {
     const response = create(SessionListResponseSchema, {
       sessions: [

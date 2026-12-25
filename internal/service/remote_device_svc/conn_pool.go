@@ -254,6 +254,15 @@ func (c noopCloseClient) DirectRoute() bool {
 	return ok && routed.DirectRoute()
 }
 
+// HostRunID forwards which process answered the handshake ("" when the
+// underlying connection does not know), for the same reason as DirectRoute.
+func (c noopCloseClient) HostRunID() string {
+	if host, ok := c.ProtobufConnection.(interface{ HostRunID() string }); ok {
+		return host.HostRunID()
+	}
+	return ""
+}
+
 // acquire 在 p.mu 已持有时被调。同时取消 idleTimer。
 func (e *entry) acquire() {
 	e.mu.Lock()

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import type { MessageQueueSnapshot } from "@agentre-hub/agentre-ui";
 import { EventsOn } from "../../wailsjs/runtime/runtime";
 import type { chat_svc, view } from "../../wailsjs/go/models";
 
@@ -259,6 +260,12 @@ export type BackgroundWorkEvent = SessionWork & { sessionId: number };
 
 /** 与后端 chat_svc.BackgroundWorkEvent 同名。 */
 export const BACKGROUND_WORK_EVENT = "chat:background-work";
+
+/** 会话的排队消息变了（后端 chat_svc.ChatMessageQueue），每次都是完整的一份。应用级事件，同上。 */
+export type MessageQueueEvent = MessageQueueSnapshot & { sessionId: number };
+
+/** 与后端 chat_svc.MessageQueueEvent 同名。 */
+export const MESSAGE_QUEUE_EVENT = "chat:message-queue";
 
 export function useChatStream(
   stream: string | null,

@@ -15,6 +15,7 @@ import (
 	remotewire "github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/conversationid"
+	"github.com/agentre-hub/agentre/internal/pkg/turnhandover"
 	"github.com/agentre-hub/agentre/internal/pkg/wireinbound"
 	"github.com/agentre-hub/agentre/internal/pkg/wireversion"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
@@ -55,7 +56,8 @@ type ProtobufInboundDeps struct {
 	DeleteSession           func(context.Context, string, devicefp.Initiator) error
 	// AbortSession 把这一条会话正在跑的那一轮停下来。它与 CancelSteerSession 不同:
 	// 那一条撤的是还没被取走的排队消息,这一条停的是**已经在跑**的那一轮。
-	AbortSession   func(context.Context, string) error
+	// 交回排着的消息里有几条因此没有送到。
+	AbortSession   func(context.Context, string) (undelivered int, err error)
 	SetModelTarget func(context.Context, string, string, string) error
 	// SetReasoningEffort 把浏览器选的会话思考力度转调进桌面端的 chat_svc,与
 	// SetModelTarget 同族:空串是要写下去的值(改回跟随后端配置),不是「不改」。
@@ -64,12 +66,14 @@ type ProtobufInboundDeps struct {
 	// SetSessionCLIModel 把三态选择交给 chat_svc，空值同样必须传到。
 	SetSessionCLIModel func(context.Context, string, string, string) error
 	RunSession         func(context.Context, remotewire.RunParams, chat_svc.PeerSessionSource) (*chat_svc.SendResponse, error)
-	// SteerSession 入队一条插话(或给已排队的一条改送达方式),并把 chat_svc 认的那个 queuedID
-	// 与引擎的回执交回去 —— 调用方拿自己造的号对不上 SteerConsumed(入队侧另造了一个)。
+	// SteerSession 入队一条插话(或给已排队的一条改送达方式),交回它的编号与引擎的回执。调用方给了
+	// 编号就沿用,没给才生成。
 	SteerSession func(context.Context, remotewire.SteerParams, chat_svc.PeerSessionSource) (*chat_svc.EnqueueResponse, error)
 	// CancelSteerSession 撤回还没被取走的排队消息(空 queuedID = 清空整条队列)。
 	// 与 SteerSession 成对:少了它,浏览器上那颗撤回键只会撞 method not found。
-	CancelSteerSession   func(context.Context, remotewire.CancelSteerParams) (*chat_svc.CancelQueuedResponse, error)
+	CancelSteerSession func(context.Context, remotewire.CancelSteerParams) (*chat_svc.CancelQueuedResponse, error)
+	// ClaimQueued 把排队中或未发送的消息交给一处领走。
+	ClaimQueued          func(ctx context.Context, conversationID string, req chat_svc.ClaimQueuedMessagesRequest) (turnhandover.Claimed, error)
 	SubmitAnswer         func(context.Context, remotewire.SubmitAnswerParams) (chat_svc.PeerSessionControlResult, error)
 	SubmitToolPermission func(context.Context, remotewire.SubmitToolPermissionParams) (chat_svc.PeerSessionControlResult, error)
 	// AnswerToolApproval 答一张挂起的 tool_approval 卡(agent 内置写工具与插件工具的审批,任何
@@ -175,7 +179,7 @@ func NewProtobufInboundRegistry(deps ProtobufInboundDeps) *protorpc.Registry {
 			// 的身份(conversation_id 的派生输入)只能由这里说了算。
 			return &agentrewire.AuthAccountResponse{
 				Ok: true, PeerFingerprint: verified.PeerFingerprint,
-				ProtocolVersion: wireversion.Protocol,
+				ProtocolVersion: wireversion.Protocol, HostRunId: turnhandover.HostRunID(),
 			}, nil
 		})
 	wireinbound.RegisterPeripheralMethods(registry, deps.Peripheral)
@@ -251,13 +255,16 @@ func peerSessionPorts(deps ProtobufInboundDeps) wireinbound.SessionPorts {
 	}
 	if deps.AbortSession != nil {
 		ports.Abort = func(ctx context.Context, request *agentrewire.RuntimeAbortRequest) (*agentrewire.RuntimeAbortResponse, error) {
-			if err := deps.AbortSession(ctx, request.GetConversationId()); err != nil {
+			undelivered, err := deps.AbortSession(ctx, request.GetConversationId())
+			if err != nil {
 				return nil, err
 			}
 			// turn_kind 留空:桌面端这一侧的停止走 chat_svc.Stop,它只报「abort 路径
 			// 已经触发」,交不出被中断那一轮的类型。控制台不读这一格(按下即 await,
 			// 界面按 StreamAborted 事件翻),所以留空是如实,不是漏搬。
-			return &agentrewire.RuntimeAbortResponse{}, nil
+			return &agentrewire.RuntimeAbortResponse{
+				Undelivered: int32(undelivered), // #nosec G115 -- 一条会话排着的消息数
+			}, nil
 		}
 	}
 	if deps.AttachSession != nil {
@@ -375,17 +382,18 @@ func peerSessionPorts(deps ProtobufInboundDeps) wireinbound.SessionPorts {
 	}
 	if deps.SteerSession != nil {
 		ports.Steer = func(ctx context.Context, request *agentrewire.RuntimeSteerRequest) (*agentrewire.RuntimeSteerResponse, error) {
-			enqueued, err := deps.SteerSession(ctx, wireinbound.SteerParamsOf(request), chat_svc.PeerSessionSource{Device: devicefp.Initiator(protorpc.ConnFromContext(ctx).Auth().DeviceFingerprint)})
+			params := wireinbound.SteerParamsOf(request)
+			enqueued, err := deps.SteerSession(ctx, params, steerSource(ctx, params))
 			if err != nil {
 				return nil, steerError(err)
 			}
-			// 交回**入队侧**认的那个号,不是请求里那个:chat_svc 的 Enqueue 自己生成一个。
+			// 调用方给了编号就是它给的那个,没给才由 chat_svc 生成。
 			if enqueued == nil {
 				return wireinbound.RuntimeSteerResponseOf(remotewire.SteerResult{}), nil
 			}
 			return wireinbound.RuntimeSteerResponseOf(remotewire.SteerResult{
 				QueuedID: enqueued.QueuedID, Mode: enqueued.Mode, State: enqueued.State,
-				Cancellable: enqueued.Cancellable, CanSendNow: enqueued.CanSendNow,
+				Cancellable: enqueued.Cancellable, CanSendNow: enqueued.CanSendNow, QueueRevision: enqueued.QueueRevision,
 			}), nil
 		}
 	}
@@ -399,6 +407,18 @@ func peerSessionPorts(deps ProtobufInboundDeps) wireinbound.SessionPorts {
 				return wireinbound.RuntimeCancelSteerResponseOf(remotewire.CancelSteerResult{}), nil
 			}
 			return wireinbound.RuntimeCancelSteerResponseOf(remotewire.CancelSteerResult{Removed: result.Removed}), nil
+		}
+	}
+	if deps.ClaimQueued != nil {
+		ports.ClaimQueued = func(ctx context.Context, request *agentrewire.RuntimeCancelSteerRequest) (*agentrewire.RuntimeCancelSteerResponse, error) {
+			claimed, err := deps.ClaimQueued(ctx, request.GetConversationId(), chat_svc.ClaimQueuedMessagesRequest{
+				ClaimID: request.GetClaimId(), Scope: chat_svc.ClaimScope(request.GetScope()),
+				IDs: request.GetQueuedIds(), Discard: request.GetDiscard(),
+			})
+			if err != nil {
+				return nil, steerError(err)
+			}
+			return protowire.ClaimResponseOf(claimed)
 		}
 	}
 	if deps.SubmitAnswer != nil {
@@ -444,4 +464,19 @@ func peerSessionPorts(deps ProtobufInboundDeps) wireinbound.SessionPorts {
 		}
 	}
 	return ports
+}
+
+// steerSource 是一条插话的提交方,口径同 agentred(internal/daemon/handlers 的 steerSource):转交它的一方
+// 写明了是哪台设备就照写明的,没写就是这条连接上认证过的对端。agentred 对个人 token 的限制在这里用不上:
+// 桌面端在握手时就不收它(见 accountCredentialVerifier)。
+func steerSource(ctx context.Context, params remotewire.SteerParams) chat_svc.PeerSessionSource {
+	if params.SourceDevice != "" {
+		return chat_svc.PeerSessionSource{Device: params.SourceDevice, Name: params.SourceDeviceName}
+	}
+	caller := protorpc.ConnFromContext(ctx).Auth()
+	source := chat_svc.PeerSessionSource{Device: devicefp.Initiator(caller.DeviceFingerprint), Name: caller.DeviceName}
+	if source.Name == "" {
+		source.Name = params.SourceDeviceName
+	}
+	return source
 }

@@ -130,8 +130,8 @@ func relayClientEndpointServer(t *testing.T, bearer string, respond func(target 
 			}
 			response, _ := proto.Marshal(&agentrewire.AuthAccountResponse{
 				Ok: true, InstanceUuid: "uuid-1", ProtocolVersion: peerProtocol,
-				PeerFingerprint: "sha256:desktop",
-				DirectUrls:      outcome.directURLs, TlsCertPem: outcome.tlsCertPEM, DirectCredential: outcome.directCredential,
+				PeerFingerprint: "sha256:desktop", HostRunId: "run-1",
+				DirectUrls: outcome.directURLs, TlsCertPem: outcome.tlsCertPEM, DirectCredential: outcome.directCredential,
 			})
 			respFrame, _ := proto.Marshal(&agentrewire.RpcFrame{Id: frame.GetId(), Body: &agentrewire.RpcFrame_Response{
 				Response: &agentrewire.Response{MethodId: frame.GetRequest().GetMethodId(), EncodedPayload: response},
@@ -317,11 +317,15 @@ func TestDialDaemonRelay_LoggedInDialAndHandshake(t *testing.T) {
 		So(c, ShouldNotBeNil)
 		So(c.Closed(), ShouldNotBeNil)
 		So(c.SelfFingerprint(), ShouldEqual, "sha256:desktop")
+		// agentred 重启过没有,只有它说得出(排队消息随旧进程一起没了)。
+		runner, ok := c.(interface{ HostRunID() string })
+		So(ok, ShouldBeTrue)
+		So(runner.HostRunID(), ShouldEqual, "run-1")
 		So(*gotTargets, ShouldContain, "machine:sha256:daemon")
 		// D5 消费侧:假服务端这里没有下发任何内容(默认 relayClientTarget{}),
 		// 这条连接必须如实报告「没有下发内容」——task 9 的另一半判据。
-		deliverer, ok := c.(accountDirectDeliverer)
-		So(ok, ShouldBeTrue)
+		deliverer, delivers := c.(accountDirectDeliverer)
+		So(delivers, ShouldBeTrue)
 		_, _, _, delivered := deliverer.AccountDirectDelivery()
 		So(delivered, ShouldBeFalse)
 		_ = c.Close()

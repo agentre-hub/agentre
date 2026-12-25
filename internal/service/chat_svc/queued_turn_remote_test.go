@@ -127,6 +127,7 @@ func TestQueuedTurn_LostConnectionStillRecognisesWhatWasDelivered(t *testing.T) 
 	assertRecognised := func(t *testing.T, rig *remoteRowsRig) {
 		t.Helper()
 		assert.Empty(t, rig.svc.turnHandover.Owed(100), "断开之后会话不等它")
+		assert.Empty(t, rig.svc.turnHandover.Snapshot(100).Undelivered, "不知道送没送到，不算未发送")
 		rig.svc.driveAutonomousTurn(rig.ctx, 100, rig.be, agentruntime.AutonomousTurn{
 			Trigger: remote.TriggerCatchUp, Result: &agentruntime.RunResult{},
 			Events: closedEvents(agentruntime.UserMessageEvent{Text: "排着的"}, agentruntime.TextDelta{Text: "answer"}, agentruntime.Done{}),

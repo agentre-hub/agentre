@@ -195,3 +195,33 @@ func TestPeerEventBatcher_ConcurrentEmitIsSafe(t *testing.T) {
 func convID(n int64) string {
 	return fmt.Sprintf("00000000-0000-7000-8000-%012d", n)
 }
+
+// Given 窗口里还攒着事件帧,When 对端的队列变了或连接断了,Then 攒着的先发、这一条不等窗口,先后与对端
+// 发来的一致;到点时没有剩下的可发。
+func TestPeerEmitter_AQueueChangeKeepsItsPlaceAmongTheEvents(t *testing.T) {
+	clock := &fakeFlushClock{}
+	type broadcast struct {
+		event   string
+		payload any
+	}
+	var sent []broadcast
+	emit := func(event string, payload any) { sent = append(sent, broadcast{event, payload}) }
+	e := &peerEmitter{emit: emit, peerEventBatcher: newPeerEventBatcher(peerEventFlushWindow, clock.schedule, func(batch []peer_svc.PeerEvent) {
+		emit(peer_svc.EventName, batch)
+	})}
+	queue := peer_svc.PeerMessageQueue{Fingerprint: "sha256:peer", ConversationID: convID(7)}
+	gone := peer_svc.PeerDisconnected{Fingerprint: "sha256:peer", ConversationIDs: []string{convID(7)}}
+
+	e.Emit(peerFrame(1, "a"))
+	e.EmitQueue(queue)
+	e.Emit(peerFrame(2, "b"))
+	e.EmitDisconnected(gone)
+	clock.fire()
+
+	assert.Equal(t, []broadcast{
+		{"peer.event", []peer_svc.PeerEvent{peerFrame(1, "a")}},
+		{"peer.message-queue", queue},
+		{"peer.event", []peer_svc.PeerEvent{peerFrame(2, "b")}},
+		{"peer.disconnected", gone},
+	}, sent)
+}

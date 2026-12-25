@@ -95,6 +95,7 @@ final class GoldenVectorTests: XCTestCase {
         try checkRuntimeEventUnsetOneof()
         try checkRpcNotificationAutonomousTurnStarted()
         try checkRpcNotificationBackgroundWork()
+        try checkRpcNotificationMessageQueue()
         try checkRpcNotificationSessionHint()
         try checkRpcFrameRequest()
         try checkRpcFrameError()
@@ -323,6 +324,7 @@ final class GoldenVectorTests: XCTestCase {
             XCTAssertEqual($0.state, "waiting_step")
             XCTAssertTrue($0.cancellable)
             XCTAssertTrue($0.canSendNow)
+            XCTAssertEqual($0.queueRevision, 41)
         }
     }
 
@@ -441,6 +443,33 @@ final class GoldenVectorTests: XCTestCase {
             XCTAssertEqual(notification.conversationID, "00000000-0000-7000-8000-000000000042")
             XCTAssertEqual(notification.work.agents, 2)
             XCTAssertEqual(notification.work.commands, 1)
+        }
+    }
+
+    private func checkRpcNotificationMessageQueue() throws {
+        try roundTrip("rpc-notification-message-queue", Agentre_Wire_RpcNotification.self) {
+            guard case .messageQueue(let queue)? = $0.payload else {
+                return XCTFail("应是 messageQueue,实得 \(String(describing: $0.payload))")
+            }
+            XCTAssertEqual(queue.conversationID, "00000000-0000-7000-8000-000000000042")
+            XCTAssertEqual(queue.hostRunID, "run-1")
+            XCTAssertEqual(queue.revision, 6_000_000_000)
+            XCTAssertEqual(queue.queued.count, 1)
+            let queued = queue.queued[0]
+            XCTAssertEqual(queued.queuedID, "q-1")
+            XCTAssertEqual(queued.text, "先别改数据库")
+            XCTAssertEqual(queued.imageCount, 1)
+            XCTAssertEqual(queued.sourceDevice, "sha256:phone")
+            XCTAssertEqual(queued.sourceDeviceName, "iPhone")
+            XCTAssertEqual(queued.mode, "after_turn")
+            XCTAssertEqual(queued.state, "after_turn")
+            XCTAssertTrue(queued.cancellable && queued.canSendNow && queued.canSwitchMode)
+            XCTAssertFalse(queued.nowKeepsCommands || queued.imagesBlockInsert)
+            XCTAssertEqual(queued.surfaceReplies.map(\.surface), ["tag:choice"])
+            XCTAssertEqual(queued.surfaceReplies[0].values, Data(#"{"a":1}"#.utf8))
+            XCTAssertEqual(queue.undelivered.map(\.queuedID), ["q-0"])
+            XCTAssertTrue(queue.undelivered[0].textTruncated)
+            XCTAssertEqual(queue.undelivered[0].origin.kind, "agrctl")
         }
     }
 

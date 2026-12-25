@@ -257,12 +257,16 @@ func agentSpawnRunsFromRuntime(runs []agentruntime.SubagentRun) []canonical.Agen
 
 func imageBlockToChatBlock(img blocks.ImageBlock) ChatBlock {
 	cb := ChatBlock{Type: ChatBlockTypeImage, Image: &ChatBlockImage{MediaType: img.MediaType}}
-	if len(img.Source.Inline) > 0 {
-		cb.Image.DataURL = "data:" + img.MediaType + ";base64," + base64.StdEncoding.EncodeToString(img.Source.Inline)
-	} else if img.Source.URL != "" {
-		cb.Image.DataURL = img.Source.URL
-	}
+	cb.Image.DataURL = imageDataURL(img)
 	return cb
+}
+
+// imageDataURL 是界面显示与重发一张图片用的地址。
+func imageDataURL(img blocks.ImageBlock) string {
+	if len(img.Source.Inline) > 0 {
+		return "data:" + img.MediaType + ";base64," + base64.StdEncoding.EncodeToString(img.Source.Inline)
+	}
+	return img.Source.URL
 }
 
 // nestedToolUseToChatBlock 把 subagent 内层 ToolUse 投影到 wire ChatBlock。

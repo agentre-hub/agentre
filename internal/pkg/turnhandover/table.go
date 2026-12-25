@@ -5,6 +5,8 @@
 // 落回空闲，界面会闪一下、通知会多响一次，期间到的消息还会抢进来。所以宿主记着哪些消息收下了
 // 却还没有下落，有的话让结束的那一轮先等着。
 //
+// 界面看到的排队中与未发送的消息也以这张表为准，见 queue.go。
+//
 // 桌面端与 agentred 各持一张 Table，规则是同一份。这里只管「等不等、等到了什么」，怎么落库、
 // 怎么收场归宿主。
 package turnhandover
@@ -15,13 +17,9 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-)
 
-// Message 是一条引擎收下的消息。
-type Message struct {
-	ID   string
-	Text string
-}
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
+)
 
 // Outcome 是一轮结束之后的去向。
 type Outcome int
@@ -46,14 +44,31 @@ type Table[T any] struct {
 	sessions map[int64]*session[T]
 	// arrivals 是每条会话上最后到的那条消息，见 InOrder。
 	arrivals map[int64]chan struct{}
+	// claims 与 finished 比 session 活得久:见 claim.go。
+	claims   map[int64]*claimLog
+	finished map[int64][]string
+
+	// revision 每次看得见的变化加一，所有会话共用，因而对每条会话都只增不减。
+	revision  uint64
+	observers []func(int64, Snapshot)
+	// outbox 是还没交给观察者的通知，delivering 表示有人正在交。
+	outbox     []notification
+	delivering bool
 }
 
 type session[T any] struct {
-	owed []Message
-	// lost 是断了联系、不知道后来怎样的消息：没有人再等，只供 Match 认。
-	lost []Message
+	// items 是收下、还没有了结的消息，按收下的先后。
+	items []*item
+	// undelivered 是确知没有送到、等用户处理的消息。
+	undelivered []*item
+	// done 是这一次改动里了结的编号,locked 收进 Table.finished。
+	done []string
+	// dirty 表示这一次改动界面看得见。
+	dirty bool
 	// turn 是占着会话的那一轮，从拿到会话到放开为止；中间可以接着跑好几轮（Restart）。
-	turn   *Turn[T]
+	turn *Turn[T]
+	// span 收着从最近一轮占下会话起收下的消息的下落,下一轮占下时换新,见 TrackFate。
+	span   *span
 	offers []T
 	// watchers 数着还在听「引擎自己开的轮次」的人，归零 = 引擎不会再开了。
 	watchers int
@@ -76,18 +91,28 @@ type Turn[T any] struct {
 }
 
 func (t *Table[T]) locked(sessionID int64, fn func(s *session[T])) {
+	defer t.deliver() // 放开 mu 之后
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	s := t.sessions[sessionID]
 	if s == nil {
-		s = &session[T]{changed: make(chan struct{})}
+		s = &session[T]{changed: make(chan struct{}), span: &span{}}
 		if t.sessions == nil {
 			t.sessions = map[int64]*session[T]{}
 		}
 		t.sessions[sessionID] = s
 	}
 	fn(s)
-	if len(s.owed) == 0 && len(s.lost) == 0 && s.turn == nil && len(s.offers) == 0 && s.watchers == 0 {
+	t.keepFinished(sessionID, s.done)
+	s.done = nil
+	if s.dirty {
+		s.dirty = false
+		t.revision++
+		if len(t.observers) > 0 {
+			t.outbox = append(t.outbox, notification{sessionID, s.snapshot(t.revision)})
+		}
+	}
+	if len(s.items) == 0 && len(s.undelivered) == 0 && s.turn == nil && len(s.offers) == 0 && s.watchers == 0 {
 		delete(t.sessions, sessionID)
 	}
 }
@@ -133,12 +158,21 @@ func (t *Table[T]) InOrder(ctx context.Context, sessionID int64) (leave func(), 
 }
 
 // Accept 登记一条交给引擎的消息。要在交出去**之前**调：引擎可能在应答之前就读走它。没收下就
-// Settle。
-func (t *Table[T]) Accept(sessionID int64, msg Message) {
-	t.locked(sessionID, func(s *session[T]) { s.owed = append(s.owed, msg) })
+// Take，收下了就 Update，界面从那时起看得见它。编号已经用着的不登记，交回 false。
+func (t *Table[T]) Accept(sessionID int64, msg Message) (accepted bool) {
+	t.locked(sessionID, func(s *session[T]) {
+		if s.find(msg.ID) != nil || s.indexUndelivered(msg.ID) >= 0 {
+			return
+		}
+		it := &item{Message: msg, fate: &fate{open: true}}
+		s.items, accepted = append(s.items, it), true
+		s.span.fates = append(s.span.fates, it.fate)
+	})
+	return accepted
 }
 
-// Settle 划掉已经有下落的几条：读走了、撤回了、没收下，或引擎为它开了一轮。
+// Settle 记下几条已经有了下落：读走了、撤回了、没收下，或引擎为它开了一轮。不再等它们，但留在
+// 队列里，直到宿主把它写进对话、调 Take 为止。
 func (t *Table[T]) Settle(sessionID int64, ids ...string) {
 	if len(ids) == 0 {
 		return
@@ -147,34 +181,51 @@ func (t *Table[T]) Settle(sessionID int64, ids ...string) {
 }
 
 func (s *session[T]) settle(ids []string) {
-	accounted := func(m Message) bool { return slices.Contains(ids, m.ID) }
-	s.owed, s.lost = slices.DeleteFunc(s.owed, accounted), slices.DeleteFunc(s.lost, accounted)
+	for _, it := range s.items {
+		if it.read || !slices.Contains(ids, it.ID) {
+			continue
+		}
+		it.read, it.fate.open, s.dirty = true, false, s.dirty || it.accepted
+		it.Delivery = Delivery{Mode: it.Delivery.Mode, State: agentruntime.SteerSent}
+	}
 	s.signal()
 }
 
-// Clear 划掉全部，交回划掉的那些。
+// Clear 划掉全部还没有下落的，交回划掉的那些。
 func (t *Table[T]) Clear(sessionID int64) (dropped []Message) {
 	t.locked(sessionID, func(s *session[T]) {
-		dropped, s.owed, s.lost = s.owed, nil, nil
+		dropped = s.removeIf((*item).waiting)
+		s.removeIf(func(it *item) bool { return it.lost })
 		s.signal()
 	})
 	return dropped
 }
 
 // Lose 用在与引擎断了联系时：还没有下落的不再等，但引擎可能照样送达它们，之后补齐回来的那一行
-// 仍要由 Match 认出来。
+// 仍要由 Match 认出来。它们仍算排队中：没有人能说它们没送到。
 func (t *Table[T]) Lose(sessionID int64) {
 	t.locked(sessionID, func(s *session[T]) {
-		s.owed, s.lost = nil, append(s.lost, s.owed...)
+		for _, it := range s.items {
+			it.lost = it.lost || it.waiting()
+			it.fate.open = false
+		}
 		s.signal()
 	})
 }
 
-// Owed 按先后列出还没有下落的消息。
+// Owed 按先后列出引擎会为之另开一轮、还没有下落的消息。
 func (t *Table[T]) Owed(sessionID int64) (owed []Message) {
-	t.locked(sessionID, func(s *session[T]) { owed = slices.Clone(s.owed) })
+	t.locked(sessionID, func(s *session[T]) {
+		for _, it := range s.items {
+			if it.owed() {
+				owed = append(owed, it.Message)
+			}
+		}
+	})
 	return owed
 }
+
+func (s *session[T]) owes() bool { return slices.ContainsFunc(s.items, (*item).owed) }
 
 // Match 认出一行只有正文、不带编号的用户消息是哪几条：单独一条，或相邻几条合成的一段。
 func (t *Table[T]) Match(sessionID int64, text string) (ids []string) {
@@ -182,17 +233,20 @@ func (t *Table[T]) Match(sessionID int64, text string) (ids []string) {
 		return nil
 	}
 	t.locked(sessionID, func(s *session[T]) {
-		if ids = match(s.owed, text); ids == nil {
-			ids = match(s.lost, text)
+		if ids = match(s.items, (*item).waiting, text); ids == nil {
+			ids = match(s.items, func(it *item) bool { return it.lost }, text)
 		}
 	})
 	return ids
 }
 
-func match(owed []Message, text string) []string {
-	for from := range owed {
+func match(items []*item, eligible func(*item) bool, text string) []string {
+	for from := range items {
 		var texts, ids []string
-		for _, m := range owed[from:] {
+		for _, m := range items[from:] {
+			if !eligible(m) {
+				continue
+			}
 			ids = append(ids, m.ID)
 			if m.Text != "" {
 				texts = append(texts, m.Text)
@@ -222,7 +276,7 @@ func (t *Table[T]) Waiting(sessionID int64) (waiting bool) {
 // Begin 登记占着会话的一轮。放开会话之后调 End。
 func (t *Table[T]) Begin(sessionID int64) *Turn[T] {
 	turn := &Turn[T]{table: t, id: sessionID, done: make(chan struct{})}
-	t.locked(sessionID, func(s *session[T]) { s.turn, s.yield = turn, false; s.signal() })
+	t.locked(sessionID, func(s *session[T]) { s.turn, s.span, s.yield = turn, &span{}, false; s.signal() })
 	return turn
 }
 
@@ -251,7 +305,7 @@ func (t *Table[T]) Offer(sessionID int64, value T, ids ...string) (taken bool, d
 // 只是宿主这边还没收到头。它收尾时不再等，随后的 Yield 等它放开。
 func (t *Table[T]) EngineIdle(sessionID int64) {
 	t.locked(sessionID, func(s *session[T]) {
-		if s.turn != nil && len(s.owed) > 0 {
+		if s.turn != nil && s.queued() {
 			s.yield = true
 			s.signal()
 		}
@@ -363,9 +417,9 @@ func (t *Turn[T]) Next(ctx context.Context, expected bool) (value T, outcome Out
 				return
 			}
 			switch {
-			case ctx.Err() != nil && (s.waiting || expected || len(s.owed) > 0):
+			case ctx.Err() != nil && (s.waiting || expected || s.owes()):
 				outcome = Stopped
-			case len(s.owed) == 0 && !expected:
+			case !s.owes() && !expected:
 				outcome = Settled
 			case s.watchers == 0:
 				outcome = EngineGone

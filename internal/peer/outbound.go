@@ -14,6 +14,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/protowire"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
+	"github.com/agentre-hub/agentre/internal/pkg/turnhandover"
+	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
@@ -145,16 +147,16 @@ func (o *Outbound) Steer(ctx context.Context, params wire.SteerParams) (wire.Ste
 	return protowire.SteerResultFromProto(response), nil
 }
 
-// CancelSteer 撤回对端还没送达的排队消息（QueuedID 为空 = 清空整条队列），交回对端确认撤掉的
-// 编号。
-func (o *Outbound) CancelSteer(ctx context.Context, params wire.CancelSteerParams) (wire.CancelSteerResult, error) {
+// ClaimQueued 把对端会话上排队中或未发送的消息领走一批。More 时还有装不下的留在对端,换一个领取号
+// 再领。
+func (o *Outbound) ClaimQueued(ctx context.Context, conversationID string, req chat_svc.ClaimQueuedMessagesRequest) (turnhandover.Claimed, error) {
 	response, err := wirecall.RuntimeCancelSteer(ctx, o.c, &agentrewire.RuntimeCancelSteerRequest{
-		ConversationId: params.ConversationID, PeerFingerprint: string(params.PeerFingerprint), QueuedId: params.QueuedID,
+		ConversationId: conversationID, QueuedIds: req.IDs, ClaimId: req.ClaimID, Scope: string(req.Scope), Discard: req.Discard,
 	})
 	if err != nil {
-		return wire.CancelSteerResult{}, asSteerError(err)
+		return turnhandover.Claimed{}, asSteerError(err)
 	}
-	return wire.CancelSteerResult{Removed: response.GetRemoved()}, nil
+	return protowire.ClaimResponseFrom(response)
 }
 
 // Capabilities 问对端某个后端的能力；带着 ConversationID 时送达方式按那条会话答。
@@ -242,14 +244,29 @@ func (o *Outbound) HandleEvent(fn func(wire.EventFrame) error) {
 	})
 }
 
+// HandleQueue 注册对端会话的排队消息通知,回调时机同 HandleTurn。
+func (o *Outbound) HandleQueue(fn func(conversationID string, queue turnhandover.Snapshot)) {
+	o.c.Conn().Registry().SubscribeNotification(func(_ context.Context, notification *agentrewire.RpcNotification) error {
+		if notification.GetMessageQueue() == nil {
+			return nil
+		}
+		_, value, err := protowire.ProtoNotificationToWire(notification)
+		if err != nil {
+			return err
+		}
+		if frame, ok := value.(*wire.MessageQueueFrame); ok {
+			fn(frame.ConversationID, protowire.MessageQueueSnapshotOf(frame))
+		}
+		return nil
+	})
+}
+
 // TurnBoundary 是对端宣告的一轮开始或结束。
 type TurnBoundary struct {
 	ConversationID string
 	Ended          bool
 	// StopErr 是没正常结束的原因（出错或被停止）；空 = 正常结束。
 	StopErr string
-	// QueuedIDs 是这一轮回答的排队消息，见 wire.AutonomousTurnStartedFrame.Queued。
-	QueuedIDs []string
 }
 
 // HandleTurn 注册轮次边界通知的订阅。与 HandleEvent 在同一个 goroutine 上按到达的先后回调。
@@ -270,11 +287,7 @@ func (o *Outbound) HandleTurn(fn func(TurnBoundary)) {
 		case *wire.TurnStartedFrame:
 			fn(TurnBoundary{ConversationID: frame.ConversationID})
 		case *wire.AutonomousTurnStartedFrame:
-			turn := TurnBoundary{ConversationID: frame.ConversationID}
-			for _, steer := range frame.Queued {
-				turn.QueuedIDs = append(turn.QueuedIDs, steer.QueuedID)
-			}
-			fn(turn)
+			fn(TurnBoundary{ConversationID: frame.ConversationID})
 		case *wire.RunResultDoneFrame:
 			fn(TurnBoundary{ConversationID: frame.ConversationID, Ended: true, StopErr: frame.StopErrMsg})
 		}

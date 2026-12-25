@@ -84,6 +84,8 @@ type turnTranscript struct {
 	rid    int64
 	pid    agentruntime.ProcessID
 	owners *taskowner.Registry
+	// queue 是这条会话的排队消息:写进对话的几条由这里移出队列。nil = 没接。
+	queue *SessionQueue
 }
 
 // ctlApprovalCard 是一张审批卡连同它落在的那一段:消息与承接它的累加器。分段后 t.msg /
@@ -154,6 +156,7 @@ func (h *RuntimeHandlers) beginTranscript(
 		rid:            em.rid,
 		pid:            pid,
 		owners:         &h.procs.owners,
+		queue:          h.queue,
 	}
 	t.cards = h.cardsFor(em)
 	t.turnCtx = t.newTurnContext()
@@ -399,6 +402,8 @@ func (t *turnTranscript) observe(ctx context.Context, ev agentruntime.Event) {
 		for _, steer := range consumed.Steers {
 			if steer.Text != "" || len(steer.Blocks) > 0 {
 				t.pendingSteers = append(t.pendingSteers, steer)
+			} else {
+				t.delivered([]agentruntime.ConsumedSteer{steer}) // 没有内容的不写进对话
 			}
 		}
 		return
@@ -515,7 +520,7 @@ func (t *turnTranscript) flushPendingSteers(ctx context.Context) {
 	}
 	prev := t.msg.BlocksJSON
 	t.msg.BlocksJSON = cp.BlocksJSON
-	users, next, err := t.port.SegmentTurn(ctx, t.msg, checkpointRows(t.msg.ID, cp), cp.TruncateFrom, steers)
+	users, next, err := t.port.SegmentTurn(ctx, t.msg, checkpointRows(t.msg.ID, cp), cp.TruncateFrom, t.queue.rows(t.rid, steers))
 	if err != nil || next == nil {
 		logger.Ctx(ctx).Warn("handlers.turnTranscript.flushPendingSteers: persist failed",
 			zap.Int64("messageId", t.msg.ID), zap.Int("steers", len(steers)), zap.Error(err))
@@ -536,6 +541,14 @@ func (t *turnTranscript) flushPendingSteers(ctx context.Context) {
 	t.opening = nil
 	t.acc = turn.New()
 	t.turnCtx = t.newTurnContext()
+	t.delivered(steers)
+}
+
+// delivered 把已经写进对话的几条移出队列。
+func (t *turnTranscript) delivered(steers []agentruntime.ConsumedSteer) {
+	if t.queue != nil {
+		t.queue.taken(t.rid, steers)
+	}
 }
 
 // precedeReply 在当前这条回复还没开口时把插话排到它前面:在它这里断开只会留下一条空回复。它一帧都
@@ -545,7 +558,7 @@ func (t *turnTranscript) precedeReply(ctx context.Context, steers []agentruntime
 	if !t.acc.Empty() {
 		return false
 	}
-	users, err := t.port.PrecedeReply(ctx, t.msg, steers)
+	users, err := t.port.PrecedeReply(ctx, t.msg, t.queue.rows(t.rid, steers))
 	if err != nil {
 		logger.Ctx(ctx).Warn("handlers.turnTranscript.precedeReply: persist failed; delivered messages follow an empty reply",
 			zap.Int64("messageId", t.msg.ID), zap.Int("steers", len(steers)), zap.Error(err))
@@ -555,6 +568,7 @@ func (t *turnTranscript) precedeReply(ctx context.Context, steers []agentruntime
 	for _, user := range users {
 		_, _ = t.publishDurable(ctx, user, true)
 	}
+	t.delivered(steers)
 	return true
 }
 
@@ -690,16 +704,20 @@ func (t *turnTranscript) appendReported(ctx context.Context) {
 	if t.joinOpening(ctx, steers) {
 		return
 	}
-	users, err := t.port.AppendUserMessages(ctx, t.msg.SessionID, steers)
+	users, err := t.port.AppendUserMessages(ctx, t.msg.SessionID, t.queue.rows(t.rid, steers))
 	if err != nil {
 		logger.Ctx(ctx).Error("handlers.turnTranscript.appendReported: persist failed; delivered messages missing from the transcript",
 			zap.Int64("sessionId", t.msg.SessionID), zap.Int64("assistantMsgId", t.msg.ID),
 			zap.Int("steers", len(steers)), zap.Error(err))
+		if t.queue != nil {
+			t.queue.table.NotWritten(t.rid, steers)
+		}
 		return
 	}
 	for _, user := range users {
 		_, _ = t.publishDurable(ctx, user, true)
 	}
+	t.delivered(steers)
 }
 
 // finishedCards 改写住在**已收口消息**里的后台任务派遣卡(subagent_state 块),并把改动作为

@@ -191,6 +191,8 @@ type ProtobufClient struct {
 	// 握手是唯一说了算的地方(见 remote.Runtime.conversationID)。
 	// 空表示这条连接没做过带指纹的握手(未鉴权的直连单测)。
 	selfFP string
+	// hostRun 是对端在握手应答里报出的进程号,见 AuthAccountResponse.host_run_id。
+	hostRun string
 
 	// accountDirectURLs/CertPEM/Credential 是 D3 的自动直连下发内容——只有
 	// auth.account 握手、且对端应答携带时才非空;auth.pair / auth.connect 从不
@@ -208,6 +210,10 @@ func (c *ProtobufClient) DirectRoute() bool { return true }
 
 // SelfFingerprint 交出本端在这条连接上出示过的设备指纹。
 func (c *ProtobufClient) SelfFingerprint() string { return c.selfFP }
+
+// HostRunID 交出对端正在跑的那个进程的号。它换了,说明对端重启过:只在它内存里的东西(排队的消息)
+// 已经没有了。包装这条连接的一层要像 DirectRoute 那样显式转交。
+func (c *ProtobufClient) HostRunID() string { return c.hostRun }
 
 // AccountDirectDelivery 交出这条连接的 auth.account 握手应答里携带的自动直连内容
 // （D3:agentred 当前可路由的 wss 地址列表、它正在用的证书、为这台桌面端签发或
@@ -280,6 +286,7 @@ func (c *ProtobufClient) AuthAccount(ctx context.Context, request *agentrewire.A
 	// 取出身份后在应答里回写(决策 8)。这里不去自解自己的凭据 —— 那假定两端对 pfp
 	// claim 的读法永远一致,一旦不一致 conversation_id 会静默算错。
 	c.selfFP = response.GetPeerFingerprint()
+	c.hostRun = response.GetHostRunId()
 	c.accountDirectURLs = response.GetDirectUrls()
 	c.accountDirectCertPEM = response.GetTlsCertPem()
 	c.accountDirectCredential = response.GetDirectCredential()
@@ -301,6 +308,7 @@ func (c *ProtobufClient) AuthDirect(ctx context.Context, request *agentrewire.Au
 		return nil, versionErr
 	}
 	c.selfFP = response.GetPeerFingerprint()
+	c.hostRun = response.GetHostRunId()
 	return response, nil
 }
 
@@ -314,6 +322,7 @@ func (c *ProtobufClient) AuthPair(ctx context.Context, request *agentrewire.Auth
 	if versionErr := PeerProtocolVersionError(response.GetProtocolVersion()); versionErr != nil {
 		return nil, versionErr
 	}
+	c.hostRun = response.GetHostRunId()
 	return response, nil
 }
 
@@ -327,6 +336,7 @@ func (c *ProtobufClient) AuthConnect(ctx context.Context, request *agentrewire.A
 	if versionErr := PeerProtocolVersionError(response.GetProtocolVersion()); versionErr != nil {
 		return nil, versionErr
 	}
+	c.hostRun = response.GetHostRunId()
 	return response, nil
 }
 

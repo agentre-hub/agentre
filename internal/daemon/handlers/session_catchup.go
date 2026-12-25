@@ -52,6 +52,8 @@ type SessionCatchupDeps struct {
 	SessionOrigins func(ctx context.Context, conversationIDs []string) (map[string]*agentrewire.TurnOrigin, error)
 	// Work 是 Daemon 级的后台工作账;nil = 摘要不带后台工作。
 	Work *SessionWork
+	// Queue 是 Daemon 级的排队消息;nil = 摘要不带条数。
+	Queue *SessionQueue
 }
 
 // SessionCatchupHandlers 实现补齐族的四个 RPC。无状态:它的全部事实要么在存储里,
@@ -182,6 +184,7 @@ func (h *SessionCatchupHandlers) List(ctx context.Context, request *agentrewire.
 			CliModelMode:      row.CLIModelMode,
 			CliModel:          row.CLIModel,
 			Origin:            origins[conversationID],
+			QueuedMessages:    int32(h.deps.Queue.Count(conversationID)), // #nosec G115 -- 一条会话排着的消息数
 		}
 		if c := h.deps.Work.Of(conversationID); c.Any() {
 			summary.BackgroundWork = &agentrewire.BackgroundWork{Agents: int32(c.Agents), Commands: int32(c.Commands)}

@@ -68,7 +68,7 @@ func newQueuedRig(t *testing.T, seq int64, queued ...string) *queuedRig {
 	}
 	rig.notif, rig.sess = newRecordingOutbound(), newRecordingSessions()
 	rig.h = handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
-		NotifyFor: rig.notif.notifierFor, Sessions: rig.sess, SessionQuery: rig.sess, SteerSource: newFakeSteerSource(),
+		NotifyFor: rig.notif.notifierFor, Sessions: rig.sess, SessionQuery: rig.sess,
 		RuntimeFor: func(engine_profile_entity.BackendType) agentruntime.Runtime { return rig.rt },
 	})
 	t.Cleanup(rig.exit)
@@ -92,7 +92,7 @@ func (r *queuedRig) endTurn(i int, stopErr error) {
 
 func (r *queuedRig) awaiting() {
 	r.t.Helper()
-	require.Eventually(r.t, func() bool { return handlers.AwaitingQueuedTurnForTest(r.cid) }, 2*time.Second, time.Millisecond)
+	require.Eventually(r.t, func() bool { return r.h.AwaitingQueuedTurnForTest(r.cid) }, 2*time.Second, time.Millisecond)
 	assert.Zero(r.t, countStep(r.sess.steps(), "finish:"+r.cid))
 	assert.Negative(r.t, frameIndex(r.notif.snapshot(), isMethod(wire.NotifyRunResultDone)), "终态等下一轮开了再发")
 }
@@ -203,7 +203,7 @@ func TestQueuedTurn_StopThatMeetsTheEndStillReportsWhatWasLeft(t *testing.T) {
 		background := make(chan agentruntime.Event)
 		rig.opens <- agentruntime.AutonomousTurn{Events: background, Result: &agentruntime.RunResult{}, Trigger: "background_task"}
 		rig.waitFrame(wire.NotifyAutonomousTurnStarted)
-		handlers.AcceptSteerForTest(rig.cid, "q1")
+		rig.h.AcceptSteerForTest(rig.cid, "q1")
 		rig.h.Adopt(context.Background(), rig.cid, engine_profile_entity.TypeClaudeCode)
 		abort(t, rig)
 		close(background)
@@ -251,6 +251,14 @@ func TestQueuedTurn_WaitIsAlwaysReleased(t *testing.T) {
 			}
 			assert.Equal(t, want, rig.stopCode(wire.NotifyRunResultDone, 1))
 			rig.finished(1)
+			wantQueued, wantLeft := []string{}, []string{}
+			switch {
+			case undelivered[name]:
+				wantLeft = []string{"q1", "q2"}
+			case name == "用户发来新的一条": // 还记着:引擎随后仍可能为它们开一轮
+				wantQueued = []string{"q1", "q2"}
+			}
+			awaitQueue(t, rig.notif, wantQueued, wantLeft)
 			// 会话真的放开了。
 			runWithRT(t, rig.h, context.Background(), rig.cid)
 			rig.endTurn(1, errors.New("boom"))
@@ -279,7 +287,7 @@ func TestQueuedTurn_StopWarnsOnlyWhenTheEngineCannotBeAsked(t *testing.T) {
 			rig.waitFrame(wire.NotifyRunResultDone)
 			rig.finished(1)
 
-			warned := logs.FilterMessageSnippet("RuntimeHandlers.abandonOwed").FilterLevelExact(zapcore.WarnLevel).All()
+			warned := logs.FilterMessageSnippet("RuntimeHandlers.abandonQueued").FilterLevelExact(zapcore.WarnLevel).All()
 			require.Len(t, warned, tc.warnings)
 			for _, entry := range warned {
 				assert.Equal(t, []any{"q1"}, entry.ContextMap()["queuedIds"])
@@ -322,9 +330,9 @@ func TestQueuedTurn_FollowsABackgroundTurn(t *testing.T) {
 	background := make(chan agentruntime.Event)
 	rig.opens <- agentruntime.AutonomousTurn{Events: background, Result: &agentruntime.RunResult{}, Trigger: "background_task"}
 	rig.waitFrame(wire.NotifyAutonomousTurnStarted)
-	handlers.AcceptSteerForTest(rig.cid, "q1")
+	rig.h.AcceptSteerForTest(rig.cid, "q1")
 	close(background)
-	require.Eventually(t, func() bool { return handlers.AwaitingQueuedTurnForTest(rig.cid) }, 2*time.Second, time.Millisecond)
+	require.Eventually(t, func() bool { return rig.h.AwaitingQueuedTurnForTest(rig.cid) }, 2*time.Second, time.Millisecond)
 	assert.Equal(t, 1, countStep(rig.sess.steps(), "finish:"+rig.cid))
 	events, _ := rig.open("q1")
 	close(events)

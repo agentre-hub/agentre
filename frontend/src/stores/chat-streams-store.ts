@@ -6,6 +6,11 @@
 // 下面那段再导出是**有意的**:25 个消费者一直从 "@/stores/chat-streams-store" 取那些
 // 类型与取值函数,拆文件不该让它们跟着改 import 路径。
 
+import {
+  noteDelivered,
+  noteInterrupted,
+  noteTurnEnded,
+} from "@agentre-hub/agentre-ui";
 import { useMemo } from "react";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
@@ -34,7 +39,7 @@ import {
   useSessionStatusStore,
   type DoneEvent,
 } from "./session-status-store";
-import { useQueuedMessagesStore } from "./queued-messages-store";
+import { useMessageQueueStore } from "./message-queue-store";
 import type { AgentStatus } from "./types";
 
 import {
@@ -112,6 +117,15 @@ function bufferDelta(
 
 // 真身拿得到 create 里的 set,在 create 时接上;模块级先给个空实现让 bufferDelta 可引。
 let flushLiveDeltasImpl: () => void = () => {};
+
+/** 一轮收场：出错或被停下的，还在路上的消息不能自己开启下一轮。 */
+function settleQueueAtTurnEnd(sessionId: number, kind: string): void {
+  useMessageQueueStore
+    .getState()
+    .update(sessionId, (queue) =>
+      noteTurnEnded(kind === "done" ? queue : noteInterrupted(queue)),
+    );
+}
 
 export const useChatStreamsStore = create<State & Actions>((set, get) => {
   const rawSet = set;
@@ -581,20 +595,15 @@ export const useChatStreamsStore = create<State & Actions>((set, get) => {
         if (next === state && turnEnded(state, sessionId, assistantMessageId)) {
           return state;
         }
-        // 排队消息属于「用户那一轮」。只有本会话再没有别的一轮在跑时才处理 —— 否则
-        // 一条自主续轮收尾会把用户排给活跃用户轮的消息误清掉。后台 subagent 活动流不是
-        // 一轮(LiveStream.background):它还开着不耽误处理,它收尾也不算一轮结束。
-        // 不再静默丢弃:回合收尾时没送达的排队条目挪进未送达,由 QueuedMessagesBar
-        // 提示用户「恢复为草稿 / 丢弃」,而不是无声清掉。正常结束时后端还扣着的那些
-        // 仍排着(见 settleSteerTurn)。
+        // 出错或被停下收场:还在路上的那条消息不能自己开启新的一轮。只有本会话再没有别的
+        // 一轮在跑时才算;后台 subagent 活动流不是一轮(LiveStream.background):它还开着
+        // 不耽误,它收尾也不算一轮结束。
         const finished = streamForMessage(state, sessionId, assistantMessageId);
         if (
           !finished?.background &&
           !primaryTurnStream(sessionStreamMap(next, sessionId))
         ) {
-          useQueuedMessagesStore
-            .getState()
-            .settleTurn(sessionId, event.kind === "done");
+          settleQueueAtTurnEnd(sessionId, event.kind);
         }
         useSessionStatusStore
           .getState()
@@ -640,9 +649,7 @@ export const useChatStreamsStore = create<State & Actions>((set, get) => {
         get().finishStream(sessionId, live.assistantMessageId, event);
       } else if (!handled) {
         if (turns.length === 0 && !newerEnded) {
-          useQueuedMessagesStore
-            .getState()
-            .settleTurn(sessionId, event.kind === "done");
+          settleQueueAtTurnEnd(sessionId, event.kind);
         }
         status.bumpDone(sessionId, event as DoneEvent);
       }
@@ -696,10 +703,11 @@ export const useChatStreamsStore = create<State & Actions>((set, get) => {
           streams.set(sessionId, nextPerMessage);
         }
 
-        const ids = event.queuedIds ?? [];
-        if (ids.length > 0) {
-          useQueuedMessagesStore.getState().consume(sessionId, ids);
-        }
+        useMessageQueueStore
+          .getState()
+          .update(sessionId, (queue) =>
+            noteDelivered(queue, event.queuedIds ?? []),
+          );
 
         useSessionStatusStore
           .getState()

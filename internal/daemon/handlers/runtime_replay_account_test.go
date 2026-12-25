@@ -173,7 +173,7 @@ func TestRuntime_PiFanout_GivenTheProfileIsGone_ThenQueuedSteersGoBackToTheUser(
 		require.NoError(t, err)
 		req.ProviderSessionId = ack.GetProviderSessionId()
 	}
-	handlers.AcceptSteerForTest(cid, "q1")
+	h.AcceptSteerForTest(cid, "q1")
 	data.set(true)
 	rt.prepared[0].finish()
 

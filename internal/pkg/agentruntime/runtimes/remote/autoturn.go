@@ -119,6 +119,12 @@ func (r *Runtime) getOrCreateAutoSession(sid int64) *autoSession {
 		return a
 	}
 	a := &autoSession{id: sid, out: orderedpipe.New[agentruntime.AutonomousTurn]()}
+	if r.ended {
+		// 不会再有内容,也没有谁会再来关它:挂着不关,订阅方就一直占着这条会话的位置。
+		a.closed = true
+		a.out.Close()
+		return a
+	}
 	r.autoSessions[sid] = a
 	return a
 }

@@ -103,10 +103,11 @@ func TestCatchUpRemoteSessions_IdleSessionWithWorkingAgent_IsRunningAndKeepsTheC
 	assert.False(t, svc.workCounts(sid).Any())
 }
 
-// tail 只输出转录与轮次边界:后台工作的计数在接上时必来一条,不能多出一行。
-func TestCtlTail_DropsBackgroundWork(t *testing.T) {
-	sub := &ctlTailSubscriber{ch: make(chan CtlTailNotification, 2), done: context.Background().Done()}
+// tail 只输出转录与轮次边界:后台工作的计数在接上时必来一条、排队消息每次变化都来一份,都不能多出一行。
+func TestCtlTail_DropsSessionStateFrames(t *testing.T) {
+	sub := &ctlTailSubscriber{ch: make(chan CtlTailNotification, 3), done: context.Background().Done()}
 	require.NoError(t, sub.Notify(wire.NotifyBackgroundWork, &wire.BackgroundWorkFrame{}))
+	require.NoError(t, sub.Notify(wire.NotifyMessageQueue, &wire.MessageQueueFrame{}))
 	require.NoError(t, sub.Notify(wire.NotifyTurnStarted, wire.TurnStartedFrame{}))
 	assert.Equal(t, wire.NotifyTurnStarted, (<-sub.ch).Method)
 	assert.Empty(t, sub.ch)

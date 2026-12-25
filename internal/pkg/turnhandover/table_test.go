@@ -207,7 +207,7 @@ func TestOwed_KeepsArrivalOrderAndTexts(t *testing.T) {
 	assert.Equal(t, []string{"b"}, table.Match(sid, "二"))
 	assert.Empty(t, table.Match(sid, "没有这一条"))
 	table.Settle(sid, "b")
-	assert.Equal(t, []Message{{"a", "一"}, {"c", "三"}}, table.Owed(sid))
+	assert.Equal(t, []Message{{ID: "a", Text: "一"}, {ID: "c", Text: "三"}}, table.Owed(sid))
 }
 
 // Given 与引擎断了联系，不知道收下的消息后来怎样，

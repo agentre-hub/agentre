@@ -80,6 +80,14 @@ const answer = (id: number, ...texts: string[]) =>
           ],
     ),
   );
+/** 排队中的别的一段的回话。 */
+const answeredElsewhere: SurfaceReply = {
+  message: 0,
+  surface: "tag:poll",
+  index: 9,
+  digest: "00000000000000",
+  text: "other",
+};
 const user = (id: number, text: string, ...replies: SurfaceReply[]) =>
   message(id, "user", [{ type: "text", text }], replies);
 
@@ -446,9 +454,110 @@ describe("界面插件的回话", () => {
     act(() => setQueue([reply]));
     expect(page.reply()).toEqual({ values: { drink: "tea" } });
     act(() => setQueue([]));
-    await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
-    expect(page.reply()).toBeNull();
+    await vi.waitFor(() => expect(page.reply()).toBeNull(), 3000);
     expect((await page.send("tea"))()).toBe("ok");
+  });
+
+  describe("从这里发出、排进了队列的", () => {
+    /** 会话正忙：发出去的排进队列，应答由用例决定什么时候到。 */
+    function busy() {
+      let queue: readonly SurfaceReply[] = [];
+      const listeners = new Set<() => void>();
+      const accepts: (() => void)[] = [];
+      const send = vi.fn(
+        (_input: { sessionId: number; reply: SurfaceReply }) =>
+          new Promise<void>((resolve) => accepts.push(resolve)),
+      );
+      return {
+        send,
+        sent: () => send.mock.lastCall![0].reply,
+        accept: (nth = 0) => act(async () => accepts[nth]!()),
+        show: (...next: SurfaceReply[]) =>
+          act(async () => {
+            queue = next;
+            listeners.forEach((listener) => listener());
+          }),
+        replies: {
+          send,
+          queued: {
+            subscribe: (listener) => {
+              listeners.add(listener);
+              return () => listeners.delete(listener);
+            },
+            getSnapshot: () => queue,
+          },
+        } satisfies SurfaceRepliesPort,
+      };
+    }
+    const messages = [answer(2, TEA)];
+    const TEA_SENT = { values: { drink: "tea" } };
+
+    it.each(["before", "after"])(
+      "Given the queue lists the reply %s the host answers, When it is withdrawn anywhere, Then the surface can be answered again",
+      async (order) => {
+        const { replies, sent, accept, show } = busy();
+        const view = await open({ messages, replies });
+        const page = await view.page();
+        const outcome = await page.send("tea", { drink: "tea" });
+        if (order === "before") await show(sent());
+        await accept();
+        if (order === "after") await show(sent());
+        expect(outcome()).toBe("ok");
+        expect(page.reply()).toEqual(TEA_SENT);
+
+        await show();
+        await vi.waitFor(() => expect(page.reply()).toBeNull(), 3000);
+        await page.send("coffee", { drink: "coffee" });
+        await accept(1);
+        expect(page.reply()).toEqual({ values: { drink: "coffee" } });
+      },
+    );
+
+    it("Given the reply was queued and withdrawn before the host answers, When the answer arrives, Then the surface stays open and can be answered again", async () => {
+      const { replies, send, sent, accept, show } = busy();
+      const view = await open({ messages, replies });
+      const page = await view.page();
+      await page.send("tea", { drink: "tea" });
+      await show(sent());
+      await show();
+      await vi.waitFor(() => expect(page.reply()).toBeNull(), 3000);
+
+      await accept();
+      expect(page.reply()).toBeNull();
+      await page.send("coffee", { drink: "coffee" });
+      expect(send).toHaveBeenCalledTimes(2);
+      await accept(1);
+      expect(page.reply()).toEqual({ values: { drink: "coffee" } });
+    });
+
+    it("Given the AI read a queued reply, When its message reaches the transcript a moment after it left the queue, Then the surface never opens up in between", async () => {
+      const { replies, sent, accept, show } = busy();
+      const view = await open({ messages, replies });
+      const page = await view.page();
+      await page.send("tea", { drink: "tea" });
+      await show(sent());
+      await accept();
+      await show();
+      for (let i = 0; i < 5; i += 1) {
+        await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+        expect(page.reply()).toEqual(TEA_SENT);
+      }
+      await view.update({ messages: [...messages, user(3, "tea", sent())] });
+      await act(() => new Promise((resolve) => setTimeout(resolve, 1200)));
+      expect(page.reply()).toEqual(TEA_SENT);
+    });
+
+    it("Given an idle session, When the reply starts a turn without ever queueing, Then the surface stays settled until its message appears", async () => {
+      const { replies, accept, show } = busy();
+      const view = await open({ messages, replies });
+      const page = await view.page();
+      await page.send("tea", { drink: "tea" });
+      await accept();
+      await show({ ...answeredElsewhere });
+      await show();
+      await act(() => new Promise((resolve) => setTimeout(resolve, 1200)));
+      expect(page.reply()).toEqual(TEA_SENT);
+    });
   });
 
   it("Given a reply whose message is later removed, When the transcript changes, Then the surface can be answered again", async () => {

@@ -119,7 +119,7 @@ func (m *memTranscript) upsertLog() []memUpsert {
 
 func (m *memTranscript) SegmentTurn(
 	_ context.Context, current *transcript_entity.Message, rows []*transcript_entity.MessageBlock, truncateFrom int,
-	_ []agentruntime.ConsumedSteer,
+	_ []SteerRow,
 ) ([]*transcript_entity.Message, *transcript_entity.Message, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -131,17 +131,21 @@ func (m *memTranscript) SegmentTurn(
 	return nil, m.next, nil
 }
 
-func (m *memTranscript) PrecedeReply(_ context.Context, _ *transcript_entity.Message, steers []agentruntime.ConsumedSteer) ([]*transcript_entity.Message, error) {
+func (m *memTranscript) PrecedeReply(_ context.Context, _ *transcript_entity.Message, steers []SteerRow) ([]*transcript_entity.Message, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.preceding = append(m.preceding, steers...)
+	for _, st := range steers {
+		m.preceding = append(m.preceding, st.ConsumedSteer)
+	}
 	return nil, nil
 }
 
-func (m *memTranscript) AppendUserMessages(_ context.Context, _ int64, steers []agentruntime.ConsumedSteer) ([]*transcript_entity.Message, error) {
+func (m *memTranscript) AppendUserMessages(_ context.Context, _ int64, steers []SteerRow) ([]*transcript_entity.Message, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.appended = append(m.appended, steers...)
+	for _, st := range steers {
+		m.appended = append(m.appended, st.ConsumedSteer)
+	}
 	return nil, nil
 }
 

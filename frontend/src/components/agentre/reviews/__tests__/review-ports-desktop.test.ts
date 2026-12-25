@@ -1,8 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isQueued, type ThreadMessage } from "@agentre-hub/agentre-ui";
 
-import type { app as appModels } from "../../../../../wailsjs/go/models";
-
 const {
   listReviewsMock,
   getReviewMock,
@@ -74,8 +72,9 @@ vi.mock("../../../../../wailsjs/go/app/App", async (importOriginal) => {
   };
 });
 
+import { queueEntry, showQueue } from "@/__tests__/helpers/message-queue";
 import { useChatStreamsStore } from "@/stores/chat-streams-store";
-import { useQueuedMessagesStore } from "@/stores/queued-messages-store";
+import { useMessageQueueStore } from "@/stores/message-queue-store";
 import { useSessionMetaStore } from "@/stores/session-meta-store";
 import { useSessionStatusStore } from "@/stores/session-status-store";
 
@@ -129,7 +128,7 @@ describe("review-ports-desktop", () => {
   beforeEach(() => {
     useSessionStatusStore.getState().__reset();
     useChatStreamsStore.setState({ streams: new Map() });
-    useQueuedMessagesStore.getState().__reset();
+    useMessageQueueStore.getState().__reset();
     useSessionMetaStore.getState().__reset();
     getReviewMock.mockReset();
     reviewFilesMock.mockReset();
@@ -464,10 +463,9 @@ describe("review-ports-desktop", () => {
       agentStatus: "idle",
       needsAttention: false,
     });
-    useQueuedMessagesStore.getState().append(44, {
-      id: "q-9",
-      text: "补充说明",
-      cancellable: true,
+    showQueue(44, {
+      queued: [queueEntry("q-9")],
+      undelivered: [queueEntry("q-lost")],
     });
 
     const live = readLiveSessions(
@@ -1043,9 +1041,9 @@ describe("review-ports-desktop", () => {
     ).resolves.toMatchObject({ delivery: { state: "queued" } });
   });
 
-  it("Given removing the last pending reviewer approves the review, When the approval message to the origin is queued or fails, Then the port tracks it like any other delivery", async () => {
+  it("Given removing the last pending reviewer approves the review, When the approval message to the origin is queued or fails, Then the port reports it like any other delivery", async () => {
     // 移开最后一个待审者让审阅变为通过时，后端会把「审阅已通过」投递给来源会话（与网页端同一处理）：
-    // 排队的要能撤回，失败要让用户知道。
+    // 失败要让用户知道。
     const ports = createDesktopReviewPorts();
     reviewRemoveReviewerMock.mockResolvedValue({
       delivery: { state: "failed", err: "origin offline" },
@@ -1065,8 +1063,6 @@ describe("review-ports-desktop", () => {
     await expect(
       ports.setReviewer("rev-1", "ag-1", false),
     ).resolves.toMatchObject({ delivery: { state: "queued" } });
-    const queued = useQueuedMessagesStore.getState().queuedBySession.get(77);
-    expect(queued?.items.map((it) => it.id)).toContain("q-approved");
   });
 
   it("Given a Wails binding rejects with a coded string, When a port action fails, Then the port rejects with an Error carrying only the localized message", async () => {
@@ -1160,8 +1156,7 @@ describe("review-ports-desktop", () => {
     );
   });
 
-  it("Given queued deliveries from reply across multiple sessions, When recorded and then consumed or withdrawn, Then liveSessions and shared isQueued reflect the full lifecycle", async () => {
-    useQueuedMessagesStore.getState().__reset();
+  it("Given a comment waits in its session's queue, When it is delivered or withdrawn anywhere, Then the page is told and it no longer counts as queued", async () => {
     reviewLookupConversationsMock.mockResolvedValue([
       {
         conversation: "conv-10",
@@ -1170,168 +1165,30 @@ describe("review-ports-desktop", () => {
         agentStatus: "running",
         updatedAt: 5000,
       },
-      {
-        conversation: "conv-20",
-        sessionId: 20,
-        exists: true,
-        agentStatus: "running",
-        updatedAt: 5000,
-      },
     ]);
-
-    const deliveryA: Omit<appModels.ReviewDeliveryDTO, "convertValues"> = {
-      role: "origin",
-      state: "queued",
-      conversation: "conv-10",
-      sessionId: 10,
-      agentId: 2,
-      agentSyncId: "ag-2",
-      deviceFingerprint: "",
-      title: "Origin",
-      queueId: "q-origin-1",
-      text: "审阅 00000001（标题）对话串 [th-1] 有新回复：\n请改这里",
-      err: "",
-    };
-    const deliveryB: Omit<appModels.ReviewDeliveryDTO, "convertValues"> = {
-      role: "reviewer",
-      state: "queued",
-      conversation: "conv-20",
-      sessionId: 20,
-      agentId: 3,
-      agentSyncId: "ag-3",
-      deviceFingerprint: "",
-      title: "Reviewer",
-      queueId: "q-rev-2",
-      text: "我 在审阅 00000001（标题）中提到了你",
-      err: "",
-    };
-    reviewReplyMock.mockResolvedValue({
-      commentId: 55,
-      commentSyncId: "cmt-55",
-      delivery: deliveryA,
-      deliveries: [deliveryA, deliveryB],
-    });
-
-    const ports = createDesktopReviewPorts();
-    await ports.reply("rev-1", "th-1", {
-      body: "请改这里",
-      toAgentIds: ["ag-3"],
-    });
-
-    const q10 =
-      useQueuedMessagesStore.getState().queuedBySession.get(10)?.items ?? [];
-    const q20 =
-      useQueuedMessagesStore.getState().queuedBySession.get(20)?.items ?? [];
-    expect(q10).toEqual([
-      {
-        id: "q-origin-1",
-        text: deliveryA.text,
-        cancellable: true,
-        pending: false,
-      },
-    ]);
-    expect(q20).toEqual([
-      {
-        id: "q-rev-2",
-        text: deliveryB.text,
-        cancellable: true,
-        pending: false,
-      },
-    ]);
-
-    const live1 = await ports.liveSessions!(["conv-10", "conv-20"]);
-    expect(live1["conv-10"].queuedIds).toContain("q-origin-1");
-    expect(live1["conv-20"].queuedIds).toContain("q-rev-2");
-
     const msg: ThreadMessage = {
       id: "cmt-55",
       author: { kind: "me" },
       body: "请改这里",
       at: 5000,
       deliveredConversation: "conv-10",
-      deliveredQueueId: "q-origin-1",
+      deliveredQueueId: "q-1",
     };
-    expect(isQueued(msg, live1)).toBe(true);
+    const ports = createDesktopReviewPorts();
+    const queued = async () =>
+      isQueued(msg, await ports.liveSessions!(["conv-10"]));
+    expect(await queued()).toBe(false);
+    const changed = vi.fn();
+    const off = ports.subscribeLive!(["conv-10"], changed);
 
-    // 模拟 steer_consumed 移除 q-origin-1 → isQueued 变 false
-    useQueuedMessagesStore.getState().consume(10, ["q-origin-1"]);
-    const live2 = await ports.liveSessions!(["conv-10", "conv-20"]);
-    expect(isQueued(msg, live2)).toBe(false);
+    showQueue(10, { queued: [queueEntry("q-1"), queueEntry("q-2")] });
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(await queued()).toBe(true);
 
-    // withdraw 成功后把对应 queueId 从 store 移除
-    getReviewMock.mockResolvedValue({
-      review: {
-        id: 1,
-        syncId: "rev-1",
-        shortId: "00000001",
-        projectId: 1,
-        title: "标题",
-        sourceBranch: "feat/a",
-        baseBranch: "main",
-        hasCode: true,
-        originKind: "session",
-        originAgentId: 2,
-        originAgentSyncId: "ag-2",
-        originConversation: "conv-10",
-        originTitle: "标题",
-        originDeviceFingerprint: "",
-        reviewers: [],
-        humanVerdict: "",
-        humanVerdictRound: 0,
-        hostKind: "machine",
-        hostDeviceFingerprint: "",
-        hostPath: "/repo",
-        hostIsLocal: true,
-        issueId: 0,
-        issueSyncId: "",
-        status: "pending",
-        round: 1,
-        headSha: "abc",
-        approvedHead: "",
-        mergedSha: "",
-        mergeMethod: "",
-        upstreamState: "",
-        upstreamError: "",
-        createtime: 1000,
-        updatetime: 1000,
-        needsMe: false,
-        unresolvedCount: 0,
-        draftCount: 0,
-        unseenCount: 0,
-        attachmentCount: 0,
-        checklistCount: 0,
-      },
-      rounds: [],
-      checklist: [],
-      reviewers: [],
-      activities: [],
-      plainComments: [
-        {
-          id: 56,
-          syncId: "cmt-56",
-          reviewId: 1,
-          threadId: 0,
-          threadSyncId: "",
-          actorKind: "user",
-          actorAgentId: 0,
-          actorAgentSyncId: "",
-          body: "撤回测试",
-          attachments: [],
-          toAgentSyncIds: [],
-          deliveredConversation: "conv-20",
-          deliveredQueueId: "q-rev-2",
-          createtime: 5000,
-        },
-      ],
-      threads: [],
-      needsMe: false,
-    });
-    reviewWithdrawCommentMock.mockResolvedValue(undefined);
-    await ports.get("rev-1");
-    await ports.withdraw("rev-1", "cmt-56");
-    expect(
-      useQueuedMessagesStore.getState().queuedBySession.get(20)?.items ?? [],
-    ).toEqual([]);
+    showQueue(10, { queued: [queueEntry("q-2")] });
+    expect(changed).toHaveBeenCalledTimes(2);
+    expect(await queued()).toBe(false);
+    off();
   });
 
   it("Given three subscribers on one shared ports instance, When a review change event arrives, Then ListReviews is called only once", async () => {

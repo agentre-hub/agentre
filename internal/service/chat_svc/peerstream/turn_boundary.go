@@ -41,6 +41,7 @@ func (s *Publisher) PublishTurnStarted(sessionID int64) {
 // 会话行落成终态再调它 —— 对端收到后立刻查清单时,看到的必须已经是终态(与 agentred
 // 的 fanout 同一条次序保证)。
 func (s *Publisher) PublishRunResultDone(sessionID int64, frame wire.RunResultDoneFrame) {
+	s.publishCurrentQueue(sessionID)
 	s.publishBoundary(sessionID, func(conversationID string) (string, any) {
 		frame.ConversationID = conversationID
 		return wire.NotifyRunResultDone, frame
@@ -57,6 +58,7 @@ func (s *Publisher) PublishAutonomousTurnStarted(sessionID int64, trigger string
 
 // PublishAutonomousTurnDone 发一条 runtime.autonomousTurn.done,次序要求同 PublishRunResultDone。
 func (s *Publisher) PublishAutonomousTurnDone(sessionID int64, frame wire.RunResultDoneFrame) {
+	s.publishCurrentQueue(sessionID)
 	s.publishBoundary(sessionID, func(conversationID string) (string, any) {
 		frame.ConversationID = conversationID
 		return wire.NotifyAutonomousTurnDone, frame

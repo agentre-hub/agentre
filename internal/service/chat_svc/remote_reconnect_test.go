@@ -2,6 +2,7 @@ package chat_svc
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -29,6 +30,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc/mock_remote_device_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
+	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
 	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 )
 
@@ -165,7 +167,6 @@ func TestBorrowRemoteRuntime_RebuildsRuntimeAfterPooledConnEvicted(t *testing.T)
 	t.Cleanup(ctrl.Finish)
 
 	evicted := make(chan struct{})
-	close(evicted) // 第一条 lease 背后的池 entry 已失效
 	pool := mock_remote_device_svc.NewMockConnPool(ctrl)
 	lease1 := mock_remote_device_svc.NewMockLease(ctrl)
 	lease2 := mock_remote_device_svc.NewMockLease(ctrl)
@@ -189,6 +190,7 @@ func TestBorrowRemoteRuntime_RebuildsRuntimeAfterPooledConnEvicted(t *testing.T)
 	first, release, err := svc.borrowRemoteRuntimeForTurn(context.Background(), be, 100)
 	require.NoError(t, err)
 	release()
+	close(evicted) // 第一条 lease 背后的池 entry 失效
 
 	second, _, err := svc.borrowRemoteRuntimeForTurn(context.Background(), be, 100)
 	require.NoError(t, err)
@@ -259,6 +261,119 @@ func TestBorrowRemoteRuntime_RebuildsWhenBorrowLandsOnAnotherPooledConn(t *testi
 // 把锁,归还方的 Release 与借用方的 Borrow 因此被串成一条 happens-before 边,-race
 // 看到的是「有序的」两次访问 —— 真竞态会被这把锁整个盖住。下面这对替身在归还路径与
 // 借用路径之间不共享任何同步对象,竞态才暴露得出来。
+// offlinePool 的拨号要等 want 次借用都到了才一起失败;凑不齐就一直等到超时。
+type offlinePool struct {
+	want    int
+	mu      sync.Mutex
+	arrived int
+	all     chan struct{}
+	// alone 表示有一次借用等完了整次拨号,别的还没来。
+	alone atomic.Bool
+}
+
+func (p *offlinePool) Borrow(context.Context, int64) (remote_device_svc.Lease, error) {
+	p.mu.Lock()
+	if p.arrived++; p.arrived == p.want {
+		close(p.all)
+	}
+	p.mu.Unlock()
+	select {
+	case <-p.all:
+	case <-time.After(300 * time.Millisecond):
+		p.alone.Store(true)
+	}
+	return nil, errors.New("offline")
+}
+
+func (p *offlinePool) Close() error { return nil }
+
+// Given 设备离线 When 几处同时借它 Then 一起等同一次拨号、一起失败,不是一个等完再等下一个。
+func TestBorrowRemoteRuntime_OfflineCallersShareTheDial(t *testing.T) {
+	const callers = 5
+	pool := &offlinePool{want: callers, all: make(chan struct{})}
+	svc := &chatSvc{emitter: NoopEmitter{}}
+	svc.setConnPoolForTest(pool)
+	installLockFreePairedDevice(t, 7)
+	var wg sync.WaitGroup
+	for i := range callers {
+		wg.Go(func() {
+			_, _, err := svc.remotePool().ForDevice(context.Background(), 7, []int64{int64(i + 1)}, nil)
+			assert.Error(t, err)
+		})
+	}
+	wg.Wait()
+	assert.False(t, pool.alone.Load(), "借用是一个一个去拨号的")
+}
+
+// scriptedPool 依次交出排好的租约,交完之后一直交最后一条。
+type scriptedPool struct {
+	mu     sync.Mutex
+	leases []*scriptedLease
+	calls  int
+}
+
+func (p *scriptedPool) Borrow(ctx context.Context, _ int64) (remote_device_svc.Lease, error) {
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.calls++
+	l := p.leases[0]
+	if len(p.leases) > 1 {
+		p.leases = p.leases[1:]
+	}
+	return l, nil
+}
+
+func (p *scriptedPool) Close() error { return nil }
+
+// scriptedLease 的 client 有真的断线信号,runtime 因此会一直看着它。
+type scriptedLease struct {
+	raceLease
+	client *watchedClient
+}
+
+func (l *scriptedLease) Client() client.ProtobufConnection { return l.client }
+
+type watchedClient struct {
+	*noopDaemonClient
+	closed chan struct{}
+}
+
+func (c *watchedClient) Closed() <-chan struct{} { return c.closed }
+
+func newScriptedLease() *scriptedLease {
+	closed := make(chan struct{})
+	return &scriptedLease{
+		raceLease: raceLease{conn: closed},
+		client:    &watchedClient{&noopDaemonClient{conn: protorpc.NewConn(nil, protorpc.NewRegistry())}, closed},
+	}
+}
+
+// Given 一次借用拿到连接后、轮到它之前,那条连接断了,而别人已经在新连接上建好了 runtime 并用完归还
+// When 轮到它 Then 沿用新连接上的那个:拿断了的那条去比,会把好端端的 runtime 当成断线的来等,永远等不到。
+func TestBorrowRemoteRuntime_AStaleLeaseDoesNotDisplaceAHealthyRuntime(t *testing.T) {
+	stale, healthy := newScriptedLease(), newScriptedLease()
+	close(stale.conn)
+	pool := &scriptedPool{leases: []*scriptedLease{healthy, stale, healthy}}
+	svc := &chatSvc{emitter: NoopEmitter{}}
+	svc.setConnPoolForTest(pool)
+	installLockFreePairedDevice(t, 7)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	first, release, err := svc.remotePool().Hold(ctx, testDeviceFingerprint(7))
+	require.NoError(t, err)
+	t.Cleanup(func() { close(healthy.conn) })
+	release()
+
+	again, release, err := svc.remotePool().Hold(ctx, testDeviceFingerprint(7))
+	require.NoError(t, err)
+	release()
+	assert.Same(t, first, again)
+	assert.Equal(t, 3, pool.calls)
+}
+
 // installLockFreePairedDevice 是 installPairedDevice + installExecDaemonRecorder 的
 // 手写版，给上面那两个竞态用例用：gomock 的 controller 在每一次打桩调用上过同一把
 // 锁，会在并发借用方之间连出一条 happens-before 边，把这两个用例要暴露的竞态整个
@@ -383,7 +498,7 @@ func TestBorrowRemoteRuntime_ConcurrentColdPathsShareOneRuntime(t *testing.T) {
 	const rounds, callers = 10, 8
 	for range rounds {
 		// 每轮一个全新的 svc:冷路径要的正是「cache 里还没有这台设备」。
-		pool := &coldPathPool{conn: make(chan struct{}), gate: newMeetingPoint(callers)}
+		pool := &coldPathPool{conn: make(chan struct{}), gate: newMeetingPoint(callers), client: &noopDaemonClient{conn: protorpc.NewConn(nil, protorpc.NewRegistry())}}
 		svc := &chatSvc{emitter: NoopEmitter{}}
 		svc.setConnPoolForTest(pool)
 		installLockFreePairedDevice(t, 7)
@@ -469,12 +584,13 @@ func (m *meetingPoint) arrive() {
 type coldPathLease struct {
 	conn     chan struct{}
 	gate     *meetingPoint
+	client   *noopDaemonClient
 	releases atomic.Int32
 }
 
 func (l *coldPathLease) Client() client.ProtobufConnection {
 	l.gate.arrive()
-	return &noopDaemonClient{}
+	return l.client
 }
 func (l *coldPathLease) Closed() <-chan struct{} { return l.conn }
 func (l *coldPathLease) Release()                { l.releases.Add(1) }
@@ -486,12 +602,14 @@ func (l *coldPathLease) SelfUpdate(context.Context, *agentrewire.AgentredSelfUpd
 type coldPathPool struct {
 	conn chan struct{}
 	gate *meetingPoint
-	mu   sync.Mutex
-	out  []*coldPathLease
+	// client 与真实的池一样,同一条池化连接只有一个。
+	client *noopDaemonClient
+	mu     sync.Mutex
+	out    []*coldPathLease
 }
 
 func (p *coldPathPool) Borrow(context.Context, int64) (remote_device_svc.Lease, error) {
-	l := &coldPathLease{conn: p.conn, gate: p.gate}
+	l := &coldPathLease{conn: p.conn, gate: p.gate, client: p.client}
 	p.mu.Lock()
 	p.out = append(p.out, l)
 	p.mu.Unlock()
@@ -702,13 +820,9 @@ func TestLoadSession_ServesCurrentConnStateForReattach(t *testing.T) {
 // 上),When 通道断开、runtime 把「还活着」的会话一并翻成重连态,Then 这一帧不得进缓存。
 //
 // remote.Runtime.enterReconnecting 按 liveSessionIDs()(sessions ∪ autoSessions)播
-// reconnecting,而收尾只走 failAllSessions / failSession —— 两者都只覆盖 sessions。
-// 只剩自主续轮镜像的会话因此收得到 reconnecting、永远收不到 connected/lost(已用
-// remote 包的重连 rig 实测:重连全部失败时,活跃会话拿到 reconnecting→lost,只有镜像
-// 的那条只拿到 reconnecting)。记住它就是记一条永远清不掉的旧态:等这条会话下一轮真的
-// 跑起来,LoadSession 把它交给重挂上来的前端,一条连接完全正常的 turn 从头到尾顶着断连
-// 指示器 —— 正是 session-conn-store.clear 要消灭的那个泄漏,只不过泄漏点挪到了 Go 侧,
-// 前端再也清不掉。
+// reconnecting。记住它的话,这条会话下一轮真的跑起来时,LoadSession 会把它交给重挂上来的
+// 前端,一条连接完全正常的 turn 顶着断连指示器 —— 正是 session-conn-store.clear 要消灭的
+// 那个泄漏,只不过泄漏点挪到了 Go 侧。
 func TestLoadSession_DoesNotRememberConnStateWithoutActiveTurn(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	t.Cleanup(ctrl.Finish)
@@ -729,7 +843,7 @@ func TestLoadSession_DoesNotRememberConnStateWithoutActiveTurn(t *testing.T) {
 	// 上一轮早已收尾,此刻没有在飞 turn;通道断了,这条会话被一并播成重连态。
 	svc.onRemoteConnState(100, remote.SessionConnState{State: remote.ConnStateReconnecting})
 	assert.Equal(t, string(remote.ConnStateConnected), load(),
-		"没有在飞 turn 就没有可修饰的活信号,而这一帧永远等不到收尾帧,不该被记住")
+		"没有在飞 turn 就没有可修饰的活信号,不该被记住")
 
 	// 下一轮真的跑起来,连接完全正常:上一轮的旧态不得翻出来。
 	markTurnActive(t, svc, 100)

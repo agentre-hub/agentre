@@ -19,6 +19,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
+	"github.com/agentre-hub/agentre/internal/pkg/turnhandover/queuetest"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 )
 
@@ -38,6 +39,9 @@ type queueRunner struct {
 	reqs    []agentruntime.RunRequest
 	started chan struct{}
 	finish  chan turnEnd
+	events  chan agentruntime.Event
+	// readAtOnce:插话在交出回执之前就报告读走了。
+	readAtOnce bool
 }
 
 type turnEnd struct {
@@ -61,8 +65,9 @@ func (r *queueRunner) Capabilities() capability.Capabilities {
 func (r *queueRunner) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
 	r.mu.Lock()
 	r.reqs = append(r.reqs, req)
-	r.mu.Unlock()
 	events := make(chan agentruntime.Event, 8)
+	r.events = events
+	r.mu.Unlock()
 	result := &agentruntime.RunResult{ProviderSessionID: "sess-abc"}
 	r.started <- struct{}{}
 	go func() {
@@ -90,7 +95,11 @@ func (r *queueRunner) Steer(_ context.Context, sid int64, req agentruntime.Steer
 	req.Mode = mode
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.held.Hold(sid, req)
+	if r.readAtOnce {
+		queuetest.ReportRead(r.events, req.Consumed())
+	} else {
+		r.held.Hold(sid, req)
+	}
 	return agentruntime.SteerReceipt{Mode: mode, State: agentruntime.SteerAfterTurn, Cancellable: true, CanSendNow: true}, nil
 }
 

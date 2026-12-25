@@ -18,6 +18,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/relaypeer"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript"
 	transcriptblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
+	"github.com/agentre-hub/agentre/internal/pkg/turnhandover"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
@@ -245,7 +246,7 @@ func TestCtlSessions_AppendPluginPageAndNotice(t *testing.T) {
 	assert.True(t, sawPage)
 }
 
-func TestSurfaceReplies_AgentredUserSourceAndSteerSource(t *testing.T) {
+func TestSurfaceReplies_AgentredUserSourceAndQueuedMessage(t *testing.T) {
 	onWire := []*agentrewire.SurfaceReply{
 		{Message: 1, Surface: "tag:poll", Index: 3, Digest: "d1", Values: []byte(`{"x":1}`), Text: "提交"},
 	}
@@ -258,26 +259,12 @@ func TestSurfaceReplies_AgentredUserSourceAndSteerSource(t *testing.T) {
 	assert.Equal(t, want, src.SurfaceReplies)
 
 	// 提交方没有报出设备身份时，回话照样盖回被取走的那条插话。
-	store := &memSteerSource{m: map[string]SteerSourceEntry{}}
-	store.Record("q-reply", SteerSourceEntry{SurfaceReplies: protowire.SurfaceRepliesFromProto(onWire)})
-	sc := stampSteerSources(store, agentruntime.SteerConsumed{
-		Steers: []agentruntime.ConsumedSteer{{QueuedID: "q-reply", Text: "提交"}},
-	})
-	require.Len(t, sc.Steers, 1)
-	assert.Equal(t, want, sc.Steers[0].SurfaceReplies)
+	queue := NewSessionQueue(nil)
+	queue.AcceptForTest("conversation", turnhandover.Message{ID: "q-reply", SurfaceReplies: protowire.SurfaceRepliesFromProto(onWire)})
+	steers := queue.stamped(runtimeSessionID("conversation"), []agentruntime.ConsumedSteer{{QueuedID: "q-reply", Text: "提交"}})
+	require.Len(t, steers, 1)
+	assert.Equal(t, want, steers[0].SurfaceReplies)
 }
-
-type memSteerSource struct {
-	m map[string]SteerSourceEntry
-}
-
-func (s *memSteerSource) Record(id string, e SteerSourceEntry) { s.m[id] = e }
-func (s *memSteerSource) Consume(id string) (SteerSourceEntry, bool) {
-	e, ok := s.m[id]
-	delete(s.m, id)
-	return e, ok
-}
-func (s *memSteerSource) Forget(id string) { delete(s.m, id) }
 
 // Given agentred 上有一张挂起的审批卡，远端对端（设备名 box-b）通过 TOOL_APPROVAL_ANSWER 线协议作答，
 // When  请求带 answered_by、留空、超长含控制字符、或仅空白控制字符，

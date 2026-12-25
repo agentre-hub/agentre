@@ -1,11 +1,16 @@
 import { act, render, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { queueEntry, showQueue } from "@/__tests__/helpers/message-queue";
 import {
   streamForMessage,
   useChatStreamsStore,
 } from "@/stores/chat-streams-store";
 import { useChatTabsStore } from "@/stores/chat-tabs-store";
+import {
+  queuedIdsOf,
+  useMessageQueueStore,
+} from "@/stores/message-queue-store";
 import { useSessionConnStore } from "@/stores/session-conn-store";
 import { useSessionStatusStore } from "@/stores/session-status-store";
 
@@ -24,6 +29,12 @@ const runtimeMocks = vi.hoisted(() => ({
 
 vi.mock("../../../../wailsjs/runtime/runtime", () => runtimeMocks);
 
+const appMocks = vi.hoisted(() => ({ ListChatMessageQueues: vi.fn() }));
+vi.mock("../../../../wailsjs/go/app/App", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  ...appMocks,
+}));
+
 function resetStores() {
   useChatStreamsStore.setState({ streams: new Map() });
   useChatTabsStore.setState({ tabs: [], activeTabId: null });
@@ -32,6 +43,7 @@ function resetStores() {
   __resetCatchUpStateForTesting();
   runtimeMocks.EventsOn.mockReset();
   runtimeMocks.EventsOn.mockImplementation(() => vi.fn());
+  appMocks.ListChatMessageQueues.mockReset().mockResolvedValue([]);
 }
 
 function eventsOnCalls(): Array<[string, (ev: ChatStreamEvent) => void]> {
@@ -460,6 +472,58 @@ describe("ChatStreamsHost", () => {
       emit({ sessionId: 8, bgRunning: true, bgAgents: 1, bgCommands: 0 }),
     );
     expect(useSessionStatusStore.getState().statuses.has(8)).toBe(false);
+  });
+
+  it("Given the window reloaded, When the host mounts, Then every non-empty queue is read at once without replacing a newer one", async () => {
+    useMessageQueueStore.getState().__reset();
+    showQueue(8, {
+      hostRunId: "run-1",
+      revision: 9,
+      queued: [queueEntry("newer")],
+    });
+    appMocks.ListChatMessageQueues.mockResolvedValue([
+      {
+        sessionId: 7,
+        hostRunId: "run-1",
+        revision: 1,
+        queued: [queueEntry("a")],
+        undelivered: [],
+      },
+      {
+        sessionId: 8,
+        hostRunId: "run-1",
+        revision: 2,
+        queued: [queueEntry("old")],
+        undelivered: [],
+      },
+    ]);
+
+    render(<ChatStreamsHost />);
+
+    await waitFor(() => expect(queuedIdsOf(7)).toEqual(["a"]));
+    expect(queuedIdsOf(8)).toEqual(["newer"]);
+  });
+
+  it("Given a session without an open panel, When its message queue changes anywhere, Then the page holds the host's queue; a late older one is ignored", () => {
+    useMessageQueueStore.getState().__reset();
+    render(<ChatStreamsHost />);
+    const emit = handlerFor("chat:message-queue") as unknown as (
+      ev: object,
+    ) => void;
+    const frame = (revision: number, ...ids: string[]) => ({
+      sessionId: 7,
+      hostRunId: "run",
+      revision,
+      queued: ids.map((id) => queueEntry(id)),
+      undelivered: [],
+    });
+
+    act(() => emit(frame(5, "a", "b")));
+    act(() => emit(frame(4)));
+
+    expect(queuedIdsOf(7)).toEqual(["a", "b"]);
+    act(() => emit(frame(6, "b")));
+    expect(queuedIdsOf(7)).toEqual(["b"]);
   });
 
   it("session_status event with bgRunning:true ingests bgRunning into session-status-store", async () => {

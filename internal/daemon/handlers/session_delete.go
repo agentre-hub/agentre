@@ -28,6 +28,8 @@ type SessionDeleteDeps struct {
 	Transcript TranscriptPurgePort
 	// LoggedInAccountID returns the daemon account allowed to name another peer.
 	LoggedInAccountID func() string
+	// Queue 是 Daemon 级的排队消息,随会话一起清掉。nil = 没接。
+	Queue *SessionQueue
 }
 
 // SessionDeleteHandlers 实现删除这一个 RPC。无状态。
@@ -88,7 +90,7 @@ func (h *SessionDeleteHandlers) Delete(ctx context.Context, req *agentrewire.Ses
 		agentruntime.CloseSessionEverywhere(ctx, rid)
 		// 最近一轮的请求带着系统提示、会话 token 与环境变量,不跟着已删除的对话留在内存里。
 		latestTurnOrigins.forget(rid)
-		turnHandovers.Clear(rid)
+		h.deps.Queue.Forget(conversationID)
 	}
 	logger.Ctx(ctx).Info("handlers.SessionDeleteHandlers.Delete: session removed",
 		zap.String("conversationId", conversationID), zap.Int64("sessionRows", rows),

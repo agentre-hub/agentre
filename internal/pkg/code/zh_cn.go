@@ -218,6 +218,7 @@ var zhCN = map[int]string{
 	ChatSteerNoActive:     "没有进行中的对话可以插入消息",
 	ChatSteerUnsupported:  "当前后端不支持在 AI 回答时插入消息",
 	ChatSteerInternal:     "插入消息失败，请稍后再试",
+	ChatQueuedIDExists:    "这条消息已经发送过了",
 	ChatCancelUnsupported: "当前后端不支持撤回排队消息",
 	ChatCancelNotFound:    "排队消息已被处理或不存在",
 	ChatStopNoActive:      "没有正在进行的对话可停止",

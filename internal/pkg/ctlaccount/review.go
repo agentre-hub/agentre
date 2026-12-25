@@ -398,7 +398,7 @@ func (a *Client) deliverToConversation(ctx context.Context, d ReviewDelivery) (R
 	in := SendInput{Session: d.Conversation, Text: d.Text, Steer: true}
 	out := Reply{ConversationID: d.Conversation, Device: h.device, Status: StatusRunning}
 	if h.summary.GetLifecycleState() == lifecycleRunning {
-		if _, err := a.steerInto(ctx, h, in, out); err != nil {
+		if _, err := a.steerInto(ctx, h, in, nil, out); err != nil {
 			return ReviewDeliveryResult{}, err
 		}
 		return ReviewDeliveryResult{ConversationID: d.Conversation, DeviceFingerprint: d.DeviceFingerprint, Queued: true}, nil
@@ -413,7 +413,7 @@ func (a *Client) deliverToConversation(ctx context.Context, d ReviewDelivery) (R
 	a.fillTurn(req, h.conn, in, nil)
 	if _, err := wirecall.RuntimeRun(ctx, h.conn, req); err != nil {
 		if isSessionRunning(err) {
-			if _, serr := a.steerInto(ctx, h, in, out); serr != nil {
+			if _, serr := a.steerInto(ctx, h, in, nil, out); serr != nil {
 				return ReviewDeliveryResult{}, serr
 			}
 			return ReviewDeliveryResult{ConversationID: d.Conversation, DeviceFingerprint: d.DeviceFingerprint, Queued: true}, nil

@@ -1,0 +1,28 @@
+{
+  "conversationId": "00000000-0000-7000-8000-000000000042",
+  "hostRunId": "run-1",
+  "revision": 9,
+  "queued": [
+    {
+      "queuedId": "q-1",
+      "text": "先别改数据库",
+      "imageCount": 1,
+      "sourceDevice": "fp-web-1",
+      "sourceDeviceName": "iPhone",
+      "mode": "after_turn",
+      "state": "after_turn",
+      "cancellable": true,
+      "canSendNow": true
+    }
+  ],
+  "undelivered": [
+    {
+      "queuedId": "q-0",
+      "text": "没送到",
+      "origin": {
+        "kind": "agrctl",
+        "name": ""
+      }
+    }
+  ]
+}

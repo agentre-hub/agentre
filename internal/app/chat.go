@@ -121,22 +121,31 @@ func (a *App) ClearChatGoal(req *chat_svc.ClearGoalRequest) (*chat_svc.ClearGoal
 // EnqueueChatMessage 在 AI 还在回答时收下一条新的用户消息，按 mode 送达；
 // 怎么送由引擎自己定，能用哪些方式见 agentruntime.DeliveryProfile。
 // 没有 in-flight turn 时返回 ChatSteerNoActive。响应里带 queuedId 与引擎的回执
-// 给前端，后续 CancelQueuedChatMessage 按 ID 撤回。
+// 给前端，后续 ClaimQueuedChatMessages 按 ID 撤回。它与下面两个动队列的绑定的错误都带业务码：
+// RemoteRunnerConnectionLost（不知道会话所在的 agentred 收没收到）不能当成被拒绝。
 func (a *App) EnqueueChatMessage(req *chat_svc.EnqueueRequest) (*chat_svc.EnqueueResponse, error) {
-	return chat_svc.Chat().Enqueue(a.ctx, req)
+	res, err := chat_svc.Chat().Enqueue(a.ctx, req)
+	return res, codedError(err)
 }
 
 // ChangeQueuedChatMessageMode 给一条还没送达的排队消息改送达方式（插入当前轮 / 完成后
 // 发送 / 立即），响应是它的新回执。已经被 AI 读走时返回 ChatCancelNotFound。
 func (a *App) ChangeQueuedChatMessageMode(req *chat_svc.ChangeQueuedModeRequest) (*chat_svc.EnqueueResponse, error) {
-	return chat_svc.Chat().ChangeQueuedMode(a.ctx, req)
+	res, err := chat_svc.Chat().ChangeQueuedMode(a.ctx, req)
+	return res, codedError(err)
 }
 
-// CancelQueuedChatMessage 撤回 Enqueue 投递但尚未被 AI 消费的排队消息。
-// QueuedID 为空表示清空整条队列。已经被读走、或已送出而引擎撤不回来的，返回
-// ChatCancelNotFound；没有排队能力的后端返回 ChatCancelUnsupported。
-func (a *App) CancelQueuedChatMessage(req *chat_svc.CancelQueuedRequest) (*chat_svc.CancelQueuedResponse, error) {
-	return chat_svc.Chat().CancelQueued(a.ctx, req)
+// ClaimQueuedChatMessages 把排队中或未发送的消息领走(撤回、恢复为草稿、丢弃、清空):每条只交给
+// 一处,交回全文与原图;同一 claimId 重试拿到同一份。
+func (a *App) ClaimQueuedChatMessages(req *chat_svc.ClaimQueuedMessagesRequest) (*chat_svc.ClaimQueuedMessagesResponse, error) {
+	res, err := chat_svc.Chat().ClaimQueuedMessages(a.ctx, req)
+	return res, codedError(err)
+}
+
+// ListChatMessageQueues 一次取回本机此刻有排队中或未发送消息的每条会话的队列，每一项的形状同
+// chat:message-queue 事件。窗口重载之后审阅页靠它补上错过的事件。
+func (a *App) ListChatMessageQueues() []chat_svc.ChatMessageQueue {
+	return chat_svc.Chat().MessageQueues(a.ctx)
 }
 
 // StopChatMessage 软中断当前正在跑的 turn。claudecode 走 stream-json

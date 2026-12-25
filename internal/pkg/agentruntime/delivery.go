@@ -7,6 +7,8 @@ import (
 	"sync"
 
 	"github.com/cago-frame/agents/agent/blocks"
+
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 // DeliveryMode 是用户给「AI 还在跑时发的一条消息」选的送达方式。
@@ -54,6 +56,11 @@ type SteerRequest struct {
 	// Mode 空 = 引擎的默认方式，见 DeliveryProfile.Default。
 	Mode           DeliveryMode
 	SurfaceReplies []SurfaceReply
+	// SourcePeer / SourceName / Origin 是真正提交它的一方：另一台设备，应用、插件或 agrctl。都空 =
+	// 宿主这台设备自己的界面。只有把消息转交给另一个执行端的 runtime 看它们。
+	SourcePeer devicefp.Initiator
+	SourceName string
+	Origin     *TurnOrigin
 }
 
 // Consumed 把这条消息写成送达后的样子。

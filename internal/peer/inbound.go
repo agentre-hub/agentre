@@ -16,6 +16,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
+	"github.com/agentre-hub/agentre/internal/pkg/turnhandover"
 	"github.com/agentre-hub/agentre/internal/pkg/wireinbound"
 	"github.com/agentre-hub/agentre/internal/repository/port_forward_repo"
 	"github.com/agentre-hub/agentre/internal/repository/syncstate_repo"
@@ -35,11 +36,12 @@ type inboundSessionAdapter interface {
 	PullPeerSession(context.Context, wire.SessionPullParams, chat_svc.PeerSessionSubscriber) (wire.SessionPullResult, error)
 	PendingPeerSessionWaiters(context.Context, wire.SessionPendingWaitersParams) (wire.SessionPendingWaitersResult, error)
 	Delete(context.Context, *chat_svc.DeleteRequest) (*chat_svc.DeleteResponse, error)
-	Stop(context.Context, *chat_svc.StopRequest) (*chat_svc.StopResponse, error)
+	StopPeerSession(ctx context.Context, conversationID string) (undelivered int, err error)
 	RunPeerSession(context.Context, wire.RunParams, chat_svc.PeerSessionSource) (*chat_svc.SendResponse, error)
 	EnqueuePeerSession(context.Context, wire.SteerParams, chat_svc.PeerSessionSource) (*chat_svc.EnqueueResponse, error)
 	PeerSessionDelivery(context.Context, string, engine_profile_entity.BackendType) (agentruntime.DeliveryProfile, error)
 	CancelPeerSessionQueued(context.Context, wire.CancelSteerParams) (*chat_svc.CancelQueuedResponse, error)
+	ClaimPeerSessionQueued(ctx context.Context, conversationID string, req chat_svc.ClaimQueuedMessagesRequest) (turnhandover.Claimed, error)
 	AnswerPeerUserQuestion(context.Context, wire.SubmitAnswerParams) (chat_svc.PeerSessionControlResult, error)
 	AnswerPeerToolPermission(context.Context, wire.SubmitToolPermissionParams) (chat_svc.PeerSessionControlResult, error)
 	SetPermissionMode(context.Context, *chat_svc.SetPermissionModeRequest) (*chat_svc.SetPermissionModeResponse, error)
@@ -163,8 +165,9 @@ func projectPathError(err error) error {
 	return &protorpc.Error{Code: protorpc.CodeInternal, Message: err.Error()}
 }
 
-// steerError 给会话层的失败配上协议码:对端据此分辨「这一轮已经结束」「已被 AI 读走」与
-// 「不支持」,与 agentred 答的是同一套。说明仍是会话层那一句。
+// steerError 给会话层的失败配上协议码:对端据此分辨「这一轮已经结束」「已被 AI 读走」、
+// 「编号用过了」与「不支持」,与 agentred 答的是同一套;另有一种只有桌面端会答:转交给 agentred 之后断了
+// 线,结果不明。说明仍是会话层那一句。
 func steerError(err error) error {
 	var httpErr *httputils.Error
 	if errors.As(err, &httpErr) {
@@ -173,8 +176,12 @@ func steerError(err error) error {
 			return &protorpc.Error{Code: wire.ErrCodeNoActiveTurn, Message: httpErr.Msg}
 		case code.ChatCancelNotFound:
 			return &protorpc.Error{Code: wire.ErrCodeSteerNotFound, Message: httpErr.Msg}
+		case code.ChatQueuedIDExists:
+			return &protorpc.Error{Code: protorpc.CodeInvalidParams, Message: httpErr.Msg}
 		case code.ChatSteerUnsupported, code.ChatCancelUnsupported, code.EngineProfileTypeUnsupported:
 			return &protorpc.Error{Code: wire.ErrCodeUnsupported, Message: httpErr.Msg}
+		case code.RemoteRunnerConnectionLost:
+			return &protorpc.Error{Code: wire.ErrCodeOutcomeUnknown, Message: httpErr.Msg}
 		}
 	}
 	return err

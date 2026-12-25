@@ -164,6 +164,10 @@ func (s *Publisher) ListPeerSessions(ctx context.Context, params wire.SessionLis
 		if s.work != nil {
 			summary.BackgroundWork = wire.BackgroundWorkOf(s.work.Counts(session.ID))
 		}
+		if s.queue != nil {
+			queue := s.queue.MessageQueue(session.ID)
+			summary.QueuedMessages = len(queue.Queued) + len(queue.Undelivered)
+		}
 		result.Sessions = append(result.Sessions, summary)
 	}
 	// 游标按**读到的行数**推进而不是按交出去的条数:上面跳过的行仍然占着库里的一个
@@ -249,8 +253,9 @@ func (s *Publisher) AttachPeerSession(ctx context.Context, params wire.SessionAt
 		<-subscriber.Done()
 		detach()
 	}()
-	// 没订阅期间的变化不补发,接上时重发一遍当前值(没有后台工作也发)。
+	// 没订阅期间的变化不补发,接上时重发一遍当前值(没有后台工作、队列是空的也发)。
 	s.PublishBackgroundWork(session.ID)
+	s.publishQueueOnAttach(session)
 	return wire.SessionAttachResult{
 		ConversationID: params.ConversationID,
 		BackendType:    backendType,

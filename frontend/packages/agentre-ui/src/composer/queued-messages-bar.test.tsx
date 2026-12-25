@@ -678,3 +678,99 @@ describe("QueuedMessagesBar · 送达方式", () => {
     ).toBeNull();
   });
 });
+
+describe("QueuedMessagesBar sources", () => {
+  const LONG = "a rather long message ".repeat(20).trim();
+  const base: QueuedItem = { id: "a", text: LONG, cancellable: true };
+
+  it.each<[QueuedItem["source"], string]>([
+    [{ device: "Phone" }, "From Phone"],
+    [{ origin: { kind: "app", name: "Board" } }, 'From "Board"'],
+    [{ origin: { kind: "plugin", name: "Telegram" } }, "From Telegram"],
+    [
+      { origin: { kind: "plugin", name: "Telegram", person: "Alice" } },
+      "From Telegram · Alice",
+    ],
+    [{ origin: { kind: "agrctl", name: "" } }, "From agrctl"],
+  ])(
+    "Given a message from %j, When queued or undelivered, on pointer or touch, Then the source comes before the text as its own element",
+    (source, label) => {
+      for (const inputMode of [undefined, "touch"] as const) {
+        const { unmount } = render(
+          <QueuedMessagesBar
+            queued={[{ ...base, source }]}
+            dropped={[{ ...base, id: "b", source }]}
+            onCancel={vi.fn()}
+            onClearAll={vi.fn()}
+            inputMode={inputMode}
+          />,
+        );
+        const rows = screen.getAllByRole("listitem");
+        expect(rows).toHaveLength(2);
+        for (const row of rows) {
+          const from = within(row).getByText(label);
+          const text = within(row).getByText(LONG);
+          expect(
+            from.compareDocumentPosition(text) &
+              Node.DOCUMENT_POSITION_FOLLOWING,
+          ).toBeTruthy();
+          // 窄屏先截短正文：只有正文那一格会收缩。
+          expect(from).toHaveClass("shrink-0");
+          expect(text).toHaveClass("min-w-0", "truncate");
+          expect(text).not.toHaveClass("shrink-0");
+        }
+        unmount();
+      }
+    },
+  );
+
+  it("Given a touch screen, When the undelivered banner shows, Then its two actions are full-size touch targets", () => {
+    render(
+      <QueuedMessagesBar
+        queued={[]}
+        dropped={[base]}
+        onCancel={vi.fn()}
+        onClearAll={vi.fn()}
+        inputMode="touch"
+      />,
+    );
+    for (const name of ["Discard", "Restore as draft"]) {
+      expect(screen.getByRole("button", { name })).toHaveClass("min-h-11");
+    }
+  });
+
+  it("Given no source, When rendered, Then no source label appears", () => {
+    renderBar([base]);
+    expect(screen.queryByText(/^From/)).toBeNull();
+  });
+
+  it("Given only the number of images is known, When rendered, Then it is shown the same way", () => {
+    renderBar([
+      { ...base, text: "", imageCount: 2 },
+      { ...base, id: "b", imageCount: 1 },
+    ]);
+    expect(screen.getByText("2 images")).toBeVisible();
+    expect(screen.getByRole("img", { name: "1 image" })).toBeInTheDocument();
+  });
+
+  it("Given the user is typing, When the undelivered banner goes away because it was handled elsewhere, Then the input keeps the focus", () => {
+    const ui = (dropped: QueuedItem[]) => (
+      <>
+        <QueuedMessagesBar
+          queued={[base]}
+          dropped={dropped}
+          onCancel={vi.fn()}
+          onClearAll={vi.fn()}
+        />
+        <textarea aria-label="composer" />
+      </>
+    );
+    const { rerender } = render(ui([{ ...base, id: "b" }]));
+    const input = screen.getByRole("textbox", { name: "composer" });
+    input.focus();
+
+    rerender(ui([]));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(input).toHaveFocus();
+  });
+});

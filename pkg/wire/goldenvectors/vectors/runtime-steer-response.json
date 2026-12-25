@@ -2,6 +2,7 @@
   "canSendNow": true,
   "cancellable": true,
   "mode": "insert",
+  "queueRevision": "41",
   "queuedId": "q-1",
   "state": "waiting_step"
 }

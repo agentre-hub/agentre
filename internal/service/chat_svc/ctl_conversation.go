@@ -29,6 +29,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/ctlaccount"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginevents"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
+	"github.com/agentre-hub/agentre/internal/pkg/turnhandover"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
@@ -211,8 +212,9 @@ type CtlConversationGateway interface {
 	// SteerCtlConversation 把一条插话排进正在跑的这一轮(与桌面端插话同一个队列),交回排队 id。
 	// 可选的 origin 携带外部发起方（应用/插件）的展示来源与插件事件归属。
 	SteerCtlConversation(ctx context.Context, sessionID int64, text string, origin ...CtlSteerOrigin) (string, error)
-	// DiscardCtlSteers 撤回所有尚未送达的插话,交回撤回的条数。
-	DiscardCtlSteers(ctx context.Context, sessionID int64) (int, error)
+	// DiscardCtlSteers 在停止之前撤回尚未送达的插话并转成「未发送」。交回的函数恒非 nil,停止之后调:它报出
+	// 排着的有几条没有送到,撤不回来的也在内。在 agentred 上执行的会话不撤、恒报 0,条数由停止的应答报。
+	DiscardCtlSteers(ctx context.Context, sessionID int64) (undelivered func(ctx context.Context) int, err error)
 	// PendingCtlWaiters 是这条会话此刻卡着的待处理项(工具审批与提问)。
 	PendingCtlWaiters(ctx context.Context, sessionID int64) (wire.SessionPendingWaitersResult, error)
 	// PendingCtlApprovals 是这条会话在跑那一轮上仍挂着的审批卡(会话内 agent 调 agrctl 写资源
@@ -593,7 +595,7 @@ type CtlSteerOrigin struct {
 }
 
 func (s *chatSvc) SteerCtlConversation(ctx context.Context, sessionID int64, text string, origin ...CtlSteerOrigin) (string, error) {
-	req := &EnqueueRequest{SessionID: sessionID, Text: text}
+	req := &EnqueueRequest{SessionID: sessionID, Text: text, Origin: &agentruntime.TurnOrigin{Kind: turnhandover.OriginAgrctl}}
 	if len(origin) > 0 {
 		req.Origin = origin[0].Display
 		req.EventOrigin = origin[0].Event
@@ -605,17 +607,24 @@ func (s *chatSvc) SteerCtlConversation(ctx context.Context, sessionID int64, tex
 	return resp.QueuedID, nil
 }
 
-// DiscardCtlSteers 撤回整条插话队列。后端不支持撤回(插话一发即送达)或这一轮已收口时,
-// 没有尚未送达的插话,按 0 条处理。
-func (s *chatSvc) DiscardCtlSteers(ctx context.Context, sessionID int64) (int, error) {
-	resp, err := s.CancelQueued(ctx, &CancelQueuedRequest{SessionID: sessionID})
-	if err != nil {
-		if hasErrCode(err, code.ChatCancelUnsupported) || hasErrCode(err, code.ChatSteerNoActive) {
-			return 0, nil
-		}
-		return 0, err
+// DiscardCtlSteers 见 CtlConversationGateway。引擎里撤不出东西(不支持撤回、这一轮已收口,或只剩交给了引擎、
+// 撤不回来的)不算出错。
+//
+// 会话在 agentred 上时不撤:停止那一轮时那边自己把排着的转成「未发送」并报出条数
+// (StopResponse.Undelivered),先撤掉就没有了。
+func (s *chatSvc) DiscardCtlSteers(ctx context.Context, sessionID int64) (func(context.Context) int, error) {
+	if hosted, err := s.findHosted(ctx, sessionID); err != nil || hosted != nil {
+		return func(context.Context) int { return 0 }, err
 	}
-	return len(resp.Removed), nil
+	undelivered := s.trackUndelivered(sessionID)
+	removed, _, err := s.withdrawQueued(ctx, sessionID, "")
+	s.turnHandover.Abandon(sessionID, removed...)
+	for _, nothing := range []int{code.ChatCancelUnsupported, code.ChatSteerNoActive, code.ChatCancelNotFound} {
+		if hasErrCode(err, nothing) {
+			err = nil
+		}
+	}
+	return undelivered, err
 }
 
 func (s *chatSvc) PendingCtlWaiters(ctx context.Context, sessionID int64) (wire.SessionPendingWaitersResult, error) {
@@ -698,8 +707,8 @@ type ctlTailSubscriber struct {
 }
 
 func (t *ctlTailSubscriber) Notify(method string, params any) error {
-	if method == wire.NotifyBackgroundWork {
-		return nil // 会话的状态计数,不是转录;账号模式的 tail 同样不输出它。
+	if method == wire.NotifyBackgroundWork || method == wire.NotifyMessageQueue {
+		return nil // 会话的状态,不是转录。
 	}
 	n := CtlTailNotification{Seq: ctlNotificationSeq(params), Method: method, Params: params}
 	select {

@@ -279,3 +279,46 @@ func TestPeerProtocolVersionError_GivenAnotherVersion_ThenItCarriesBothVersions(
 	}
 	assert.NoError(t, PeerProtocolVersionError(wireversion.Protocol))
 }
+
+// Given agentred 在握手应答里报出自己的进程号 When 任意一种握手成功 Then 这条连接说得出它。
+func TestHandshakes_ExposeTheRunningHost(t *testing.T) {
+	peer := newAuthPeer(t, func(methodID uint32) proto.Message {
+		switch agentrewire.RpcMethod(methodID) {
+		case agentrewire.RpcMethod_RPC_METHOD_AUTH_PAIR:
+			return &agentrewire.AuthPairResponse{ProtocolVersion: wireversion.Protocol, HostRunId: "run-pair"}
+		case agentrewire.RpcMethod_RPC_METHOD_AUTH_CONNECT:
+			return &agentrewire.AuthConnectResponse{Ok: true, ProtocolVersion: wireversion.Protocol, HostRunId: "run-connect"}
+		case agentrewire.RpcMethod_RPC_METHOD_AUTH_DIRECT:
+			return &agentrewire.AuthDirectResponse{Ok: true, ProtocolVersion: wireversion.Protocol, HostRunId: "run-direct"}
+		default:
+			return &agentrewire.AuthAccountResponse{Ok: true, ProtocolVersion: wireversion.Protocol, HostRunId: "run-account"}
+		}
+	})
+	for run, handshake := range map[string]func(c *ProtobufClient) error{
+		"run-pair": func(c *ProtobufClient) error {
+			_, err := c.AuthPair(t.Context(), &agentrewire.AuthPairRequest{})
+			return err
+		},
+		"run-connect": func(c *ProtobufClient) error {
+			_, err := c.AuthConnect(t.Context(), &agentrewire.AuthConnectRequest{})
+			return err
+		},
+		"run-direct": func(c *ProtobufClient) error {
+			_, err := c.AuthDirect(t.Context(), &agentrewire.AuthDirectRequest{})
+			return err
+		},
+		"run-account": func(c *ProtobufClient) error {
+			_, err := c.AuthAccount(t.Context(), &agentrewire.AuthAccountRequest{})
+			return err
+		},
+	} {
+		c, err := DialProtobuf(t.Context(), Options{URL: peer.url()})
+		require.NoError(t, err)
+		require.NoError(t, handshake(c))
+		<-peer.requested
+		runner, ok := any(c).(interface{ HostRunID() string })
+		require.True(t, ok)
+		assert.Equal(t, run, runner.HostRunID())
+		_ = c.Close()
+	}
+}

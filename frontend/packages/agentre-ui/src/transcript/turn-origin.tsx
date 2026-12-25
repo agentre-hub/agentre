@@ -4,7 +4,7 @@ import type { TranscriptMessage, TranscriptTurnOrigin } from "./dto";
 
 type Translate = ReturnType<typeof useUiTranslation>["t"];
 
-/** 按来源类型格式化「来自「<应用>」」或「来自 <插件> · <人>」。 */
+/** 按来源类型格式化「来自「<应用>」」「来自 agrctl」或「来自 <插件> · <人>」。 */
 export function formatTurnOrigin(
   origin: TranscriptTurnOrigin,
   t: Translate,
@@ -12,6 +12,7 @@ export function formatTurnOrigin(
   if (origin.kind === "app") {
     return t("chat.message.originApp", { name: origin.name });
   }
+  if (origin.kind === "agrctl") return t("chat.message.originAgrctl");
   if (origin.person) {
     return t("chat.message.originPluginPerson", {
       plugin: origin.name,

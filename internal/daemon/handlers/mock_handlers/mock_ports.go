@@ -19,7 +19,6 @@ import (
 	engine_profile_entity "github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	llm_provider_entity "github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	transcript_entity "github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
-	agentruntime "github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	wire "github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	httpgateway "github.com/agentre-hub/agentre/internal/pkg/httpgateway"
 	transcript "github.com/agentre-hub/agentre/internal/pkg/transcript"
@@ -187,7 +186,7 @@ func (mr *MockTranscriptPortMockRecorder) AllocateFrameSeqs(ctx, sessionID, keys
 }
 
 // AppendUserMessages mocks base method.
-func (m *MockTranscriptPort) AppendUserMessages(ctx context.Context, sessionID int64, steers []agentruntime.ConsumedSteer) ([]*transcript_entity.Message, error) {
+func (m *MockTranscriptPort) AppendUserMessages(ctx context.Context, sessionID int64, steers []handlers.SteerRow) ([]*transcript_entity.Message, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "AppendUserMessages", ctx, sessionID, steers)
 	ret0, _ := ret[0].([]*transcript_entity.Message)
@@ -242,7 +241,7 @@ func (mr *MockTranscriptPortMockRecorder) HoldFrames(sessionID any) *gomock.Call
 }
 
 // PrecedeReply mocks base method.
-func (m *MockTranscriptPort) PrecedeReply(ctx context.Context, reply *transcript_entity.Message, steers []agentruntime.ConsumedSteer) ([]*transcript_entity.Message, error) {
+func (m *MockTranscriptPort) PrecedeReply(ctx context.Context, reply *transcript_entity.Message, steers []handlers.SteerRow) ([]*transcript_entity.Message, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "PrecedeReply", ctx, reply, steers)
 	ret0, _ := ret[0].([]*transcript_entity.Message)
@@ -269,7 +268,7 @@ func (mr *MockTranscriptPortMockRecorder) ReleaseFrames(sessionID any) *gomock.C
 }
 
 // SegmentTurn mocks base method.
-func (m *MockTranscriptPort) SegmentTurn(ctx context.Context, current *transcript_entity.Message, rows []*transcript_entity.MessageBlock, truncateFrom int, steers []agentruntime.ConsumedSteer) ([]*transcript_entity.Message, *transcript_entity.Message, error) {
+func (m *MockTranscriptPort) SegmentTurn(ctx context.Context, current *transcript_entity.Message, rows []*transcript_entity.MessageBlock, truncateFrom int, steers []handlers.SteerRow) ([]*transcript_entity.Message, *transcript_entity.Message, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "SegmentTurn", ctx, current, rows, truncateFrom, steers)
 	ret0, _ := ret[0].([]*transcript_entity.Message)
@@ -980,69 +979,6 @@ func (m *MockTranscriptPurgePort) DeleteAll(ctx context.Context, peerFingerprint
 func (mr *MockTranscriptPurgePortMockRecorder) DeleteAll(ctx, peerFingerprint, peerSessionID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteAll", reflect.TypeOf((*MockTranscriptPurgePort)(nil).DeleteAll), ctx, peerFingerprint, peerSessionID)
-}
-
-// MockSteerSourcePort is a mock of SteerSourcePort interface.
-type MockSteerSourcePort struct {
-	ctrl     *gomock.Controller
-	recorder *MockSteerSourcePortMockRecorder
-	isgomock struct{}
-}
-
-// MockSteerSourcePortMockRecorder is the mock recorder for MockSteerSourcePort.
-type MockSteerSourcePortMockRecorder struct {
-	mock *MockSteerSourcePort
-}
-
-// NewMockSteerSourcePort creates a new mock instance.
-func NewMockSteerSourcePort(ctrl *gomock.Controller) *MockSteerSourcePort {
-	mock := &MockSteerSourcePort{ctrl: ctrl}
-	mock.recorder = &MockSteerSourcePortMockRecorder{mock}
-	return mock
-}
-
-// EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockSteerSourcePort) EXPECT() *MockSteerSourcePortMockRecorder {
-	return m.recorder
-}
-
-// Consume mocks base method.
-func (m *MockSteerSourcePort) Consume(queuedID string) (handlers.SteerSourceEntry, bool) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Consume", queuedID)
-	ret0, _ := ret[0].(handlers.SteerSourceEntry)
-	ret1, _ := ret[1].(bool)
-	return ret0, ret1
-}
-
-// Consume indicates an expected call of Consume.
-func (mr *MockSteerSourcePortMockRecorder) Consume(queuedID any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Consume", reflect.TypeOf((*MockSteerSourcePort)(nil).Consume), queuedID)
-}
-
-// Forget mocks base method.
-func (m *MockSteerSourcePort) Forget(queuedID string) {
-	m.ctrl.T.Helper()
-	m.ctrl.Call(m, "Forget", queuedID)
-}
-
-// Forget indicates an expected call of Forget.
-func (mr *MockSteerSourcePortMockRecorder) Forget(queuedID any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Forget", reflect.TypeOf((*MockSteerSourcePort)(nil).Forget), queuedID)
-}
-
-// Record mocks base method.
-func (m *MockSteerSourcePort) Record(queuedID string, entry handlers.SteerSourceEntry) {
-	m.ctrl.T.Helper()
-	m.ctrl.Call(m, "Record", queuedID, entry)
-}
-
-// Record indicates an expected call of Record.
-func (mr *MockSteerSourcePortMockRecorder) Record(queuedID, entry any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Record", reflect.TypeOf((*MockSteerSourcePort)(nil).Record), queuedID, entry)
 }
 
 // MockDurableFrameReaderPort is a mock of DurableFrameReaderPort interface.

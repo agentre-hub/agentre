@@ -18,12 +18,13 @@ import * as React from "react";
 import { useTranslation } from "react-i18next";
 import {
   expectedSteerMode,
+  messageQueueActions,
+  queuedReplies,
   type CallPluginPageInput,
   type CallPluginPageResult,
-  type ChatImageAttachment,
   type FillComposerInput,
+  type MessageQueueActions,
   type SurfaceRepliesPort,
-  type SurfaceReply,
   type TranscriptPorts,
 } from "@agentre-hub/agentre-ui";
 
@@ -32,28 +33,24 @@ import {
   decodePluginPageResultJson,
   localizePluginPageError,
 } from "@/lib/plugin-page-errors";
-import { splitErrorDetail } from "@/lib/error-detail";
 import { createDesktopSurfaceDraftsPort } from "@/lib/surface-drafts";
 
 import {
   CallPluginPage,
-  PeerCancelSteer,
   PeerChangeSteerMode,
+  PeerClaimQueued,
   PeerSteer,
 } from "../../../../wailsjs/go/app/App";
-import { plugin_svc, wire } from "../../../../wailsjs/go/models";
+import { plugin_svc } from "../../../../wailsjs/go/models";
 import {
   peerKeyOf,
   usePeerSessionsStore,
 } from "../../../stores/peer-session-store";
 import {
-  queuedRepliesOf,
-  useQueuedMessagesStore,
-} from "../../../stores/queued-messages-store";
-import {
-  submitSteer,
-  type SteerQueuePorts,
-} from "../chat-panel/steer-queue-actions";
+  messageQueueStore,
+  useMessageQueueStore,
+} from "../../../stores/message-queue-store";
+import { queueErrorDetail, queueFailure } from "../chat-panel/queue-failure";
 import { useDesktopTranscriptPorts } from "../transcript-ports-desktop";
 import { classifyPeerSendFailure } from "./send-failure";
 
@@ -67,45 +64,46 @@ import { classifyPeerSendFailure } from "./send-failure";
  */
 export const PEER_CARD_SESSION_ID = -1;
 
-// 对端的应答里没说的那几格按「没有」算。
-const asReceipt = (receipt: wire.SteerResult) => ({
-  ...receipt,
-  queuedId: receipt.queuedId ?? "",
-  cancellable: receipt.cancellable ?? false,
-});
-
-/** 对端一条会话的排队通道；enqueue 投递的是 message。 */
-export function peerSteerPorts(
+/** 对端一条会话排队条背后的动作:规则归共享包,这里接上 peer 绑定。 */
+export function peerQueueActions(
   fingerprint: string,
   conversationId: string,
-  message: {
-    text: string;
-    images?: ChatImageAttachment[];
-    surfaceReplies?: SurfaceReply[];
-  } = { text: "" },
-): SteerQueuePorts {
+): MessageQueueActions {
   const address = { fingerprint, conversationId };
-  const { text, images = [], surfaceReplies = [] } = message;
-  return {
-    enqueue: () =>
-      PeerSteer({
-        ...address,
-        text,
-        ...(images.length > 0
-          ? { images: images.map(({ name, dataUrl }) => ({ name, dataUrl })) }
-          : {}),
-        ...(surfaceReplies.length > 0 ? { surfaceReplies } : {}),
-      } as unknown as Parameters<typeof PeerSteer>[0]).then(asReceipt),
-    changeMode: (queuedId, mode) =>
-      PeerChangeSteerMode({ ...address, queuedId, mode }).then(asReceipt),
-    cancel: (queuedId) => PeerCancelSteer({ ...address, queuedId }),
-    delivery: async () =>
-      (
-        await usePeerSessionsStore
-          .getState()
-          .loadCapabilities(fingerprint, conversationId)
-      )?.delivery ?? null,
-  };
+  return messageQueueActions(
+    messageQueueStore(peerKeyOf(fingerprint, conversationId)),
+    {
+      steer: ({ queuedId, text, images, surfaceReply }) =>
+        PeerSteer({
+          ...address,
+          queuedId,
+          text,
+          ...(images.length > 0
+            ? {
+                images: images.map(({ name, dataUrl }) => ({ name, dataUrl })),
+              }
+            : {}),
+          ...(surfaceReply ? { surfaceReplies: [surfaceReply] } : {}),
+        } as unknown as Parameters<typeof PeerSteer>[0]),
+      changeMode: (queuedId, mode) =>
+        PeerChangeSteerMode({ ...address, queuedId, mode }),
+      claim: async (request) => {
+        const { messages } = await PeerClaimQueued({
+          ...address,
+          ...request,
+        });
+        return messages ?? [];
+      },
+      failure: queueFailure,
+    },
+  );
+}
+
+/** 对话里最后一条消息的 seq;此刻还没有消息为 0。 */
+export function peerLastSeq(key: string): number {
+  const messages =
+    usePeerSessionsStore.getState().sessions[key]?.transcript.messages;
+  return messages?.at(-1)?.seq ?? 0;
 }
 
 /** 一次答复的收场里，面板要在提示条上如实说出来的那两种。 */
@@ -164,14 +162,11 @@ export function usePeerTranscriptPorts({
         const failure = (reason: string | undefined) =>
           new Error(t(classifyPeerSendFailure(reason).key));
         if (sessions[key]?.lifecycleState === "running") {
-          let delivered: boolean;
           try {
-            delivered = await submitSteer(
-              key,
-              peerSteerPorts(fingerprint, conversationId, {
-                text,
-                surfaceReplies: [reply],
-              }),
+            const { status } = await peerQueueActions(
+              fingerprint,
+              conversationId,
+            ).submit(
               {
                 text,
                 images: [],
@@ -179,20 +174,21 @@ export function usePeerTranscriptPorts({
                   text,
                 }),
                 surfaceReply: reply,
+                afterSeq: peerLastSeq(key),
               },
               { keepUndelivered: false },
             );
+            if (status !== "turn_ended") return;
           } catch (e: unknown) {
-            throw failure(splitErrorDetail(e).msg);
+            throw failure(queueErrorDetail(e).msg);
           }
-          if (delivered) return;
         }
         if (await run(fingerprint, conversationId, text, [], [reply])) return;
         throw failure(usePeerSessionsStore.getState().sessions[key]?.lastError);
       },
       queued: {
-        getSnapshot: () => queuedRepliesOf(key),
-        subscribe: (listener) => useQueuedMessagesStore.subscribe(listener),
+        getSnapshot: () => queuedReplies(messageQueueStore(key).get()),
+        subscribe: (listener) => useMessageQueueStore.subscribe(listener),
       },
     };
   }, [connected, conversationId, fingerprint, key, t]);

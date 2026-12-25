@@ -9,14 +9,25 @@
 //   - tool_result 不 flush liveDelta（紧跟 tool_use，不应中间插字）。
 //   - finishStream / failStream / closeStream 都会清空该 session 的 LiveStream，
 //     并把 doneTick 自增 → 订阅者据此 reload 持久化消息。
+import {
+  addSending,
+  noteDelivered,
+  queuedReplies,
+} from "@agentre-hub/agentre-ui";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { queueEntry, showQueue } from "@/__tests__/helpers/message-queue";
 
 import {
   hasSessionStream,
   streamForMessage,
   useChatStreamsStore,
 } from "../chat-streams-store";
-import { useQueuedMessagesStore } from "../queued-messages-store";
+import {
+  messageQueueStore,
+  queuedIdsOf,
+  useMessageQueueStore,
+} from "../message-queue-store";
 import { useSessionStatusStore } from "../session-status-store";
 
 import type { chat_svc, view } from "../../../wailsjs/go/models";
@@ -26,7 +37,7 @@ function resetStore() {
   // 节流窗归零 = 每次追加都走 leading flush,保持本文件其余测试的同步语义;
   // 节流行为由「delta 提交节流」一节显式设窗验证。
   useChatStreamsStore.getState().__setDeltaFlushMs(0);
-  useQueuedMessagesStore.getState().__reset();
+  useMessageQueueStore.getState().__reset();
   useSessionStatusStore.getState().__reset();
 }
 
@@ -628,100 +639,90 @@ describe("chat-streams-store", () => {
     expect(useSessionStatusStore.getState().statuses.get(7)?.doneTick).toBe(2);
   });
 
-  it("Given a turn ends normally, When finishStream runs, Then messages the backend still holds stay queued and the rest are kept as undelivered", () => {
-    const { openStream, finishStream } = useChatStreamsStore.getState();
-    useQueuedMessagesStore
-      .getState()
-      .append(7, { id: "held", text: "behind /compact", cancellable: true });
-    useQueuedMessagesStore.getState().append(7, {
-      id: "sent",
-      text: "already in the CLI",
-      cancellable: false,
-    });
-
-    openStream(baseStream(7));
-    finishStream(7, 1, { kind: "done" });
-
-    const { queuedBySession, droppedBySession } =
-      useQueuedMessagesStore.getState();
-    expect(queuedBySession.get(7)?.items.map((q) => q.id)).toEqual(["held"]);
-    expect(droppedBySession.get(7)?.map((q) => q.id)).toEqual(["sent"]);
+  describe("a plugin reply taken before the queue ever listed it", () => {
+    const reply = {
+      message: 0,
+      surface: "tag:quiz",
+      index: 0,
+      digest: "d",
+      text: "8 TB",
+    };
+    it.each(["finishStream", "endTurn"] as const)(
+      "Given %s closes the turn, Then the reply stops counting",
+      (how) => {
+        useMessageQueueStore.getState().update(31, (state) =>
+          noteDelivered(
+            addSending(state, {
+              id: "a",
+              text: "8 TB",
+              images: [],
+              afterSeq: 0,
+              surfaceReply: reply,
+            }),
+            ["a"],
+          ),
+        );
+        const store = useChatStreamsStore.getState();
+        store.openStream(baseStream(31));
+        expect(queuedReplies(messageQueueStore(31).get())).toHaveLength(1);
+        if (how === "finishStream") {
+          store.finishStream(31, 1, { kind: "done" });
+        } else {
+          store.endTurn({ kind: "done", sessionId: 31, launchMessageId: 1 });
+        }
+        expect(queuedReplies(messageQueueStore(31).get())).toEqual([]);
+      },
+    );
   });
 
-  it.each(["error", "aborted"] as const)(
-    "Given a turn ends with %s, When finishStream runs, Then every queued message is kept as undelivered",
-    (kind) => {
+  describe("a message still on its way when a turn ends", () => {
+    const interrupted = () =>
+      messageQueueStore(7).get().local[0].interrupted ?? false;
+    beforeEach(() =>
+      messageQueueStore(7).update((queue) =>
+        addSending(queue, { id: "m", text: "m", images: [], afterSeq: 0 }),
+      ),
+    );
+
+    it.each([
+      ["done", false],
+      ["error", true],
+      ["aborted", true],
+    ] as const)(
+      "Given the turn ends with %s, Then the message may start the next turn: only when it ended by itself",
+      (kind, stopped) => {
+        const { openStream, finishStream } = useChatStreamsStore.getState();
+        openStream(baseStream(7));
+        finishStream(7, 1, { kind });
+        expect(interrupted()).toBe(stopped);
+      },
+    );
+
+    it("Given a background subagent ends while no turn ends, Then nothing changes; a stopped turn beside it counts", () => {
       const { openStream, finishStream } = useChatStreamsStore.getState();
-      useQueuedMessagesStore
-        .getState()
-        .append(7, { id: "qid-1", text: "queued first", cancellable: true });
-      useQueuedMessagesStore
-        .getState()
-        .append(7, { id: "qid-2", text: "queued second", cancellable: false });
-
+      openStream({ ...baseStream(7), assistantMessageId: 9, background: true });
+      openStream({
+        ...baseStream(7),
+        assistantMessageId: 10,
+        background: true,
+      });
       openStream(baseStream(7));
-      finishStream(7, 1, { kind });
+      finishStream(7, 9, { kind: "aborted" });
+      expect(interrupted()).toBe(false);
 
-      // 队列被清空(不再挂在 queuedBySession)
-      expect(useQueuedMessagesStore.getState().queuedBySession.has(7)).toBe(
-        false,
-      );
-      // 但内容被暂存进 dropped,没有静默丢失
-      const dropped = useQueuedMessagesStore.getState().droppedBySession.get(7);
-      expect(dropped?.map((q) => q.id)).toEqual(["qid-1", "qid-2"]);
-    },
-  );
-
-  it("Given a background subagent is still writing, When the turn is stopped, Then the queue is settled now and its later end does not touch the queue", () => {
-    const { openStream, finishStream } = useChatStreamsStore.getState();
-    const store = useQueuedMessagesStore.getState();
-    openStream({ ...baseStream(7), assistantMessageId: 9, background: true });
-    openStream(baseStream(7));
-    store.append(7, { id: "a", text: "a", cancellable: true });
-
-    finishStream(7, 1, { kind: "aborted" });
-    expect(
-      useQueuedMessagesStore
-        .getState()
-        .droppedBySession.get(7)
-        ?.map((q) => q.id),
-    ).toEqual(["a"]);
-
-    store.append(7, { id: "b", text: "b", cancellable: false });
-    finishStream(7, 9, { kind: "done" });
-    expect(
-      useQueuedMessagesStore
-        .getState()
-        .queuedBySession.get(7)
-        ?.items.map((q) => q.id),
-    ).toEqual(["b"]);
-  });
-
-  it("Given a turn this page has no stream for, When it fails, Then its queued messages are handed back", () => {
-    useQueuedMessagesStore
-      .getState()
-      .append(7, { id: "a", text: "a", cancellable: true });
-
-    useChatStreamsStore.getState().endTurn({
-      kind: "error",
-      sessionId: 7,
-      launchMessageId: 5,
-      error: "boom",
+      finishStream(7, 1, { kind: "aborted" });
+      expect(interrupted()).toBe(true);
     });
 
-    expect(
-      useQueuedMessagesStore
-        .getState()
-        .droppedBySession.get(7)
-        ?.map((q) => q.id),
-    ).toEqual(["a"]);
-  });
-
-  it("finishStream without queued messages leaves dropped untouched (no spurious record)", () => {
-    const { openStream, finishStream } = useChatStreamsStore.getState();
-    openStream(baseStream(7));
-    finishStream(7, 1, { kind: "done" });
-    expect(useQueuedMessagesStore.getState().droppedBySession.size).toBe(0);
+    it("Given a turn this page has no stream for, When it fails, Then it counts as well", () => {
+      useChatStreamsStore.getState().endTurn({
+        kind: "error",
+        sessionId: 7,
+        launchMessageId: 5,
+        error: "boom",
+      });
+      expect(interrupted()).toBe(true);
+    });
   });
 
   it("consumeSteer removes consumed queued IDs and retargets the live assistant", () => {
@@ -729,12 +730,7 @@ describe("chat-streams-store", () => {
       useChatStreamsStore.getState();
     openStream(baseStream(7));
     appendLiveText(7, 1, "before");
-    useQueuedMessagesStore
-      .getState()
-      .append(7, { id: "qid-1", text: "next", cancellable: true });
-    useQueuedMessagesStore
-      .getState()
-      .append(7, { id: "qid-2", text: "later", cancellable: true });
+    showQueue(7, { queued: [queueEntry("qid-1"), queueEntry("qid-2")] });
 
     consumeSteer(7, 1, {
       kind: "steer_consumed",
@@ -742,8 +738,7 @@ describe("chat-streams-store", () => {
       assistantMessage: { id: 22, sessionId: 7 } as chat_svc.ChatMessage,
     });
 
-    const remaining = useQueuedMessagesStore.getState().queuedBySession.get(7);
-    expect(remaining?.items.map((q) => q.id)).toEqual(["qid-2"]);
+    expect(queuedIdsOf(7)).toEqual(["qid-2"]);
     // steer 换了 assistant 占位 → 流按新 messageId 重挂,旧 key 不再存在。
     expect(live(7, 1)).toBeNull();
     expect(live(7, 22)!.assistantMessageId).toBe(22);

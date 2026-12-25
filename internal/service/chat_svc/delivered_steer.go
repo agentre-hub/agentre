@@ -49,7 +49,7 @@ func (s *chatSvc) createSteerRows(
 ) ([]*chat_entity.Message, error) {
 	rows := make([]*chat_entity.Message, 0, len(steers))
 	for i, steer := range steers {
-		msg, err := steerUserMessage(sess, be, steer, s.consumeSteerDisplayOrigin(steer.QueuedID))
+		msg, err := steerUserMessage(sess, be, steer, s.queuedDisplayOrigin(sess.ID, steer.QueuedID))
 		if err != nil {
 			return nil, err
 		}
@@ -78,7 +78,7 @@ func (s *chatSvc) precedeReply(
 	ctx context.Context, sess *chat_entity.Session, be *engine_profile_entity.Backend,
 	reply *chat_entity.Message, steers []agentruntime.ConsumedSteer,
 ) (*ChatStreamEvent, error) {
-	steers = s.withPeerSteerSources(nonEmptyConsumedSteers(steers))
+	steers = s.withQueuedDetails(sess.ID, nonEmptyConsumedSteers(steers))
 	if len(steers) == 0 {
 		return nil, nil
 	}
@@ -103,6 +103,7 @@ func (s *chatSvc) precedeReply(
 		reply.Seq = seq
 		return nil, err
 	}
+	s.takeSteers(sess.ID, steers)
 	for _, msg := range rows {
 		_, _ = s.publishPeerMessageFrames(ctx, sess.ID, msg, true)
 	}
@@ -117,13 +118,12 @@ func (s *chatSvc) precedeReply(
 // persistTrailingSteers 记下到这一轮收口才报告、之后再没有内容的插话:排在收口的 closed 之后,
 // 不为它们另开一条空回复。交回写给界面的那几行。
 //
-// 写不进去只能记下来:它们已经从引擎的队列里取走了。排队条上的标记留着,界面随后把它们摆成
-// 「未发送」,用户打的字还在。
+// 写不进去只能记下来:它们已经从引擎的队列里取走了。用户打的字见 steersNotWritten。
 func (s *chatSvc) persistTrailingSteers(
 	ctx context.Context, sess *chat_entity.Session, be *engine_profile_entity.Backend, stream string,
 	closed *chat_entity.Message, steers []agentruntime.ConsumedSteer,
 ) []ChatMessage {
-	steers = s.withPeerSteerSources(nonEmptyConsumedSteers(steers))
+	steers = s.withQueuedDetails(sess.ID, nonEmptyConsumedSteers(steers))
 	if len(steers) == 0 {
 		return nil
 	}
@@ -139,8 +139,10 @@ func (s *chatSvc) persistTrailingSteers(
 	}); err != nil {
 		logger.Ctx(ctx).Error("chat_svc.persistTrailingSteers: persist failed; delivered messages missing from the transcript",
 			zap.Int64("sessionId", sess.ID), zap.Int64("assistantMsgId", closed.ID), zap.Int("count", len(steers)), zap.Error(err))
+		s.steersNotWritten(sess.ID, steers)
 		return nil
 	}
+	s.takeSteers(sess.ID, steers)
 	for _, msg := range rows {
 		_, _ = s.publishPeerMessageFrames(ctx, sess.ID, msg, true)
 	}

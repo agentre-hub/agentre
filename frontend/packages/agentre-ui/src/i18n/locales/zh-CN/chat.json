@@ -2,6 +2,7 @@
   "chat": {
     "message": {
       "fromDevice": "来自 {{device}}",
+      "originAgrctl": "来自 agrctl",
       "originApp": "来自「{{name}}」",
       "originPlugin": "来自 {{plugin}}",
       "originPluginPerson": "来自 {{plugin}} · {{person}}",

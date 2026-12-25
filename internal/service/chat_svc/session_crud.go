@@ -164,6 +164,9 @@ func (s *chatSvc) Delete(ctx context.Context, req *DeleteRequest) (*DeleteRespon
 	if err := s.cancelAndAwaitTurn(ctx, req.SessionID); err != nil {
 		return nil, operationFailedWithCause(ctx, err)
 	}
+	// 在那一轮收尾之后:它会把没送到的转成「未发送」。
+	s.turnHandover.Forget(req.SessionID)
+	s.forgetHostedQueue(req.SessionID)
 
 	if _, err := transcript_repo.FrameSeq().DeleteBySession(ctx, req.SessionID); err != nil {
 		return nil, operationFailedWithCause(ctx, err)

@@ -218,6 +218,7 @@ var enUS = map[int]string{
 	ChatSteerNoActive:     "No in-flight conversation to enqueue into",
 	ChatSteerUnsupported:  "This backend does not support enqueueing during a turn",
 	ChatSteerInternal:     "Failed to enqueue the message",
+	ChatQueuedIDExists:    "This message has already been sent",
 	ChatCancelUnsupported: "This backend does not support canceling queued messages",
 	ChatCancelNotFound:    "Queued message is already processed or does not exist",
 	ChatStopNoActive:      "No in-flight turn to stop",

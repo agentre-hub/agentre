@@ -7,9 +7,11 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/activityrollup"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/protowire"
 	remotewire "github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
+	"github.com/agentre-hub/agentre/internal/pkg/turnhandover"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
+	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 )
 
 // RegisterSessionMethods 把会话族挂上 registry。
@@ -163,7 +165,7 @@ func registerSessionRuntimeMethods(registry *protorpc.Registry, ports SessionPor
 		protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_STEER), func() *agentrewire.RuntimeSteerRequest { return &agentrewire.RuntimeSteerRequest{} }, forward(ports, ports.Steer))
 	}
 	if ports.CancelSteer != nil {
-		protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_CANCEL_STEER), func() *agentrewire.RuntimeCancelSteerRequest { return &agentrewire.RuntimeCancelSteerRequest{} }, forward(ports, ports.CancelSteer))
+		protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_CANCEL_STEER), func() *agentrewire.RuntimeCancelSteerRequest { return &agentrewire.RuntimeCancelSteerRequest{} }, forward(ports, splitClaims(ports.CancelSteer, ports.ClaimQueued)))
 	}
 	if ports.SubmitAnswer != nil {
 		protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_SUBMIT_ANSWER), func() *agentrewire.RuntimeSubmitAnswerRequest { return &agentrewire.RuntimeSubmitAnswerRequest{} }, forward(ports, ports.SubmitAnswer))
@@ -185,6 +187,28 @@ func registerSessionRuntimeMethods(registry *protorpc.Registry, ports SessionPor
 		protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_TOOL_APPROVAL_ANSWER), func() *agentrewire.ToolApprovalAnswerRequest {
 			return &agentrewire.ToolApprovalAnswerRequest{}
 		}, forward(ports, ports.AnswerToolApproval))
+	}
+}
+
+type cancelSteerPort func(context.Context, *agentrewire.RuntimeCancelSteerRequest) (*agentrewire.RuntimeCancelSteerResponse, error)
+
+// splitClaims 把同一个方法号的两种用法分给两个端口:带领取字段的归 claim,其余是撤回。claim 缺席 =
+// 这种执行端办不到领取,明说;不能照撤回往下走 —— 领取不填 queued_id,而空的 queued_id 是「清空整条
+// 队列」。
+func splitClaims(withdraw, claim cancelSteerPort) cancelSteerPort {
+	return func(ctx context.Context, request *agentrewire.RuntimeCancelSteerRequest) (*agentrewire.RuntimeCancelSteerResponse, error) {
+		id, scope := request.GetClaimId(), request.GetScope()
+		if id == "" && scope == "" && !request.GetDiscard() && len(request.GetQueuedIds()) == 0 {
+			return withdraw(ctx, request)
+		}
+		if claim == nil {
+			return nil, &rpcerror.Error{Code: rpcerror.CodeRuntimeUnsupported, Message: "claiming queued messages is not supported"}
+		}
+		if !turnhandover.ValidCallerID(id) ||
+			(scope != turnhandover.ScopeQueued && scope != turnhandover.ScopeUndelivered) {
+			return nil, &rpcerror.Error{Code: rpcerror.CodeInvalidParams, Message: "runtime.cancelSteer: a claim needs a claim_id and a known scope"}
+		}
+		return claim(ctx, request)
 	}
 }
 
@@ -359,9 +383,6 @@ func SteerParamsOf(request *agentrewire.RuntimeSteerRequest) remotewire.SteerPar
 }
 
 // RuntimeSteerResponseOf 把入队回执编上线。
-//
-// 回的是**执行端**认的那个号,不是请求里那个:桌面端的 chat_svc 入队时另造一个。
-// 调用方拿它去对 SteerConsumed.queuedId 才对得上。
 func RuntimeSteerResponseOf(result remotewire.SteerResult) *agentrewire.RuntimeSteerResponse {
 	return protowire.SteerResultToProto(result)
 }
