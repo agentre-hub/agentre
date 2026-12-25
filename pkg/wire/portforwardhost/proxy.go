@@ -74,6 +74,9 @@ type Proxy struct {
 
 	seq atomic.Uint64
 
+	// uploadBudget 是这条连接上全部代理共用的上行额度。
+	uploadBudget *flowstream.Budget
+
 	mu      sync.Mutex
 	streams map[string]*hostStream
 	shut    bool
@@ -104,6 +107,8 @@ func NewProxy(conn *protorpc.Conn, mappingID int64, onRevoked func(reason string
 		onRevoked: onRevoked,
 		prefix:    randomPrefix(),
 		streams:   make(map[string]*hostStream),
+
+		uploadBudget: borrowUploadBudget(conn),
 	}
 	for _, opt := range opts {
 		opt(proxy)
@@ -182,7 +187,7 @@ func (p *Proxy) register(streamID string) *hostStream {
 	if p.shut {
 		return nil
 	}
-	stream := newHostStream()
+	stream := newHostStream(p.uploadBudget)
 	p.streams[streamID] = stream
 	return stream
 }
@@ -214,6 +219,7 @@ func (p *Proxy) Close() {
 	if unsubscribe != nil {
 		unsubscribe()
 	}
+	returnUploadBudget(p.conn)
 	for _, stream := range live {
 		stream.finish(&agentrewire.PortForwardClosedNotification{Reason: reasonHostGone})
 	}
@@ -233,14 +239,14 @@ type hostStream struct {
 	tx *flowstream.Sender
 }
 
-func newHostStream() *hostStream {
+func newHostStream(uploadBudget *flowstream.Budget) *hostStream {
 	return &hostStream{
 		head: make(chan *agentrewire.PortForwardResponseNotification, 1),
 		rx:   flowstream.NewReceiver(flowstream.Limits{}),
 		tx: flowstream.NewSender(flowstream.Limits{
 			Bytes:    wirelimits.PortForwardUploadWindowBytes,
 			Messages: wirelimits.PortForwardUploadWindowMessages,
-		}, nil),
+		}, uploadBudget),
 	}
 }
 
@@ -293,6 +299,9 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer p.forget(streamID)
+	// 把这条流占着的上行额度还回去。它排在下面那次 closeStream 之后:设备按序读帧,那次
+	// 调用有了应答,就说明这条流在途的上行它都已经读走了。
+	defer stream.tx.Close(flowstream.Outcome{Reason: reasonHostGone})
 
 	// 升级之后 r.Context() 会在 ServeHTTP 返回时被取消,而那正是两个方向还要继续搬
 	// 字节的时候,所以这条流挂在自己的 ctx 上。

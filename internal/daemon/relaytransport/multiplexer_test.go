@@ -95,10 +95,8 @@ func TestMultiplexer_GivenOpaqueBinaryFrames_WhenTheyFlow_ThenPreservesBytesWith
 	read, err := second.ReadPayload()
 	require.NoError(t, err)
 	assert.Equal(t, want, read)
-	select {
-	case unexpected := <-first.inbound:
+	if unexpected, ok := first.take(); ok {
 		t.Fatalf("first virtual channel received second channel payload: %x", unexpected)
-	default:
 	}
 }
 

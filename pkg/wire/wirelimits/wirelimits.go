@@ -67,3 +67,13 @@ const (
 	PortForwardUploadWindowBytes    int64 = 1 << 20
 	PortForwardUploadWindowMessages int64 = 128
 )
+
+// PortForwardConnUploadWindowBytes 与 PortForwardConnUploadWindowMessages 是**一条连接上
+// 全部转发流**的上行在途总量上限,取三十二条满窗的流。
+//
+// 流的条数没有上限,只有每条流自己的窗口就给不出总量;而中继在每条虚拟通道上的缓冲
+// 必须装得下对端合法的在途总量,装不下就会把一条守规矩的通道当成失控的断掉。
+const (
+	PortForwardConnUploadWindowBytes    = 32 * PortForwardUploadWindowBytes
+	PortForwardConnUploadWindowMessages = 32 * PortForwardUploadWindowMessages
+)

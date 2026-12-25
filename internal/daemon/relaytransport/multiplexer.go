@@ -12,9 +12,21 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/agentre-hub/agentre/pkg/wire/relayenvelope"
+	"github.com/agentre-hub/agentre/pkg/wire/wirelimits"
 )
 
-const virtualChannelBuffer = 64
+// acceptBacklog 是还没被 Accept() 取走的新通道最多攒几条。
+const acceptBacklog = 64
+
+// virtualChannelBufferBytes 是一条通道上「收到了、读者还没取走」的上限,按字节算。
+//
+// 它要装得下守规矩的对端在途的全部:一半给转发上行(连接级上限,见 wirelimits),另一半
+// 给其余的 RPC 载荷与帧自己的开销。按帧数封顶两头都不对:一批一字节的小消息就能占满,
+// 而每一帧最大可以到 wirelimits.MaxPayloadBytes,内存并没有因此封住。
+const virtualChannelBufferBytes = 2 * int(wirelimits.PortForwardConnUploadWindowBytes)
+
+// bufferedFrameOverhead 是排着的每一帧在载荷之外按多少字节计数,免得小帧不算钱。
+const bufferedFrameOverhead = 64
 
 // retiredChannelTTL 是「这条通道已经关了」这个记号的保鲜期。
 //
@@ -75,7 +87,7 @@ func newMultiplexer(hub relayHub) *Multiplexer {
 		channels:  map[string]*VirtualChannel{},
 		retired:   map[string]time.Time{},
 		now:       time.Now,
-		accept:    make(chan *VirtualChannel, virtualChannelBuffer),
+		accept:    make(chan *VirtualChannel, acceptBacklog),
 		connected: hub.Connected(),
 		stop:      make(chan struct{}),
 	}
@@ -171,7 +183,7 @@ func (m *Multiplexer) dispatch(frame HubFrame) {
 	m.mu.Unlock()
 	if created {
 		// 交给 Accept() 的消费方同样不能阻塞:这里是 receive() 的最后一条停摆路径,
-		// 一停就是上面 enqueue 注释里那条「整条中继陪葬」的老路。积压说明没人在
+		// 一停就是 enqueue 注释里那条「整条中继陪葬」的老路。积压说明没人在
 		// Accept,新通道此刻也无从服务 —— 关掉它,而不是拖垮所有已建好的通道。
 		select {
 		case m.accept <- channel:
@@ -179,7 +191,7 @@ func (m *Multiplexer) dispatch(frame HubFrame) {
 			_ = channel.Close()
 			return
 		default:
-			m.closeChannel(channel)
+			m.dropChannel(channel)
 			return
 		}
 	}
@@ -213,16 +225,30 @@ func (m *Multiplexer) onDisconnect(error) {
 // 总线附着、在线登记与它那条定期续期的 goroutine)要等整条常驻连接断掉才回收,而它
 // 按设计与登录态等长 —— 每借还一台机器就漏一份。
 func (m *Multiplexer) closeChannel(channel *VirtualChannel) {
-	m.closeChannelWith(channel, true)
+	if m.detach(channel) {
+		m.sendClose(channel.id)
+	}
+	channel.markClosed()
+}
+
+// dropChannel 与 closeChannel 做同一件事,给收帧那条 goroutine 用:通道当场摘掉,告诉对端
+// 的那一帧另开 goroutine 去写 —— 写会在对端不收时停住,而收帧一停整条中继跟着停。
+func (m *Multiplexer) dropChannel(channel *VirtualChannel) {
+	if m.detach(channel) {
+		go m.sendClose(channel.id)
+	}
+	channel.markClosed()
 }
 
 // closeChannelSilently 只在本端收尾。对端先发空载荷关的通道走这一条:它已经知道,
 // 回一帧只会在两侧之间来回弹。
 func (m *Multiplexer) closeChannelSilently(channel *VirtualChannel) {
-	m.closeChannelWith(channel, false)
+	m.detach(channel)
+	channel.markClosed()
 }
 
-func (m *Multiplexer) closeChannelWith(channel *VirtualChannel, notify bool) {
+// detach 把通道从登记里摘掉,并回答要不要告诉对端。
+func (m *Multiplexer) detach(channel *VirtualChannel) (notify bool) {
 	m.mu.Lock()
 	active := m.channels[channel.id] == channel
 	if active {
@@ -234,12 +260,13 @@ func (m *Multiplexer) closeChannelWith(channel *VirtualChannel, notify bool) {
 	m.mu.Unlock()
 	// 保留通道只出不进(决策 14):往它写任何东西——包括这一帧关闭信号——服务端都按
 	// 协议违例处理,而它本来就是服务端开、服务端关的。
-	if active && notify && connected && !strings.HasPrefix(channel.id, ReservedChannelPrefix) {
-		if envelope, err := relayenvelope.Wrap(channel.id, nil); err == nil {
-			_ = m.hub.Send(websocket.BinaryMessage, envelope)
-		}
+	return active && connected && !strings.HasPrefix(channel.id, ReservedChannelPrefix)
+}
+
+func (m *Multiplexer) sendClose(channelID string) {
+	if envelope, err := relayenvelope.Wrap(channelID, nil); err == nil {
+		_ = m.hub.Send(websocket.BinaryMessage, envelope)
 	}
-	channel.markClosed()
 }
 
 // isRetiredLocked 回答「这个 id 此刻还算不算刚关掉的」。过期的当场删掉:一条再也
@@ -312,16 +339,21 @@ func (m *Multiplexer) takeChannelsLocked() []*VirtualChannel {
 type VirtualChannel struct {
 	mux       *Multiplexer
 	id        string
-	inbound   chan []byte
 	done      chan struct{}
 	writeMu   sync.Mutex
 	closeOnce sync.Once
+
+	// inbound 是收到了、读者还没取走的帧;ready 在它非空时有一格信号。
+	inboundMu    sync.Mutex
+	inbound      [][]byte
+	inboundBytes int
+	ready        chan struct{}
 }
 
 var _ PayloadChannel = (*VirtualChannel)(nil)
 
 func newVirtualChannel(mux *Multiplexer, id string) *VirtualChannel {
-	return &VirtualChannel{mux: mux, id: id, inbound: make(chan []byte, virtualChannelBuffer), done: make(chan struct{})}
+	return &VirtualChannel{mux: mux, id: id, ready: make(chan struct{}, 1), done: make(chan struct{})}
 }
 func (c *VirtualChannel) ID() string { return c.id }
 func (c *VirtualChannel) WritePayload(payload []byte) error {
@@ -335,18 +367,44 @@ func (c *VirtualChannel) WritePayload(payload []byte) error {
 	return c.mux.write(c, payload)
 }
 func (c *VirtualChannel) ReadPayload() ([]byte, error) {
-	select {
-	case payload := <-c.inbound:
-		return payload, nil
-	case <-c.done:
-		// 两个 case 同时就绪时 select 随机挑:对端「先写错误帧、再关通道」,错误帧
-		// 已经在缓冲里,不先取走它就把关闭的原因换成了一句 EOF。
-		select {
-		case payload := <-c.inbound:
+	for {
+		if payload, ok := c.take(); ok {
 			return payload, nil
-		default:
+		}
+		select {
+		case <-c.ready:
+		case <-c.done:
+			// 两个 case 同时就绪时 select 随机挑:对端「先写错误帧、再关通道」,错误帧
+			// 已经在缓冲里,不先取走它就把关闭的原因换成了一句 EOF。
+			if payload, ok := c.take(); ok {
+				return payload, nil
+			}
 			return nil, io.EOF
 		}
+	}
+}
+
+// take 取走最早的一帧,没有就交 false。
+func (c *VirtualChannel) take() ([]byte, bool) {
+	c.inboundMu.Lock()
+	defer c.inboundMu.Unlock()
+	if len(c.inbound) == 0 {
+		return nil, false
+	}
+	payload := c.inbound[0]
+	c.inbound[0] = nil
+	c.inbound = c.inbound[1:]
+	c.inboundBytes -= len(payload) + bufferedFrameOverhead
+	if len(c.inbound) > 0 {
+		c.signalReady()
+	}
+	return payload, true
+}
+
+func (c *VirtualChannel) signalReady() {
+	select {
+	case c.ready <- struct{}{}:
+	default:
 	}
 }
 func (c *VirtualChannel) Close() error          { c.mux.closeChannel(c); return nil }
@@ -355,9 +413,8 @@ func (c *VirtualChannel) Done() <-chan struct{} { return c.done }
 // enqueue 投一帧给这条通道的读者。**永不阻塞**。
 //
 // 调用它的是 Multiplexer.receive() 这条单 goroutine,而 receive() 又是 HubLink.frames
-// 唯一的 drainer。在这里阻塞一下,后果是整条中继:frames(64 格)填满后
-// HubLink.serve 走 default 分支直接 conn.Close(),这台 daemon 上所有对端一起断线重拨
-// —— 一条通道的读者慢,全体分摊。
+// 唯一的 drainer。在这里阻塞一下,后果是整条中继:frames 填满后 HubLink.serve 停下来等,
+// 所有通道一起收不到帧,等满读期限整条链路断开 —— 一条通道的读者慢,全体分摊。
 //
 // 缓冲满说明这条通道的读者已经跟不上了(常见成因:它背后那台桌面端的 protorpc 读循环
 // 卡住了)。此时关掉**这一条**:既给「不阻塞」封了顶(中继是网络入口,无上限缓冲等于
@@ -369,16 +426,23 @@ func (c *VirtualChannel) enqueue(payload []byte) {
 		return
 	default:
 	}
-	select {
-	case c.inbound <- append([]byte(nil), payload...):
-	default:
-		c.mux.closeChannel(c)
+	c.inboundMu.Lock()
+	size := len(payload) + bufferedFrameOverhead
+	fits := c.inboundBytes+size <= virtualChannelBufferBytes
+	if fits {
+		c.inbound = append(c.inbound, append([]byte(nil), payload...))
+		c.inboundBytes += size
+		c.signalReady()
+	}
+	c.inboundMu.Unlock()
+	if !fits {
+		c.mux.dropChannel(c)
 	}
 }
+
+// markClosed 不等在写的人:收帧那条 goroutine 也会走到这里,而一次写可能停很久。
 func (c *VirtualChannel) markClosed() {
-	c.writeMu.Lock()
 	c.closeOnce.Do(func() { close(c.done) })
-	c.writeMu.Unlock()
 }
 
 func newRelayChannelID() (string, error) {
