@@ -27,7 +27,7 @@ export function watchEmbeddedFocus(listener: () => void): () => void {
     document.addEventListener("focusin", checkSoon);
     window.addEventListener("blur", checkSoon);
     window.addEventListener("focus", checkSoon);
-    checkSoon();
+    check();
   }
   listeners.add(listener);
   return () => {
