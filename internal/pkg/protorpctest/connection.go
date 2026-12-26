@@ -87,7 +87,7 @@ func WrapConnection(legacy legacyTestPort) *protobufTestConnection {
 	})
 	clientConn := protorpc.NewConn(clientPipe, protorpc.NewRegistry())
 	serverConn := protorpc.NewConn(serverPipe, registry)
-	for _, method := range []string{wire.NotifyEvent, wire.NotifyRunResultDone, wire.NotifyAutonomousTurnStarted, wire.NotifyAutonomousTurnEvent, wire.NotifyAutonomousTurnDone, wire.NotifyTurnStarted, wire.NotifyBackgroundWork, wire.NotifySessionHint} {
+	for _, method := range []string{wire.NotifyEvent, wire.NotifyRunResultDone, wire.NotifyAutonomousTurnStarted, wire.NotifyAutonomousTurnEvent, wire.NotifyAutonomousTurnDone, wire.NotifyTurnStarted, wire.NotifyBackgroundWork, wire.NotifySessionHint, wire.NotifyMessageQueue} {
 		name := method
 		legacy.Handle(name, func(_ context.Context, raw json.RawMessage) (any, error) {
 			value, err := wire.DecodeNotificationParams(name, raw)

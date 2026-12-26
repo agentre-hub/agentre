@@ -12,7 +12,7 @@ package rpcerror
 // 的连续码:
 //
 //	-32001..-32009   daemon 会话 / 鉴权 / 凭据租约 / 同步版本(见 error.go)
-//	-32010..-32017   runtime.*
+//	-32010..-32018   runtime.*
 //	-32030..-32035   remotefs.*
 //	-32040..-32043   workspacefs.*
 //	-32050..-32052   project.*
@@ -66,6 +66,11 @@ const (
 	// 与 CodeInvalidParams 分开:那是调用方把请求写错了(点名的两份配置不一致),这一条
 	// 是设备这一侧解不出配置,用户要做的事也不同(从桌面端继续,而不是改参数)。
 	CodeRuntimeEngineProfileUnavailable = -32017
+	// CodeRuntimeOutcomeUnknown:桌面端把请求转给会话所在的 agentred 之后断了线,不知道那边收没收到
+	// (runtime.steer / runtime.cancelSteer)。调用方不能当成被拒绝:把文字还给用户重发,同一条就会处理
+	// 两次。插话与改送达方式等执行端的队列说明;领取带同一个 claim_id 重试。它只由转交请求的桌面端答,
+	// 与 CodeRuntimePeerExecutionUnavailable 一样不对应 agentruntime sentinel。
+	CodeRuntimeOutcomeUnknown = -32018
 
 	// ── remotefs.* ─────────────────────────────────────────────────────────
 	//

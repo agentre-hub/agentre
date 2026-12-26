@@ -11,6 +11,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo"
+	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 	"github.com/agentre-hub/agentre/internal/service/peer_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/internal/service/server_svc"
@@ -32,17 +33,18 @@ var peerSvcAccessor = peer_svc.Default
 func (a *App) registerPeerService() {
 	// 批量广播:一批帧一次 EventsEmit,而不是一帧一次。帧本身逐字不动、seq 与顺序
 	// 原样保留(理由见 peerEventBatcher),所以前端的去重口径不变,只是改成按批消费。
+	emit := func(event string, payload any) { wailsruntime.EventsEmit(a.ctx, event, payload) }
 	batcher := newPeerEventBatcher(
 		peerEventFlushWindow,
 		// 定时器一次性用完即弃(每批重新排一次),句柄没有人需要,丢掉即可。
 		func(d time.Duration, f func()) { _ = time.AfterFunc(d, f) },
 		func(batch []peer_svc.PeerEvent) {
-			wailsruntime.EventsEmit(a.ctx, peer_svc.EventName, batch)
+			emit(peer_svc.EventName, batch)
 		},
 	)
 	svc := peer_svc.New(
 		serverSvcDialer{},
-		peerEmitterFunc(batcher.Emit),
+		&peerEmitter{peerEventBatcher: batcher, emit: emit},
 		remoteDeviceFingerprintProvider{},
 		agentRepoAccessor{},
 		projectRepoAccessor{},
@@ -66,9 +68,22 @@ func (remoteDeviceFingerprintProvider) DeviceFingerprint() (devicefp.Carrier, er
 	return remote_device_svc.Default().DeviceFingerprint()
 }
 
-type peerEmitterFunc func(e peer_svc.PeerEvent)
+// peerEmitter 是 peer_svc.Emitter 的生产实现：事件帧攒批广播；队列与断线立即广播，先把攒着的帧发出去，
+// 前端看到的先后与对端发来的一致。
+type peerEmitter struct {
+	*peerEventBatcher
+	emit func(event string, payload any)
+}
 
-func (f peerEmitterFunc) Emit(e peer_svc.PeerEvent) { f(e) }
+func (e *peerEmitter) EmitQueue(queue peer_svc.PeerMessageQueue) {
+	e.flushPending()
+	e.emit(peer_svc.QueueEventName, queue)
+}
+
+func (e *peerEmitter) EmitDisconnected(gone peer_svc.PeerDisconnected) {
+	e.flushPending()
+	e.emit(peer_svc.DisconnectedEventName, gone)
+}
 
 // agentRepoAccessor 是 peer_svc.AgentLookup 的生产实现。
 type agentRepoAccessor struct{}
@@ -130,10 +145,12 @@ func (a *App) PeerPull(req peer_svc.PullRequest) (*wire.SessionPullResult, error
 	return nil, errPeerServiceUnavailable
 }
 
-// PeerSteer 向已接入的远端会话发一条新消息（R19 / R9），返回对端的回执。
+// PeerSteer 向已接入的远端会话发一条新消息（R19 / R9），返回对端的回执。它与下面两个动远端队列的绑定
+// 的错误都带业务码，见 peer_svc.PeerSvc.ClaimQueued。
 func (a *App) PeerSteer(req peer_svc.SteerRequest) (wire.SteerResult, error) {
 	if svc := peerSvcAccessor(); svc != nil {
-		return svc.Steer(a.ctx, req)
+		res, err := svc.Steer(a.ctx, req)
+		return res, codedError(err)
 	}
 	return wire.SteerResult{}, errPeerServiceUnavailable
 }
@@ -141,17 +158,28 @@ func (a *App) PeerSteer(req peer_svc.SteerRequest) (wire.SteerResult, error) {
 // PeerChangeSteerMode 给远端会话上一条还没送达的排队消息改送达方式，返回新的回执。
 func (a *App) PeerChangeSteerMode(req peer_svc.ChangeSteerModeRequest) (wire.SteerResult, error) {
 	if svc := peerSvcAccessor(); svc != nil {
-		return svc.ChangeSteerMode(a.ctx, req)
+		res, err := svc.ChangeSteerMode(a.ctx, req)
+		return res, codedError(err)
 	}
 	return wire.SteerResult{}, errPeerServiceUnavailable
 }
 
-// PeerCancelSteer 撤回远端会话上还没送达的排队消息；queuedId 为空表示清空整条队列。
-func (a *App) PeerCancelSteer(req peer_svc.CancelSteerRequest) (wire.CancelSteerResult, error) {
+// PeerClaimQueued 把远端会话上排队中或未发送的消息领走，应答与 ClaimQueuedChatMessages 同形。
+func (a *App) PeerClaimQueued(req peer_svc.ClaimQueuedRequest) (*chat_svc.ClaimQueuedMessagesResponse, error) {
 	if svc := peerSvcAccessor(); svc != nil {
-		return svc.CancelSteer(a.ctx, req)
+		res, err := svc.ClaimQueued(a.ctx, req)
+		return res, codedError(err)
 	}
-	return wire.CancelSteerResult{}, errPeerServiceUnavailable
+	return nil, errPeerServiceUnavailable
+}
+
+// PeerMessageQueue 交回远端会话最后发来的一份队列，给收到它之后才打开的标签页用；没收到过为 null。
+// 入参是裸 string，理由同 PeerDetach。
+func (a *App) PeerMessageQueue(fingerprint string, conversationID string) (*peer_svc.PeerMessageQueue, error) {
+	if svc := peerSvcAccessor(); svc != nil {
+		return svc.MessageQueue(devicefp.Carrier(fingerprint), conversationID), nil
+	}
+	return nil, errPeerServiceUnavailable
 }
 
 // PeerCapabilities 问远端一条会话的能力与送达方式。

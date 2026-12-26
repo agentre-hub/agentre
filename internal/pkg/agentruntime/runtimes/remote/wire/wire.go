@@ -145,6 +145,10 @@ const (
 	// 实时状态而不是转录:不带 seq,也不随补齐重放。
 	NotifyBackgroundWork = "runtime.backgroundWork"
 
+	// NotifyMessageQueue 报一条会话此刻排队中与未发送的消息,每次都是完整的一份。与后台工作
+	// 一样是实时状态:不带 seq,不落库,不随补齐重放;里面有用户写的正文,不进日志。
+	NotifyMessageQueue = "runtime.messageQueue"
+
 	// NotifySessionHint 转发 CLI 在轮次之间报出的提示(下一句输入预测、会话改名)。与后台工作
 	// 一样是实时状态:不带 seq,不随补齐重放,丢了就丢了。
 	NotifySessionHint = "runtime.sessionHint"
@@ -190,6 +194,9 @@ const (
 	//
 	// 应答里同时带类型化 data(accepted / historyAvailable / executionUnavailable)。
 	ErrCodePeerExecutionUnavailable = rpcerror.CodeRuntimePeerExecutionUnavailable
+	// ErrCodeOutcomeUnknown:桌面端转交的插话、改送达方式、撤回或领取没有等到 agentred 的应答,不知道
+	// 那边收没收到。与上一条同理不进 SentinelFromCode。
+	ErrCodeOutcomeUnknown = rpcerror.CodeRuntimeOutcomeUnknown
 
 	// project.* 的三个码。段位由 pkg/wire/rpcerror 统一划,那里的守卫扫得到全部
 	// 方法族 —— 同一条连接上跑着好几个族,码段重叠会让客户端把别人的失败认成自己的。
@@ -566,14 +573,17 @@ type SteerParams struct {
 	Mode agentruntime.DeliveryMode `json:"mode,omitempty"`
 	// ChangeMode 把已经排着的 QueuedID 改成 Mode,而不是发一条新消息;内容字段不看。
 	ChangeMode bool `json:"changeMode,omitempty"`
+	// SourceDevice / SourceDeviceName / Origin 是真正提交这条消息的一方,由转交它的一端填;都空
+	// 就是这条连接的对端自己。
+	SourceDevice     devicefp.Initiator       `json:"sourceDevice,omitempty"`
+	SourceDeviceName string                   `json:"sourceDeviceName,omitempty"`
+	Origin           *agentruntime.TurnOrigin `json:"origin,omitempty"`
 }
 
 // SteerResult 把这条插话在**执行端**的句柄交回调用方。
 //
-// QueuedID 是执行端自己认的那个号:agentred 回显调用方传来的那个(它被原样交给
-// runner),桌面端回 chat_svc 入队时造的那个。调用方据此管理自己那份排队清单,并按
-// SteerConsumed.QueuedID 把条目清掉 —— 拿自己造的号去对是对不上的,桌面端那条路上
-// 两个号根本不是同一个。
+// QueuedID 就是调用方传来的那个号,没传时由执行端生成;MessageQueueFrame 与 SteerConsumed 里认的都
+// 是它。
 //
 // 其余几格是引擎的回执,含义见 agentruntime.SteerReceipt。
 type SteerResult struct {
@@ -582,6 +592,8 @@ type SteerResult struct {
 	State       agentruntime.SteerState   `json:"state,omitempty"`
 	Cancellable bool                      `json:"cancellable,omitempty"`
 	CanSendNow  bool                      `json:"canSendNow,omitempty"`
+	// QueueRevision 见 agentrewire.RuntimeSteerResponse.queue_revision。
+	QueueRevision uint64 `json:"queueRevision,omitempty"`
 }
 
 // CancelSteerParams 等同 agentruntime.SteerCanceler.CancelSteer 的入参。
@@ -608,6 +620,8 @@ type AbortParams struct {
 // AbortResult 是 MethodAbort 的应答,携带被中断轮的类型(agentruntime.AbortOutcome.TurnKind)。
 type AbortResult struct {
 	TurnKind agentruntime.TurnKind `json:"turnKind"`
+	// Undelivered 是这一次停止让多少条排队的消息没有送到。
+	Undelivered int `json:"undelivered,omitempty"`
 }
 
 // StopBackgroundTaskParams 等同 agentruntime.BackgroundTaskStopper.StopBackgroundTask 的入参。
@@ -810,6 +824,8 @@ type SessionSummary struct {
 	// BackgroundWork 是主对话之外还在跑的工作,与 WaitingForInput 一样应答时现算、永不落库。
 	// nil = 没有。
 	BackgroundWork *BackgroundWork `json:"backgroundWork,omitempty"`
+	// QueuedMessages 是排队中与未发送的消息合计几条(见 MessageQueueFrame),同样应答时现算。
+	QueuedMessages int `json:"queuedMessages,omitempty"`
 }
 
 // SessionListParams 是 MethodSessionList 的请求:一页会话。
@@ -967,6 +983,12 @@ func DecodeNotificationParams(method string, params json.RawMessage) (any, error
 		return frame, nil
 	case NotifyBackgroundWork:
 		frame := &BackgroundWorkFrame{}
+		if err := json.Unmarshal(params, frame); err != nil {
+			return nil, err
+		}
+		return frame, nil
+	case NotifyMessageQueue:
+		frame := &MessageQueueFrame{}
 		if err := json.Unmarshal(params, frame); err != nil {
 			return nil, err
 		}
@@ -1324,6 +1346,38 @@ func (f *TurnStartedFrame) SetSeq(seq int64) { f.Seq = seq }
 type BackgroundWorkFrame struct {
 	ConversationID string         `json:"conversationId"`
 	Work           BackgroundWork `json:"work"`
+}
+
+// MessageQueueFrame 见 NotifyMessageQueue。由 protowire.MessageQueueFrameOf 造,尺寸有界。
+type MessageQueueFrame struct {
+	ConversationID string `json:"conversationId"`
+	// HostRunID 是队列所在的那个执行端进程;换了就是进程重启过,原来那份已经没有了。
+	HostRunID string `json:"hostRunId"`
+	// Revision 在同一个 HostRunID 内只增不减。
+	Revision    uint64          `json:"revision"`
+	Queued      []QueuedMessage `json:"queued,omitempty"`
+	Undelivered []QueuedMessage `json:"undelivered,omitempty"`
+}
+
+// QueuedMessage 是 turnhandover.Entry 的线上形状。
+type QueuedMessage struct {
+	QueuedID string `json:"queuedId"`
+	// Text 在 TextTruncated 时只有开头一段。
+	Text              string                    `json:"text"`
+	TextTruncated     bool                      `json:"textTruncated,omitempty"`
+	ImageCount        int                       `json:"imageCount,omitempty"`
+	SourceDevice      devicefp.Initiator        `json:"sourceDevice,omitempty"`
+	SourceDeviceName  string                    `json:"sourceDeviceName,omitempty"`
+	Origin            *agentruntime.TurnOrigin  `json:"origin,omitempty"`
+	Mode              agentruntime.DeliveryMode `json:"mode,omitempty"`
+	State             agentruntime.SteerState   `json:"state,omitempty"`
+	Cancellable       bool                      `json:"cancellable,omitempty"`
+	CanSendNow        bool                      `json:"canSendNow,omitempty"`
+	CanSwitchMode     bool                      `json:"canSwitchMode,omitempty"`
+	NowKeepsCommands  bool                      `json:"nowKeepsCommands,omitempty"`
+	ImagesBlockInsert bool                      `json:"imagesBlockInsert,omitempty"`
+	// SurfaceReplies 里放不下的值留空,认得出是哪一段内容的几格总在。
+	SurfaceReplies []agentruntime.SurfaceReply `json:"surfaceReplies,omitempty"`
 }
 
 // SessionHintFrame 见 NotifySessionHint。两格恰有一格非空。

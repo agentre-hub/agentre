@@ -143,7 +143,7 @@ func MarkTurnFinalizingForTest(svc ChatSvc, sessionID, messageID int64, toolCall
 func MarkAutonomousWatcherForTest(svc ChatSvc, sessionID int64) func() {
 	s := svc.(*chatSvc)
 	key := processWatcherKey{sessionID: sessionID}
-	s.autoWatchers.Store(key, struct{}{})
+	s.autoWatchers.Store(key, &turnWatcher{})
 	return func() { s.autoWatchers.Delete(key) }
 }
 

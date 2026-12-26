@@ -44,6 +44,9 @@ type Publisher struct {
 	// work 可选：会话在主对话之外还在跑的工作；nil 时摘要与通知都不带它。
 	work BackgroundWork
 
+	// queue 可选，见 WithMessageQueue。
+	queue MessageQueue
+
 	// now / afterFunc 是预览文本合帧的时钟与尾巴定时器,零值走真实时钟,单测注入假的。
 	now       func() time.Time
 	afterFunc func(d time.Duration, f func()) previewTimer

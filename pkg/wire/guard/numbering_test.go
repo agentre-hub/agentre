@@ -130,12 +130,12 @@ func requireConsecutive(t *testing.T, name string, numbers []int, first int) {
 
 // Given 当前协议已移除旧的兼容窗口字段，且只带着当前版本需要的字段,
 // When  读 schema 上的版本号与几条已删除字段的 descriptor,
-// Then  版本逐字是 0.14.0,而旧的「最低支持版本」字段、HealthPingResponse.capabilities
+// Then  版本逐字是 0.15.0,而旧的「最低支持版本」字段、HealthPingResponse.capabilities
 // 都已经不在了 —— 兼容判据是相等,没有支持窗口可填,能力位也没有读方了。
 func TestSchema_GivenTheCurrentVersion_ThenTheRemovedFieldsAreGone(t *testing.T) {
 	t.Parallel()
 
-	require.Equal(t, "0.14.0", protocolversion.Protocol())
+	require.Equal(t, "0.15.0", protocolversion.Protocol())
 
 	const removed protoreflect.Name = "min_supported_protocol_version"
 	eachMessage(t, func(message protoreflect.MessageDescriptor) {
@@ -161,4 +161,17 @@ func TestSchema_GivenNumberingByCurrentOrder_ThenLLMDeleteFollowsAuthRevoke(t *t
 	require.Equal(t, protoreflect.EnumNumber(40),
 		enum.Values().ByName("RPC_METHOD_LLM_DELETE").Number(),
 		"LLM_DELETE 应当接在 AUTH_REVOKE(39) 之后,占 40")
+}
+
+// Given 协议版本写在握手请求体里,对端先按方法编号找到握手方法,才读得到版本,
+// When  读四种握手方法的编号,
+// Then  它们逐个固定。编号一变,另一版本的对端就会把握手当成别的方法,回一句
+// 「未授权」,用户看不到「两端版本不一致」。整理其余编号时要绕开这四个。
+func TestSchema_GivenTheVersionTravelsInsideTheHandshake_ThenHandshakeMethodNumbersNeverMove(t *testing.T) {
+	t.Parallel()
+
+	require.Equal(t, 1, int(agentrewire.RpcMethod_RPC_METHOD_AUTH_ACCOUNT))
+	require.Equal(t, 37, int(agentrewire.RpcMethod_RPC_METHOD_AUTH_PAIR))
+	require.Equal(t, 38, int(agentrewire.RpcMethod_RPC_METHOD_AUTH_CONNECT))
+	require.Equal(t, 67, int(agentrewire.RpcMethod_RPC_METHOD_AUTH_DIRECT))
 }

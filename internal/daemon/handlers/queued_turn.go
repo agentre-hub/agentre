@@ -29,23 +29,12 @@ type queuedHandover struct {
 
 type turnSeat = turnhandover.Turn[*queuedHandover]
 
-// turnHandovers 的作用域同 liveTurnStops:收下插话的与跑着那一轮的不一定是同一条连接。
-var turnHandovers = &turnhandover.Table[*queuedHandover]{}
-
 func steerIDs(steers []agentruntime.ConsumedSteer) []string {
 	ids := make([]string, 0, len(steers))
 	for _, st := range steers {
 		if st.QueuedID != "" {
 			ids = append(ids, st.QueuedID)
 		}
-	}
-	return ids
-}
-
-func owedIDs(msgs []turnhandover.Message) []string {
-	ids := make([]string, 0, len(msgs))
-	for _, m := range msgs {
-		ids = append(ids, m.ID)
 	}
 	return ids
 }
@@ -74,33 +63,32 @@ func steersPrompt(steers []agentruntime.ConsumedSteer) (string, []blocks.Content
 // 开了:会话行留在 running,停止记号也已经交给它。undelivered 表示收下的插话不会再送达,见
 // reportUndelivered。
 func (h *RuntimeHandlers) awaitQueuedTurn(em *sessionEmitter, seat *turnSeat, stop *turnStop) (opened, undelivered bool) {
-	owed := turnHandovers.Owed(em.rid)
 	next, outcome := seat.Next(context.Background(), false)
 	switch outcome {
 	case turnhandover.Opened:
 		next.stop, _ = liveTurnStops.succeed(em.rid, stop)
 		return true, false
 	case turnhandover.EngineGone:
-		turnHandovers.Clear(em.rid)
-		logger.Ctx(em.ctx).Warn("handlers.RuntimeHandlers.awaitQueuedTurn: engine will not answer the messages it accepted",
-			zap.String("conversationId", em.conversationID), zap.Strings("queuedIds", owedIDs(owed)))
+		left := turnhandover.MessageIDs(h.queue.table.AbandonAll(em.rid))
+		logger.Ctx(em.ctx).Warn("handlers.RuntimeHandlers.awaitQueuedTurn: engine will not answer the messages it accepted; left to the user",
+			zap.String("conversationId", em.conversationID), zap.Strings("queuedIds", left))
 		return false, true
 	}
 	return false, stop.requested()
 }
 
 // awaitsQueuedTurn 报一轮收尾时还要不要等引擎开下一轮。出错、被停止或不能再续跑(canReplaySteers)
-// 时不等,并撤回引擎里排着的:界面会把它们交还给用户,留着的话下一轮一结束它们又会自己跑起来。
-// undelivered 见 reportUndelivered。
+// 时不等,还排着的全部转成「未发送」,不论由谁开下一轮:留在引擎里的话,下一轮一结束它们又会自己跑
+// 起来。undelivered 见 reportUndelivered。
 func (h *RuntimeHandlers) awaitsQueuedTurn(em *sessionEmitter, origin *turnOrigin, result *agentruntime.RunResult, stop *turnStop, frame wire.RunResultDoneFrame) (awaits, undelivered bool) {
-	if len(turnHandovers.Owed(em.rid)) == 0 {
+	if !h.queue.table.Queued(em.rid) {
 		return false, false
 	}
 	if frame.StopErrMsg != "" || stop.requested() || !h.canReplaySteers(em, origin, result) {
-		h.abandonOwed(em.ctx, origin.rt, em.conversationID, em.rid)
+		h.abandonQueued(em.ctx, origin.rt, em.conversationID, em.rid)
 		return false, true
 	}
-	return true, false
+	return len(h.queue.table.Owed(em.rid)) > 0, false
 }
 
 // reportUndelivered 让正常跑完的一轮的终态帧也说明有插话没送出去:客户端见到正常结束会以为排着的
@@ -111,42 +99,38 @@ func reportUndelivered(frame *wire.RunResultDoneFrame) {
 	}
 }
 
-// abandonOwed 撤回引擎里排着的插话,并划掉它还没交代下落的,与桌面端 chat_svc.abandonOwed 同一口径:
-// 排着的随出错或停下的一轮作废,只有问不到引擎时才警告。
-func (h *RuntimeHandlers) abandonOwed(ctx context.Context, rt any, conversationID string, rid int64) {
+// abandonQueued 撤回引擎里排着的插话,连同它没交代下落的一起转成「未发送」,与桌面端
+// chat_svc.abandonOwed 同一口径:排着的随出错或停下的一轮作废,只有问不到引擎时才警告。
+func (h *RuntimeHandlers) abandonQueued(ctx context.Context, rt any, conversationID string, rid int64) {
 	var err error
 	if canceler, ok := rt.(agentruntime.SteerCanceler); ok {
-		var removed []string
-		removed, err = canceler.CancelSteer(ctx, rid, "")
-		h.forgetSteers(rid, removed)
+		_, err = canceler.CancelSteer(ctx, rid, "")
 	}
-	left := owedIDs(turnHandovers.Clear(rid))
-	h.forgetSteers(rid, left)
-	if err != nil && !errors.Is(err, agentruntime.ErrNoActiveTurn) {
-		logger.Ctx(ctx).Warn("handlers.RuntimeHandlers.abandonOwed: withdraw failed; the engine may still run queued messages",
-			zap.String("conversationId", conversationID), zap.Strings("queuedIds", left), zap.Error(err))
-	}
-}
-
-// forgetSteers 忘掉不会再送达的几条:不再等它们,来源也不留。
-func (h *RuntimeHandlers) forgetSteers(rid int64, ids []string) {
-	turnHandovers.Settle(rid, ids...)
-	for _, id := range ids {
-		h.deps.SteerSource.Forget(id)
+	left := turnhandover.MessageIDs(h.queue.table.AbandonAll(rid))
+	fields := []zap.Field{zap.String("conversationId", conversationID), zap.Strings("queuedIds", left)}
+	switch {
+	case err != nil && !errors.Is(err, agentruntime.ErrNoActiveTurn):
+		logger.Ctx(ctx).Warn("handlers.RuntimeHandlers.abandonQueued: withdraw failed; the engine may still run queued messages",
+			append(fields, zap.Error(err))...)
+	case len(left) > 0:
+		logger.Ctx(ctx).Info("handlers.RuntimeHandlers.abandonQueued: undelivered messages left to the user",
+			append(fields, zap.Int("count", len(left)))...)
 	}
 }
 
-// consumedSteers 记下引擎报告读走的几条已经有了下落,并盖上提交方来源(R17)。
+// consumedSteers 记下引擎报告读走的几条已经有了下落,并盖上提交方来源(R17)。它们写进对话之后才移出
+// 队列,见 turnTranscript.delivered。
 func (h *RuntimeHandlers) consumedSteers(rid int64, sc agentruntime.SteerConsumed) agentruntime.SteerConsumed {
-	turnHandovers.Settle(rid, steerIDs(sc.Steers)...)
-	return stampSteerSources(h.deps.SteerSource, sc)
+	h.queue.table.Settle(rid, steerIDs(sc.Steers)...)
+	sc.Steers = h.queue.stamped(rid, sc.Steers)
+	return sc
 }
 
 // stopHandover 停掉正等着引擎开下一轮的会话。交回 false 表示没有在等的,按在跑的一轮中断。
 //
 // 引擎此刻多半没有在跑的一轮,中断会说「没有可停的」;它若恰好刚开了一轮,这一次中断打在那一轮上。
 func (h *RuntimeHandlers) stopHandover(ctx context.Context, req *agentrewire.RuntimeAbortRequest, rid int64, stop *turnStop) bool {
-	if !turnHandovers.Waiting(rid) {
+	if !h.queue.table.Waiting(rid) {
 		return false
 	}
 	stop.markDelivered()
@@ -155,7 +139,7 @@ func (h *RuntimeHandlers) stopHandover(ctx context.Context, req *agentrewire.Run
 		logger.Ctx(ctx).Warn("handlers.RuntimeHandlers.stopHandover: no runtime to withdraw from",
 			zap.String("conversationId", req.GetConversationId()), zap.Error(err))
 	}
-	h.abandonOwed(ctx, rt, req.GetConversationId(), rid)
+	h.abandonQueued(ctx, rt, req.GetConversationId(), rid)
 	_, _ = h.abortNonPi(ctx, req)
 	return true
 }
@@ -164,7 +148,7 @@ func (h *RuntimeHandlers) stopHandover(ctx context.Context, req *agentrewire.Run
 // 帧交错着到,对端分不清哪一帧是谁的。用户的下一轮已经占着会话、正在引擎里排在它后面时不等。
 func (h *RuntimeHandlers) forwardQueuedTurn(em *sessionEmitter, at agentruntime.AutonomousTurn) {
 	hand := &queuedHandover{}
-	if _, done := turnHandovers.Offer(em.rid, hand, steerIDs(at.Queued)...); done != nil {
+	if _, done := h.queue.table.Offer(em.rid, hand, steerIDs(at.Queued)...); done != nil {
 		<-done
 	}
 	h.forwardAutonomousTurn(em, at, hand.stop)
@@ -173,8 +157,9 @@ func (h *RuntimeHandlers) forwardQueuedTurn(em *sessionEmitter, at agentruntime.
 // openQueuedTurn 为回答插话的一轮起手转录,并把它登记成会话此刻在跑的一轮:插话、停止照常找得到它。
 // 用户自己的一轮占着会话(stop 为 nil)时不顶掉它的登记。
 func (h *RuntimeHandlers) openQueuedTurn(em *sessionEmitter, at agentruntime.AutonomousTurn, stop *turnStop) (*turnTranscript, *runtimeSession) {
-	text, content, source := steersPrompt(at.Queued)
+	text, content, source := h.queue.prompt(em.rid, at.Queued)
 	scribe, _, _ := h.beginTranscript(em, text, content, source, at.ProcessID)
+	h.queue.taken(em.rid, at.Queued)
 	scribe.keepOpening()
 	origin := latestTurnOrigins.get(em.rid)
 	if stop == nil || origin == nil || origin.req.Backend == nil {
@@ -201,7 +186,7 @@ func (t *turnTranscript) joinOpening(ctx context.Context, steers []agentruntime.
 	if t.opening == nil || !t.acc.Empty() {
 		return false
 	}
-	joined, rows, err := joinSteers(t.opening, steers)
+	joined, rows, err := t.joinSteers(steers)
 	if err == nil {
 		next := *t.opening
 		next.BlocksJSON = joined
@@ -215,11 +200,12 @@ func (t *turnTranscript) joinOpening(ctx context.Context, steers []agentruntime.
 		return false
 	}
 	_, _ = t.publishDurable(ctx, t.opening, true)
+	t.delivered(steers)
 	return true
 }
 
-func joinSteers(user *transcript_entity.Message, steers []agentruntime.ConsumedSteer) (string, []*transcript_entity.MessageBlock, error) {
-	text, content, source := steersPrompt(steers)
+func (t *turnTranscript) joinSteers(steers []agentruntime.ConsumedSteer) (string, []*transcript_entity.MessageBlock, error) {
+	text, content, source := t.queue.prompt(t.rid, steers)
 	if content == nil {
 		content = []blocks.ContentBlock{blocks.TextBlock{Text: text}}
 	}
@@ -231,5 +217,5 @@ func joinSteers(user *transcript_entity.Message, steers []agentruntime.ConsumedS
 	if err != nil {
 		return "", nil, err
 	}
-	return transcript.AppendToUserRow(user.ID, user.BlocksJSON, stamped)
+	return transcript.AppendToUserRow(t.opening.ID, t.opening.BlocksJSON, stamped)
 }

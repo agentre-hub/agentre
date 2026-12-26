@@ -96,6 +96,8 @@ func TestSteerRequestAndReceipt_RoundTrip(t *testing.T) {
 		},
 		{ConversationID: convID(1), QueuedID: "q1", Mode: agentruntime.DeliverAfterTurn, ChangeMode: true},
 		{ConversationID: convID(1), QueuedID: "q2", Text: "只有文字"},
+		{ConversationID: convID(1), QueuedID: "q3", Text: "替手机转交", SourceDevice: "sha256:phone", SourceDeviceName: "iPhone"},
+		{ConversationID: convID(1), QueuedID: "q4", Text: "脚本", Origin: &agentruntime.TurnOrigin{Kind: "agrctl"}},
 	} {
 		require.Equal(t, want, SteerParamsFromProto(SteerParamsToProto(want)))
 	}

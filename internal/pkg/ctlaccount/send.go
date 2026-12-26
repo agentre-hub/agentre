@@ -29,6 +29,10 @@ import (
 // reasoningEfforts 是 --effort 的可选值（词表只在 syncwire 一份；空 = 跟随后端配置）。
 var reasoningEfforts = syncwire.ReasoningEfforts()
 
+// originAgrctl 是 agrctl 自己插话时报的来源种类，与 turnhandover.OriginAgrctl 同值（那个包拖着
+// cago，agrctl 依赖不得）。只给排队条标来源，开新轮的 runtime.run 不带。
+const originAgrctl = "agrctl"
+
 // Image 是一张随 send 附上的图片（与 /ctl/v1/send 的 images 同形）。
 type Image struct {
 	Name    string `json:"name,omitempty"`
@@ -54,7 +58,8 @@ type SendInput struct {
 
 	Model, CLIModel, Effort, PermissionMode string
 
-	// Origin 标记本轮由应用或插件专用身份发起，随 RuntimeRunRequest 落进用户消息转录。
+	// Origin 标记本轮由应用或插件专用身份发起，随 RuntimeRunRequest 落进用户消息转录；插话时随
+	// RuntimeSteerRequest 标在排队条上。
 	Origin *agentrewire.TurnOrigin
 }
 
@@ -522,7 +527,7 @@ func (a *Client) continueSession(ctx context.Context, in SendInput) (Reply, erro
 		return Reply{}, err
 	}
 	if h.summary.GetLifecycleState() == lifecycleRunning {
-		return a.steerInto(ctx, h, in, out)
+		return a.steerInto(ctx, h, in, submitter(in), out)
 	}
 	s := h.summary
 	// 这一轮照会话记下的设置跑（与控制台每轮带上会话的有效设置同一条）：runtime.run 只按
@@ -536,19 +541,28 @@ func (a *Client) continueSession(ctx context.Context, in SendInput) (Reply, erro
 	a.fillTurn(req, h.conn, in, model)
 	if _, err := wirecall.RuntimeRun(ctx, h.conn, req); err != nil {
 		if isSessionRunning(err) && in.Steer {
-			return a.steerInto(ctx, h, in, out)
+			return a.steerInto(ctx, h, in, submitter(in), out)
 		}
 		return Reply{}, a.ReachErr(err, h.device, in.Session)
 	}
 	return a.finishSend(ctx, out, h, in)
 }
 
-func (a *Client) steerInto(ctx context.Context, h *session, in SendInput, out Reply) (Reply, error) {
+// submitter 是一次 send 插话时报的提交方：代应用或插件发的报它们，否则就是 agrctl 自己。
+func submitter(in SendInput) *agentrewire.TurnOrigin {
+	if in.Origin != nil {
+		return in.Origin
+	}
+	return &agentrewire.TurnOrigin{Kind: originAgrctl}
+}
+
+func (a *Client) steerInto(ctx context.Context, h *session, in SendInput, origin *agentrewire.TurnOrigin, out Reply) (Reply, error) {
 	if err := h.attach(ctx); err != nil {
 		return Reply{}, a.ReachErr(err, h.device, in.Session)
 	}
 	_, err := wirecall.RuntimeSteer(ctx, h.conn, &agentrewire.RuntimeSteerRequest{
 		ConversationId: in.Session, PeerFingerprint: h.origin(), QueuedId: randomHex(16), Text: in.Text,
+		SourceDevice: h.conn.SelfFingerprint, SourceDeviceName: a.opts.DeviceName, Origin: origin,
 	})
 	if err != nil {
 		return Reply{}, a.ReachErr(err, h.device, in.Session)
@@ -889,10 +903,8 @@ type StopReply struct {
 	DroppedSteers int  `json:"droppedSteers"`
 }
 
-// Stop 停止正在运行的一轮并丢弃还没送达的插话。先撤回插话、再中止：反过来的话，这一轮
-// 收尾时 agentred 会把残留插话当下一轮补发出去。撤回走 CancelSteer（空编号 = 整条队列）
-// 而不是 DrainPending：后者是给补发用的，一次只交出一批。撤不回来（运行时不能排队等）不挡
-// 停止，按 0 条算，与桌面的 stop 一致：停不停得下只由中止说了算。
+// Stop 停止正在运行的一轮。还没送达的消息由执行端转入会话的「未发送」等用户处理；这里不能
+// 先撤回队列，撤回等于销毁。DroppedSteers（字段名留给脚本）是没有送到的条数。
 func (a *Client) Stop(ctx context.Context, id string) (StopReply, error) {
 	h, err := a.openSession(ctx, id)
 	if err != nil {
@@ -904,17 +916,14 @@ func (a *Client) Stop(ctx context.Context, id string) (StopReply, error) {
 	if err := h.attach(ctx); err != nil {
 		return StopReply{}, a.ReachErr(err, h.device, id)
 	}
-	dropped := 0
-	if withdrawn, err := wirecall.RuntimeCancelSteer(ctx, h.conn, &agentrewire.RuntimeCancelSteerRequest{ConversationId: id, PeerFingerprint: h.origin()}); err == nil {
-		dropped = len(withdrawn.GetRemoved())
-	}
-	if _, err := wirecall.RuntimeAbort(ctx, h.conn, &agentrewire.RuntimeAbortRequest{ConversationId: id, PeerFingerprint: h.origin()}); err != nil {
+	resp, err := wirecall.RuntimeAbort(ctx, h.conn, &agentrewire.RuntimeAbortRequest{ConversationId: id, PeerFingerprint: h.origin()})
+	if err != nil {
 		if rpcCode(err) == rpcerror.CodeRuntimeNoActiveTurn {
-			return StopReply{DroppedSteers: dropped}, nil
+			return StopReply{}, nil
 		}
 		return StopReply{}, a.ReachErr(err, h.device, id)
 	}
-	return StopReply{Stopped: true, Running: true, DroppedSteers: dropped}, nil
+	return StopReply{Stopped: true, Running: true, DroppedSteers: int(resp.GetUndelivered())}, nil
 }
 
 // ─── 小工具 ───

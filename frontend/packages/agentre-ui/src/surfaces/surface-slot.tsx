@@ -22,6 +22,8 @@ import { SurfaceFrame, type SurfaceFrameLabels } from "./surface-frame";
 const UNKNOWN_HEIGHT = 120;
 /** 离可视区多远就算靠近：提前创建，滚到时已经画好。 */
 const NEAR_MARGIN = "800px 0px";
+/** 回话离开队列后，等它那条用户消息进对话多久：两者分别推来，隔着执行端写库的时间。 */
+const LANDING_GRACE_MS = 1000;
 
 function scrollParentOf(element: Element): Element | null {
   for (let node = element.parentElement; node; node = node.parentElement) {
@@ -107,12 +109,11 @@ function useSettledReply({
       return;
     }
     if (!conversation.repliedOf(slotKey, digest)?.queued) return;
-    // 离开了队列（被取走的由 steerSurfaceReplies 留到这一轮结束）：那条用户消息此刻应当已经
-    // 在对话里，没有就是被撤回了。
+    // 离开了队列：那条用户消息过一会儿还没进对话，就是被撤回了。
     const timer = setTimeout(() => {
       conversation.forgetReplied(slotKey);
       rerender();
-    });
+    }, LANDING_GRACE_MS);
     return () => clearTimeout(timer);
   }, [conversation, slotKey, surface, digest, reply, queuedReply]);
   return reply ?? queuedReply ?? replied?.reply;
@@ -143,10 +144,11 @@ export const SurfaceSlot = React.memo(function SurfaceSlot(
   const ref = React.useRef<HTMLDivElement>(null);
   const near = useNearViewport(ref);
   const [openCalls, setOpenCalls] = React.useState(0);
-  const [sending, setSending] = React.useState(false);
+  // 排进队列的回话可能在应答之前就被撤回，那时可以再发一份：在途的不止一份。
+  const [sending, setSending] = React.useState(0);
   const [, rerender] = React.useReducer((count: number) => count + 1, 0);
   // 页面收回就没有人接调用的消息与发送结果，也没有人记得正在发送。
-  const busy = openCalls > 0 || sending;
+  const busy = openCalls > 0 || sending > 0;
   useHoldRow(rowKey, busy);
   const shown = near || busy;
   const reply = useSettledReply(props);
@@ -172,15 +174,18 @@ export const SurfaceSlot = React.memo(function SurfaceSlot(
   }, [conversation, draftWriter, identity, reply, sessionId, slotKey]);
 
   const send = async (request: SurfaceSendRequest) => {
-    setSending(true);
+    setSending((count) => count + 1);
+    const outgoing = conversation.startReply(slotKey, surface);
     try {
       const sent = await onSend(identity, request);
+      // 进过队列的由 useSettledReply 跟着队列走，此刻可能已经撤回、又在填了。
+      if (outgoing.queued) return;
       conversation.forgetDraft(slotKey);
       draftWriter.clear(sessionId, identity);
       conversation.rememberReplied(slotKey, surface, sent, false);
       rerender();
     } finally {
-      setSending(false);
+      setSending((count) => count - 1);
     }
   };
 

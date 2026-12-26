@@ -627,6 +627,8 @@ type SteerDrainer interface {
 // 成功中断时带具体类型。
 type AbortOutcome struct {
 	TurnKind TurnKind
+	// Undelivered 是因此没有送到的排队消息条数；只有队列在另一个执行端上的 runtime 填。
+	Undelivered int
 }
 
 // TurnKind 标识被中断的那一轮的类型。

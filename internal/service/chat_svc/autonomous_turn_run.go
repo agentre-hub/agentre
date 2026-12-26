@@ -122,13 +122,14 @@ func (t *autonomousTurnRun) opensLazily(ctx context.Context) bool {
 }
 
 // open 落这一轮的消息行、翻 running、告诉前端开了一轮,并起第一个分段。交回 false 表示
-// 落库失败:失败处置(会话翻 error、推错误事件、中断、抽干事件流)已经做完。
+// 落库失败:失败处置(会话翻 error、推错误事件、中断、抽干事件流、交还排着的消息)已经做完。
 func (t *autonomousTurnRun) open(ctx context.Context) bool {
 	if err := t.persistTurnMessages(ctx); err != nil {
 		logger.Ctx(ctx).Error("chat_svc: driveAutonomousTurn persist assistant failed",
 			zap.Int64("sessionId", t.sessionID), zap.Error(err))
 		t.openFailed = true
 		t.svc.failAutonomousTurnPersist(ctx, t.sess, t.be, err, t.usage, t.at.Events, t.at.TurnToken)
+		t.abandonOwed(context.WithoutCancel(ctx), nil)
 		return false
 	}
 	t.unopened = false
@@ -269,7 +270,7 @@ func (t *autonomousTurnRun) persistTurnMessages(ctx context.Context) error {
 			// 重开会话后转录读路径(toChatMessage)读不到来源,那行用户消息看起来像本机自己
 			// 打的字;下游 peer 补齐读同一批字段,同样拿不到。R22:本机发起(来源为空)时
 			// 这里是 no-op,落库行逐字节不变。
-			t.opening = t.svc.withPeerSteerSources(t.opening)
+			t.opening = t.svc.withQueuedDetails(t.sessionID, t.opening)
 			if t.userMsg, err = t.svc.deliveredUserMessage(t.sess, t.be, t.opening); err != nil {
 				return err
 			}
@@ -363,8 +364,7 @@ func (t *autonomousTurnRun) emitStarted(ctx context.Context) {
 	t.live, t.releaseLive = t.svc.openLiveStream(t.sessionID, t.stream, t.assistantMsg.ID)
 	// 这一轮的 assistant 行已落库:此后的切换 notice 在桌面端排在它之后,对端同样扣到
 	// 本轮收口(finalize 的 publishPeerTurnDone)之后再发,见 peer_notice_hold.go。
-	// 来源表取走即删:盖好的留在 t.at 上,之后落用户行用的也是这一份。
-	t.at.Queued = t.svc.withPeerSteerSources(t.at.Queued)
+	t.at.Queued = t.svc.withQueuedDetails(t.sessionID, t.at.Queued)
 	if t.svc.peerTurnOpened(t.sessionID, t.stream) {
 		t.svc.publishPeerAutonomousTurnStarted(t.sessionID, t.at.Trigger, t.at.Queued)
 	}
@@ -398,6 +398,7 @@ func (t *autonomousTurnRun) emitStarted(ctx context.Context) {
 		AssistantMessage: chatMessageForEvent(t.sess, t.assistantMsg),
 		CompletedTask:    t.completedRef,
 	})
+	t.svc.turnHandover.Take(t.sessionID, t.queuedIDs...)
 }
 
 // completedTaskRef 交回触发这一轮的那个后台任务的完成身份;不是后台任务完成触发的
@@ -434,7 +435,7 @@ func (t *autonomousTurnRun) flushPendingSteers(ctx context.Context) {
 	}
 	steers := t.pendingSteers
 	t.pendingSteers = nil
-	if evOrigin := t.svc.consumeSteerEventOrigin(steers); evOrigin != nil {
+	if evOrigin := t.svc.queuedEventOrigin(t.sessionID, steers); evOrigin != nil {
 		t.eventOrigin = evOrigin
 	}
 	if t.joinsOpening(ctx, steers) || t.precedesReply(ctx, steers) {
@@ -450,6 +451,7 @@ func (t *autonomousTurnRun) flushPendingSteers(ctx context.Context) {
 			zap.Int64("sessionId", t.sessionID),
 			zap.Int64("assistantMsgId", t.assistantMsg.ID),
 			zap.Error(perr))
+		t.svc.steersNotWritten(t.sessionID, steers)
 		return
 	}
 	if nextAssistant != nil && payload != nil {
@@ -511,7 +513,7 @@ func (t *autonomousTurnRun) precedesReply(ctx context.Context, steers []agentrun
 func (t *autonomousTurnRun) takeTrailingSteers(ctx context.Context) []agentruntime.ConsumedSteer {
 	steers := t.pendingSteers
 	t.pendingSteers = nil
-	if origin := t.svc.consumeSteerEventOrigin(steers); origin != nil {
+	if origin := t.svc.queuedEventOrigin(t.sessionID, steers); origin != nil {
 		t.eventOrigin = origin
 	}
 	if len(steers) > 0 && (t.joinsOpening(ctx, steers) || t.precedesReply(ctx, steers)) {
@@ -544,6 +546,7 @@ func (t *autonomousTurnRun) consumeSteer(ctx context.Context, ev agentruntime.Ev
 		t.svc.emitter.Emit(ctx, t.stream, ChatStreamEvent{
 			Kind: StreamSteerConsumed, QueuedIDs: consumedSteerIDs(sc.Steers),
 		})
+		t.svc.takeSteers(t.sessionID, sc.Steers)
 		return true
 	}
 	// 先攒着,后面有内容了再分段,见 transcript.SplitsBefore。
@@ -848,10 +851,8 @@ func (t *autonomousTurnRun) finalize(ctx context.Context) {
 		if next == nil && t.holdForQueuedTurn(finalCtx, finalBlocks, trailingRows) {
 			return
 		}
-	} else if lock := t.svc.lockFor(t.sessionID); lock.TryLock() {
-		// 锁在别人手里 = 用户自己的一轮在跑或正排着,插话是它的。
-		t.svc.abandonOwed(finalCtx, t.be, t.sessionID, t.at.Result.StopErr)
-		lock.Unlock()
+	} else {
+		t.abandonOwed(finalCtx, t.at.Result.StopErr)
 	}
 
 	// 回答排队消息的一轮跑在用户已经发出的下一轮前面时,会话还在跑。
@@ -875,6 +876,17 @@ func (t *autonomousTurnRun) finalize(ctx context.Context) {
 		nextLock.Unlock()
 	}
 	t.emitEnd(finalCtx, finalBlocks, stopErr, stopped || next != nil)
+}
+
+// abandonOwed 把随这一轮作废的排队消息交还给用户,见 chatSvc.abandonOwed。锁在别人手里 = 用户自己的一轮在跑
+// 或正排着,插话是它的。
+func (t *autonomousTurnRun) abandonOwed(ctx context.Context, cause error) {
+	lock := t.svc.lockFor(t.sessionID)
+	if !lock.TryLock() {
+		return
+	}
+	defer lock.Unlock()
+	t.svc.abandonOwed(ctx, t.be, t.sessionID, cause)
 }
 
 // holdForQueuedTurn 在这一轮里收下的消息还没有下落时占住会话,等引擎为它们开下一轮;等到了就在

@@ -385,7 +385,7 @@ func (r *residentRelay) openTarget(ctx context.Context, target, credential strin
 	conn := protorpc.NewConn(protorpc.NewPayloadFrameConn(channel), protorpc.NewRegistry())
 	go conn.Serve(ctx)
 	return &relayChannelConn{
-		conn: conn, selfFP: response.GetPeerFingerprint(),
+		conn: conn, selfFP: response.GetPeerFingerprint(), hostRun: response.GetHostRunId(),
 		accountDirectURLs:       response.GetDirectUrls(),
 		accountDirectCertPEM:    response.GetTlsCertPem(),
 		accountDirectCredential: response.GetDirectCredential(),
@@ -528,6 +528,8 @@ func translateChannelError(rpcErr *agentrewire.RpcError) error {
 type relayChannelConn struct {
 	conn   *protorpc.Conn
 	selfFP string
+	// hostRun 见 client.ProtobufClient.HostRunID。
+	hostRun string
 	// accountDirectURLs/CertPEM/Credential 与 client.ProtobufClient 同名字段同一
 	// 用途(D3):这条中继虚拟通道上的 auth.account 应答携带的自动直连下发内容。
 	accountDirectURLs       []string
@@ -539,6 +541,7 @@ func (c *relayChannelConn) Conn() *protorpc.Conn    { return c.conn }
 func (c *relayChannelConn) Closed() <-chan struct{} { return c.conn.Done() }
 func (c *relayChannelConn) Close() error            { return c.conn.Close() }
 func (c *relayChannelConn) SelfFingerprint() string { return c.selfFP }
+func (c *relayChannelConn) HostRunID() string       { return c.hostRun }
 
 // AccountDirectDelivery 见 client.ProtobufClient.AccountDirectDelivery 的同名注释
 // ——两个类型各自实现同一个非导出的可选接口(remote_device_svc 的

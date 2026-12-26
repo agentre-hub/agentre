@@ -216,6 +216,12 @@ export const NotifyTurnStarted = "runtime.turnStarted";
 export const NotifyBackgroundWork = "runtime.backgroundWork";
 
 /**
+ * NotifyMessageQueue 报一条会话此刻排队中与未发送的消息,每次都是完整的一份。与后台工作
+ * 一样是实时状态:不带 seq,不落库,不随补齐重放;里面有用户写的正文,不进日志。
+ */
+export const NotifyMessageQueue = "runtime.messageQueue";
+
+/**
  * NotifySessionHint 转发 CLI 在轮次之间报出的提示(下一句输入预测、会话改名)。与后台工作
  * 一样是实时状态:不带 seq,不随补齐重放,丢了就丢了。
  */
@@ -306,6 +312,14 @@ export const ErrCodeSessionRunning = -32016;
  * 是设备这一侧解不出配置,用户要做的事也不同(从桌面端继续,而不是改参数)。
  */
 export const ErrCodeEngineProfileUnavailable = -32017;
+
+/**
+ * CodeRuntimeOutcomeUnknown:桌面端把请求转给会话所在的 agentred 之后断了线,不知道那边收没收到
+ * (runtime.steer / runtime.cancelSteer)。调用方不能当成被拒绝:把文字还给用户重发,同一条就会处理
+ * 两次。插话与改送达方式等执行端的队列说明;领取带同一个 claim_id 重试。它只由转交请求的桌面端答,
+ * 与 CodeRuntimePeerExecutionUnavailable 一样不对应 agentruntime sentinel。
+ */
+export const ErrCodeOutcomeUnknown = -32018;
 
 export const ErrCodeRemoteFSPathRefused = -32030;
 

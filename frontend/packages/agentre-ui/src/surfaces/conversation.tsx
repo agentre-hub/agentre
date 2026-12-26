@@ -14,7 +14,13 @@ interface SlotMemory {
   opened?: Entry;
   unrecognized?: string;
   replied?: { reply: SurfaceReply; queued: boolean };
+  outgoing?: OutgoingReply;
   draft?: { digest: string; values: SurfaceValues };
+}
+
+/** 从这里发出的一份回话；`queued` 是它进过队列。 */
+export interface OutgoingReply {
+  queued: boolean;
 }
 
 /**
@@ -74,7 +80,16 @@ export class SurfaceConversation {
     reply: SurfaceReply,
     queued: boolean,
   ) {
-    this.slot(key, surface).replied = { reply, queued };
+    const memory = this.slot(key, surface);
+    memory.replied = { reply, queued };
+    if (queued && memory.outgoing) memory.outgoing.queued = true;
+  }
+
+  /** 要从这里发出一份回话了。队列可能先于应答列出它、甚至又让它离开，交回的记录说有没有。 */
+  startReply(key: string, surface: string): OutgoingReply {
+    const outgoing = { queued: false };
+    this.slot(key, surface).outgoing = outgoing;
+    return outgoing;
   }
 
   forgetReplied(key: string) {

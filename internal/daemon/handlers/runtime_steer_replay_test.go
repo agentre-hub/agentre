@@ -19,6 +19,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript"
+	"github.com/agentre-hub/agentre/internal/pkg/turnhandover"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
@@ -179,11 +180,10 @@ func TestRuntime_Fanout_GivenSteersLeftWhenTheTurnEnds_ThenAgentredStartsTheNext
 			agentruntime.ConsumedSteer{QueuedID: "q2", Text: "second"},
 		),
 	}
-	src := newFakeSteerSource()
-	src.Record("q2", handlers.SteerSourceEntry{Peer: "sha256:phone", Name: "iPhone"})
+	src := queueHolding(convID(62), turnhandover.Message{ID: "q2", Source: phone})
 	notif, sess := newRecordingOutbound(), newRecordingSessions()
 	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
-		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess, SteerSource: src,
+		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess, Queue: src,
 		RuntimeFor: func(engine_profile_entity.BackendType) agentruntime.Runtime { return rt },
 	})
 	ctx := context.Background()
@@ -334,12 +334,11 @@ func TestRuntime_Fanout_GivenSteersLeftWhenTheTurnEnds_ThenTheReplayTurnTranscri
 		agentruntime.ConsumedSteer{QueuedID: "q1", Text: "first"},
 		agentruntime.ConsumedSteer{QueuedID: "q2", Text: "second"},
 	)}
-	src := newFakeSteerSource()
-	src.Record("q1", handlers.SteerSourceEntry{SurfaceReplies: []agentruntime.SurfaceReply{tea}})
-	src.Record("q2", handlers.SteerSourceEntry{Peer: "sha256:phone", Name: "iPhone", SurfaceReplies: []agentruntime.SurfaceReply{cups}})
+	src := queueHolding(convID(65), turnhandover.Message{ID: "q1", SurfaceReplies: []agentruntime.SurfaceReply{tea}},
+		turnhandover.Message{ID: "q2", Source: phone, SurfaceReplies: []agentruntime.SurfaceReply{cups}})
 	notif, sess := newRecordingOutbound(), newRecordingSessions()
 	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
-		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess, SteerSource: src, Transcript: tp,
+		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess, Queue: src, Transcript: tp,
 		RuntimeFor: func(engine_profile_entity.BackendType) agentruntime.Runtime { return rt },
 	})
 	cid := convID(65)

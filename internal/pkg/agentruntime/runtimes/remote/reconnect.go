@@ -558,6 +558,7 @@ func stampSeq(frame any, seq int64) bool {
 // watchClose 是连接生命周期的主循环:一条连接死了就退避重连、补齐、接着监听新连接。
 // 只有「不具备重连能力」或「重连彻底失败」才走 failAllSessions —— 今天的那条老路。
 func (r *Runtime) watchClose(closed <-chan struct{}) {
+	defer r.retire()
 	for {
 		select {
 		case <-closed:
@@ -573,13 +574,30 @@ func (r *Runtime) watchClose(closed <-chan struct{}) {
 			r.failAllSessions()
 			return
 		}
+		r.setCatchingUp(true)
 		r.enterReconnecting()
 		next, ok := r.reconnectAndCatchUp()
 		if !ok {
 			r.failAllSessions()
+			// 可能只是补齐一直没成,连接本身还通着:之后开的轮次还会用它,得继续看着它断没断。
+			next = stillOpen(r.conn())
+		}
+		r.setCatchingUp(false)
+		if next == nil {
 			return
 		}
 		closed = next
+	}
+}
+
+// stillOpen 交回 conn 的断线信号;已经断了、或它没有这个信号时交回 nil。
+func stillOpen(conn client.ProtobufConnection) <-chan struct{} {
+	closed := conn.Closed()
+	select {
+	case <-closed:
+		return nil
+	default:
+		return closed
 	}
 }
 
@@ -603,9 +621,10 @@ func (r *Runtime) canReconnect() bool { return r.reconnect != nil }
 // 快照后再取 a.mu:持 r.mu 期间去拿 a.mu,会与「持 a.mu 投递事件」的通知路径叠成
 // 一条不必要的等待链(autoturn.go 的既有纪律是先在 r.mu 下快照,再逐个上 a.mu)。
 //
-// 主对话之外还有工作在跑也算:它的变化与跑完后的自主续轮都要靠这条连接送来。
+// 主对话之外还有工作在跑也算:它的变化与跑完后的自主续轮都要靠这条连接送来。还有排队中或未发送的
+// 消息同理:别处随时可能处理掉它们。
 func (r *Runtime) hasLiveRun() bool {
-	if len(r.sessionsWithBackgroundWork()) > 0 {
+	if len(r.sessionsWithBackgroundWork()) > 0 || len(r.sessionsWithQueuedMessages()) > 0 {
 		return true
 	}
 	r.mu.RLock()
@@ -638,6 +657,7 @@ func (r *Runtime) reconnectAndCatchUp() (<-chan struct{}, bool) {
 	for attempt, delay := range r.backoff {
 		select {
 		case <-time.After(delay):
+		case <-r.wake:
 		case <-r.stopped:
 			return nil, false
 		}
@@ -671,9 +691,11 @@ func (r *Runtime) reconnectAndCatchUp() (<-chan struct{}, bool) {
 }
 
 // adoptConn 换上新连接:五类通知 + MCP 隧道的 handler 要在新连接上原样再挂一遍
-// (新连接自带一张空的 handler 表)。
+// (新连接自带一张空的 handler 表)。补齐没成而连接还通着时,重试拿到的还是同一条:
+// 它上面已经挂好了,再挂一遍 protorpc 会 panic。
 func (r *Runtime) adoptConn(cli client.ProtobufConnection, fp devicefp.Carrier) {
 	r.connMu.Lock()
+	same := r.client.Conn() == cli.Conn()
 	r.client = cli
 	if fp != "" {
 		r.daemonFP = fp
@@ -682,7 +704,93 @@ func (r *Runtime) adoptConn(cli client.ProtobufConnection, fp devicefp.Carrier) 
 	// —— 断连期间 daemon 可能又落了几行,旧值会偏小(见 turnStartFloor)。
 	r.connGen++
 	r.connMu.Unlock()
-	r.registerHandlers(cli)
+	r.dropQueuesOfOtherRuns()
+	if !same {
+		r.registerHandlers(cli)
+	}
+	r.connMu.Lock()
+	defer r.connMu.Unlock()
+	r.connStateChangedLocked()
+}
+
+// AwaitConnection 等这个 Runtime 用上 conn 这条连接,并让正等着退避表的重连立刻去试。调用方手上已经有
+// 通往同一台设备的新连接:它若另造一个 Runtime,这一个随后重连上来,两个就会在同一条连接上登记同一批
+// handler。Runtime 确定不再重连时返回 ErrDaemonDisconnected,这时才可以另造。
+func (r *Runtime) AwaitConnection(ctx context.Context, conn client.ProtobufConnection) error {
+	return r.awaitConnState(ctx, func(current client.ProtobufConnection, _ bool) bool {
+		if current.Conn() == conn.Conn() {
+			return true
+		}
+		select {
+		case r.wake <- struct{}{}:
+		default:
+		}
+		return false
+	})
+}
+
+// AwaitCaughtUp 等断线重连后自己那趟补齐做完(没断线就立刻返回)。别的补齐要在它之后:它会把接不回去的
+// 会话收场,同时进行的话,放出来的内容会落进一条刚被它关掉、没人在收的流。不再重连时返回
+// ErrDaemonDisconnected。
+func (r *Runtime) AwaitCaughtUp(ctx context.Context) error {
+	return r.awaitConnState(ctx, func(_ client.ProtobufConnection, catchingUp bool) bool {
+		return !catchingUp && r.Connected()
+	})
+}
+
+// awaitConnState 等到 reached 对此刻的连接与补齐状态说是。先问它、再看是否已经收场:收场之前可能刚好够到。
+func (r *Runtime) awaitConnState(
+	ctx context.Context, reached func(current client.ProtobufConnection, catchingUp bool) bool,
+) error {
+	for {
+		retired := r.isRetired()
+		r.connMu.Lock()
+		current, catchingUp, changed := r.client, r.catchingUp, r.connChanged
+		r.connMu.Unlock()
+		if reached(current, catchingUp) {
+			return nil
+		}
+		if retired {
+			return ErrDaemonDisconnected
+		}
+		select {
+		case <-changed:
+		case <-r.retired:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
+func (r *Runtime) setCatchingUp(v bool) {
+	r.connMu.Lock()
+	defer r.connMu.Unlock()
+	r.catchingUp = v
+	r.connStateChangedLocked()
+}
+
+// connStateChangedLocked 叫醒 awaitConnState 的等待方。调用方持 connMu。
+func (r *Runtime) connStateChangedLocked() {
+	close(r.connChanged)
+	r.connChanged = make(chan struct{})
+}
+
+// retire 宣布不再重连。此后的订阅当场得到一条已经关掉的流(见 getOrCreateAutoSession)。
+func (r *Runtime) retire() {
+	r.mu.Lock()
+	r.ended = true
+	r.mu.Unlock()
+	r.closeAllAutoSessions(ErrDaemonDisconnected)
+	close(r.retired)
+}
+
+func (r *Runtime) isRetired() bool {
+	select {
+	case <-r.retired:
+		return true
+	default:
+		return false
+	}
 }
 
 // catchUpAll 对每条本地还认得的会话跑一遍补齐三步:在飞的一轮、自主续轮镜像,以及
@@ -762,6 +870,9 @@ func (r *Runtime) attachSession(ctx context.Context, sid int64) (int64, error) {
 		return att.GetLatestSeq(), nil
 	}
 	sentinel := wire.FromRPCError(err)
+	if errors.Is(sentinel, agentruntime.ErrSessionNotFound) {
+		r.clearMessageQueue(sid)
+	}
 	if errors.Is(sentinel, agentruntime.ErrSessionNotFound) || errors.Is(sentinel, agentruntime.ErrNoActiveTurn) {
 		// daemon 侧已把它标成中断态(进程重启),或它根本不在这台 daemon 上。
 		return 0, errSessionUnrecoverable
@@ -888,6 +999,7 @@ func (r *Runtime) dropCursorBelowOldest(ctx context.Context, sid int64, ss *sess
 // close events,并拆掉自主续轮镜像。只在「没有重连资格」或「重连彻底失败」时走。
 func (r *Runtime) failAllSessions() {
 	r.mu.Lock()
+	told := r.sessionIDsLocked(false) // enterReconnecting 播过「重连中」的就是这些
 	live := make([]*remoteSession, 0, len(r.sessions))
 	liveSids := make([]int64, 0, len(r.sessions))
 	for sid, sess := range r.sessions {
@@ -915,6 +1027,11 @@ func (r *Runtime) failAllSessions() {
 	// 在飞的那轮 events 也 close 并带上同一个终止理由,driveAutonomousTurn 才能把它
 	// 落成终态而不是「正常跑完」。见 autoturn.go。
 	r.closeAllAutoSessions(ErrDaemonDisconnected)
+	for _, sid := range told {
+		if !slices.Contains(liveSids, sid) {
+			r.setSessionConnState(sid, SessionConnState{State: ConnStateLost})
+		}
+	}
 	r.closeAllSessionHints()
 	// 执行端的状态从此无从得知,不能一直显示「运行中」;它重新上线时由补齐再接回来。
 	for _, sid := range r.sessionsWithBackgroundWork() {
@@ -1007,7 +1124,7 @@ func (r *Runtime) liveSessionIDs() []int64 {
 // 会话才该收到重连态。补齐的范围比它宽 —— 一条会话在 daemon 上跑着、在本进程里
 // 一轮都没起,正是本轮要修的那个场景。
 func (r *Runtime) catchUpSessionIDs() []int64 {
-	working := r.sessionsWithBackgroundWork()
+	working := append(r.sessionsWithBackgroundWork(), r.sessionsWithQueuedMessages()...)
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	ids := r.sessionIDsLocked(true)
@@ -1258,4 +1375,14 @@ func (r *Runtime) conn() client.ProtobufConnection {
 	r.connMu.Lock()
 	defer r.connMu.Unlock()
 	return r.client
+}
+
+// Connected 报告此刻手上的连接是不是还通;正在重连与放弃了重连都不算。
+func (r *Runtime) Connected() bool {
+	select {
+	case <-r.conn().Conn().Done():
+		return false
+	default:
+		return true
+	}
 }

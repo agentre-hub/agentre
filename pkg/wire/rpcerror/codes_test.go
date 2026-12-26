@@ -30,6 +30,7 @@ func TestDomainCodes_GivenReleasedPeers_WhenTheyBranchOnTheNumber_ThenTheValuesN
 		{"CodeRuntimePeerExecutionUnavailable", rpcerror.CodeRuntimePeerExecutionUnavailable, -32015},
 		{"CodeRuntimeSessionRunning", rpcerror.CodeRuntimeSessionRunning, -32016},
 		{"CodeRuntimeEngineProfileUnavailable", rpcerror.CodeRuntimeEngineProfileUnavailable, -32017},
+		{"CodeRuntimeOutcomeUnknown", rpcerror.CodeRuntimeOutcomeUnknown, -32018},
 
 		{"CodeRemoteFSPathRefused", rpcerror.CodeRemoteFSPathRefused, -32030},
 		{"CodeRemoteFSPermDenied", rpcerror.CodeRemoteFSPermDenied, -32031},

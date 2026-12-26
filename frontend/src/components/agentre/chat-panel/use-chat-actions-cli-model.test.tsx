@@ -12,6 +12,7 @@ it("Given a CLI model selected before the first message, When sending, Then only
     useChatActions({
       sessionId: 0,
       session: null,
+      messages: [],
       setMessages: vi.fn(),
       reloadSession: vi.fn(),
       openStream: vi.fn(),

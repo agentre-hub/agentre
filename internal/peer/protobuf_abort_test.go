@@ -18,9 +18,9 @@ import (
 func TestDesktopServesRuntimeAbort(t *testing.T) {
 	var stopped string
 	deps := peerSessionWireDeps()
-	deps.AbortSession = func(_ context.Context, conversationID string) error {
+	deps.AbortSession = func(_ context.Context, conversationID string) (int, error) {
 		stopped = conversationID
-		return nil
+		return 3, nil
 	}
 	client, ctx := peerSessionWireRig(t, deps, true)
 
@@ -30,15 +30,16 @@ func TestDesktopServesRuntimeAbort(t *testing.T) {
 
 	require.NoError(t, err, "桌面端答不出 runtime.abort:控制台上那颗停止键按下去毫无反应")
 	require.Equal(t, convID(7), stopped, "停的不是被点名的那一条会话")
+	require.Equal(t, int32(3), response.GetUndelivered(), "有几条排着的消息没有送到")
 }
 
 // 与会话族其余方法同一道闸门、同一句拒绝语。单独钉它,是因为这一格是**新加**的:
 // 一个忘了套闸门的注册会让任何拨得进来的连接停掉别人正在跑的那一轮。
 func TestDesktopRuntimeAbortRequiresAuth(t *testing.T) {
 	deps := peerSessionWireDeps()
-	deps.AbortSession = func(context.Context, string) error {
+	deps.AbortSession = func(context.Context, string) (int, error) {
 		t.Fatal("未鉴权的连接停掉了一轮")
-		return nil
+		return 0, nil
 	}
 	client, ctx := peerSessionWireRig(t, deps, false)
 

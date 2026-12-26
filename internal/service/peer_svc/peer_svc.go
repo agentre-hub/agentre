@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"os"
 	"slices"
 	"sync"
 
@@ -12,14 +14,17 @@ import (
 
 	"github.com/cago-frame/cago/pkg/i18n"
 	"github.com/cago-frame/cago/pkg/logger"
+	"github.com/cago-frame/cago/pkg/utils/httputils"
 
 	"github.com/agentre-hub/agentre/internal/peer"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/conversationid"
+	"github.com/agentre-hub/agentre/internal/pkg/turnhandover"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
+	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 )
 
 // freshConversationID 为「在对端桌面端上新建一条对话」铸号(决策 1:发起端铸,
@@ -40,6 +45,13 @@ type service struct {
 
 	mu    sync.Mutex
 	conns map[devicefp.Carrier]*connEntry
+	// queues 是每条对端会话最后发来的队列。断线时留着:界面仍显示最后看到的那份。
+	queues map[sessionKey]PeerMessageQueue
+}
+
+type sessionKey struct {
+	fingerprint    devicefp.Carrier
+	conversationID string
 }
 
 type connEntry struct {
@@ -58,6 +70,7 @@ func New(dialer Dialer, emitter Emitter, self FingerprintProvider, agents AgentL
 		agents:   agents,
 		projects: projects,
 		conns:    map[devicefp.Carrier]*connEntry{},
+		queues:   map[sessionKey]PeerMessageQueue{},
 	}
 }
 
@@ -119,8 +132,15 @@ func (s *service) ensureConn(ctx context.Context, fingerprint devicefp.Carrier) 
 	out.HandleTurn(func(turn peer.TurnBoundary) {
 		s.emitter.Emit(PeerEvent{
 			Fingerprint: fingerprint, ConversationID: turn.ConversationID,
-			Turn: &PeerTurn{Ended: turn.Ended, OK: turn.Ended && turn.StopErr == "", QueuedIDs: turn.QueuedIDs},
+			Turn: &PeerTurn{Ended: turn.Ended, OK: turn.Ended && turn.StopErr == ""},
 		})
+	})
+	out.HandleQueue(func(conversationID string, snapshot turnhandover.Snapshot) {
+		queue := PeerMessageQueue{Fingerprint: fingerprint, ConversationID: conversationID, Snapshot: snapshot}
+		s.mu.Lock()
+		s.queues[sessionKey{fingerprint, conversationID}] = queue
+		s.mu.Unlock()
+		s.emitter.EmitQueue(queue)
 	})
 
 	s.mu.Lock()
@@ -136,14 +156,20 @@ func (s *service) ensureConn(ctx context.Context, fingerprint devicefp.Carrier) 
 	return e, nil
 }
 
-// watchClosed 在常驻中继连接断掉时把对应 entry 从表里摘除（引用不保留，下次重拨）。
+// watchClosed 在常驻中继连接断掉时把对应 entry 从表里摘除（引用不保留，下次重拨），并告诉前端哪几条
+// 会话不再收到实时事件。本端自己关的（Detach / Close）先摘了 entry，不算断线。
 func (s *service) watchClosed(fingerprint devicefp.Carrier, e *connEntry, closed <-chan struct{}) {
 	<-closed
+	var gone []string
 	s.mu.Lock()
 	if s.conns[fingerprint] == e {
 		delete(s.conns, fingerprint)
+		gone = slices.Sorted(maps.Keys(e.sessions))
 	}
 	s.mu.Unlock()
+	if len(gone) > 0 {
+		s.emitter.EmitDisconnected(PeerDisconnected{Fingerprint: fingerprint, ConversationIDs: gone})
+	}
 	logger.Default().Info("peer_svc.watchClosed: relay connection dropped",
 		zap.String("fingerprint", string(fingerprint)))
 }
@@ -229,7 +255,11 @@ func (s *service) Attach(ctx context.Context, req AttachRequest) (*wire.SessionA
 	}
 	s.mu.Lock()
 	e.sessions[req.ConversationID] = struct{}{}
+	dropped := s.conns[req.Fingerprint] != e
 	s.mu.Unlock()
+	if dropped { // 应答一到连接就断了,watchClosed 那时还不认得这一条
+		s.emitter.EmitDisconnected(PeerDisconnected{Fingerprint: req.Fingerprint, ConversationIDs: []string{req.ConversationID}})
+	}
 	return &result, nil
 }
 
@@ -259,28 +289,59 @@ func (s *service) Steer(ctx context.Context, req SteerRequest) (wire.SteerResult
 		return wire.SteerResult{}, err
 	}
 	receipt, err := e.out.Steer(ctx, wire.SteerParams{
-		ConversationID: req.ConversationID, Text: req.Text, Mode: req.Mode, UserBlocks: images,
-		SurfaceReplies: req.SurfaceReplies,
+		ConversationID: req.ConversationID, QueuedID: req.QueuedID, Text: req.Text, Mode: req.Mode, UserBlocks: images,
+		SurfaceReplies: req.SurfaceReplies, SourceDeviceName: selfName(),
 	})
 	return receipt, queueError(ctx, err, code.ChatSteerUnsupported)
 }
 
+// selfName 是这台电脑的名字,对端据它标明消息从哪里来;取不到时对端只认得指纹。
+func selfName() string {
+	host, _ := os.Hostname()
+	return host
+}
+
 // queueError 把对端对排队消息的拒绝说成本机会话的同一句：对端的原话随它自己的界面语言变，
-// 前端按那几句认「已被 AI 读走」「这一轮已经结束」。
+// 前端按那几句认「已被 AI 读走」「这一轮已经结束」。对端没有答复,或它自己没等到会话
+// 所在的 agentred 答复的,是结果未知。
 func queueError(ctx context.Context, err error, unsupported int) error {
+	var answered *rpcerror.Error
 	switch {
+	case err == nil:
+		return nil
 	case errors.Is(err, agentruntime.ErrNoActiveTurn):
 		return i18n.NewError(ctx, code.ChatSteerNoActive)
 	case errors.Is(err, agentruntime.ErrSteerNotFound):
 		return i18n.NewError(ctx, code.ChatCancelNotFound)
 	case errors.Is(err, agentruntime.ErrUnsupported):
 		return i18n.NewError(ctx, unsupported)
+	case !errors.As(err, &answered), answered.Code == wire.ErrCodeOutcomeUnknown:
+		return &unansweredError{cause: err}
 	}
 	return err
 }
 
+// unansweredError 是不知道执行端收没收到的那一类失败:带 RemoteRunnerConnectionLost 码,说明仍是原来那句。
+type unansweredError struct{ cause error }
+
+func (e *unansweredError) Error() string { return e.cause.Error() }
+
+func (e *unansweredError) Unwrap() []error {
+	return []error{&httputils.Error{Code: code.RemoteRunnerConnectionLost, Msg: e.cause.Error()}, e.cause}
+}
+
+// queueConn 同 ensureConn,给动对端队列的几个操作用。拨不通也算结果未知:上一次可能已经送达,只是应答
+// 丢了。
+func (s *service) queueConn(ctx context.Context, fingerprint devicefp.Carrier) (*connEntry, error) {
+	e, err := s.ensureConn(ctx, fingerprint)
+	if err != nil {
+		return nil, &unansweredError{cause: err}
+	}
+	return e, nil
+}
+
 func (s *service) ChangeSteerMode(ctx context.Context, req ChangeSteerModeRequest) (wire.SteerResult, error) {
-	e, err := s.ensureConn(ctx, req.Fingerprint)
+	e, err := s.queueConn(ctx, req.Fingerprint)
 	if err != nil {
 		return wire.SteerResult{}, err
 	}
@@ -290,13 +351,39 @@ func (s *service) ChangeSteerMode(ctx context.Context, req ChangeSteerModeReques
 	return receipt, queueError(ctx, err, code.ChatSteerUnsupported)
 }
 
-func (s *service) CancelSteer(ctx context.Context, req CancelSteerRequest) (wire.CancelSteerResult, error) {
-	e, err := s.ensureConn(ctx, req.Fingerprint)
+func (s *service) ClaimQueued(ctx context.Context, req ClaimQueuedRequest) (*chat_svc.ClaimQueuedMessagesResponse, error) {
+	e, err := s.queueConn(ctx, req.Fingerprint)
 	if err != nil {
-		return wire.CancelSteerResult{}, err
+		return nil, err
 	}
-	result, err := e.out.CancelSteer(ctx, wire.CancelSteerParams{ConversationID: req.ConversationID, QueuedID: req.QueuedID})
-	return result, queueError(ctx, err, code.ChatCancelUnsupported)
+	claim := chat_svc.ClaimQueuedMessagesRequest{Scope: req.Scope, IDs: req.IDs, Discard: req.Discard}
+	msgs, err := turnhandover.ClaimAll(req.ClaimID, func(claimID string) (turnhandover.Claimed, error) {
+		claim.ClaimID = claimID
+		got, err := e.out.ClaimQueued(ctx, req.ConversationID, claim)
+		if err != nil {
+			err = queueError(ctx, err, code.ChatCancelUnsupported)
+			logger.Ctx(ctx).Warn("peer_svc.ClaimQueued: claim failed",
+				zap.String("conversationId", req.ConversationID), zap.String("scope", string(req.Scope)), zap.Error(err))
+		}
+		return got, err
+	}, func(err error) bool {
+		var unanswered *unansweredError
+		return errors.As(err, &unanswered)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &chat_svc.ClaimQueuedMessagesResponse{Messages: chat_svc.ClaimedMessagesOf(msgs)}, nil
+}
+
+func (s *service) MessageQueue(fingerprint devicefp.Carrier, conversationID string) *PeerMessageQueue {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	queue, ok := s.queues[sessionKey{fingerprint, conversationID}]
+	if !ok {
+		return nil
+	}
+	return &queue
 }
 
 func (s *service) Capabilities(ctx context.Context, req CapabilitiesRequest) (*SessionCapabilities, error) {
@@ -363,6 +450,7 @@ func (s *service) SubmitToolPermission(ctx context.Context, req SubmitToolPermis
 
 func (s *service) Detach(ctx context.Context, fingerprint devicefp.Carrier, conversationID string) error {
 	s.mu.Lock()
+	delete(s.queues, sessionKey{fingerprint, conversationID})
 	e, ok := s.conns[fingerprint]
 	if !ok {
 		s.mu.Unlock()

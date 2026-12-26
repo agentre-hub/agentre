@@ -84,6 +84,8 @@ type leftoverRig struct {
 
 	mu     sync.Mutex
 	status string
+	// agentStatus 是读回来的会话状态。
+	agentStatus string
 	// statuses 会话状态每次落库的值。
 	statuses []string
 	// forkAnchors 按消息 id 记最后一次整行写下的分叉锚点。
@@ -105,7 +107,7 @@ func newLeftoverRig(t *testing.T, backendType engine_profile_entity.BackendType,
 	m := setupChatTest(t)
 	t.Cleanup(agentruntime.SwapRuntimeForTest(backendType, runner))
 	rig := &leftoverRig{
-		chatMocks: m, status: "idle", blocks: map[string]string{}, forkAnchors: map[int64]string{},
+		chatMocks: m, status: "idle", agentStatus: "idle", blocks: map[string]string{}, forkAnchors: map[int64]string{},
 		be: &engine_profile_entity.Backend{EngineProfile: engine_profile_entity.EngineProfile{
 			ID: 12, Type: string(backendType), EnvJSON: "{}", Status: consts.ACTIVE,
 		}},
@@ -118,7 +120,7 @@ func newLeftoverRig(t *testing.T, backendType engine_profile_entity.BackendType,
 	m.dbMock.ExpectRollback()
 	m.session.EXPECT().Find(gomock.Any(), int64(100)).DoAndReturn(func(context.Context, int64) (*chat_entity.Session, error) {
 		return &chat_entity.Session{
-			ID: 100, ConversationID: "conv-100", AgentID: 7, AgentStatus: "idle", ProviderSessionID: "sess-abc",
+			ID: 100, ConversationID: "conv-100", AgentID: 7, AgentStatus: rig.agentStatus, ProviderSessionID: "sess-abc",
 			MemorySnapshotTaken: true, Status: consts.ACTIVE, ExecDeviceFingerprint: rig.execDevice,
 		}, nil
 	}).AnyTimes()

@@ -8,6 +8,11 @@ vi.mock("../../../../../wailsjs/go/app/App", () => api);
 vi.mock("@/../wailsjs/go/app/App", () => api);
 
 import { desktopSurfaceDrafts } from "@/lib/surface-drafts";
+import { queueEntry, showQueue } from "@/__tests__/helpers/message-queue";
+import {
+  queuedIdsOf,
+  useMessageQueueStore,
+} from "@/stores/message-queue-store";
 import { useSessionRootStore } from "@/stores/session-root-store";
 
 import { useWebPreviewStore } from "../../tool-windows/web-preview-store";
@@ -36,20 +41,22 @@ function seed(sessionId: number) {
     .getState()
     .syncPorts(sessionId, [{ port: 3000, command: "vite" }]);
   desktopSurfaceDrafts.save(sessionId, SURFACE_ID, { choice: sessionId });
+  showQueue(sessionId, { queued: [queueEntry("q")] });
 }
 
 beforeEach(() => {
   localStorage.clear();
+  useMessageQueueStore.getState().__reset();
   useSessionRootStore.setState({ bySession: {} });
   useWebPreviewStore.setState({ bySession: {} });
   api.DeleteChatSession.mockReset();
 });
 
 describe("deleteChatSession", () => {
-  // Given 会话 7 与 8 都有工作根状态与网页预览标签,
+  // Given 会话 7 与 8 都有工作根状态、网页预览标签与排队消息,
   // When 删除会话 7,
-  // Then 7 的那些会话级状态一并清掉，8 的不动。
-  it("drops the deleted session's work-root and web-preview state only", async () => {
+  // Then 7 的那些会话级状态与排队消息一并清掉，8 的不动。
+  it("drops the deleted session's own state only", async () => {
     seed(7);
     seed(8);
     api.DeleteChatSession.mockResolvedValueOnce(undefined);
@@ -59,6 +66,8 @@ describe("deleteChatSession", () => {
     expect(useSessionRootStore.getState().bySession[7]).toBeUndefined();
     expect(useWebPreviewStore.getState().bySession[7]).toBeUndefined();
     expect(desktopSurfaceDrafts.load(7, SURFACE_ID)).toBeUndefined();
+    expect(queuedIdsOf(7)).toEqual([]);
+    expect(queuedIdsOf(8)).toEqual(["q"]);
     expect(useSessionRootStore.getState().bySession[8]).toBeDefined();
     expect(useWebPreviewStore.getState().bySession[8]?.tabs).toHaveLength(1);
     expect(desktopSurfaceDrafts.load(8, SURFACE_ID)).toEqual({ choice: 8 });

@@ -95,7 +95,10 @@ import { splitErrorDetail } from "@/lib/error-detail";
 import { loadLocalDraft, saveLocalDraft } from "@/lib/local-drafts";
 import { useChatStreamsStore } from "@/stores/chat-streams-store";
 import type { LiveStream } from "@/stores/chat-streams/types";
-import { useQueuedMessagesStore } from "@/stores/queued-messages-store";
+import {
+  queuedIdsOf,
+  useMessageQueueStore,
+} from "@/stores/message-queue-store";
 import { useSessionMetaStore } from "@/stores/session-meta-store";
 import { useSessionStatusStore } from "@/stores/session-status-store";
 import type { AgentStatus } from "@/stores/types";
@@ -1039,7 +1042,6 @@ export function readLiveSessions(
 ): LiveSessionsMap {
   const statuses = useSessionStatusStore.getState().statuses;
   const streams = useChatStreamsStore.getState().streams;
-  const queuedBySession = useQueuedMessagesStore.getState().queuedBySession;
   const metas = useSessionMetaStore.getState().metas;
 
   const out: LiveSessionsMap = {};
@@ -1052,8 +1054,7 @@ export function readLiveSessions(
     const sid = looked.sessionId;
     const st = statuses.get(sid);
     const stream = findActiveStreamForSession(streams, sid);
-    const queuedItems = queuedBySession.get(sid)?.items ?? [];
-    const queuedIds = queuedItems.map((q) => q.id);
+    const queuedIds = queuedIdsOf(sid);
     const meta = metas.get(sid);
 
     const agentStatus = st?.agentStatus ?? looked.agentStatus;
@@ -1237,55 +1238,6 @@ function toAttachmentInputDTOs(
     width: a.width ?? 0,
     height: a.height ?? 0,
   }));
-}
-
-export type ReviewDeliveryLike = Omit<
-  appModels.ReviewDeliveryDTO,
-  "convertValues"
->;
-
-/**
- * 把后端审阅写操作返回的 queued 投递同步进 useQueuedMessagesStore：
- * readLiveSessions 从该 store 读取 queuedIds，桌面端才能显示「排队中」与「撤回」，
- * 并在随后的 steer_consumed 事件到来时自动清掉。
- */
-export function recordQueuedDeliveries(
-  primary?: ReviewDeliveryLike | null,
-  all?: ReadonlyArray<ReviewDeliveryLike | null | undefined> | null,
-): void {
-  const list: Array<ReviewDeliveryLike | null | undefined> = [];
-  if (all && all.length > 0) list.push(...all);
-  if (primary) list.push(primary);
-  if (list.length === 0) return;
-
-  const store = useQueuedMessagesStore.getState();
-  const seen = new Set<string>();
-  for (const d of list) {
-    if (!d || d.state !== "queued") continue;
-    if (!d.sessionId || d.sessionId <= 0 || !d.queueId) continue;
-    const key = `${d.sessionId}:${d.queueId}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    store.append(d.sessionId, {
-      id: d.queueId,
-      text: d.text ?? "",
-      cancellable: true,
-    });
-  }
-}
-
-function removeQueuedMessageById(queueId: string, sessionId?: number): void {
-  if (!queueId) return;
-  const store = useQueuedMessagesStore.getState();
-  if (sessionId && sessionId > 0) {
-    store.consume(sessionId, [queueId]);
-    return;
-  }
-  for (const [sid, qState] of store.queuedBySession.entries()) {
-    if (qState.items.some((it) => it.id === queueId)) {
-      store.consume(sid, [queueId]);
-    }
-  }
 }
 
 function serializeLiveProjection(
@@ -1769,7 +1721,6 @@ export function createDesktopReviewPorts(): ReviewPorts {
         attachments: toAttachmentInputDTOs(input.attachments),
         toAgents: input.toAgentIds ?? [],
       } as appModels.ReviewReplyRequest);
-      recordQueuedDeliveries(res?.delivery, res?.deliveries);
       return { delivery: mapDelivery(res?.delivery) };
     },
 
@@ -1785,7 +1736,6 @@ export function createDesktopReviewPorts(): ReviewPorts {
         toAgents: input.toAgentIds ?? [],
         publishDrafts: input.publishDrafts ?? false,
       } as appModels.ReviewCommentRequest);
-      recordQueuedDeliveries(res?.delivery, res?.deliveries);
       return { delivery: mapDelivery(res?.delivery) };
     },
 
@@ -1800,17 +1750,14 @@ export function createDesktopReviewPorts(): ReviewPorts {
       const res = on
         ? await ReviewAddReviewer(req)
         : await ReviewRemoveReviewer(req);
-      recordQueuedDeliveries(res?.delivery, res?.deliveries);
       return { delivery: mapDelivery(res?.delivery) };
     },
 
     async withdraw(id: string, messageId: string): Promise<WithdrawResult> {
-      // 撤回前从缓存找原文、附件与排队句柄，便于退回输入框并清理本地队列状态。
+      // 撤回前从缓存找原文与附件，便于退回输入框。
       const cached = withdrawCache.get(id);
       let foundBody = "";
       let foundAttachments: Attachment[] | undefined;
-      let foundQueueId = "";
-      let foundConv = "";
       if (cached) {
         const all = [
           ...(cached.plainComments ?? []),
@@ -1821,18 +1768,12 @@ export function createDesktopReviewPorts(): ReviewPorts {
         );
         if (hit) {
           foundBody = hit.body;
-          foundQueueId = hit.deliveredQueueId ?? "";
-          foundConv = hit.deliveredConversation ?? "";
           if (hit.attachments && hit.attachments.length > 0) {
             foundAttachments = hit.attachments.map(mapAttachment);
           }
         }
       }
       await ReviewWithdrawComment(id, messageId);
-      if (foundQueueId) {
-        const sid = foundConv ? convCache[foundConv]?.sessionId : undefined;
-        removeQueuedMessageById(foundQueueId, sid);
-      }
       return foundAttachments
         ? { body: foundBody, attachments: foundAttachments }
         : foundBody;
@@ -1856,7 +1797,6 @@ export function createDesktopReviewPorts(): ReviewPorts {
         agentSyncId: agentId,
         conversation: "",
       } as appModels.ReviewWorkRequest);
-      recordQueuedDeliveries(res);
       throwIfUndelivered(mapDelivery(res));
     },
 
@@ -1883,13 +1823,11 @@ export function createDesktopReviewPorts(): ReviewPorts {
         fixAgentSyncId: input.fixAgentId ?? "",
         toAgents: input.toAgentIds ?? [],
       } as appModels.ReviewSubmitRequest);
-      recordQueuedDeliveries(res?.delivery, res?.deliveries);
       return { delivery: mapDelivery(res?.delivery) };
     },
 
     async ready(id: string): Promise<ActionResult> {
       const res = await ReadyReview(id);
-      recordQueuedDeliveries(res?.delivery, res?.deliveries);
       return { delivery: mapDelivery(res?.delivery) };
     },
 
@@ -1898,7 +1836,6 @@ export function createDesktopReviewPorts(): ReviewPorts {
         reviewRef: id,
         method,
       } as appModels.ReviewMergeRequest);
-      recordQueuedDeliveries(res?.delivery, res?.deliveries);
       return mapMergeResult(res);
     },
 
@@ -1948,7 +1885,6 @@ export function createDesktopReviewPorts(): ReviewPorts {
       } as appModels.ReviewCreateRequest);
       const createdId =
         res?.review?.syncId || (res?.review?.id ? String(res.review.id) : "");
-      recordQueuedDeliveries(res?.delivery, res?.deliveries);
       return { id: createdId, delivery: mapDelivery(res?.delivery) };
     },
 
@@ -2140,7 +2076,7 @@ export function createDesktopReviewPorts(): ReviewPorts {
       };
 
       const unsubStatus = useSessionStatusStore.subscribe(check);
-      const unsubQueued = useQueuedMessagesStore.subscribe(check);
+      const unsubQueued = useMessageQueueStore.subscribe(check);
       const unsubStreams = useChatStreamsStore.subscribe(check);
       liveChangeListeners.add(onLiveSignal);
       if (liveChangeListeners.size === 1) {

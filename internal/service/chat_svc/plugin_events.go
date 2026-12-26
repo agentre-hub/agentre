@@ -66,36 +66,6 @@ func clonePluginOrigin(o *pluginevents.Origin) *pluginevents.Origin {
 	return &cp
 }
 
-func (s *chatSvc) consumeSteerDisplayOrigin(queuedID string) *agentruntime.TurnOrigin {
-	if s == nil || queuedID == "" {
-		return nil
-	}
-	if v, ok := s.steerOrigins.LoadAndDelete(queuedID); ok {
-		if o, ok := v.(*agentruntime.TurnOrigin); ok {
-			return cloneTurnOrigin(o)
-		}
-	}
-	return nil
-}
-
-func (s *chatSvc) consumeSteerEventOrigin(steers []agentruntime.ConsumedSteer) *pluginevents.Origin {
-	if s == nil || len(steers) == 0 {
-		return nil
-	}
-	var last *pluginevents.Origin
-	for _, st := range steers {
-		if st.QueuedID == "" {
-			continue
-		}
-		if v, ok := s.steerEventOrigins.LoadAndDelete(st.QueuedID); ok {
-			if o, ok := v.(*pluginevents.Origin); ok && o != nil {
-				last = clonePluginOrigin(o)
-			}
-		}
-	}
-	return last
-}
-
 // persistUserOrigin 把应用/插件外部发起来源盖进用户消息第一个文本块的 data.origin，
 // 复用共用的 transcript.StampUserMessageOrigin 以与 agentred 保持一致。origin 为空时零改动。
 func persistUserOrigin(message *chat_entity.Message, origin *agentruntime.TurnOrigin) error {

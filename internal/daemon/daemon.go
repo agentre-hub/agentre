@@ -167,6 +167,8 @@ type Daemon struct {
 	usageBook usageBook
 	// work 是每条会话在主对话之外还在跑的工作,同样跨连接。
 	work *handlers.SessionWork
+	// queue 是每条会话排队中与未发送的消息,同样跨连接:Steer RPC 可能落在任意一条连接上。
+	queue *handlers.SessionQueue
 
 	// sessionStore 是会话身份与生命周期的存取口,同样 Daemon 级。
 	sessionStore daemonSessionStore
@@ -218,10 +220,6 @@ type Daemon struct {
 	// conns 是 daemon 的推送路由表:会话通知按**会话**解析到发起它的那条连接,
 	// MCP 反向隧道从同一份状态里解析目标,daemon 上没有第二个「当前连接」的全局。
 	conns connRegistry
-
-	// steerSource 是「queuedID → 提交方对端」的映射(R17),Daemon 级一份:Steer RPC
-	// 可能落在任意一条连接上,而 SteerConsumed 由发起会话那条连接的 fanout 发出。
-	steerSource *steerSourceStore
 
 	// generations 是 Daemon 级的 generation 属主表:一条会话上在飞的那一个 generation
 	// 属于创建它的那条连接 + 那个不透明 token。重连必须等旧属主完成清理才拿得到它,
@@ -996,7 +994,6 @@ func New(opts Options) (*Daemon, error) {
 		sessionStore:  daemonSessionStore{db: gormDB},
 		pairing:       pm, ratelim: rl,
 		protobufRegistry: protorpc.NewRegistry(),
-		steerSource:      newSteerSourceStore(),
 		generations:      sessions.NewRegistry(),
 		runtimeHandlers:  map[connection.Conn]*handlers.RuntimeHandlers{},
 	}
@@ -1063,6 +1060,7 @@ func New(opts Options) (*Daemon, error) {
 	d.modelCatalog = d.newModelCatalogSyncer()
 	st.OnAccountChange(func() { d.modelCatalog.AccountChanged(context.Background()) })
 	d.work = &handlers.SessionWork{NotifyFor: d.notifierForPeer}
+	d.queue = handlers.NewSessionQueue(d.notifierForPeer)
 	d.catchup = handlers.NewSessionCatchupHandlers(handlers.SessionCatchupDeps{
 		Sessions:          d.sessionStore,
 		DurableFrames:     durableFrameReader{db: gormDB, holds: holds, self: self},
@@ -1073,6 +1071,7 @@ func New(opts Options) (*Daemon, error) {
 		},
 		SessionOrigins: d.lookupSessionOrigins,
 		Work:           d.work,
+		Queue:          d.queue,
 	})
 	d.activity = handlers.NewActivityHandlers(handlers.ActivityDeps{Sessions: d.sessionStore, Reporters: usageReport{db: gormDB}})
 	d.sessionModelTarget = handlers.NewSessionModelTargetHandlers(handlers.SessionModelTargetDeps{
@@ -1093,6 +1092,7 @@ func New(opts Options) (*Daemon, error) {
 		Sessions:          d.sessionStore,
 		Transcript:        transcriptPurger{db: gormDB, backlog: backlog},
 		LoggedInAccountID: d.loggedInAccountID,
+		Queue:             d.queue,
 	})
 	d.gateway = httpgateway.New("127.0.0.1", 0, d.providerLookup())
 	// 内置工具 MCP(org/subagent/group/workflow)隧道:daemon 上 CLI 子进程把请求打到
@@ -2066,10 +2066,7 @@ func (d *Daemon) newRuntimeHandlers() *handlers.RuntimeHandlers {
 		Processes: d.processes,
 		Work:      d.work,
 		Sessions:  d.sessionStore,
-		// R17:queuedID → 提交方对端映射是 Daemon 级的 —— Steer RPC 可能落在任意一条
-		// 连接(同设备多条连接 / 他端接管),而 SteerConsumed 由发起会话那条连接的
-		// fanout 发出,两者必须共享同一张表。
-		SteerSource: d.steerSource,
+		Queue:     d.queue,
 		// 同一个仓储的读侧:提交决策解不出会话时,靠它区分「轮次真的结束了」与
 		// 「这个 handler 从没拥有过这条会话」(见 idempotentSubmitResult)。
 		SessionQuery:       d.sessionStore,
@@ -2472,10 +2469,12 @@ func userMessageRow(sessionID int64, text string, content []blocks.ContentBlock,
 }
 
 // createSteerRows 从 seq 起给每条插话落一行用户消息。调用方在事务里。
-func createSteerRows(txCtx context.Context, sessionID int64, seq int, steers []agentruntime.ConsumedSteer) ([]*transcript_entity.Message, error) {
+func createSteerRows(txCtx context.Context, sessionID int64, seq int, steers []handlers.SteerRow) ([]*transcript_entity.Message, error) {
 	users := make([]*transcript_entity.Message, 0, len(steers))
 	for i, steer := range steers {
-		msg, err := userMessageRow(sessionID, steer.Text, steer.Blocks, transcript.SourceOf(steer))
+		source := transcript.SourceOf(steer.ConsumedSteer)
+		source.Origin = steer.Origin
+		msg, err := userMessageRow(sessionID, steer.Text, steer.Blocks, source)
 		if err != nil {
 			return nil, err
 		}
@@ -2490,7 +2489,7 @@ func createSteerRows(txCtx context.Context, sessionID int64, seq int, steers []a
 
 // PrecedeReply 见 handlers.TranscriptPort。
 func (t transcriptStore) PrecedeReply(
-	ctx context.Context, reply *transcript_entity.Message, steers []agentruntime.ConsumedSteer,
+	ctx context.Context, reply *transcript_entity.Message, steers []handlers.SteerRow,
 ) ([]*transcript_entity.Message, error) {
 	var users []*transcript_entity.Message
 	before := reply.Seq
@@ -2514,7 +2513,7 @@ func (t transcriptStore) PrecedeReply(
 
 // AppendUserMessages 见 handlers.TranscriptPort。
 func (t transcriptStore) AppendUserMessages(
-	ctx context.Context, sessionID int64, steers []agentruntime.ConsumedSteer,
+	ctx context.Context, sessionID int64, steers []handlers.SteerRow,
 ) ([]*transcript_entity.Message, error) {
 	var users []*transcript_entity.Message
 	err := t.db.Transaction(func(tx *gorm.DB) error {
@@ -2543,7 +2542,7 @@ func (t transcriptStore) AppendUserMessages(
 // 相同的块。
 func (t transcriptStore) SegmentTurn(
 	ctx context.Context, current *transcript_entity.Message, rows []*transcript_entity.MessageBlock, truncateFrom int,
-	steers []agentruntime.ConsumedSteer,
+	steers []handlers.SteerRow,
 ) ([]*transcript_entity.Message, *transcript_entity.Message, error) {
 	if current == nil || len(steers) == 0 {
 		return nil, nil, nil
@@ -2866,53 +2865,6 @@ func (t transcriptStore) FinishTurn(
 // 方是脱离请求 ctx 的 fanout goroutine,而 daemon 故意不写 db.SetDefault(同进程多个
 // Daemon 会互相串库,见 Daemon.db 注释)。
 type daemonSessionStore struct{ db *gorm.DB }
-
-// steerSourceStore 是「queuedID → 提交方对端」的映射(R17),Daemon 级一份(见
-// Daemon.steerSource 注释)。queuedID 是桌面端生成的 UUID v4,跨对端天然唯一,所以可以
-// 用裸 ID 做键而不必按会话/对端隔离。映射在 Steer RPC 时写入、SteerConsumed / 轮末
-// 补发时消费后删除;撤回的 steer 由 CancelSteer 显式 Forget,不会无界增长。
-// 实现满足 handlers.SteerSourcePort(按 DIP 声明在消费方)。
-type steerSourceStore struct {
-	mu sync.Mutex
-	m  map[string]handlers.SteerSourceEntry
-}
-
-var _ handlers.SteerSourcePort = (*steerSourceStore)(nil)
-
-func newSteerSourceStore() *steerSourceStore {
-	return &steerSourceStore{m: make(map[string]handlers.SteerSourceEntry)}
-}
-
-func (s *steerSourceStore) Record(queuedID string, entry handlers.SteerSourceEntry) {
-	if queuedID == "" {
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.m[queuedID] = entry
-}
-
-func (s *steerSourceStore) Consume(queuedID string) (handlers.SteerSourceEntry, bool) {
-	if queuedID == "" {
-		return handlers.SteerSourceEntry{}, false
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	e, ok := s.m[queuedID]
-	if ok {
-		delete(s.m, queuedID)
-	}
-	return e, ok
-}
-
-func (s *steerSourceStore) Forget(queuedID string) {
-	if queuedID == "" {
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	delete(s.m, queuedID)
-}
 
 var (
 	_ handlers.SessionLifecyclePort = daemonSessionStore{}

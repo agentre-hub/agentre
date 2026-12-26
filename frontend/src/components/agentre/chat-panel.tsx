@@ -29,6 +29,7 @@ import {
 
 import { useCCUsage } from "@/hooks/use-cc-usage";
 import { useChatSession } from "@/hooks/use-chat-session";
+import { useMessageQueueView } from "@/hooks/use-message-queue-view";
 import { useProjectTree } from "@/hooks/use-project-tree";
 import { reasonToDisplayStatus } from "@/lib/attention-display";
 import { parseCodedError } from "@/lib/app-error";
@@ -56,10 +57,6 @@ import {
   type NewSessionSeed,
   type NewSessionSelection,
 } from "@/stores/chat-tabs-store";
-import {
-  useQueuedMessagesStore,
-  type QueuedMessage,
-} from "@/stores/queued-messages-store";
 import { useSessionConnectionState } from "@/stores/session-conn-store";
 import { usePromptSuggestionStore } from "@/stores/prompt-suggestion-store";
 import { useSessionMetaStore } from "@/stores/session-meta-store";
@@ -159,7 +156,6 @@ import type { chat_svc } from "../../../wailsjs/go/models";
 type ChatAgentItem = chat_svc.ChatAgentItem;
 
 const EMPTY_CLEARED: string[] = [];
-const EMPTY_QUEUED: QueuedMessage[] = [];
 // 无分叉资格时的空集合同一身份（测试里 mock 的 useChatSession 可能不提供这一项）。
 const EMPTY_FORKABLE_MESSAGE_IDS: ReadonlySet<number> = new Set();
 // caps 未到位时的占位 meta。模块级常量:内联字面量每次渲染都是新身份,会让
@@ -265,7 +261,7 @@ function ChatPanel({
   readOnly = false,
 }: ChatPanelProps) {
   const { t } = useTranslation();
-  // 流式状态(streams / queuedBySession / liveBlocks ...)全部托管在跨路由长存的
+  // 流式状态(streams / 排队消息 / liveBlocks ...)全部托管在跨路由长存的
   // zustand store 里。ChatPanel 只做「读 + 派发」,不再持有状态副本,这样切到其它路由
   // 再切回来时,store 里累积的 liveDelta / liveBlocks / queued 都能直接还原。
   const openStream = useChatStreamsStore((s) => s.openStream);
@@ -275,13 +271,8 @@ function ChatPanel({
   // (LiveStream.background),不参与。
   const { streaming, liveUsage, liveContextWindow, liveCompacting } =
     usePanelStreamSummary(sessionId);
-  const currentQueued = useQueuedMessagesStore(
-    (s) => s.queuedBySession.get(sessionId)?.items ?? null,
-  );
-  // 回合收尾时没送达、等用户处置的排队条目。
-  const droppedItems = useQueuedMessagesStore(
-    (s) => s.droppedBySession.get(sessionId) ?? null,
-  );
+  const { queued: queuedItems, undelivered: undeliveredItems } =
+    useMessageQueueView(sessionId);
   const [notice, setNotice] = React.useState<ChatPanelNotice | null>(null);
   // 新会话「在哪台设备上跑」与「这次改用」的引擎配置（规格 2026-11-25「会话」）：只在空
   // 会话态生效的瞬态选择，随首发 Send 透传（SendRequest.ExecDevice / EngineProfileID）。
@@ -580,10 +571,6 @@ function ChatPanel({
   // 设备或引擎配置后 newSessionBackendType 跟随实际后端，caps 也随之更新。
   const { caps: sessionCaps, reload: reloadSessionCaps } =
     useSessionCapabilities(sessionId > 0 ? sessionId : undefined, streaming);
-  const loadDelivery = React.useCallback(
-    async () => (await reloadSessionCaps())?.delivery ?? null,
-    [reloadSessionCaps],
-  );
   const { caps: backendCaps } = useBackendCapabilities(
     sessionId > 0 ? undefined : newSessionBackendType || undefined,
   );
@@ -998,6 +985,7 @@ function ChatPanel({
     doStop,
     stopping,
     doCancelQueued,
+    doClearQueued,
     doWithdrawQueued,
     doChangeQueuedMode,
     doSettleDropped,
@@ -1009,6 +997,7 @@ function ChatPanel({
     newSessionAgent,
     newSessionContext,
     newSessionCwd,
+    messages,
     setMessages,
     reloadSession,
     openStream,
@@ -1024,7 +1013,7 @@ function ChatPanel({
     activeBackendType,
     canSteer,
     delivery: caps?.delivery,
-    loadDelivery,
+    refreshDelivery: reloadSessionCaps,
     isModeSwitchable,
     permissionModeValue: permissionMode.mode,
     supportsImageInput,
@@ -1184,7 +1173,7 @@ function ChatPanel({
     (id: string) => void doCancelQueued(sessionId, id),
   );
   const handleClearQueued = useLatestCallback(
-    () => void doCancelQueued(sessionId, ""),
+    () => void doClearQueued(sessionId),
   );
   const handleWithdrawQueued = useLatestCallback(
     (id: string) => void doWithdrawQueued(sessionId, id),
@@ -1270,7 +1259,6 @@ function ChatPanel({
   const quotaUsage = useCCUsage(quotaDeviceKey);
   const stableProviderPill = useShallowStable(providerPill);
   const stableReasoningEffortPill = useShallowStable(reasoningEffortPill);
-  const queuedItems = currentQueued ?? EMPTY_QUEUED;
   const {
     mode: permissionModeValue,
     setMode: setPermissionMode,
@@ -1477,7 +1465,7 @@ function ChatPanel({
           onSendNow={handleSendQueuedNow}
           withdrawDisabled={composerEditing}
           onClearAll={handleClearQueued}
-          dropped={droppedItems}
+          dropped={undeliveredItems}
           onRestoreDropped={handleRestoreDropped}
           onDiscardDropped={handleDiscardDropped}
         />
@@ -1486,7 +1474,6 @@ function ChatPanel({
     [
       canStop,
       composerEditing,
-      droppedItems,
       handleCancelQueued,
       handleClearQueued,
       handleDiscardDropped,
@@ -1496,6 +1483,7 @@ function ChatPanel({
       handleWithdrawQueued,
       queuedItems,
       taskProgress,
+      undeliveredItems,
     ],
   );
   // 工具窗共享的会话事实是 memo 的:跳转与「指定路径后重载」的回调同样要身份稳定。
@@ -1578,7 +1566,7 @@ function ChatPanel({
   const visiblePromptSuggestion =
     session &&
     !canStop &&
-    (currentQueued?.length ?? 0) === 0 &&
+    queuedItems.length === 0 &&
     !attentionReason &&
     !fileFull
       ? rawPromptSuggestion

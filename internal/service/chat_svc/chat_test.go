@@ -101,7 +101,9 @@ type chatMocks struct {
 	// eventsMu 守 events:同一会话的两轮可以各在自己的 goroutine 上发事件。
 	eventsMu sync.Mutex
 	events   []recorded
-	svc      chat_svc.ChatSvc
+	// onEvent 非空时每条事件也交给它,同样在 eventsMu 下。
+	onEvent func(recorded)
+	svc     chat_svc.ChatSvc
 }
 
 type recorded struct {
@@ -230,6 +232,9 @@ func setupChatTest(t *testing.T) *chatMocks {
 		m.eventsMu.Lock()
 		defer m.eventsMu.Unlock()
 		m.events = append(m.events, recorded{Name: name, Payload: payload})
+		if m.onEvent != nil {
+			m.onEvent(recorded{Name: name, Payload: payload})
+		}
 	})
 	m.svc = chat_svc.NewChat(emitter)
 	chat_svc.RegisterChat(m.svc)

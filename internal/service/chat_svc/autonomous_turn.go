@@ -10,10 +10,40 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 )
+
+// turnWatcher 是一个消费方。turns 只有远端会话的才记:它在收哪条流。
+type turnWatcher struct {
+	turns <-chan agentruntime.AutonomousTurn
+	done  chan struct{}
+}
+
+// replaceRemoteWatcher 把 watcher 登记为 turns 的消费方;turns 已经有人在收时 ok 为假。
+//
+// 远端会话的流会随断线收场、重连后换成新的一条,而旧的消费方可能还在把最后一轮落库。新的不能因此不接
+// (补齐放出来的内容就没人收了),只是等旧的收完(after)再开始,落库的先后不乱。
+func (s *chatSvc) replaceRemoteWatcher(
+	key processWatcherKey, watcher *turnWatcher, turns <-chan agentruntime.AutonomousTurn,
+) (after <-chan struct{}, ok bool) {
+	watcher.turns = turns
+	for {
+		loaded, exists := s.autoWatchers.LoadOrStore(key, watcher)
+		if !exists {
+			return nil, true
+		}
+		prev := loaded.(*turnWatcher)
+		if prev.turns == turns {
+			return nil, false
+		}
+		if s.autoWatchers.CompareAndSwap(key, prev, watcher) {
+			return prev.done, true
+		}
+	}
+}
 
 // startAutonomousWatcher 为某 claudecode 会话上的进程 pid 惰性启动一个 watcher goroutine,
 // 订阅 runtime 的「自主续轮」(CLI 在 run_in_background 任务完成后**自主**跑的一轮),
@@ -39,19 +69,32 @@ func (s *chatSvc) startAutonomousWatcher(sessionID int64, pid agentruntime.Proce
 		return
 	}
 	key := processWatcherKey{sessionID: sessionID, pid: pid}
-	if _, loaded := s.autoWatchers.LoadOrStore(key, struct{}{}); loaded {
+	watcher := &turnWatcher{done: make(chan struct{})}
+	var after <-chan struct{}
+	if rt, ok := src.(*remote.Runtime); ok {
+		if after, ok = s.replaceRemoteWatcher(key, watcher, rt.AutonomousTurns(sessionID)); !ok {
+			return
+		}
+	} else if _, loaded := s.autoWatchers.LoadOrStore(key, watcher); loaded {
 		return
 	}
 	beCopy := *be
 	// 这个进程退出时的任务收尾要等这里把它的自主续轮都处理完。
 	release := s.holdProcess(sessionID, pid)
-	turns := src.AutonomousTurns(sessionID)
+	turns := watcher.turns
+	if turns == nil {
+		turns = src.AutonomousTurns(sessionID)
+	}
 	unwatch := s.turnHandover.Watch(sessionID)
 	runner, _ := src.(agentruntime.Runtime)
 	go func() {
 		defer release()
-		defer s.autoWatchers.Delete(key)
+		defer close(watcher.done)
+		defer s.autoWatchers.CompareAndDelete(key, watcher)
 		defer unwatch()
+		if after != nil {
+			<-after
+		}
 		for at := range turns {
 			if len(at.Queued) > 0 && runner != nil {
 				s.takeQueuedTurn(&queuedTurn{
@@ -83,7 +126,9 @@ func (s *chatSvc) startAutonomousWatcher(sessionID int64, pid agentruntime.Proce
 //
 // 任何一步加载/落库失败 → log + 把 at.Events 抽干(别让 Session reader 阻塞)+ 返回。
 func (s *chatSvc) driveAutonomousTurn(ctx context.Context, sessionID int64, be *engine_profile_entity.Backend, at agentruntime.AutonomousTurn) {
+	defer s.hostedQueueConfirmed(sessionID)
 	defer s.enterAutonomousTurn(sessionID)()
+	defer s.takeSteers(sessionID, at.Queued) // 引擎读走了它们,这一轮落不成行也不能再排着
 	sess, err := chat_repo.Session().Find(ctx, sessionID)
 	if err != nil || sess == nil {
 		logger.Ctx(ctx).Warn("chat_svc: driveAutonomousTurn load session failed; draining events",
@@ -151,7 +196,7 @@ func (s *chatSvc) driveAutonomousTurn(ctx context.Context, sessionID int64, be *
 		opening:   opening,
 		queuedIDs: queuedIDs,
 
-		eventOrigin: s.consumeSteerEventOrigin(at.Queued),
+		eventOrigin: s.queuedEventOrigin(sessionID, at.Queued),
 
 		svc:       s,
 		sessionID: sessionID,

@@ -59,20 +59,18 @@ func (s *chatSvc) takeLeftover(ctx context.Context, runner agentruntime.Runtime,
 	return nonEmptyConsumedSteers(taken)
 }
 
-// dropQueuedSteers 在一轮出错或被停止之后清掉引擎里还扣着的插话,交回撤回的几条。界面已经把它们摆成
-// 「未发送」交还给用户；留在引擎里的话，用户的下一轮一结束它们又会自己跑起来。
-// 引擎已经没有这条会话在跑时，扣着的早就随之作废，不算失败。
-func (s *chatSvc) dropQueuedSteers(ctx context.Context, be *engine_profile_entity.Backend, sessionID int64) ([]string, error) {
+// dropQueuedSteers 在一轮出错或被停止之后清掉引擎里还扣着的插话。它们已经交还给用户;留在引擎里的
+// 话,用户的下一轮一结束它们又会自己跑起来。
+// 引擎已经没有这条会话在跑时,扣着的早就随之作废,不算失败。
+func (s *chatSvc) dropQueuedSteers(ctx context.Context, be *engine_profile_entity.Backend, sessionID int64) error {
 	canceler, ok := agentruntime.RuntimeFor(engine_profile_entity.BackendType(be.Type)).(agentruntime.SteerCanceler)
 	if !ok {
-		return nil, nil
+		return nil
 	}
-	dropped, err := canceler.CancelSteer(ctx, sessionID, "")
-	if errors.Is(err, agentruntime.ErrNoActiveTurn) {
-		err = nil
+	if _, err := canceler.CancelSteer(ctx, sessionID, ""); err != nil && !errors.Is(err, agentruntime.ErrNoActiveTurn) {
+		return err
 	}
-	s.forgetSteers(sessionID, dropped...)
-	return dropped, err
+	return nil
 }
 
 // fail 收掉 begin 落下、却没能跑起来的那一轮。
@@ -102,7 +100,7 @@ func (l *leftoverTurn) begin(ctx context.Context) bool {
 		l.sess.AgentStatus, l.sess.NeedsAttention = "running", false
 	}
 	// 接续轮的插件事件归属由这批残留插话决定（不再沿用上一轮的触发者）。
-	l.extras.eventOrigin = l.svc.consumeSteerEventOrigin(taken)
+	l.extras.eventOrigin = l.svc.queuedEventOrigin(l.sess.ID, taken)
 	nextUser, nextAssistant, payload, err := l.svc.persistAutoContinueTurn(
 		ctx, l.sess, l.be, l.previous, model, l.stream, l.pending, l.compacts(), func() {
 			// 对端(浏览器控制台、另一台桌面端)不收本机的前端事件,另告诉一声「这几条已取走」:
@@ -110,6 +108,7 @@ func (l *leftoverTurn) begin(ctx context.Context) bool {
 			l.svc.publishPeerEvent(l.sess.ID, agentruntime.SteerConsumed{Steers: taken})
 		})
 	if err == nil {
+		l.svc.takeSteers(l.sess.ID, taken)
 		l.nextUser, l.nextAssistant = nextUser, nextAssistant
 		if l.engine != nil {
 			payload.QueuedIDs = consumedSteerIDs(l.engine.at.Queued)
@@ -139,7 +138,7 @@ func (l *leftoverTurn) begin(ctx context.Context) bool {
 		zap.Int("pendingCount", len(l.pending)),
 		zap.Error(err),
 	)
-	l.svc.forgetSteers(l.sess.ID, consumedSteerIDs(l.pending)...)
+	l.svc.turnHandover.Abandon(l.sess.ID, consumedSteerIDs(l.pending)...)
 	l.svc.abandonOwed(ctx, l.be, l.sess.ID, nil) // 排在它们后面的同样不会再送
 	l.sess.AgentStatus = "idle"
 	l.sess.NeedsAttention = false
@@ -169,6 +168,7 @@ func (l *leftoverTurn) begin(ctx context.Context) bool {
 func (l *leftoverTurn) failEngineTurn(ctx context.Context, err error) {
 	defer l.engine.release()
 	s, at := l.svc, l.engine.at
+	s.takeSteers(l.sess.ID, at.Queued)
 	s.publishPeerEvent(l.sess.ID, agentruntime.SteerConsumed{Steers: at.Queued})
 	logger.Ctx(ctx).Error("chat_svc.failEngineTurn: persist queued turn failed; its reply is lost",
 		zap.Int64("sessionId", l.sess.ID), zap.Strings("queuedIds", consumedSteerIDs(at.Queued)), zap.Error(err))

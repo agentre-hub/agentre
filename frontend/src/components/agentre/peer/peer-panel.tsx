@@ -19,11 +19,17 @@ import {
   cn,
   expectedSteerMode,
   isAskExpiredError,
+  useUnansweredClaims,
+  type MessageQueueActions,
   type SteerDeliveryMode,
 } from "@agentre-hub/agentre-ui";
 
-import { splitErrorDetail } from "@/lib/error-detail";
-import { useQueuedMessagesStore } from "@/stores/queued-messages-store";
+import { useMessageQueueView } from "@/hooks/use-message-queue-view";
+import {
+  messageQueueStore,
+  useMessageQueue,
+  useMessageQueueStore,
+} from "@/stores/message-queue-store";
 
 import {
   ChatComposer,
@@ -35,17 +41,11 @@ import {
   peerKeyOf,
   usePeerSessionsStore,
 } from "../../../stores/peer-session-store";
-import {
-  cancelSteers,
-  changeSteerMode,
-  submitSteer,
-  takeUndelivered,
-  withdrawToDraft,
-  type SteerQueuePorts,
-} from "../chat-panel/steer-queue-actions";
+import { queueErrorDetail } from "../chat-panel/queue-failure";
 import {
   PEER_CARD_SESSION_ID,
-  peerSteerPorts,
+  peerLastSeq,
+  peerQueueActions,
   usePeerTranscriptPorts,
   type PeerReplyOutcome,
 } from "./peer-ports";
@@ -90,8 +90,15 @@ export function PeerPanel({
   const reattach = usePeerSessionsStore((s) => s.reattach);
   const detach = usePeerSessionsStore((s) => s.detach);
   const run = usePeerSessionsStore((s) => s.run);
-  const queued = useQueuedMessagesStore((s) => s.queuedBySession.get(key));
-  const dropped = useQueuedMessagesStore((s) => s.droppedBySession.get(key));
+  // 消息自己没带设备时,它是在执行端那台电脑上发的。
+  const host = React.useMemo(
+    () => ({ fingerprint, name: deviceName }),
+    [fingerprint, deviceName],
+  );
+  const { queued, undelivered } = useMessageQueueView(key, host);
+  // 撤回、恢复交回来的内容先经 store:请求在途时标签页可能已经关掉。
+  const draft = useMessageQueueStore((s) => s.drafts.get(key));
+  const returnDraft = useMessageQueueStore((s) => s.returnDraft);
   const composerRef = React.useRef<ChatComposerHandle>(null);
   const [notice, setNotice] = React.useState<{
     text: string;
@@ -110,6 +117,12 @@ export function PeerPanel({
   }, [attach, fingerprint, conversationId, title, deviceName]);
 
   React.useEffect(() => {
+    if (!draft) return;
+    const taken = useMessageQueueStore.getState().takeDraft(key);
+    if (taken) composerRef.current?.appendDraft(taken.text, taken.images);
+  }, [draft, key]);
+
+  React.useEffect(() => {
     return () => detach(fingerprint, conversationId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fingerprint, conversationId]);
@@ -122,13 +135,16 @@ export function PeerPanel({
     [session?.transcript.messages],
   );
   const status = session?.status ?? "attaching";
+  useUnansweredClaims({
+    queue: useMessageQueue(key),
+    store: messageQueueStore(key),
+    connected: status === "ready",
+    actions: () => peerQueueActions(fingerprint, conversationId),
+    giveBack: (taken) => returnDraft(key, taken),
+  });
   const sending = session?.sending ?? false;
   // 「对端这条会话此刻在不在跑」——attach 交回的初值 + 实时帧推进（见 store）。
   const turnRunning = session?.lifecycleState === "running";
-
-  const steerPorts = (
-    message?: Pick<ChatComposerSubmit, "text" | "images">,
-  ): SteerQueuePorts => peerSteerPorts(fingerprint, conversationId, message);
 
   const notifySendFailure = (reason: string | undefined) => {
     // 把机器原话解析成一句事实。
@@ -147,22 +163,22 @@ export function PeerPanel({
       // 后者等于让每条空闲会话的第一次发送必然失败一次。
       if (turnRunning) {
         try {
-          const delivered = await submitSteer(
-            key,
-            steerPorts({ text, images }),
-            {
+          const { status } = await peerQueueActions(
+            fingerprint,
+            conversationId,
+          ).submit({
+            text,
+            images,
+            mode: expectedSteerMode(session?.caps?.delivery ?? null, {
               text,
               images,
-              mode: expectedSteerMode(session?.caps?.delivery ?? null, {
-                text,
-                images,
-              }),
-            },
-          );
-          if (delivered) return;
+            }),
+            afterSeq: peerLastSeq(key),
+          });
+          if (status !== "turn_ended") return;
         } catch (e: unknown) {
-          composerRef.current?.appendDraft(text, images);
-          notifySendFailure(splitErrorDetail(e).msg);
+          returnDraft(key, { text, images });
+          notifySendFailure(queueErrorDetail(e).msg);
           return;
         }
       }
@@ -177,37 +193,41 @@ export function PeerPanel({
   };
 
   const queueAction = async (
-    act: () => Promise<void>,
+    act: (actions: MessageQueueActions) => Promise<unknown>,
     failed: "chatPanel.errors.cancelQueued" | "chatPanel.errors.enqueue",
   ) => {
     try {
-      await act();
+      await act(peerQueueActions(fingerprint, conversationId));
     } catch (e: unknown) {
-      const { msg, detail } = splitErrorDetail(e);
+      const { msg, detail } = queueErrorDetail(e);
       setNotice({ kind: "error", text: t(failed, { msg }), detail });
     }
   };
   const cancelQueued = (queuedId: string) =>
     void queueAction(
-      () => cancelSteers(key, steerPorts(), queuedId),
+      (actions) => actions.remove(queuedId),
+      "chatPanel.errors.cancelQueued",
+    );
+  const clearQueued = () =>
+    void queueAction(
+      (actions) => actions.clear(),
       "chatPanel.errors.cancelQueued",
     );
   const withdrawQueued = (queuedId: string) =>
-    void queueAction(async () => {
-      const draft = await withdrawToDraft(key, steerPorts(), queuedId);
-      if (draft) composerRef.current?.appendDraft(draft.text, draft.images);
+    void queueAction(async (actions) => {
+      const taken = await actions.withdraw(queuedId);
+      if (taken) returnDraft(key, taken);
     }, "chatPanel.errors.cancelQueued");
   const changeQueuedMode = (queuedId: string, mode: SteerDeliveryMode) =>
     void queueAction(
-      () => changeSteerMode(key, steerPorts(), queuedId, mode),
+      (actions) => actions.changeMode(queuedId, mode),
       "chatPanel.errors.enqueue",
     );
-  const settleDropped = (restore: boolean) =>
-    void queueAction(async () => {
-      const { text, images } = await takeUndelivered(key, steerPorts());
-      if (restore && (text || images.length > 0)) {
-        composerRef.current?.appendDraft(text, images);
-      }
+  const settleUndelivered = (restore: boolean) =>
+    void queueAction(async (actions) => {
+      if (!restore) return actions.discard();
+      const taken = await actions.restore();
+      if (taken) returnDraft(key, taken);
     }, "chatPanel.errors.cancelQueued");
 
   // 提问卡 / 授权卡的答复收场。卡片自己会画失败态；提示条补的是只有这枚 Tab 知道
@@ -374,15 +394,15 @@ export function PeerPanel({
         supportsImageInput={session?.caps?.has("image_input") ?? false}
         topSlot={
           <QueuedMessagesBar
-            queued={queued?.items ?? []}
+            queued={queued}
             onCancel={cancelQueued}
             onWithdraw={withdrawQueued}
             onModeChange={changeQueuedMode}
             onSendNow={(id) => changeQueuedMode(id, "now")}
-            onClearAll={() => cancelQueued("")}
-            dropped={dropped}
-            onRestoreDropped={() => settleDropped(true)}
-            onDiscardDropped={() => settleDropped(false)}
+            onClearAll={clearQueued}
+            dropped={undelivered}
+            onRestoreDropped={() => settleUndelivered(true)}
+            onDiscardDropped={() => settleUndelivered(false)}
           />
         }
       />

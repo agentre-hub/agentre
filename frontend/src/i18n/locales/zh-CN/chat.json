@@ -135,7 +135,6 @@
     "errors": {
       "cancelQueued": "撤回失败：{{msg}}",
       "cancelNotFound": "排队消息已被处理或不存在",
-      "cancelUnsupported": "当前后端不支持撤回排队消息",
       "compact": "压缩上下文失败：{{msg}}",
       "copyLaunchCommand": "复制启动命令失败：{{msg}}",
       "edit": "编辑失败：{{msg}}",

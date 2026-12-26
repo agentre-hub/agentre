@@ -343,7 +343,7 @@ func relayTail(stream io.Reader, w io.Writer, cursor *string, untilIdle bool) (s
 	return "", got
 }
 
-// runStop:`agrctl stop <session>`,停止正在运行的轮次并丢弃尚未送达的插话。
+// runStop:`agrctl stop <session>`,停止正在运行的轮次;尚未送达的消息留在会话的「未发送」里。
 func runStop(args []string, s *sys) error {
 	p, err := parseArgs(args, stopFlags)
 	if err != nil {
@@ -395,6 +395,6 @@ func runStop(args []string, s *sys) error {
 		_, _ = fmt.Fprintln(s.stderr, "session is not running")
 		return nil
 	}
-	_, _ = fmt.Fprintf(s.stdout, "stopped — dropped %d undelivered steer message(s)\n", out.DroppedSteers)
+	_, _ = fmt.Fprintf(s.stdout, "stopped — %d message(s) were not delivered; they stay in the session's undelivered list\n", out.DroppedSteers)
 	return nil
 }

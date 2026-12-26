@@ -25,6 +25,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
+import { formatTurnOrigin } from "../transcript/turn-origin";
 import {
   Tooltip,
   TooltipContent,
@@ -35,7 +36,7 @@ import type { QueuedItem } from "./steer-queue";
 
 type Props = {
   queued: QueuedItem[];
-  /** 用户点单条 chip 上的 X（删除，不放回输入框）。父组件负责调 CancelQueuedChatMessage 并同步本地 state。 */
+  /** 用户点单条 chip 上的 X（删除，不放回输入框）。由父组件去撤。 */
   onCancel: (id: string) => void;
   /**
    * 用户点单条 chip 上的「撤回到输入框」。宿主负责撤回、对端确认移除之后把原文追加进
@@ -44,20 +45,18 @@ type Props = {
   onWithdraw?: (id: string) => void;
   /**
    * 用户点行首图标，在「插入当前轮」与「完成后发送」之间切换。只在 `canSwitchMode` 且还
-   * 撤得回的条目上可点。宿主发请求前用 `markSteerChanging` 标上在途，连点就不会发两次。
+   * 撤得回的条目上可点。请求在途时条目带着 `changing`，连点不会发两次。
    */
   onModeChange?: (id: string, mode: "insert" | "after_turn") => void;
   /** 用户点「立即」。只在 `canSendNow` 的条目上给出；在途标记同上。 */
   onSendNow?: (id: string) => void;
   /** 输入框正在编辑一条历史消息：撤回下来的字会被当成对它的修改，所以先不让撤。 */
   withdrawDisabled?: boolean;
-  /** 用户点 header「清空」。父组件负责调 CancelQueuedChatMessage({queuedId: ""})。 */
+  /** 用户点 header「清空」。清空整条队列由父组件负责。 */
   onClearAll: () => void;
-  /** 回合收尾时还没被 AI 消费、被暂存的排队条目。宿主只在它属于当前这条会话时
-   *  传入；空或 null 不渲染。可以与 queued 同时有：一轮正常结束时，还扣在后端的仍排着
-   *  （见 settleSteerTurn），两块一起画，横幅在上。 */
+  /** 出错或停止之后没有送到的。空或 null 不渲染；可以与 queued 同时有，横幅在上。 */
   dropped?: QueuedItem[] | null;
-  /** 点「恢复为草稿」。这些字回哪儿由宿主定（桌面端放回队列，控制台回输入框草稿）。 */
+  /** 点「恢复为草稿」：领回内容放进输入框由宿主负责。 */
   onRestoreDropped?: () => void;
   /** 点「丢弃」。宿主负责把暂存的那一份扔掉。 */
   onDiscardDropped?: () => void;
@@ -134,7 +133,7 @@ function ChipButton({
   );
 }
 
-/** 一条的正文：带图片的在文字前画图片图标，只有图片的写明几张。 */
+/** 一条的来源与正文：带图片的在文字前画图片图标，只有图片的写明几张。放不下时先截短正文。 */
 function ItemText({
   item,
   className,
@@ -143,10 +142,23 @@ function ItemText({
   className: string;
 }) {
   const { t } = useUiTranslation();
-  const count = item.images?.length ?? 0;
+  const count = item.imageCount ?? item.images?.length ?? 0;
+  const source =
+    item.source &&
+    ("device" in item.source
+      ? t("chat.message.fromDevice", { device: item.source.device })
+      : formatTurnOrigin(item.source.origin, t));
   const imagesLabel = t("queuedMessages.images", { count });
   return (
     <>
+      {source ? (
+        <span
+          title={source}
+          className="max-w-1/2 shrink-0 truncate text-2xs text-muted-foreground"
+        >
+          {source}
+        </span>
+      ) : null}
       {count > 0 ? (
         <ImageIcon
           className="size-3 shrink-0 text-muted-foreground"
@@ -398,8 +410,8 @@ function QueuedRow({
 // 自己决定可见性。这样 ChatComposer 的 topSlot 一直传 <QueuedMessagesBar/>
 // 也不会留空 DOM。
 //
-// 状态迁移不在这里：入队 / 认领句柄 / 消费 / 撤回都归 ./steer-queue 那份纯归约，
-// 两个宿主共用。这里只画它算出来的那一份。
+// 状态迁移不在这里：队列与本页正在发送的几条怎么合成一份，归两个宿主共用的 ./message-queue。
+// 这里只画它算出来的那一份。
 export function QueuedMessagesBar({
   queued,
   onCancel,
@@ -464,7 +476,10 @@ export function QueuedMessagesBar({
             type="button"
             aria-label={t("queuedMessages.dropped.discard")}
             onClick={onDiscardDropped}
-            className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-sm bg-destructive/10 px-2 text-2xs font-medium text-destructive-text transition-colors hover:bg-destructive/20 hover:text-destructive-text"
+            className={cn(
+              "inline-flex h-6 cursor-pointer items-center gap-1 rounded-sm bg-destructive/10 px-2 text-2xs font-medium text-destructive-text transition-colors hover:bg-destructive/20 hover:text-destructive-text",
+              touch && "min-h-11 shrink-0",
+            )}
           >
             {t("queuedMessages.dropped.discard")}
           </button>
@@ -472,7 +487,10 @@ export function QueuedMessagesBar({
             type="button"
             aria-label={t("queuedMessages.dropped.restore")}
             onClick={onRestoreDropped}
-            className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-sm bg-button-fill px-2 text-2xs font-medium text-foreground transition-colors hover:bg-button-fill-hover hover:text-foreground"
+            className={cn(
+              "inline-flex h-6 cursor-pointer items-center gap-1 rounded-sm bg-button-fill px-2 text-2xs font-medium text-foreground transition-colors hover:bg-button-fill-hover hover:text-foreground",
+              touch && "min-h-11 shrink-0",
+            )}
           >
             {t("queuedMessages.dropped.restore")}
           </button>

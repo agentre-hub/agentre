@@ -1,6 +1,7 @@
 package client
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -193,6 +194,49 @@ func TestAuthDirect_GivenPeerSpeaksAnotherProtocolVersion_WhenAuthenticating_The
 	assert.Contains(t, err.Error(), "0.0.9")
 }
 
+// Given an agentred on 0.14.0, whose auth.direct is method 67 and which answers
+// any other method "unauthorized" before authentication, When this desktop
+// presents its local direct credential, Then it reads a version mismatch.
+func TestAuthDirect_GivenAnAgentredOnTheLastReleasedVersion_WhenAuthenticating_ThenFailsWithVersionMismatch(t *testing.T) {
+	const authDirectMethod = 67
+	registry := protorpc.NewRegistry()
+	refuse := func(code int32, message string) func(context.Context, *agentrewire.AuthDirectRequest) (*agentrewire.AuthDirectResponse, error) {
+		return func(context.Context, *agentrewire.AuthDirectRequest) (*agentrewire.AuthDirectResponse, error) {
+			return nil, &protorpc.Error{Code: code, Message: message}
+		}
+	}
+	for number := range agentrewire.RpcMethod_name {
+		if number == 0 {
+			continue
+		}
+		answer := refuse(int32(rpcerror.CodeUnauthorized), "unauthorized")
+		if number == authDirectMethod {
+			answer = refuse(int32(rpcerror.CodeProtocolVersion), wireversion.Rejection(wireversion.Protocol, "0.14.0"))
+		}
+		protorpc.RegisterMethod(registry, uint32(number),
+			func() *agentrewire.AuthDirectRequest { return &agentrewire.AuthDirectRequest{} }, answer)
+	}
+	upgrader := websocket.Upgrader{Subprotocols: []string{protorpc.Subprotocol}}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ws, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		protorpc.NewConn(protorpc.NewWebSocketFrameConn(ws), registry).Serve(r.Context())
+	}))
+	defer server.Close()
+
+	c, err := DialProtobuf(t.Context(), Options{URL: "ws" + strings.TrimPrefix(server.URL, "http")})
+	require.NoError(t, err)
+	defer func() { _ = c.Close() }()
+
+	_, err = c.AuthDirect(t.Context(), &agentrewire.AuthDirectRequest{Credential: "direct-cred"})
+	var mismatch *ProtocolVersionMismatchError
+	require.ErrorAs(t, err, &mismatch)
+	assert.Equal(t, "0.14.0", mismatch.Peer)
+	assert.Equal(t, wireversion.Protocol, mismatch.Self)
+}
+
 // Given a peer that does not offer the agentre-protobuf subprotocol at all,
 // When the desktop dials it directly, Then the raw 426 is folded into the
 // "speaks no such protocol" sentinel instead of leaking gorilla's bad-handshake
@@ -278,4 +322,47 @@ func TestPeerProtocolVersionError_GivenAnotherVersion_ThenItCarriesBothVersions(
 		assert.Equal(t, wireversion.Protocol, mismatch.Self)
 	}
 	assert.NoError(t, PeerProtocolVersionError(wireversion.Protocol))
+}
+
+// Given agentred 在握手应答里报出自己的进程号 When 任意一种握手成功 Then 这条连接说得出它。
+func TestHandshakes_ExposeTheRunningHost(t *testing.T) {
+	peer := newAuthPeer(t, func(methodID uint32) proto.Message {
+		switch agentrewire.RpcMethod(methodID) {
+		case agentrewire.RpcMethod_RPC_METHOD_AUTH_PAIR:
+			return &agentrewire.AuthPairResponse{ProtocolVersion: wireversion.Protocol, HostRunId: "run-pair"}
+		case agentrewire.RpcMethod_RPC_METHOD_AUTH_CONNECT:
+			return &agentrewire.AuthConnectResponse{Ok: true, ProtocolVersion: wireversion.Protocol, HostRunId: "run-connect"}
+		case agentrewire.RpcMethod_RPC_METHOD_AUTH_DIRECT:
+			return &agentrewire.AuthDirectResponse{Ok: true, ProtocolVersion: wireversion.Protocol, HostRunId: "run-direct"}
+		default:
+			return &agentrewire.AuthAccountResponse{Ok: true, ProtocolVersion: wireversion.Protocol, HostRunId: "run-account"}
+		}
+	})
+	for run, handshake := range map[string]func(c *ProtobufClient) error{
+		"run-pair": func(c *ProtobufClient) error {
+			_, err := c.AuthPair(t.Context(), &agentrewire.AuthPairRequest{})
+			return err
+		},
+		"run-connect": func(c *ProtobufClient) error {
+			_, err := c.AuthConnect(t.Context(), &agentrewire.AuthConnectRequest{})
+			return err
+		},
+		"run-direct": func(c *ProtobufClient) error {
+			_, err := c.AuthDirect(t.Context(), &agentrewire.AuthDirectRequest{})
+			return err
+		},
+		"run-account": func(c *ProtobufClient) error {
+			_, err := c.AuthAccount(t.Context(), &agentrewire.AuthAccountRequest{})
+			return err
+		},
+	} {
+		c, err := DialProtobuf(t.Context(), Options{URL: peer.url()})
+		require.NoError(t, err)
+		require.NoError(t, handshake(c))
+		<-peer.requested
+		runner, ok := any(c).(interface{ HostRunID() string })
+		require.True(t, ok)
+		assert.Equal(t, run, runner.HostRunID())
+		_ = c.Close()
+	}
 }

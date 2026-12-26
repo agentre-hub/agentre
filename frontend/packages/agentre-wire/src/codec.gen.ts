@@ -666,6 +666,14 @@ export interface SteerParams extends WireObject {
 
   /** ChangeMode 把已经排着的 QueuedID 改成 Mode,而不是发一条新消息;内容字段不看。 */
   changeMode?: boolean;
+
+  /**
+   * SourceDevice / SourceDeviceName / Origin 是真正提交这条消息的一方,由转交它的一端填;都空
+   * 就是这条连接的对端自己。
+   */
+  sourceDevice?: string;
+  sourceDeviceName?: string;
+  origin?: unknown;
 }
 
 export function decodeSteerParams(v: unknown): SteerParams {
@@ -681,6 +689,11 @@ export function decodeSteerParams(v: unknown): SteerParams {
     o.userBlocks = optArr(o.userBlocks, "SteerParams.userBlocks");
     o.mode = optStr(o.mode, "SteerParams.mode");
     o.changeMode = optBool(o.changeMode, "SteerParams.changeMode");
+    o.sourceDevice = optStr(o.sourceDevice, "SteerParams.sourceDevice");
+    o.sourceDeviceName = optStr(
+      o.sourceDeviceName,
+      "SteerParams.sourceDeviceName",
+    );
   });
 }
 
@@ -691,10 +704,8 @@ export function encodeSteerParams(v: SteerParams): string {
 /**
  * SteerResult 把这条插话在**执行端**的句柄交回调用方。
  *
- * QueuedID 是执行端自己认的那个号:agentred 回显调用方传来的那个(它被原样交给
- * runner),桌面端回 chat_svc 入队时造的那个。调用方据此管理自己那份排队清单,并按
- * SteerConsumed.QueuedID 把条目清掉 —— 拿自己造的号去对是对不上的,桌面端那条路上
- * 两个号根本不是同一个。
+ * QueuedID 就是调用方传来的那个号,没传时由执行端生成;MessageQueueFrame 与 SteerConsumed 里认的都
+ * 是它。
  *
  * 其余几格是引擎的回执,含义见 agentruntime.SteerReceipt。
  */
@@ -704,6 +715,9 @@ export interface SteerResult extends WireObject {
   state?: string;
   cancellable?: boolean;
   canSendNow?: boolean;
+
+  /** QueueRevision 见 agentrewire.RuntimeSteerResponse.queue_revision。 */
+  queueRevision?: number;
 }
 
 export function decodeSteerResult(v: unknown): SteerResult {
@@ -713,6 +727,7 @@ export function decodeSteerResult(v: unknown): SteerResult {
     o.state = optStr(o.state, "SteerResult.state");
     o.cancellable = optBool(o.cancellable, "SteerResult.cancellable");
     o.canSendNow = optBool(o.canSendNow, "SteerResult.canSendNow");
+    o.queueRevision = optNum(o.queueRevision, "SteerResult.queueRevision");
   });
 }
 
@@ -791,11 +806,15 @@ export function encodeAbortParams(v: AbortParams): string {
 /** AbortResult 是 MethodAbort 的应答,携带被中断轮的类型(agentruntime.AbortOutcome.TurnKind)。 */
 export interface AbortResult extends WireObject {
   turnKind: string;
+
+  /** Undelivered 是这一次停止让多少条排队的消息没有送到。 */
+  undelivered?: number;
 }
 
 export function decodeAbortResult(v: unknown): AbortResult {
   return decodeWire<AbortResult>(v, "AbortResult", (o) => {
     o.turnKind = reqStr(o.turnKind, "AbortResult.turnKind");
+    o.undelivered = optNum(o.undelivered, "AbortResult.undelivered");
   });
 }
 
@@ -1197,6 +1216,9 @@ export interface SessionSummary extends WireObject {
    * nil = 没有。
    */
   backgroundWork?: BackgroundWork | null;
+
+  /** QueuedMessages 是排队中与未发送的消息合计几条(见 MessageQueueFrame),同样应答时现算。 */
+  queuedMessages?: number;
 }
 
 export function decodeSessionSummary(v: unknown): SessionSummary {
@@ -1243,6 +1265,10 @@ export function decodeSessionSummary(v: unknown): SessionSummary {
     );
     o.origin = optOf(o.origin, decodeTurnOrigin);
     o.backgroundWork = optOf(o.backgroundWork, decodeBackgroundWork);
+    o.queuedMessages = optNum(
+      o.queuedMessages,
+      "SessionSummary.queuedMessages",
+    );
   });
 }
 
@@ -2180,6 +2206,99 @@ export function decodeBackgroundWorkFrame(v: unknown): BackgroundWorkFrame {
 }
 
 export function encodeBackgroundWorkFrame(v: BackgroundWorkFrame): string {
+  return encodeWire(v);
+}
+
+/** MessageQueueFrame 见 NotifyMessageQueue。由 protowire.MessageQueueFrameOf 造,尺寸有界。 */
+export interface MessageQueueFrame extends WireObject {
+  conversationId: string;
+
+  /** HostRunID 是队列所在的那个执行端进程;换了就是进程重启过,原来那份已经没有了。 */
+  hostRunId: string;
+
+  /** Revision 在同一个 HostRunID 内只增不减。 */
+  revision: number;
+  queued?: QueuedMessage[];
+  undelivered?: QueuedMessage[];
+}
+
+export function decodeMessageQueueFrame(v: unknown): MessageQueueFrame {
+  return decodeWire<MessageQueueFrame>(v, "MessageQueueFrame", (o) => {
+    o.conversationId = reqStr(
+      o.conversationId,
+      "MessageQueueFrame.conversationId",
+    );
+    o.hostRunId = reqStr(o.hostRunId, "MessageQueueFrame.hostRunId");
+    o.revision = reqNum(o.revision, "MessageQueueFrame.revision");
+    o.queued = optArrOf(
+      o.queued,
+      "MessageQueueFrame.queued",
+      decodeQueuedMessage,
+    );
+    o.undelivered = optArrOf(
+      o.undelivered,
+      "MessageQueueFrame.undelivered",
+      decodeQueuedMessage,
+    );
+  });
+}
+
+export function encodeMessageQueueFrame(v: MessageQueueFrame): string {
+  return encodeWire(v);
+}
+
+/** QueuedMessage 是 turnhandover.Entry 的线上形状。 */
+export interface QueuedMessage extends WireObject {
+  queuedId: string;
+
+  /** Text 在 TextTruncated 时只有开头一段。 */
+  text: string;
+  textTruncated?: boolean;
+  imageCount?: number;
+  sourceDevice?: string;
+  sourceDeviceName?: string;
+  origin?: unknown;
+  mode?: string;
+  state?: string;
+  cancellable?: boolean;
+  canSendNow?: boolean;
+  canSwitchMode?: boolean;
+  nowKeepsCommands?: boolean;
+  imagesBlockInsert?: boolean;
+
+  /** SurfaceReplies 里放不下的值留空,认得出是哪一段内容的几格总在。 */
+  surfaceReplies?: unknown[];
+}
+
+export function decodeQueuedMessage(v: unknown): QueuedMessage {
+  return decodeWire<QueuedMessage>(v, "QueuedMessage", (o) => {
+    o.queuedId = reqStr(o.queuedId, "QueuedMessage.queuedId");
+    o.text = reqStr(o.text, "QueuedMessage.text");
+    o.textTruncated = optBool(o.textTruncated, "QueuedMessage.textTruncated");
+    o.imageCount = optNum(o.imageCount, "QueuedMessage.imageCount");
+    o.sourceDevice = optStr(o.sourceDevice, "QueuedMessage.sourceDevice");
+    o.sourceDeviceName = optStr(
+      o.sourceDeviceName,
+      "QueuedMessage.sourceDeviceName",
+    );
+    o.mode = optStr(o.mode, "QueuedMessage.mode");
+    o.state = optStr(o.state, "QueuedMessage.state");
+    o.cancellable = optBool(o.cancellable, "QueuedMessage.cancellable");
+    o.canSendNow = optBool(o.canSendNow, "QueuedMessage.canSendNow");
+    o.canSwitchMode = optBool(o.canSwitchMode, "QueuedMessage.canSwitchMode");
+    o.nowKeepsCommands = optBool(
+      o.nowKeepsCommands,
+      "QueuedMessage.nowKeepsCommands",
+    );
+    o.imagesBlockInsert = optBool(
+      o.imagesBlockInsert,
+      "QueuedMessage.imagesBlockInsert",
+    );
+    o.surfaceReplies = optArr(o.surfaceReplies, "QueuedMessage.surfaceReplies");
+  });
+}
+
+export function encodeQueuedMessage(v: QueuedMessage): string {
   return encodeWire(v);
 }
 

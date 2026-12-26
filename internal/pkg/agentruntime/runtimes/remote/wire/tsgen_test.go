@@ -172,6 +172,8 @@ func tsRootTypes() []reflect.Type {
 		reflect.TypeOf(TurnStartedFrame{}),
 		reflect.TypeOf(BackgroundWork{}),
 		reflect.TypeOf(BackgroundWorkFrame{}),
+		reflect.TypeOf(MessageQueueFrame{}),
+		reflect.TypeOf(QueuedMessage{}),
 		reflect.TypeOf(SessionHintFrame{}),
 		reflect.TypeOf(UsageWire{}),
 	}
@@ -229,6 +231,7 @@ func tsConstDecls() []tsConstDecl {
 		{"NotifyAutonomousTurnStarted", NotifyAutonomousTurnStarted},
 		{"NotifyTurnStarted", NotifyTurnStarted},
 		{"NotifyBackgroundWork", NotifyBackgroundWork},
+		{"NotifyMessageQueue", NotifyMessageQueue},
 		{"NotifySessionHint", NotifySessionHint},
 		{"NotifyAutonomousTurnEvent", NotifyAutonomousTurnEvent},
 		{"NotifyAutonomousTurnDone", NotifyAutonomousTurnDone},
@@ -260,7 +263,7 @@ type tsRPCErrorDecl struct {
 // 完整性由 TestTSGenCoversRPCErrorCodes 机械保证。
 func tsRPCErrorDecls() []tsRPCErrorDecl {
 	return []tsRPCErrorDecl{
-		// ── runtime.*(-32010..-32016)──
+		// ── runtime.*(-32010..-32018)──
 		//
 		// 前六个的 TS 名字**逐字保持不变**:消费方(agentre-server)已经在按这些名字
 		// import。机械的 Code → ErrCode 替换会把它们改成 ErrCodeRuntimeNoActiveTurn,
@@ -277,6 +280,7 @@ func tsRPCErrorDecls() []tsRPCErrorDecl {
 		},
 		{"ErrCodeSessionRunning", "CodeRuntimeSessionRunning", rpcerror.CodeRuntimeSessionRunning},
 		{"ErrCodeEngineProfileUnavailable", "CodeRuntimeEngineProfileUnavailable", rpcerror.CodeRuntimeEngineProfileUnavailable},
+		{"ErrCodeOutcomeUnknown", "CodeRuntimeOutcomeUnknown", rpcerror.CodeRuntimeOutcomeUnknown},
 
 		// ── remotefs.*(-32030..-32035)──
 		{"ErrCodeRemoteFSPathRefused", "CodeRemoteFSPathRefused", rpcerror.CodeRemoteFSPathRefused},

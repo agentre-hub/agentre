@@ -41,7 +41,7 @@ extend google.protobuf.FileOptions {
   string protocol_version = 60002;
 }
 
-option (agentre.wire.protocol_version) = "0.14.0";
+option (agentre.wire.protocol_version) = "0.15.0";
 
 enum RpcMethod {
   RPC_METHOD_UNSPECIFIED = 0;
@@ -110,8 +110,8 @@ enum RpcMethod {
   RPC_METHOD_PORT_FORWARD_OPEN = 63;
   RPC_METHOD_PORT_FORWARD_CLOSE = 64;
   RPC_METHOD_PORT_FORWARD_ACK = 65;
-  RPC_METHOD_AUTH_DIRECT = 66;
-  RPC_METHOD_BACKEND_CREDENTIAL_STATUS = 67;
+  RPC_METHOD_BACKEND_CREDENTIAL_STATUS = 66;
+  RPC_METHOD_AUTH_DIRECT = 67;
   RPC_METHOD_OPENCLAW_TOKEN_SET = 68;
   RPC_METHOD_HERMES_AUTH_PROVIDERS = 69;
   RPC_METHOD_HERMES_LOGIN = 70;
@@ -192,8 +192,9 @@ message RpcNotification {
     PluginCallMessagesNotification plugin_call_messages = 15;
     PluginCallAckNotification plugin_call_ack = 16;
     PluginCallEndNotification plugin_call_end = 17;
-    PortForwardUploadNotification port_forward_upload = 18;
-    PortForwardUploadAckNotification port_forward_upload_ack = 19;
+    MessageQueueNotification message_queue = 18;
+    PortForwardUploadNotification port_forward_upload = 19;
+    PortForwardUploadAckNotification port_forward_upload_ack = 20;
   }
 }
 
@@ -317,6 +318,12 @@ message AuthAccountResponse {
   // the opaque-token posture the rest of this round applies to every
   // credential.
   string direct_credential = 9;
+  // host_run_id names the responder's running process: it changes every time the
+  // process starts. Same value as MessageQueueNotification.host_run_id. Message
+  // queues live in that process's memory only, and a session interrupted by the
+  // restart refuses session.attach, so this field is how a client learns that the
+  // queues it last saw are gone. Not an identity: instance_uuid is.
+  string host_run_id = 10;
 }
 
 message AuthPairRequest {
@@ -333,6 +340,8 @@ message AuthPairResponse {
   string instance_uuid = 3;
   // The wire protocol version the daemon speaks.
   string protocol_version = 4;
+  // See AuthAccountResponse.host_run_id.
+  string host_run_id = 5;
 }
 
 message AuthConnectRequest {
@@ -348,6 +357,8 @@ message AuthConnectResponse {
   string instance_uuid = 2;
   // The wire protocol version the daemon speaks.
   string protocol_version = 3;
+  // See AuthAccountResponse.host_run_id.
+  string host_run_id = 4;
 }
 
 message AuthRevokeRequest { string device_fingerprint = 1; }
@@ -388,6 +399,8 @@ message AuthDirectResponse {
   // AuthAccountResponse.peer_fingerprint for why the caller must not
   // re-derive it.
   string peer_fingerprint = 4;
+  // See AuthAccountResponse.host_run_id.
+  string host_run_id = 5;
 }
 
 message LLMModel {
@@ -700,6 +713,9 @@ message SessionSummary {
   // background_work is live state like waiting_for_input: computed when the
   // peer answers, never a stored column. Unset = nothing in the background.
   BackgroundWork background_work = 21;
+  // queued_messages is live state too: how many messages MessageQueueNotification
+  // would list for the session right now, queued and undelivered together.
+  int32 queued_messages = 22;
 }
 
 // BackgroundWork counts what is still going on in a session besides its main
@@ -720,6 +736,57 @@ message BackgroundWork {
 message BackgroundWorkNotification {
   string conversation_id = 1;
   BackgroundWork work = 2;
+}
+
+// MessageQueueNotification lists the messages a session's executor has accepted
+// but the AI has not read (queued), and those known not to have been delivered
+// because a turn failed or was stopped (undelivered). It always carries the
+// complete current queue, never a delta. Like BackgroundWorkNotification it is
+// live state: it has no seq, is not replayed by session.pull, and is sent on
+// every change and once after a session is attached. Whoever forwards it must
+// neither store nor log its contents.
+message MessageQueueNotification {
+  string conversation_id = 1;
+  // host_run_id names the executor process the queue lives in; a new value means
+  // the process restarted and whatever it held is gone.
+  string host_run_id = 2;
+  // revision only grows within one host_run_id. A receiver drops a snapshot whose
+  // revision is lower than the one it already has.
+  uint64 revision = 3;
+  // Both in the order the executor accepted them.
+  repeated QueuedMessage queued = 4;
+  repeated QueuedMessage undelivered = 5;
+}
+
+// QueuedMessage is one message as every client shows it. The executor decides
+// what can be done with it right now. A snapshot is kept well below the payload
+// limit, so long content is cut; the full text and the images come back when the
+// message is claimed (RuntimeCancelSteerRequest).
+message QueuedMessage {
+  string queued_id = 1;
+  string text = 2;
+  // text holds only the beginning of the message.
+  bool text_truncated = 3;
+  int32 image_count = 4;
+  // Who submitted it, the same fields as RuntimeSteerRequest.
+  string source_device = 5;
+  string source_device_name = 6;
+  TurnOrigin origin = 7;
+  // The delivery mode in effect and the state, as in RuntimeSteerResponse. An
+  // undelivered message keeps its mode and has no state.
+  string mode = 8;
+  string state = 9;
+  bool cancellable = 10;
+  bool can_send_now = 11;
+  // The message can be switched between "insert" and "after_turn".
+  bool can_switch_mode = 12;
+  // "now" does not abort a running command.
+  bool now_keeps_commands = 13;
+  // It would have been inserted, but the running turn cannot take its images.
+  bool images_block_insert = 14;
+  // values and text of a reply are empty when the snapshot had no room for them;
+  // message, surface, index and digest are kept, so the reply is still recognised.
+  repeated SurfaceReply surface_replies = 15;
 }
 
 // SessionHintNotification forwards what a session's CLI reports between turns.
@@ -1018,6 +1085,13 @@ message RuntimeSteerRequest {
   // RuntimeSteerResponse 交回的那个号。已经读走、撤回或不认识的编号答 CodeRuntimeSteerNotFound，
   // 那一条此刻改不成这种方式答 CodeRuntimeUnsupported；失败时它保持原样。消息的来源不因此改变。
   bool change_mode = 8;
+  // 真正提交这条消息的设备，由转交它的一方（替自己的界面或对端转发的桌面端）填写。空 = 就是
+  // 这条连接的对端。个人 token 只能以自己的身份提交，它填的不作数。
+  string source_device = 9;
+  // source_device 的显示名；source_device 为空时，是连接上没有名字时用的那个名字。
+  string source_device_name = 10;
+  // 提交这条消息的应用、插件或 agrctl。
+  TurnOrigin origin = 11;
 }
 // RuntimeSteerResponse 把这条插话在**执行端**的句柄交回调用方:queued_id 是执行端
 // 自己认的那个号(agentred 回显调用方传来的;桌面端回 chat_svc 入队时造的那个),
@@ -1036,11 +1110,51 @@ message RuntimeSteerResponse {
   string state = 4;
   // 这一条此刻能不能改成 "now"。
   bool can_send_now = 5;
+  // 执行端收下这一条之后的队列版本，见 MessageQueueNotification.revision。不低于它的快照没有列出这一条，
+  // 就是已经送达或在别处处理了；低于它的说明不了什么。改送达方式的应答不填。
+  uint64 queue_revision = 6;
 }
-message RuntimeCancelSteerRequest { string conversation_id = 1; string peer_fingerprint = 2; string queued_id = 3; }
-message RuntimeCancelSteerResponse { repeated string removed = 1; }
+// RuntimeCancelSteerRequest 有两种用法。
+//
+// 撤回：只填 queued_id（空 = 清空还排着的），应答只列编号。
+//
+// 领取：填了 claim_id，把消息从执行端的队列里拿走并交回完整内容。一条消息只会交给一处；同一个
+// claim_id 重试拿到同一份。queued_id 不看。后面四格只属于领取；填了它们而没有 claim_id 的请求
+// 会被拒绝，不当作撤回。
+message RuntimeCancelSteerRequest {
+  string conversation_id = 1;
+  string peer_fingerprint = 2;
+  string queued_id = 3;
+  // 点名领哪几条；空 = scope 里的全部。
+  repeated string queued_ids = 4;
+  // 调用方生成的领取号。
+  string claim_id = 5;
+  // "queued" 排队中的（引擎确认撤得回才交出）| "undelivered" 未发送的。
+  string scope = 6;
+  // 只移除，不交回内容。
+  bool discard = 7;
+}
+message RuntimeCancelSteerResponse {
+  // 这一次移除的编号；领取时同样填。
+  repeated string removed = 1;
+  // 领到的完整内容，按执行端收下的先后。
+  repeated ClaimedMessage contents = 2;
+  // 还有符合条件的消息因为一个应答装不下而没有领走，仍在队列里；换一个 claim_id 接着领。
+  bool more = 3;
+}
+// ClaimedMessage 是领到的一条消息的完整内容。
+message ClaimedMessage {
+  string queued_id = 1;
+  string text = 2;
+  // 附件，约定同 RuntimeSteerRequest.user_blocks，可以原样重发。
+  repeated StoredBlock user_blocks = 3;
+}
 message RuntimeAbortRequest { string conversation_id = 1; string peer_fingerprint = 2; uint64 turn_token = 3; }
-message RuntimeAbortResponse { string turn_kind = 1; }
+message RuntimeAbortResponse {
+  string turn_kind = 1;
+  // 这一次停止让多少条排队的消息没有送到；它们留在会话的「未发送」里。
+  int32 undelivered = 2;
+}
 message RuntimeStopBackgroundTaskRequest { string conversation_id = 1; string peer_fingerprint = 2; string task_id = 3; }
 // RuntimeListSessionProcessesRequest 让执行端列出这条会话在它那台机器上留下的进程:
 // 环境里 AGENTRE_SESSION 等于 conversation_id、且在监听 TCP 端口或已脱离父进程的那些,
@@ -1318,7 +1432,7 @@ message SurfaceReply {
 
 // TurnOrigin 标记一条用户消息或一轮对话由哪个应用或插件回调发起。
 message TurnOrigin {
-  // 来源种类："app" | "plugin"。
+  // 来源种类："app" | "plugin"；排队中与未发送的消息还可以是 "agrctl"，它不写进对话。
   string kind = 1;
   // 应用或插件的显示名。
   string name = 2;

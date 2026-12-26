@@ -86,16 +86,18 @@ func (s *chatSvc) Stop(ctx context.Context, req *StopRequest) (*StopResponse, er
 	// Other backends keep the prior best-effort runner.Abort lookup after cancel.
 	// A bound local Pi aborter is generation-specific and must not be redispatched
 	// through the global runtime after its active control has been removed.
+	undelivered := 0
 	if !gracefulAbort {
 		if sess, err := chat_repo.Session().Find(ctx, req.SessionID); err == nil && sess != nil {
 			if _, be, _, berr := s.resolveBackend(ctx, sess, sess.AgentID, sess.ProjectID); berr == nil && be != nil {
 				// 中断没下发下去不致命(前面已 cancel turnCtx 兜底),布尔判据这里
 				// 无人可报;失败的留底由 requestRuntimeAbort 自己记。
-				_, _ = s.requestRuntimeAbort(ctx, be, req.SessionID, 0)
+				outcome, _ := s.requestRuntimeAbort(ctx, be, req.SessionID, 0)
+				undelivered = outcome.Undelivered
 			}
 		}
 	}
-	return &StopResponse{Stopped: true}, nil
+	return &StopResponse{Stopped: true, Undelivered: undelivered}, nil
 }
 
 // takeActiveTurn 摘下会话在飞那一轮的控制柄，并把这一轮标成用户中止：它收尾时走
@@ -151,7 +153,7 @@ func (s *chatSvc) reconcileOrphanStop(ctx context.Context, sessionID int64) (*St
 				return nil, perr
 			}
 		}
-		return &StopResponse{Stopped: true}, nil
+		return &StopResponse{Stopped: true, Undelivered: outcome.Undelivered}, nil
 	}
 	if perr := s.reconcileSessionToIdle(ctx, sess); perr != nil {
 		return nil, perr
@@ -166,6 +168,12 @@ func (s *chatSvc) reconcileSessionToIdle(ctx context.Context, sess *chat_entity.
 	logger.Ctx(ctx).Info("chat_svc.Stop: reconciling session to idle",
 		zap.Int64("sessionId", sess.ID),
 		zap.String("prevStatus", sess.AgentStatus))
+	// 没有轮次收尾,排着的消息也由这里交还给用户,不能留在引擎里等下一轮。
+	if s.turnHandover.Queued(sess.ID) {
+		if _, be, _, err := s.resolveBackend(ctx, sess, sess.AgentID, sess.ProjectID); err == nil && !backendTargetsRemote(be) {
+			s.abandonOwed(ctx, be, sess.ID, nil)
+		}
+	}
 	sess.AgentStatus = "idle"
 	sess.NeedsAttention = false
 	if err := s.persistSessionStatus(ctx, sess); err != nil {

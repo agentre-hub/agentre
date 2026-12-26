@@ -72,10 +72,13 @@ type SessionPorts struct {
 	SetSessionCLIModel func(context.Context, *agentrewire.SetSessionCLIModelRequest) (*agentrewire.SetSessionCLIModelResponse, error)
 
 	// ── 跑一轮与轮内控制 ────────────────────────────────────────────────────
-	Capabilities         func(context.Context, *agentrewire.RuntimeCapabilitiesRequest) (*agentrewire.RuntimeCapabilitiesResponse, error)
-	Run                  func(context.Context, *agentrewire.RuntimeRunRequest) (*agentrewire.RuntimeRunResponse, error)
-	Steer                func(context.Context, *agentrewire.RuntimeSteerRequest) (*agentrewire.RuntimeSteerResponse, error)
-	CancelSteer          func(context.Context, *agentrewire.RuntimeCancelSteerRequest) (*agentrewire.RuntimeCancelSteerResponse, error)
+	Capabilities func(context.Context, *agentrewire.RuntimeCapabilitiesRequest) (*agentrewire.RuntimeCapabilitiesResponse, error)
+	Run          func(context.Context, *agentrewire.RuntimeRunRequest) (*agentrewire.RuntimeRunResponse, error)
+	Steer        func(context.Context, *agentrewire.RuntimeSteerRequest) (*agentrewire.RuntimeSteerResponse, error)
+	CancelSteer  func(context.Context, *agentrewire.RuntimeCancelSteerRequest) (*agentrewire.RuntimeCancelSteerResponse, error)
+	// ClaimQueued 领走排队中或未发送的消息,与 CancelSteer 同一个方法号(见 splitClaims);请求的
+	// claim_id 与 scope 已经验过。nil = 这种执行端还办不到领取。
+	ClaimQueued          func(context.Context, *agentrewire.RuntimeCancelSteerRequest) (*agentrewire.RuntimeCancelSteerResponse, error)
 	SubmitAnswer         func(context.Context, *agentrewire.RuntimeSubmitAnswerRequest) (*agentrewire.PeerSessionControlResponse, error)
 	SubmitToolPermission func(context.Context, *agentrewire.RuntimeSubmitToolPermissionRequest) (*agentrewire.PeerSessionControlResponse, error)
 	SetPermissionMode    func(context.Context, *agentrewire.RuntimeSetPermissionModeRequest) (*agentrewire.Empty, error)

@@ -16,6 +16,7 @@ function render(overrides: Partial<Parameters<typeof useChatActions>[0]> = {}) {
       sessionId: 0,
       session: null,
       newSessionContext: { projectId: 9 },
+      messages: [],
       setMessages: vi.fn(),
       reloadSession: vi.fn(),
       openStream: vi.fn(),

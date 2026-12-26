@@ -40,7 +40,7 @@ describe("typed protobuf RPC methods", () => {
       60,
       61,
       62,
-      67,
+      66,
       68,
       69,
       70,
@@ -620,7 +620,7 @@ describe("typed protobuf RPC methods", () => {
     });
   });
 
-  // 设备本地后端凭据一族(69–74):控制台对绑定设备发这六个操作。68(auth.direct)不在
+  // 设备本地后端凭据一族(66、68–72):控制台对绑定设备发这六个操作。67(auth.direct)不在
   // 表里,只有桌面端的 Go 连接池发它。
   it("pairs every backend credential descriptor with its generated proto ID", () => {
     expect(rpcMethods.backendCredentialStatus.id).toBe(

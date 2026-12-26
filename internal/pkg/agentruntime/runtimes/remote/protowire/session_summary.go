@@ -50,6 +50,7 @@ func SessionSummaryToProto(value wire.SessionSummary) *agentrewire.SessionSummar
 		CarrierFingerprint: string(value.CarrierFingerprint),
 		Origin:             origin,
 		BackgroundWork:     backgroundWorkToProto(value.BackgroundWork),
+		QueuedMessages:     int32(value.QueuedMessages), // #nosec G115 -- 一个会话的排队条数
 	}
 }
 
@@ -86,6 +87,7 @@ func SessionSummaryFromProto(value *agentrewire.SessionSummary) wire.SessionSumm
 		CarrierFingerprint: devicefp.Carrier(value.GetCarrierFingerprint()),
 		Origin:             origin,
 		BackgroundWork:     backgroundWorkFromProto(value.GetBackgroundWork()),
+		QueuedMessages:     int(value.GetQueuedMessages()),
 	}
 }
 

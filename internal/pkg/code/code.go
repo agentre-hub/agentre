@@ -306,6 +306,7 @@ const (
 	ChatGoalUnsupported                          // 当前后端不支持目标状态
 	ChatGoalNoSession                            // Codex 尚无 provider thread 可设置目标
 	ChatGoalInternal                             // 目标状态操作失败
+	ChatQueuedIDExists                           // 这条会话里已经用过这个消息编号
 )
 
 // Chat 启动命令 17080~

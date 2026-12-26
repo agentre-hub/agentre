@@ -17,14 +17,14 @@ import (
 func TestSchema_GivenRunningMessageDelivery_ThenEveryFactHasAField(t *testing.T) {
 	t.Parallel()
 
-	require.Equal(t, "0.14.0", protocolversion.Protocol())
+	require.Equal(t, "0.15.0", protocolversion.Protocol())
 
 	want := map[protoreflect.Name][]protoreflect.Name{
 		"RuntimeCapabilitiesRequest":        {"conversation_id"},
 		"RuntimeCapabilitiesResponse":       {"delivery"},
 		"DeliveryProfile":                   {"modes", "now_keeps_commands", "withdraw_inserted", "receipts", "images_mid_turn"},
 		"RuntimeSteerRequest":               {"user_blocks", "mode", "change_mode"},
-		"RuntimeSteerResponse":              {"mode", "state", "can_send_now"},
+		"RuntimeSteerResponse":              {"mode", "state", "can_send_now", "queue_revision"},
 		"ConsumedSteer":                     {"images", "note"},
 		"AutonomousTurnStartedNotification": {"queued"},
 		"RunResultDoneNotification":         {"preempted"},

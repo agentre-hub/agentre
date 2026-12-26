@@ -13,6 +13,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript"
+	"github.com/agentre-hub/agentre/internal/pkg/turnhandover"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 )
 
@@ -98,6 +99,8 @@ type peerSessionSubscription struct {
 	// 这个订阅者收到的帧仍然有序,同时让**不同**订阅者彼此独立:一个卡住的对端
 	// 不再拖住同一会话上的其他人。
 	flushing bool
+	// queue 是排给这个订阅者的最近一份队列,见 PublishMessageQueue。
+	queue *turnhandover.Snapshot
 }
 
 func (s *Publisher) peerPublication(sessionID int64, conversationID string) *peerSessionPublication {

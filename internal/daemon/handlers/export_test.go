@@ -99,17 +99,39 @@ func (h *RuntimeHandlers) SetPiHandoverHooksForTest(hooks PiHandoverHooksForTest
 }
 
 // AwaitingQueuedTurnForTest 报告这条对话是否有一轮已经结束、正等引擎为排着的插话开下一轮。
-func AwaitingQueuedTurnForTest(conversationID string) bool {
-	return turnHandovers.Waiting(runtimeSessionID(conversationID))
+func (h *RuntimeHandlers) AwaitingQueuedTurnForTest(conversationID string) bool {
+	return h.queue.table.Waiting(runtimeSessionID(conversationID))
 }
 
 // AcceptSteerForTest 照 Steer 那一步登记一条引擎收下的插话:后台任务的续轮不在会话表里,从 RPC
 // 那一侧排不进去。
-func AcceptSteerForTest(conversationID, queuedID string) {
-	turnHandovers.Accept(runtimeSessionID(conversationID), turnhandover.Message{ID: queuedID, Text: queuedID})
+func (h *RuntimeHandlers) AcceptSteerForTest(conversationID, queuedID string) {
+	h.queue.AcceptForTest(conversationID, turnhandover.Message{ID: queuedID, Text: queuedID})
 }
 
-// OwedForTest 列出这条对话里引擎收下、还没有下落的插话。
-func OwedForTest(conversationID string) (ids []string) {
-	return owedIDs(turnHandovers.Owed(runtimeSessionID(conversationID)))
+// AcceptForTest 登记一条引擎已经收下的插话。
+func (q *SessionQueue) AcceptForTest(conversationID string, msg turnhandover.Message) {
+	rid := runtimeSessionID(conversationID)
+	q.bindIfUnknown("", conversationID)
+	q.table.Accept(rid, msg)
+	q.table.Update(rid, msg.ID, agentruntime.DeliveryProfile{}, "", agentruntime.SteerReceipt{State: agentruntime.SteerAfterTurn})
+}
+
+// SnapshotForTest 交回这条对话此刻的排队消息。
+func (q *SessionQueue) SnapshotForTest(conversationID string) turnhandover.Snapshot {
+	return q.table.Snapshot(runtimeSessionID(conversationID))
+}
+
+// WithdrawForTest 撤回一条排着的插话。
+func (q *SessionQueue) WithdrawForTest(conversationID, queuedID string) {
+	q.table.Take(runtimeSessionID(conversationID), queuedID)
+}
+
+// ClaimAtOnceForTest 让消息在变成「未发送」的当下就被领走。
+func (q *SessionQueue) ClaimAtOnceForTest(conversationID string) {
+	q.table.Observe(func(rid int64, snap turnhandover.Snapshot) {
+		if rid == runtimeSessionID(conversationID) && len(snap.Undelivered) > 0 {
+			q.table.TakeUndelivered(rid)
+		}
+	})
 }

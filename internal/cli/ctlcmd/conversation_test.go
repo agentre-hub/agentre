@@ -395,14 +395,14 @@ func TestTail_UntilIdleAndResume(t *testing.T) {
 // ---- stop ----
 
 func TestStop(t *testing.T) {
-	t.Run("running → prints the dropped steer count", func(t *testing.T) {
+	t.Run("running → prints the undelivered count", func(t *testing.T) {
 		srv, env := newConvServer(t)
 		srv.stop = func(w http.ResponseWriter, _ map[string]any) {
 			reply(w, 200, `{"stopped":true,"running":true,"droppedSteers":2}`)
 		}
 		r := runWith([]string{"stop", sessA}, env, term{})
 		assert.Equal(t, 0, r.code, r.stderr)
-		assert.Contains(t, r.stdout, "dropped 2 undelivered steer message(s)")
+		assert.Contains(t, r.stdout, "2 message(s) were not delivered; they stay in the session's undelivered list")
 		assert.Equal(t, sessA, srv.body("/ctl/v1/stop")["conversationId"])
 	})
 	t.Run("not running → says so, exit 0", func(t *testing.T) {
@@ -437,7 +437,7 @@ func TestHelp_DocumentsConversationVerbs(t *testing.T) {
 		"send": {"--session <id>", "--steer", "--image <file>", "--model <provider>/<model>", "--cli-model", "--effort", "--permission-mode", "--title", "--timeout", "-o json", "shell", "full fingerprints"},
 		"wait": {"--timeout", "exit 4", "exit 5", "as a background shell command"},
 		"tail": {"--from <cursor>", "--until-idle", "NDJSON"},
-		"stop": {"steer"},
+		"stop": {"undelivered"},
 	} {
 		r := runWith([]string{"help", verb}, func(string) (string, bool) { return "", false }, term{})
 		require.Equal(t, 0, r.code, r.stderr)

@@ -1041,6 +1041,131 @@ func TestReconnect_CursorLoadError_RetriesInsteadOfEndingSession(t *testing.T) {
 	assert.Nil(t, rig.result.StopErr, "瞬时读错误不得把会话按已中断收尾")
 }
 
+// Given 重连上了、补齐却没成(这次是读游标失败),而连接还通着 When 按退避表重试、连接池交回的还是这一条
+// Then 照常补齐:同一条连接上不会再登记一遍 handler(那会让整个 App 崩掉)。
+func TestReconnect_RetryingOnTheSameLiveConnection_CatchesUp(t *testing.T) {
+	rig := newReconnectRig(t)
+	var loads int32
+	rig.cursor.setLoad(func(int64, devicefp.Carrier) (int64, bool, error) {
+		if atomic.AddInt32(&loads, 1) == 1 {
+			return 0, false, assertErr("database is locked")
+		}
+		return 3, true, nil
+	})
+	conn2 := catchUpConn(5, []wire.DurableNotification{durableEvent(4, "recovered"), durableDone(5, "sonnet")}, wire.SessionPendingWaitersResult{})
+	rig.queue(conn2, rigFingerprint, nil)
+	rig.queue(conn2, rigFingerprint, nil)
+
+	_ = rig.conn1.Close()
+
+	assert.Equal(t, []string{"recovered"}, drainTexts(t, rig.events, 3*time.Second))
+	assert.Nil(t, rig.result.StopErr)
+}
+
+// Given 断线后正等着退避表的下一次(还要很久) When 别处已经连上了那台设备,来等这个 runtime 用上那条连接
+// Then 它立刻重连,不等退避表。
+func TestAwaitConnection_WakesTheBackoff(t *testing.T) {
+	rig := newReconnectRigWithBackoff(t, []time.Duration{time.Hour})
+	conn2 := catchUpConn(0, nil, wire.SessionPendingWaitersResult{})
+	rig.queue(conn2, rigFingerprint, nil)
+	_ = rig.conn1.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	require.NoError(t, rig.rt.AwaitConnection(ctx, conn2))
+	assert.Equal(t, 1, rig.reconnectAttempts())
+}
+
+// Given 断线时没有值得重连的东西 When 来等它用上新连接 Then 立刻得知它不会再重连,调用方可以另造一个。
+func TestAwaitConnection_ARuntimeThatWillNotReconnectSaysSo(t *testing.T) {
+	conn := newFakeConn()
+	rt := New(conn, WithConversationIDResolver(convOf), WithReconnectBackoff([]time.Duration{time.Hour}),
+		WithReconnect(ReconnectFunc(func(context.Context) (client.ProtobufConnection, devicefp.Carrier, error) {
+			return nil, "", assertErr("不该重连")
+		})))
+	t.Cleanup(func() { _ = rt.Close() })
+	require.NoError(t, rt.AwaitConnection(context.Background(), conn))
+	_ = conn.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	assert.ErrorIs(t, rt.AwaitConnection(ctx, newFakeConn()), ErrDaemonDisconnected)
+}
+
+// Given 重连上了,但补齐一直不成、退避表用完,而连接本身还通着
+// Then 它仍是这条连接的主人:来等它的人得知可以直接用;之后又开的一轮,断线时照样收尾,不会一直「运行中」。
+func TestReconnect_GivingUpOnALiveConnection_KeepsOwningAndWatchingIt(t *testing.T) {
+	rig := newReconnectRigWithBackoff(t, []time.Duration{time.Millisecond})
+	rig.cursor.setLoad(func(int64, devicefp.Carrier) (int64, bool, error) { return 0, false, assertErr("database is locked") })
+	conn2 := newFakeConn()
+	conn2.script(func(method string, _, result any) error {
+		if method == wire.MethodRun {
+			*(result.(*wire.RunAck)) = wire.RunAck{ConversationID: convOf(rigSessionID)}
+		}
+		return nil
+	})
+	rig.queue(conn2, rigFingerprint, nil)
+	_ = rig.conn1.Close()
+	drainTexts(t, rig.events, 3*time.Second)
+	rig.observer.waitLastState(t, rigSessionID, ConnStateLost, "放弃补齐")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	require.NoError(t, rig.rt.AwaitConnection(ctx, conn2))
+	assert.ErrorIs(t, rig.rt.AwaitCaughtUp(ctx), nil)
+
+	events, result, err := rig.rt.Run(ctx, agentruntime.RunRequest{
+		Backend:   &engine_profile_entity.Backend{EngineProfile: engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeClaudeCode), ID: 1}},
+		SessionID: rigSessionID, UserText: "again",
+	})
+	require.NoError(t, err)
+	_ = conn2.Close()
+	drainTexts(t, events, 3*time.Second)
+	assert.ErrorIs(t, result.StopErr, ErrDaemonDisconnected)
+}
+
+// Given 一个断线后不再重连的 runtime When 有人这时才来订阅自主续轮 Then 当场得知没有了:交一条永远不关的流,
+// 订阅方就一直占着位置,换了新 runtime 之后的内容没人收。
+func TestAutonomousTurns_SubscribingToARetiredRuntimeEndsAtOnce(t *testing.T) {
+	conn := newFakeConn()
+	rt := New(conn, WithConversationIDResolver(convOf))
+	_ = conn.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	require.ErrorIs(t, rt.AwaitConnection(ctx, newFakeConn()), ErrDaemonDisconnected)
+	select {
+	case _, open := <-rt.AutonomousTurns(rigSessionID):
+		assert.False(t, open)
+	case <-ctx.Done():
+		t.Fatal("订阅一直挂着")
+	}
+}
+
+// Given 断线重连中 Then AwaitCaughtUp 等到它自己那趟补齐做完才放行,补齐途中不算。
+func TestAwaitCaughtUp_WaitsForTheOwnCatchUp(t *testing.T) {
+	rig := newReconnectRig(t)
+	require.NoError(t, rig.rt.AwaitCaughtUp(context.Background()))
+	conn2 := newFakeConn()
+	pulling, goOn := make(chan struct{}), make(chan struct{})
+	conn2.script(func(method string, _, _ any) error {
+		if method == wire.MethodSessionPull {
+			close(pulling)
+			<-goOn
+		}
+		return nil
+	})
+	rig.queue(conn2, rigFingerprint, nil)
+	_ = rig.conn1.Close()
+	<-pulling
+	early, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	require.ErrorIs(t, rig.rt.AwaitCaughtUp(early), context.DeadlineExceeded)
+	close(goOn)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	require.NoError(t, rig.rt.AwaitCaughtUp(ctx))
+}
+
 // ── 游标越界:daemon 的高水位低于本地游标 ────────────────────────────────────
 
 // Given daemon 的帧编号退到了本地游标之下(agentred.db 被恢复 / 截断,而 state.json
@@ -1401,7 +1526,7 @@ func TestControlCall_NoActiveTurn_ReAttachesAndRetries(t *testing.T) {
 // 一切正常 —— 只有断连过才看得出来。所以每一个 handler 都必须解得出帧、盖得上 seq。
 func TestEveryNotifyHandlerHasAStampableFrame(t *testing.T) {
 	for method := range notifyHandlers {
-		if method == wire.NotifyBackgroundWork || method == wire.NotifySessionHint {
+		if method == wire.NotifyBackgroundWork || method == wire.NotifySessionHint || method == wire.NotifyMessageQueue {
 			continue // 实时状态:不编号、不进持久日志,补齐不经手它。
 		}
 		t.Run(method, func(t *testing.T) {

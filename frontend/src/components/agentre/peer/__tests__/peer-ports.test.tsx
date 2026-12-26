@@ -50,7 +50,13 @@ import {
   peerKeyOf,
   usePeerSessionsStore,
 } from "../../../../stores/peer-session-store";
-import { useQueuedMessagesStore } from "../../../../stores/queued-messages-store";
+import { noteDelivered, noteTurnEnded } from "@agentre-hub/agentre-ui";
+import { showQueue } from "../../../../__tests__/helpers/message-queue";
+import {
+  messageQueueStore,
+  queuedIdsOf,
+  useMessageQueueStore,
+} from "../../../../stores/message-queue-store";
 import { PEER_CARD_SESSION_ID, usePeerTranscriptPorts } from "../peer-ports";
 import { createPeerTranscript } from "../peer-transcript";
 
@@ -116,7 +122,7 @@ describe("usePeerTranscriptPorts · surfaceReplies", () => {
     vi.mocked(PeerSteer)
       .mockReset()
       .mockResolvedValue({ queuedId: "q-1", cancellable: true } as never);
-    useQueuedMessagesStore.getState().__reset();
+    useMessageQueueStore.getState().__reset();
   });
 
   it.each([
@@ -148,15 +154,38 @@ describe("usePeerTranscriptPorts · surfaceReplies", () => {
     await port.send(input);
     expect(port.queued?.getSnapshot(PEER_CARD_SESSION_ID)).toEqual([reply]);
 
-    useQueuedMessagesStore
+    const key = peerKeyOf(fingerprint, conversationId);
+    const [sent] = useMessageQueueStore.getState().queues.get(key)!.local;
+    useMessageQueueStore
       .getState()
-      .consume(peerKeyOf(fingerprint, conversationId), ["q-1"]);
+      .update(key, (state) => noteDelivered(state, [sent.id]));
     expect(port.queued?.getSnapshot(PEER_CARD_SESSION_ID)).toEqual([reply]);
 
-    useQueuedMessagesStore
-      .getState()
-      .settleTurn(peerKeyOf(fingerprint, conversationId), true);
+    useMessageQueueStore.getState().update(key, noteTurnEnded);
     expect(port.queued?.getSnapshot(PEER_CARD_SESSION_ID)).toEqual([]);
+  });
+
+  it("Given the AI on the other device reads the message before that device answers, When the queue and the answer arrive, Then nothing is left being sent", async () => {
+    const key = peerKeyOf(fingerprint, conversationId);
+    vi.mocked(PeerSteer).mockImplementation(async () => {
+      showQueue(key);
+      const { snapshot } = messageQueueStore(key).get();
+      return { queueRevision: snapshot!.revision } as never;
+    });
+
+    await connect("running").send(input);
+
+    expect(queuedIdsOf(key)).toEqual([]);
+  });
+
+  it("Given the reply to the send is lost, When a surface sends, Then it neither rejects nor sends again", async () => {
+    vi.mocked(PeerSteer).mockRejectedValue(
+      new Error("agentre-code:20502 websocket closed"),
+    );
+
+    await connect("running").send(input);
+
+    expect(PeerRun).not.toHaveBeenCalled();
   });
 
   it("Given the turn just ended on the other device, When a surface sends, Then the message starts a new turn", async () => {

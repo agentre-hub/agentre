@@ -23,7 +23,7 @@ Usage:
   agrctl send --session <id> [flags] <text...>  continue a session (--steer interjects into a running turn)
   agrctl wait <session> [--timeout <d>]         wait until the session is idle or waits for input
   agrctl tail <session> [--from <cursor>]       follow the session's events as NDJSON
-  agrctl stop <session>                         stop the running turn, dropping undelivered steers
+  agrctl stop <session>                         stop the running turn (queued messages are kept)
   agrctl list sessions [filters] [-o json]      sessions on this desktop (first column: session id)
   agrctl get session <session>                  one session as JSON (unknown fields are omitted)
   agrctl messages <session> [--last n] [--full] the last turns of a session (--before <cursor> pages back)
@@ -147,8 +147,10 @@ Follows until Ctrl-C otherwise; reconnects from the last cursor if the connectio
 
 const stopUsage = `agrctl stop <session> [--as <external_id>] [-o json]
 
-Stops the running turn and drops the steer messages not yet delivered, printing how many
-were dropped. A session that is not running is left alone ("session is not running", exit 0).
+Stops the running turn. Queued messages not yet delivered are not dropped: they stay in the
+session's undelivered list (未发送), where the user restores or discards them. The command
+prints how many were not delivered (droppedSteers with -o json). A session that is not running
+is left alone ("session is not running", exit 0).
 An Agentre session cannot stop sessions. A plugin callback identity must pass --as and may only
 stop sessions it started.`
 

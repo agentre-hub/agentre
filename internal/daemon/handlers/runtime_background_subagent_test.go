@@ -123,16 +123,16 @@ func (c *cardTranscript) UpsertBlocks(
 }
 
 func (c *cardTranscript) SegmentTurn(
-	context.Context, *transcript_entity.Message, []*transcript_entity.MessageBlock, int, []agentruntime.ConsumedSteer,
+	context.Context, *transcript_entity.Message, []*transcript_entity.MessageBlock, int, []handlers.SteerRow,
 ) ([]*transcript_entity.Message, *transcript_entity.Message, error) {
 	return nil, nil, nil
 }
 
-func (c *cardTranscript) PrecedeReply(context.Context, *transcript_entity.Message, []agentruntime.ConsumedSteer) ([]*transcript_entity.Message, error) {
+func (c *cardTranscript) PrecedeReply(context.Context, *transcript_entity.Message, []handlers.SteerRow) ([]*transcript_entity.Message, error) {
 	return nil, nil
 }
 
-func (c *cardTranscript) AppendUserMessages(context.Context, int64, []agentruntime.ConsumedSteer) ([]*transcript_entity.Message, error) {
+func (c *cardTranscript) AppendUserMessages(context.Context, int64, []handlers.SteerRow) ([]*transcript_entity.Message, error) {
 	return nil, nil
 }
 

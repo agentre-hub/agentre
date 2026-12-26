@@ -32,6 +32,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/idgen"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginevents"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
+	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 
 	// 显式 blank import 触发本地 runtime 子包 init() 把 *Runtime 注册到 RuntimeFor。
 	// remote 是显式构造,不参与全局注册;以下几种为本地后端,必须自注册才能被
@@ -119,6 +120,8 @@ type ChatSvc interface {
 	// ChangeQueuedMode 给一条还没送达的排队消息改送达方式。
 	ChangeQueuedMode(ctx context.Context, req *ChangeQueuedModeRequest) (*EnqueueResponse, error)
 	CancelQueued(ctx context.Context, req *CancelQueuedRequest) (*CancelQueuedResponse, error)
+	ClaimQueuedMessages(ctx context.Context, req *ClaimQueuedMessagesRequest) (*ClaimQueuedMessagesResponse, error)
+	MessageQueues(ctx context.Context) []ChatMessageQueue
 	Stop(ctx context.Context, req *StopRequest) (*StopResponse, error)
 	StopBackgroundTask(ctx context.Context, req *StopBackgroundTaskRequest) (*StopBackgroundTaskResponse, error)
 	SetPermissionMode(ctx context.Context, req *SetPermissionModeRequest) (*SetPermissionModeResponse, error)
@@ -256,6 +259,7 @@ func NewChat(emitter Emitter) ChatSvc {
 	if sub, ok := emitter.(SessionEventSubscriber); ok {
 		s.sessionEvents = sub
 	}
+	s.turnHandover.Observe(s.publishMessageQueue)
 	return s
 }
 
@@ -334,8 +338,13 @@ type chatSvc struct {
 	// previewStreams 该会话此刻这一轮的预览帧通道。远端执行的预览帧从 *remote.Runtime 的读循环进来,
 	// 由本轮的 turnRun 消费(见 preview_stream.go)。
 	previewStreams previewStreamTable
-	// turnHandover 记着引擎收下、还没有下落的排队消息,以及占着会话的那一轮,见 queued_turn.go。
+	// turnHandover 记着排队中与未发送的消息(见 message_queue.go),以及占着会话的那一轮(见
+	// queued_turn.go)。
 	turnHandover turnhandover.Table[*queuedTurn]
+	// queuedSessions: sessionID(int64) → struct{},此刻队列不空的会话,见 publishMessageQueue。
+	queuedSessions sync.Map
+	// hostedQueues: sessionID(int64) → *hostedQueue,在 agentred 上执行的会话的队列,见 hosted_queue.go。
+	hostedQueues sync.Map
 	// selfFingerprint 是读成功过的本机指纹，见 ownFingerprint。
 	selfFingerprint atomic.Pointer[devicefp.Carrier]
 	// ctlSendWatches: 子会话 sessionID(int64) → 它的 `agrctl send --wait` 登记
@@ -352,21 +361,11 @@ type chatSvc struct {
 	// 每条会话那份唯一有序的通知宇宙住在那个包里;它的寿命跟这个 chatSvc 实例。
 	peerStreamOnce sync.Once
 	peerStreamImpl *peerstream.Publisher
-	// peerSteerSources maps an existing queued steer to its authenticated caller
-	// until that queue entry is consumed; it is metadata, never a second queue.
-	peerSteerSources sync.Map
-	// steerSurfaceReplies maps a queued steer ID to the SurfaceReplies it carries, until
-	// SteerConsumed / auto-continue persists them with the message.
-	steerSurfaceReplies sync.Map
-	// steerOrigins / steerEventOrigins 把排队插话 ID 映射到外部展示来源与插件事件归属，
-	// 直到该插话被消费落库或取消。
-	steerOrigins      sync.Map
-	steerEventOrigins sync.Map
 	// pendingOpen 按 conversationID 记录此刻仍在等待回答的原生权限/提问与工具审批 requestID，
 	// 供插件事件发布器在断线补送前过滤已解决或已作废的等待项。
 	pendingOpenMu sync.RWMutex
 	pendingOpen   map[string]map[string]struct{}
-	// autoWatchers：processWatcherKey → struct{}。startAutonomousWatcher 用它防同一会话上的
+	// autoWatchers：processWatcherKey → *turnWatcher。startAutonomousWatcher 用它防同一会话上的
 	// 同一进程重复起 watcher goroutine(每进程一个,惰性启动);watcher 在底层
 	// AutonomousTurns channel close(子进程 evict / CloseSession)时退出并清这条。
 	autoWatchers sync.Map
@@ -1008,6 +1007,7 @@ func (s *chatSvc) LoadSession(ctx context.Context, req *LoadSessionRequest) (*Lo
 			}
 		}
 	}
+	resp.MessageQueue = s.sessionMessageQueue(sess)
 	resp.ForkableMessageIDs, resp.ForkableUntilNextTurnIDs = forkableMessageIDs(sess, forkBackendView, msgs, s.forkTurnRunning(sess.ID))
 	for _, m := range served {
 		cm, err := toChatMessage(m)
@@ -2069,13 +2069,15 @@ func (s *chatSvc) BackendHasCapability(ctx context.Context, agentID int64, wantC
 //   - ChatSteerNoActive: 没有正在进行的 turn
 //   - ChatSteerUnsupported: 后端不实现 Steerer，或不支持这种送达方式
 //   - InvalidParameter / EngineProfileTypeUnsupported: 图片不合规 / 引擎不收图片，同 Send
-//   - ChatSteerInternal: 实现层 I/O 失败
+//   - ChatQueuedIDExists: 编号用过了
+//   - ChatSteerInternal: 实现层 I/O 失败，没有收下
+//   - RemoteRunnerConnectionLost: 等 agentred 应答时断了线，不知道它收没收下
 func (s *chatSvc) Enqueue(ctx context.Context, req *EnqueueRequest) (*EnqueueResponse, error) {
 	return s.enqueue(ctx, req)
 }
 
 func (s *chatSvc) enqueue(ctx context.Context, req *EnqueueRequest) (*EnqueueResponse, error) {
-	if req == nil || req.SessionID <= 0 {
+	if req == nil || req.SessionID <= 0 || (req.QueuedID != "" && !turnhandover.ValidCallerID(req.QueuedID)) {
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
 	}
 	// 先排好先后再做别的:解图片、查库都有快有慢。
@@ -2122,31 +2124,42 @@ func (s *chatSvc) enqueue(ctx context.Context, req *EnqueueRequest) (*EnqueueRes
 	if len(imageBlocks) > 0 && !runner.Capabilities().Has(capability.CapImageInput) {
 		return nil, i18n.NewError(ctx, code.EngineProfileTypeUnsupported)
 	}
-	queuedID := idgen.New()
-	if req.peerSource.Device != "" {
-		s.peerSteerSources.Store(queuedID, req.peerSource)
-	}
-	if len(req.SurfaceReplies) > 0 {
-		s.steerSurfaceReplies.Store(queuedID, req.SurfaceReplies)
-	}
-	if origin := cloneTurnOrigin(req.Origin); origin != nil {
-		s.steerOrigins.Store(queuedID, origin)
-	}
-	if evOrigin := clonePluginOrigin(req.EventOrigin); evOrigin != nil {
-		s.steerEventOrigins.Store(queuedID, evOrigin)
+	_, hosted := runner.(remoteTurns)
+	queuedID := req.QueuedID
+	switch {
+	case queuedID == "":
+		queuedID = idgen.New()
+	case !hosted && s.turnHandover.Used(sess.ID, queuedID): // 在 agentred 上的由那边判
+		return nil, i18n.NewError(ctx, code.ChatQueuedIDExists)
 	}
 	steer := agentruntime.SteerRequest{
 		QueuedID: queuedID, Text: text,
 		Mode:           queuedSteerMode(ctx, runner, sess, be, req.Mode),
 		SurfaceReplies: req.SurfaceReplies,
+		SourcePeer:     req.peerSource.Device, SourceName: req.peerSource.Name, Origin: cloneTurnOrigin(req.Origin),
 	}
 	if len(imageBlocks) > 0 {
 		steer.Blocks = userBlocksForSend(text, imageBlocks)
 	}
-	s.turnHandover.Accept(sess.ID, turnhandover.Message{ID: queuedID, Text: text})
-	receipt, steerErr := steerer.Steer(ctx, sess.ID, steer)
+	_, engineOpens := runner.(agentruntime.AutonomousTurnSource)
+	accepted := s.turnHandover.Accept(sess.ID, turnhandover.Message{
+		ID: queuedID, Text: text, Blocks: steer.Blocks,
+		Source: turnhandover.Source{
+			Device: req.peerSource.Device, Name: req.peerSource.Name, Origin: cloneTurnOrigin(req.Origin),
+		},
+		SurfaceReplies: req.SurfaceReplies, EventOrigin: clonePluginOrigin(req.EventOrigin),
+		HostOpens: !engineOpens,
+	})
+	receipt, revision, steerErr := steerVia(ctx, steerer, sess.ID, steer)
+	lost := hosted && remote.OutcomeUnknown(steerErr)
 	if steerErr != nil {
-		s.forgetSteers(sess.ID, queuedID)
+		switch {
+		case lost: // 照样可能送达,之后要认得出
+			s.noteQueueRequestUnanswered(sess.ID)
+		case accepted:
+			s.turnHandover.Take(sess.ID, queuedID)
+		}
+		var refused *rpcerror.Error
 		switch {
 		case errors.Is(steerErr, agentruntime.ErrNoActiveTurn):
 			// 界面随即改成直接发送,那时要拿得到会话。
@@ -2156,15 +2169,24 @@ func (s *chatSvc) enqueue(ctx context.Context, req *EnqueueRequest) (*EnqueueRes
 			return nil, i18n.NewError(ctx, code.EngineProfileTypeUnsupported)
 		case errors.Is(steerErr, agentruntime.ErrUnsupported):
 			return nil, i18n.NewError(ctx, code.ChatSteerUnsupported)
+		case hosted && errors.As(steerErr, &refused) && refused.Code == rpcerror.CodeInvalidParams:
+			return nil, i18n.NewError(ctx, code.ChatQueuedIDExists) // 我们发的请求只有编号会不合规:那边用过了
 		}
 		logger.Ctx(ctx).Warn("chat_svc.Enqueue: steerer.Steer failed",
 			zap.Int64("sessionId", sess.ID),
 			zap.String("queuedId", queuedID),
-			zap.String("backendType", be.Type),
+			zap.String("backendType", be.Type), zap.Bool("outcomeUnknown", lost),
 			zap.Error(steerErr))
-		return nil, i18n.NewError(ctx, code.ChatSteerInternal)
+		return nil, queueCallError(ctx, runner, steerErr, code.ChatSteerUnsupported)
 	}
-	return enqueueResponse(sess.ID, queuedID, receipt), nil
+	resp := enqueueResponse(sess.ID, queuedID, receipt)
+	if hosted { // 界面看到的由 agentred 说
+		resp.QueueRevision = revision
+		return resp, nil
+	}
+	// 点名的方式按用户说的算:因为别的缘故改成留给下一轮的(queuedSteerMode)不能再切回插入。
+	resp.QueueRevision = s.turnHandover.Update(sess.ID, queuedID, agentruntime.DeliveryProfileOf(runner, sess.ID), req.Mode, receipt)
+	return resp, nil
 }
 
 func enqueueResponse(sessionID int64, queuedID string, receipt agentruntime.SteerReceipt) *EnqueueResponse {
@@ -2205,31 +2227,19 @@ func (s *chatSvc) ChangeQueuedMode(ctx context.Context, req *ChangeQueuedModeReq
 		return nil, i18n.NewError(ctx, code.ChatSteerUnsupported)
 	}
 	receipt, err := changer.ChangeSteerMode(ctx, sess.ID, req.QueuedID, req.Mode)
-	switch {
-	case err == nil:
-		return enqueueResponse(sess.ID, req.QueuedID, receipt), nil
-	case errors.Is(err, agentruntime.ErrSteerNotFound):
-		return nil, i18n.NewError(ctx, code.ChatCancelNotFound)
-	case errors.Is(err, agentruntime.ErrNoActiveTurn):
-		return nil, i18n.NewError(ctx, code.ChatSteerNoActive)
-	case errors.Is(err, agentruntime.ErrUnsupported):
-		return nil, i18n.NewError(ctx, code.ChatSteerUnsupported)
+	if err != nil {
+		failure := queueCallError(ctx, runner, err, code.ChatSteerUnsupported)
+		if hasErrCode(failure, code.ChatSteerInternal) || hasErrCode(failure, code.RemoteRunnerConnectionLost) {
+			logger.Ctx(ctx).Warn("chat_svc.ChangeQueuedMode: runner refused",
+				zap.Int64("sessionId", sess.ID), zap.String("queuedId", req.QueuedID),
+				zap.String("mode", string(req.Mode)), zap.Error(err))
+		}
+		return nil, failure
 	}
-	logger.Ctx(ctx).Warn("chat_svc.ChangeQueuedMode: runner refused",
-		zap.Int64("sessionId", sess.ID), zap.String("queuedId", req.QueuedID),
-		zap.String("mode", string(req.Mode)), zap.Error(err))
-	return nil, i18n.NewError(ctx, code.ChatSteerInternal)
-}
-
-// forgetSteers 丢掉这几条排队消息在宿主这边的附带信息(来源、对界面内容的回答):它们不会再送达了。
-func (s *chatSvc) forgetSteers(sessionID int64, queuedIDs ...string) {
-	s.turnHandover.Settle(sessionID, queuedIDs...)
-	for _, id := range queuedIDs {
-		s.peerSteerSources.Delete(id)
-		s.steerSurfaceReplies.Delete(id)
-		s.steerOrigins.Delete(id)
-		s.steerEventOrigins.Delete(id)
+	if _, hosted := runner.(remoteTurns); !hosted {
+		s.turnHandover.Update(sess.ID, req.QueuedID, agentruntime.DeliveryProfileOf(runner, sess.ID), req.Mode, receipt)
 	}
+	return enqueueResponse(sess.ID, req.QueuedID, receipt), nil
 }
 
 // 权限模式状态机已迁到 chat_svc/ipc(ipc.PermissionModeController + 一组自由函数),
@@ -2316,45 +2326,53 @@ func (s *chatSvc) CancelQueued(ctx context.Context, req *CancelQueuedRequest) (*
 	if req == nil || req.SessionID <= 0 {
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
 	}
-
-	sess, err := chat_repo.Session().Find(ctx, req.SessionID)
-	if err != nil {
-		return nil, operationFailedWithCause(ctx, err)
-	}
-	if sess == nil {
-		return nil, i18n.NewError(ctx, code.ChatSessionNotFound)
-	}
-
-	_, be, _, err := s.resolveBackend(ctx, sess, sess.AgentID, sess.ProjectID)
+	var removed []string
+	// 与领取排同一个队:两处撤同一条时,后到的看不见它,而不是向引擎再撤一次。
+	_, err := s.turnHandover.Claim(req.SessionID, "", func() (taken []turnhandover.Message, err error) {
+		removed, taken, err = s.withdrawAndTake(ctx, req.SessionID, req.QueuedID)
+		return taken, err
+	})
 	if err != nil {
 		return nil, err
+	}
+	return &CancelQueuedResponse{Removed: removed}, nil
+}
+
+// withdrawQueued 从引擎的队列里撤回一条(空 = 全部),交回撤掉的;出错时可能已经撤掉了几条。怎么
+// 处置它们由调用方定。be 是这条会话的后端。
+func (s *chatSvc) withdrawQueued(
+	ctx context.Context, sessionID int64, queuedID string,
+) (removed []string, be *engine_profile_entity.Backend, err error) {
+	sess, err := chat_repo.Session().Find(ctx, sessionID)
+	if err != nil {
+		return nil, nil, operationFailedWithCause(ctx, err)
+	}
+	if sess == nil {
+		return nil, nil, i18n.NewError(ctx, code.ChatSessionNotFound)
+	}
+
+	_, be, _, err = s.resolveBackend(ctx, sess, sess.AgentID, sess.ProjectID)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	// 连不上那台机器不等于那边没有可撤的:界面拿到「不支持 / 没有」会当作撤成了、让用户重发。
 	runner, err := s.selectRunner(ctx, be, sess.ID)
 	if err != nil {
-		return nil, err
+		return nil, be, err
 	}
 	canceler, ok := runner.(agentruntime.SteerCanceler)
 	if !ok {
-		return nil, i18n.NewError(ctx, code.ChatCancelUnsupported)
+		return nil, be, i18n.NewError(ctx, code.ChatCancelUnsupported)
 	}
-	removed, err := canceler.CancelSteer(ctx, sess.ID, req.QueuedID)
-	if err != nil {
-		switch {
-		case errors.Is(err, agentruntime.ErrNoActiveTurn):
-			return nil, i18n.NewError(ctx, code.ChatSteerNoActive)
-		case errors.Is(err, agentruntime.ErrSteerNotFound):
-			return nil, i18n.NewError(ctx, code.ChatCancelNotFound)
-		default:
-			return nil, i18n.NewError(ctx, code.ChatSteerInternal)
-		}
-	}
+	removed, err = canceler.CancelSteer(ctx, sess.ID, queuedID)
 	if removed == nil {
 		removed = []string{}
 	}
-	s.forgetSteers(sess.ID, removed...)
-	return &CancelQueuedResponse{Removed: removed}, nil
+	if err != nil {
+		return removed, be, queueCallError(ctx, runner, err, code.ChatSteerInternal)
+	}
+	return removed, be, nil
 }
 
 // Regenerate 截到目标 assistant 消息之前，用同一段 user 文本重新走一遍 turn。
@@ -2842,7 +2860,7 @@ func (s *chatSvc) startCompactTurn(
 	seat := s.turnHandover.Begin(sess.ID)
 	extras.seat = seat
 	gogo.Go(func() error {
-		defer s.leaveSeat(seat)
+		defer s.leaveSeat(sess.ID, seat)
 		defer lock.Unlock()
 		defer s.markStreamDoneForTest(assistantMsg.ID)
 		defer func() {
@@ -3502,7 +3520,7 @@ func (s *chatSvc) persistAutoContinueTurn(
 	compact bool,
 	saved func(),
 ) (*chat_entity.Message, *chat_entity.Message, *ChatStreamEvent, error) {
-	pending = s.withPeerSteerSources(pending)
+	pending = s.withQueuedDetails(sess.ID, pending)
 	var newUser *chat_entity.Message
 	if !compact {
 		var err error
@@ -3589,7 +3607,7 @@ func (s *chatSvc) deliveredUserMessage(
 	}
 	var chosen *agentruntime.TurnOrigin
 	for _, steer := range steers {
-		if origin := s.consumeSteerDisplayOrigin(steer.QueuedID); origin != nil && chosen == nil {
+		if origin := s.queuedDisplayOrigin(sess.ID, steer.QueuedID); origin != nil && chosen == nil {
 			chosen = origin
 		}
 	}
@@ -3651,7 +3669,7 @@ func (s *chatSvc) persistConsumedSteers(
 	steers []agentruntime.ConsumedSteer,
 	turnCtx *turn.TurnContext,
 ) (*chat_entity.Message, *ChatStreamEvent, error) {
-	steers = s.withPeerSteerSources(nonEmptyConsumedSteers(steers))
+	steers = s.withQueuedDetails(sess.ID, nonEmptyConsumedSteers(steers))
 	if len(steers) == 0 {
 		return nil, nil, nil
 	}
@@ -3698,6 +3716,7 @@ func (s *chatSvc) persistConsumedSteers(
 		return nil, nil, fmt.Errorf("persist consumed steer: %w", err)
 	}
 	acc.CommitCheckpoint(cp)
+	s.takeSteers(sess.ID, steers)
 
 	// 分段落地:收口的 assistant 与插进来的 user 都已落库,按转录顺序依次取号 ——
 	// 编号顺序就是补齐的重放顺序,晚一步取号的那条会排到整段之后。

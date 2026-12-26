@@ -235,13 +235,15 @@ func (d *Daemon) connSessionPorts(conn *protorpc.Conn, rh *handlers.RuntimeHandl
 				rh.AdoptForPeer(peer, response.GetConversationId(), engine_profile_entity.BackendType(response.GetBackendType()))
 			}
 			d.conns.claimFor(conn, peer, response.GetConversationId())
-			// 后台工作的变化不补发:断线期间错过的,由这里重发的当前值补正。
+			// 后台工作与排队消息的变化不补发:断线期间错过的,由这里重发的当前值补正。
 			d.work.SendCurrent(peer, response.GetConversationId())
+			d.queue.SendCurrent(peer, response.GetConversationId())
 			return response, nil
 		},
 		Run:                  claimed(d, rh.Run),
 		Steer:                claimed(d, rh.Steer),
 		CancelSteer:          claimed(d, rh.CancelSteer),
+		ClaimQueued:          claimed(d, rh.ClaimQueued),
 		SubmitAnswer:         claimed(d, rh.SubmitAnswer),
 		SubmitToolPermission: claimed(d, rh.SubmitToolPermission),
 		SetPermissionMode:    claimed(d, rh.SetPermissionMode),

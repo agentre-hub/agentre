@@ -8,16 +8,27 @@ import * as pkg from "../index";
  */
 describe("输入框的对外契约", () => {
   it("排队条的状态迁移从 barrel 出得去", () => {
+    const missing = ["QueuedMessagesBar", "expectedSteerMode"].filter(
+      (name) => !(name in pkg),
+    );
+
+    expect(missing).toEqual([]);
+  });
+
+  it("以执行端为准的排队状态与动作从 barrel 出得去", () => {
     const missing = [
-      "QueuedMessagesBar",
-      "applySteerReceipt",
-      "expectedSteerMode",
-      "markSteerChanging",
-      "markSteerTaken",
-      "steerDeliveryTraits",
-      "steerDraft",
-      "toSteerReceipt",
-      "withdrawSteer",
+      "addSending",
+      "applyQueueSnapshot",
+      "createMessageQueue",
+      "messageQueueActions",
+      "noteDelivered",
+      "noteInterrupted",
+      "ownMessageIds",
+      "queueView",
+      "queuedReplies",
+      "settleMissing",
+      "settleSending",
+      "useUnansweredClaims",
     ].filter((name) => !(name in pkg));
 
     expect(missing).toEqual([]);

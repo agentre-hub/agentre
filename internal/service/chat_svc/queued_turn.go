@@ -159,7 +159,8 @@ func (s *chatSvc) driveUnseatedTurn(q *queuedTurn) {
 type turnSeat = turnhandover.Turn[*queuedTurn]
 
 // leaveSeat 在会话放开之后撤销登记。没人取走的轮次另外接住。
-func (s *chatSvc) leaveSeat(seat *turnSeat) {
+func (s *chatSvc) leaveSeat(sessionID int64, seat *turnSeat) {
+	s.hostedQueueConfirmed(sessionID)
 	for _, q := range seat.End() {
 		gogo.Go(func() error {
 			s.takeQueuedTurn(q)
@@ -178,7 +179,7 @@ func (s *chatSvc) runInSeat(
 	control := &activeTurnControl{cancel: cancel}
 	s.activeCancels.Store(sessionID, control)
 	gogo.Go(func() error {
-		defer s.leaveSeat(seat)
+		defer s.leaveSeat(sessionID, seat)
 		defer lock.Unlock()
 		defer func() {
 			s.activeCancels.CompareAndDelete(sessionID, control)
@@ -234,7 +235,7 @@ const handoverProbeInterval = 5 * time.Second
 
 // awaitQueuedTurn 在一轮正常结束之后问接下来怎么办。snapshot 在等的时候答界面的快照请求。
 //
-// 交回 EngineGone 时,没有下落的消息已经划掉并记了日志。
+// 交回 EngineGone 时,没有下落的消息已经转成「未发送」(远端的划掉)并记了日志。
 func (s *chatSvc) awaitQueuedTurn(
 	ctx context.Context, seat *turnSeat, sess *chat_entity.Session, runner agentruntime.Runtime, live *liveStream, snapshot func(),
 ) (*queuedTurn, turnhandover.Outcome) {
@@ -242,9 +243,6 @@ func (s *chatSvc) awaitQueuedTurn(
 		return nil, turnhandover.Settled
 	}
 	sid := sess.ID
-	if _, opens := runner.(agentruntime.AutonomousTurnSource); !opens {
-		s.turnHandover.Clear(sid)
-	}
 	rt, isRemote := runner.(remoteTurns)
 	owed := s.turnHandover.Owed(sid)
 	expected := isRemote && rt.QueuedTurnOpen(sid)
@@ -257,14 +255,17 @@ func (s *chatSvc) awaitQueuedTurn(
 			outcome = turnhandover.EngineGone
 		}
 		if outcome == turnhandover.EngineGone {
-			if isRemote && s.remoteStillRunning(ctx, rt, sid, true) {
+			switch {
+			case !isRemote:
+				s.turnHandover.AbandonAll(sid)
+			case s.remoteStillRunning(ctx, rt, sid, true):
 				// 问不到,或那边还在跑、只是连接断了:它们照样可能送达,补齐回来时要认得出。
 				s.turnHandover.Lose(sid)
-			} else {
+			default:
 				s.turnHandover.Clear(sid)
 			}
 			logger.Ctx(ctx).Warn("chat_svc.awaitQueuedTurn: engine will not answer the messages it accepted; left to the user",
-				zap.Int64("sessionId", sid), zap.Strings("queuedIds", messageIDs(owed)))
+				zap.Int64("sessionId", sid), zap.Strings("queuedIds", turnhandover.MessageIDs(owed)))
 		}
 		return q, outcome
 	}
@@ -318,8 +319,9 @@ func (s *chatSvc) remoteStillRunning(ctx context.Context, rt remoteTurns, sessio
 	return running
 }
 
-// abandonOwed 在一轮因 cause 出错或被停止(cause 为 nil)之后撤回引擎里排着的消息,并划掉它还没交代
-// 下落的:排着的消息随这样的一轮作废(引擎停下时多半已经丢掉,不会再逐条报出来),由用户决定要不要再发。
+// abandonOwed 在一轮因 cause 出错或被停止(cause 为 nil)之后撤回引擎里排着的消息,连同它没交代下落的
+// 一起转成「未发送」:排着的消息随这样的一轮作废(引擎停下时多半已经丢掉,不会再逐条报出来),由用户
+// 决定要不要再发。
 // 只有问不到引擎时才说不准它们会不会再跑,那才值得警告。
 func (s *chatSvc) abandonOwed(ctx context.Context, be *engine_profile_entity.Backend, sessionID int64, cause error) {
 	if errors.Is(cause, remote.ErrDaemonDisconnected) {
@@ -331,36 +333,23 @@ func (s *chatSvc) abandonOwed(ctx context.Context, be *engine_profile_entity.Bac
 		s.turnHandover.Clear(sessionID)
 		return
 	}
-	dropped, err := s.dropQueuedSteers(ctx, be, sessionID)
-	left := messageIDs(s.turnHandover.Clear(sessionID))
-	fields := []zap.Field{zap.Int64("sessionId", sessionID), zap.String("backendType", be.Type)}
+	err := s.dropQueuedSteers(ctx, be, sessionID)
+	left := turnhandover.MessageIDs(s.turnHandover.AbandonAll(sessionID))
+	fields := []zap.Field{zap.Int64("sessionId", sessionID), zap.String("backendType", be.Type), zap.Strings("queuedIds", left)}
 	switch {
 	case err != nil:
 		logger.Ctx(ctx).Warn("chat_svc.abandonOwed: withdraw failed; the engine may still run queued messages",
-			append(fields, zap.Strings("queuedIds", left), zap.Error(err))...)
-	case len(dropped)+len(left) > 0:
+			append(fields, zap.Error(err))...)
+	case len(left) > 0:
 		logger.Ctx(ctx).Info("chat_svc.abandonOwed: undelivered messages left to the user",
-			append(fields, zap.Int("count", len(dropped)+len(left)))...)
+			append(fields, zap.Int("count", len(left)))...)
 	}
 }
 
-func messageIDs(msgs []turnhandover.Message) []string {
-	ids := make([]string, 0, len(msgs))
-	for _, m := range msgs {
-		ids = append(ids, m.ID)
-	}
-	return ids
-}
-
-// settleSteers 记下这几条已经有了下落。
-func (s *chatSvc) settleSteers(sessionID int64, steers []agentruntime.ConsumedSteer) {
-	s.turnHandover.Settle(sessionID, consumedSteerIDs(steers)...)
-}
-
-// settleMatched 按正文认出还没有下落的排队消息,记下它们已有下落,交回编号。
+// settleMatched 按正文认出还没有下落的排队消息,把它们移出队列,交回编号。
 func (s *chatSvc) settleMatched(sessionID int64, text string) []string {
 	ids := s.turnHandover.Match(sessionID, text)
-	s.turnHandover.Settle(sessionID, ids...)
+	s.turnHandover.Take(sessionID, ids...)
 	return ids
 }
 
@@ -379,7 +368,7 @@ func (s *chatSvc) joinOpening(
 	ctx context.Context, sess *chat_entity.Session, be *engine_profile_entity.Backend, stream string,
 	user, assistant *chat_entity.Message, steers []agentruntime.ConsumedSteer,
 ) error {
-	steers = s.withPeerSteerSources(nonEmptyConsumedSteers(steers))
+	steers = s.withQueuedDetails(sess.ID, nonEmptyConsumedSteers(steers))
 	if len(steers) == 0 {
 		return nil
 	}
@@ -397,6 +386,7 @@ func (s *chatSvc) joinOpening(
 		return err
 	}
 	*user = next
+	s.takeSteers(sess.ID, steers)
 	_, _ = s.publishPeerMessageFrames(ctx, sess.ID, user, true)
 	s.emitter.Emit(ctx, stream, ChatStreamEvent{
 		Kind: StreamSteerConsumed, QueuedIDs: consumedSteerIDs(steers),

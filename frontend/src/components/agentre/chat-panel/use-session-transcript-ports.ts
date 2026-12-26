@@ -13,7 +13,7 @@ import {
   decodePluginPageResultJson,
   localizePluginPageError,
 } from "@/lib/plugin-page-errors";
-import { queuedSurfaceReplies } from "@/stores/queued-messages-store";
+import { queuedSurfaceReplies } from "@/stores/message-queue-store";
 import { useSessionMetaStore } from "@/stores/session-meta-store";
 
 import {

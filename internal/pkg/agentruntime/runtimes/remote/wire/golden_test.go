@@ -321,6 +321,14 @@ func buildGoldenFrames(t *testing.T) []goldenFrame {
 		{name: "steer-params", body: SteerParams{ConversationID: sid, QueuedID: "q-1", Mode: agentruntime.DeliverAfterTurn, ChangeMode: true}},
 		{name: "steer-result", body: SteerResult{QueuedID: "q-1", Mode: agentruntime.DeliverInsert, State: agentruntime.SteerWaitingStep, Cancellable: true, CanSendNow: true}},
 		{name: "background-work", body: BackgroundWorkFrame{ConversationID: sid, Work: BackgroundWork{Agents: 2, Commands: 1}}},
+		{name: "message-queue", body: MessageQueueFrame{
+			ConversationID: sid, HostRunID: "run-1", Revision: 9,
+			Queued: []QueuedMessage{{
+				QueuedID: "q-1", Text: "先别改数据库", ImageCount: 1, SourceDevice: "fp-web-1", SourceDeviceName: "iPhone",
+				Mode: agentruntime.DeliverAfterTurn, State: agentruntime.SteerAfterTurn, Cancellable: true, CanSendNow: true,
+			}},
+			Undelivered: []QueuedMessage{{QueuedID: "q-0", Text: "没送到", Origin: &agentruntime.TurnOrigin{Kind: "agrctl"}}},
+		}},
 		{name: "session-hint", body: SessionHintFrame{ConversationID: sid, PromptSuggestion: "跑一下测试"}},
 		// 带未知字段的帧:验证 TS 解码不丢弃。
 		injectUnknown(t, "run-params-extra", RunParams{

@@ -12,6 +12,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/daemon/auth"
 	"github.com/agentre-hub/agentre/internal/daemon/remotefs"
 	remotewire "github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
+	"github.com/agentre-hub/agentre/internal/pkg/turnhandover"
 	"github.com/agentre-hub/agentre/internal/pkg/wireinbound"
 	"github.com/agentre-hub/agentre/internal/pkg/wireversion"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
@@ -81,6 +82,7 @@ func TestProtobufInboundRegistryAuthenticatesAndReusesPeripheralAdapters(t *test
 	require.Equal(t, "peer-1", auth.GetPeerFingerprint())
 	// H1:成功握手连同账号身份一起写进连接,不止对端指纹。
 	require.Equal(t, "42", server.Auth().AccountID)
+	require.Equal(t, turnhandover.HostRunID(), auth.GetHostRunId(), "对端据此认出这台桌面端重启过、原来的队列已经没有了")
 
 	_, err = protorpc.CallMethod(ctx, client, uint32(agentrewire.RpcMethod_RPC_METHOD_REMOTE_FS_LIST_DIR), &agentrewire.RemoteFsListDirRequest{}, func() *agentrewire.RemoteFsListDirResponse { return &agentrewire.RemoteFsListDirResponse{} })
 	require.NoError(t, err)

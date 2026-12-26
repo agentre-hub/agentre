@@ -43,6 +43,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/protowire"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/ctlskill"
+	"github.com/agentre-hub/agentre/internal/pkg/idgen"
 	"github.com/agentre-hub/agentre/internal/pkg/plugingate"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/taskowner"
@@ -138,9 +139,8 @@ type RuntimeDeps struct {
 	// LoggedInAccountID returns the daemon account authorized to target a
 	// non-caller origin peer in control requests.
 	LoggedInAccountID func() string
-	// SteerSource 是「queuedID → 提交方对端」的映射(R17),Daemon 级共享(见
-	// SteerSourcePort 注释)。nil 时 NewRuntimeHandlers 兜成 no-op,单测/旧调用不炸。
-	SteerSource SteerSourcePort
+	// Queue 是 Daemon 级的排队消息(见 SessionQueue)。nil 时这个 handler 自己建一份,同 Processes。
+	Queue *SessionQueue
 	// GenerationRegistry 是 Daemon 级的 generation 属主表(见 sessions.Registry)。
 	// RuntimeHandlers 是 per-connection 构造的,而一条会话上在飞的 generation 要跨
 	// 连接排他:重连必须等旧属主释放,迟到的旧清理也顶不掉重连。
@@ -244,6 +244,7 @@ type RuntimeHandlers struct {
 	// 进程的自主续轮转发去重,见 AgentProcesses。
 	procs *AgentProcesses
 	work  *SessionWork
+	queue *SessionQueue
 	// piHooks 仅由单测经 export_test.go 注入，用于在 Pi 交棒竞态窗口确定性停放协程。
 	piHooks piHandoverHooks
 }
@@ -698,14 +699,14 @@ func NewRuntimeHandlers(deps RuntimeDeps) *RuntimeHandlers {
 	if deps.RuntimeFor == nil {
 		deps.RuntimeFor = agentruntime.RuntimeFor
 	}
-	if deps.SteerSource == nil {
-		deps.SteerSource = noopSteerSource{}
-	}
 	if deps.Processes == nil {
 		deps.Processes = &AgentProcesses{}
 	}
 	if deps.Work == nil {
 		deps.Work = &SessionWork{NotifyFor: deps.NotifyFor}
+	}
+	if deps.Queue == nil {
+		deps.Queue = NewSessionQueue(deps.NotifyFor)
 	}
 	h := &RuntimeHandlers{
 		deps:           deps,
@@ -716,6 +717,7 @@ func NewRuntimeHandlers(deps RuntimeDeps) *RuntimeHandlers {
 		shutdownDone:   make(chan struct{}),
 		procs:          deps.Processes,
 		work:           deps.Work,
+		queue:          deps.Queue,
 	}
 	h.sessionTokens = agentruntime.NewSessionTokenCache(
 		"handlers.ensureSessionToken",
@@ -728,14 +730,6 @@ func NewRuntimeHandlers(deps RuntimeDeps) *RuntimeHandlers {
 	)
 	return h
 }
-
-// noopSteerSource 是未注入 SteerSourcePort 时的空实现:单测 / 旧调用不记录任何来源,
-// 被消费的 steer 保持 SourcePeer/SourceName 为空(本机路径,与今天行为一致)。
-type noopSteerSource struct{}
-
-func (noopSteerSource) Record(string, SteerSourceEntry)         {}
-func (noopSteerSource) Consume(string) (SteerSourceEntry, bool) { return SteerSourceEntry{}, false }
-func (noopSteerSource) Forget(string)                           {}
 
 // Adopt 让这条连接的 handler 认下一条**别处发起的**会话:它此后能像自己起的那样解出
 // 会话的 backend,控制 RPC(steer / abort / submitAnswer / submitToolPermission …)因此
@@ -1263,7 +1257,7 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 	//
 	// 例外:那一轮已经跑完、只是在等引擎为排队的插话开下一轮(见 queued_turn.go),就让它先放开会话。
 	if !h.continuesPiGeneration(em.rid, &be, rt) && h.lifecycleRunning(ctx, runPeer, em.conversationID) &&
-		(!turnHandovers.Yield(ctx, em.rid) || h.lifecycleRunning(ctx, runPeer, em.conversationID)) {
+		(!h.queue.table.Yield(ctx, em.rid) || h.lifecycleRunning(ctx, runPeer, em.conversationID)) {
 		logger.Ctx(ctx).Info("handlers.RuntimeHandlers.Run: rejected, conversation is running a turn",
 			zap.String("conversationId", em.conversationID),
 			zap.String("peerFingerprint", string(runPeer)),
@@ -1508,10 +1502,11 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 	if h.lookupSession(em.rid) == nil {
 		h.AdoptForPeer(em.peer, em.conversationID, bt)
 	}
+	h.queue.bind(em.peer, em.conversationID)
 	events, result, err := rt.Run(runCtx, req)
 	if err != nil {
-		if len(turnHandovers.Owed(em.rid)) > 0 {
-			h.abandonOwed(runCtx, rt, em.conversationID, em.rid)
+		if h.queue.table.Queued(em.rid) {
+			h.abandonQueued(runCtx, rt, em.conversationID, em.rid)
 		}
 		return nil, err
 	}
@@ -1609,6 +1604,7 @@ func (h *RuntimeHandlers) registerPiGeneration(
 		cancel()
 		return nil, errors.New("runtime.run: session already has an active generation")
 	}
+	h.queue.bind(em.peer, em.conversationID)
 	logger.Ctx(ctx).Debug("handlers.RuntimeHandlers.Run: Pi generation registered",
 		zap.String("conversationId", request.GetConversationId()),
 		zap.String("backendType", be.Type),
@@ -1999,7 +1995,7 @@ func (h *RuntimeHandlers) fanout(em *sessionEmitter, owner *runtimeSession, ch <
 	// 它与推送是两件事:推出去的是即时呈现用的预览帧,落进库的是块(2026-09-05 决策 1/4);
 	// 轮内每个定稿时刻 checkpoint 一次。
 	spender := eventOrigin.usageOwner(em, owner.backendType)
-	seat := turnHandovers.Begin(rid)
+	seat := h.queue.table.Begin(rid)
 	defer seat.End()
 	// 被顶掉的一轮什么都不再交出。
 	deliverable := func() bool {
@@ -2031,9 +2027,10 @@ func (h *RuntimeHandlers) fanout(em *sessionEmitter, owner *runtimeSession, ch <
 				zap.String("peerFingerprint", string(em.peer)),
 				zap.Int("eventNumber", count),
 				zap.String("eventKind", kind))
+			h.dropConsumed(rid, ev)
 			continue
 		}
-		scribe.observe(em.ctx, ev)
+		h.observe(em, scribe, ev)
 		h.observePluginTurnEvent(em, eventOrigin, ev)
 		if em.emit(origin.eventMethod(), &wire.EventFrame{
 			ConversationID: cid,
@@ -2102,12 +2099,11 @@ func (h *RuntimeHandlers) fanout(em *sessionEmitter, owner *runtimeSession, ch <
 			removed = h.unregister(rid, owner)
 		}
 		if !interrupted {
-			h.work.flush(em.conversationID)
 			done := frame
 			if undelivered {
 				reportUndelivered(&done)
 			}
-			em.emit(origin.doneMethod(), &done)
+			h.emitTerminal(em, origin.doneMethod(), &done)
 		}
 		h.logFanoutSummary(em, owner, startedAt, removed, count, kindHist, frame)
 		seat.End()
@@ -2125,11 +2121,10 @@ func (h *RuntimeHandlers) fanout(em *sessionEmitter, owner *runtimeSession, ch <
 	// owners cannot claim delivery. Finalization runs only after the terminal
 	// frame is emitted, so Abort cannot permit a retry before it is settled.
 	seat.End()
-	owed := turnHandovers.Clear(rid) // Pi 的插话全归 agentred 补发,不等它自己开下一轮
 	current := h.claimPiTerminal(rid, owner)
 	var next *steerReplay
 	if current {
-		next = h.settlePiTurn(em, owner, scribe, result, frame, body.text(), len(owed) > 0)
+		next = h.settlePiTurn(em, owner, scribe, result, frame, body.text())
 	}
 	h.logFanoutSummary(em, owner, startedAt, current, count, kindHist, frame)
 	if next != nil {
@@ -2162,22 +2157,19 @@ func (h *RuntimeHandlers) handOverProcessHold(em *sessionEmitter, next *steerRep
 // 另起的一轮照样被拒；旧进程关闭期间用户停止了、或 agentred 正在停止时不再补发，先摘掉 holder
 // 再收场。终态帧等旧进程关完才发：停止到得及时的话，它要说明插话没有送出去。
 //
-// owed 表示还有收下的插话没读到。不能再续跑(canReplaySteers)时它们撤回来交还给用户。
-func (h *RuntimeHandlers) settlePiTurn(em *sessionEmitter, owner *runtimeSession, scribe *turnTranscript, result *agentruntime.RunResult, frame wire.RunResultDoneFrame, body string, owed bool) *steerReplay {
+// 出错、被停止或不能再续跑(canReplaySteers)时,还排着的插话全部转成「未发送」。
+func (h *RuntimeHandlers) settlePiTurn(em *sessionEmitter, owner *runtimeSession, scribe *turnTranscript, result *agentruntime.RunResult, frame wire.RunResultDoneFrame, body string) *steerReplay {
 	var leftover []agentruntime.ConsumedSteer
 	var holderStop *turnStop
 	var emptyHandoverStop *turnStop
-	undelivered := false
-	if ended := frame.StopErrMsg == "" && !h.piAbortRequested(owner); ended && !h.canReplaySteers(em, owner.origin, result) {
-		if undelivered = owed && owner.origin != nil; undelivered {
-			h.abandonOwed(em.ctx, owner.origin.rt, em.conversationID, em.rid)
-		}
-	} else if ended {
+	replays := false
+	if frame.StopErrMsg == "" && !h.piAbortRequested(owner) && h.canReplaySteers(em, owner.origin, result) {
 		h.callPiHook(func(hooks *piHandoverHooks) func() { return hooks.beforeSucceedHandover })
 		h.mu.RLock()
 		prevStop := owner.stop
 		h.mu.RUnlock()
 		if stop, ok := liveTurnStops.succeedHandover(em.rid, prevStop); ok {
+			replays = true
 			leftover = h.takeLeftoverSteers(em, owner.origin)
 			if len(leftover) == 0 {
 				liveTurnStops.close(em.rid, stop)
@@ -2188,6 +2180,10 @@ func (h *RuntimeHandlers) settlePiTurn(em *sessionEmitter, owner *runtimeSession
 		}
 	}
 	interrupted := interruptedByShutdown(&frame)
+	undelivered := !replays && !interrupted && h.queue.table.Queued(em.rid)
+	if undelivered {
+		h.abandonQueued(em.ctx, h.lookupRuntimeByType(owner.backendType), em.conversationID, em.rid)
+	}
 	if len(leftover) == 0 {
 		closeErr := h.releasePiTurn(context.Background(), em.rid, owner)
 		if closeErr != nil {
@@ -2206,7 +2202,7 @@ func (h *RuntimeHandlers) settlePiTurn(em *sessionEmitter, owner *runtimeSession
 			if undelivered {
 				reportUndelivered(&frame)
 			}
-			em.emit(wire.NotifyRunResultDone, &frame)
+			h.emitTerminal(em, wire.NotifyRunResultDone, &frame)
 		}
 		h.completePiSettlement(em.rid, owner, closeErr)
 		emptyHandoverStop.signalHandoverDone(agentruntime.AbortOutcome{}, closeErr)
@@ -2225,6 +2221,11 @@ func (h *RuntimeHandlers) settlePiTurn(em *sessionEmitter, owner *runtimeSession
 	}
 	stopped := holderStop.handoverStopRequested()
 	if stopped || agentruntime.AdmitTurn() != nil {
+		if !interrupted {
+			// 取出来了却没有送给 AI:不报「已取走」,交还给用户。要在放开会话之前,免得算进下一轮收下的。
+			h.queue.table.Abandon(em.rid, steerIDs(leftover)...)
+			h.abandonQueued(em.ctx, owner.origin.rt, em.conversationID, em.rid)
+		}
 		liveTurnStops.close(em.rid, holderStop)
 		h.beginPiHolderSettlement(em.rid, holder)
 		if !interrupted {
@@ -2232,8 +2233,8 @@ func (h *RuntimeHandlers) settlePiTurn(em *sessionEmitter, owner *runtimeSession
 				h.settleSession(em, frame)
 				h.emitPluginTurnSettled(em, owner.origin, scribe, frame, body)
 			}
-			reportUndelivered(&frame) // 取出来了却没有送给 AI:不报「已取走」,交还给用户
-			em.emit(wire.NotifyRunResultDone, &frame)
+			reportUndelivered(&frame)
+			h.emitTerminal(em, wire.NotifyRunResultDone, &frame)
 		}
 		h.completePiSettlement(em.rid, holder, nil)
 		holderStop.signalHandoverDone(agentruntime.AbortOutcome{}, nil)
@@ -2241,7 +2242,7 @@ func (h *RuntimeHandlers) settlePiTurn(em *sessionEmitter, owner *runtimeSession
 	}
 	emitLeftoverConsumed(em, owner.origin, leftover)
 	if !interrupted {
-		em.emit(wire.NotifyRunResultDone, &frame)
+		h.emitTerminal(em, wire.NotifyRunResultDone, &frame)
 	}
 	next := h.openSteerReplay(em, owner.origin, result, leftover, holderStop)
 	h.handOver(em.rid, holder, next.owner)
@@ -2299,6 +2300,30 @@ func emitLeftoverConsumed(em *sessionEmitter, origin *turnOrigin, leftover []age
 		Event:          agentruntime.SteerConsumed{Steers: leftover},
 		Preview:        true,
 	})
+}
+
+// observe 把一条事件写进这一轮的转录。没有转录时,读走的插话没有别处可写,直接移出队列。
+func (h *RuntimeHandlers) observe(em *sessionEmitter, scribe *turnTranscript, ev agentruntime.Event) {
+	if scribe == nil {
+		h.dropConsumed(em.rid, ev)
+		return
+	}
+	scribe.observe(em.ctx, ev)
+}
+
+// dropConsumed 用在 ev 不会写进转录时:它若报告读走了插话,那几条不能一直排着。
+func (h *RuntimeHandlers) dropConsumed(rid int64, ev agentruntime.Event) {
+	if sc, ok := ev.(agentruntime.SteerConsumed); ok {
+		h.queue.taken(rid, sc.Steers)
+	}
+}
+
+// emitTerminal 发一轮的终态帧。后台工作与排队消息的变化先推出去:对端见到终态时已经知道 AI 是否还在
+// 干活、哪几条没有送到。
+func (h *RuntimeHandlers) emitTerminal(em *sessionEmitter, method string, frame *wire.RunResultDoneFrame) {
+	h.work.flush(em.conversationID)
+	h.queue.flush(em.rid)
+	em.emit(method, frame)
 }
 
 // steerReplayTrigger 是 agentred 为残留插话开的那一轮在 autonomousTurn.started 上报的
@@ -2404,7 +2429,7 @@ func (h *RuntimeHandlers) canReplaySteers(em *sessionEmitter, origin *turnOrigin
 }
 
 // takeLeftoverSteers 取走 backend 里还没送进去的插话,按原顺序交回,每条盖上提交方来源
-// (R17,与实时消费那一路同一张映射表)。
+// (R17,与实时消费那一路同一处)。
 func (h *RuntimeHandlers) takeLeftoverSteers(em *sessionEmitter, origin *turnOrigin) []agentruntime.ConsumedSteer {
 	// 收尾开始后不补发:插话留在 backend 里没送出,不能被当成已送达。
 	if origin == nil || agentruntime.AdmitTurn() != nil {
@@ -2416,16 +2441,15 @@ func (h *RuntimeHandlers) takeLeftoverSteers(em *sessionEmitter, origin *turnOri
 	}
 	var steers []agentruntime.ConsumedSteer
 	pending := drainer.DrainPending(em.ctx, em.rid)
-	turnHandovers.Settle(em.rid, steerIDs(pending)...)
+	h.queue.table.Settle(em.rid, steerIDs(pending)...)
 	for _, st := range pending {
 		if strings.TrimSpace(st.Text) != "" || len(st.Blocks) > 0 {
 			steers = append(steers, st)
+		} else {
+			h.queue.taken(em.rid, []agentruntime.ConsumedSteer{st})
 		}
 	}
-	if len(steers) == 0 {
-		return nil
-	}
-	return h.withSteerSources(steers)
+	return h.queue.stamped(em.rid, steers)
 }
 
 // openSteerReplay 在 backend 上开下一轮,把残留插话按原顺序合成它的提示(spec 2026-11-25
@@ -2445,7 +2469,7 @@ func (h *RuntimeHandlers) openSteerReplay(em *sessionEmitter, origin *turnOrigin
 	}
 	req := origin.req
 	var source transcript.UserSource
-	req.UserText, req.UserBlocks, source = steersPrompt(steers)
+	req.UserText, req.UserBlocks, source = h.queue.prompt(em.rid, steers)
 	req.History = nil
 	req.Compact, req.ForkAnchor, req.ForkSession = false, "", false
 	if len(steers) == 1 && agentruntime.IsCompactCommand(req.Backend.Type, req.UserText) &&
@@ -2513,6 +2537,7 @@ func (h *RuntimeHandlers) runSteerReplay(em *sessionEmitter, next *steerReplay, 
 		Queued:         next.steers,
 	})
 	scribe, _, _ := h.beginTranscript(em, next.origin.req.UserText, next.origin.req.UserBlocks, next.source, processIDOf(next.result))
+	h.queue.taken(em.rid, next.steers)
 	if next.started {
 		h.followProcessUsage(em, next.origin.rt, processIDOf(next.result), next.origin.usageOwner(em, next.owner.backendType))
 		// 续跑的 Run 可能重新 spawn 了子进程:与 Run 一样,这一轮对它的消费已先登记(processHold),
@@ -2555,38 +2580,6 @@ func (h *RuntimeHandlers) logFanoutSummary(em *sessionEmitter, owner *runtimeSes
 		zap.Duration("duration", time.Since(startedAt)))
 }
 
-// withSteerSources 给一批排队消息盖上各自的提交方,见 stampSteerSources。
-func (h *RuntimeHandlers) withSteerSources(steers []agentruntime.ConsumedSteer) []agentruntime.ConsumedSteer {
-	return stampSteerSources(h.deps.SteerSource, agentruntime.SteerConsumed{Steers: steers}).Steers
-}
-
-// stampSteerSources 把 Steer RPC 时记下的提交方来源盖回被消费的 steer 上(R17)。
-// 每条 steer 按 QueuedID 取映射(取走即删);查不到的保持空(本机/未知)。返回新事件,
-// 不改 backend 侧 slice。
-func stampSteerSources(src SteerSourcePort, sc agentruntime.SteerConsumed) agentruntime.SteerConsumed {
-	if len(sc.Steers) == 0 || src == nil {
-		return sc
-	}
-	out := make([]agentruntime.ConsumedSteer, len(sc.Steers))
-	copied := false
-	for i, st := range sc.Steers {
-		if entry, ok := src.Consume(st.QueuedID); ok && (entry.Peer != "" || entry.Name != "" || len(entry.SurfaceReplies) > 0) {
-			if !copied {
-				copy(out, sc.Steers)
-				copied = true
-			}
-			out[i].SourcePeer = entry.Peer
-			out[i].SourceName = entry.Name
-			out[i].SurfaceReplies = entry.SurfaceReplies
-		}
-	}
-	if !copied {
-		return sc
-	}
-	sc.Steers = out
-	return sc
-}
-
 // startAutonomousFanout 为会话上的进程 pid 起一个 goroutine,把真实 runtime 的自主续轮转发到
 // client(每轮:Started → Event* → Done)。按会话 + 进程去重(Daemon 级,跨连接):新进程可能
 // 在旧进程收尾时就起来了,两个进程的流都要有人转发。AutonomousTurns(sid) channel close(子进程
@@ -2606,7 +2599,7 @@ func (h *RuntimeHandlers) startAutonomousFanout(em *sessionEmitter, src agentrun
 	h.sessionProcessStarted(rid)
 	release := h.procs.holds.HoldExisting(key)
 	turns := src.AutonomousTurns(rid)
-	unwatch := turnHandovers.Watch(rid)
+	unwatch := h.queue.table.Watch(rid)
 	h.background.Go(func() {
 		defer release()
 		defer unwatch()
@@ -2645,11 +2638,11 @@ func (h *RuntimeHandlers) forwardAutonomousTurn(em *sessionEmitter, at agentrunt
 	queued := len(at.Queued) > 0
 	var seat *turnSeat
 	if stop != nil {
-		seat = turnHandovers.Begin(em.rid)
+		seat = h.queue.table.Begin(em.rid)
 		seat.Restart(true)
 	}
 	h.runningSession(em)
-	at.Queued = h.withSteerSources(at.Queued) // 来源取走即删,转录与开轮帧用同一份
+	at.Queued = h.queue.stamped(em.rid, at.Queued) // 转录与开轮帧用同一份
 	em.emit(wire.NotifyAutonomousTurnStarted, &wire.AutonomousTurnStartedFrame{
 		ConversationID: cid,
 		Trigger:        at.Trigger,
@@ -2689,7 +2682,7 @@ func (h *RuntimeHandlers) forwardAutonomousTurn(em *sessionEmitter, at agentrunt
 			meter.observe(ev)
 		}
 		autoBody.observe(ev)
-		scribe.observe(em.ctx, ev)
+		h.observe(em, scribe, ev)
 		h.observePluginTurnEvent(em, autoOrigin, ev)
 		em.emit(wire.NotifyAutonomousTurnEvent, &wire.EventFrame{
 			ConversationID: cid,
@@ -2737,12 +2730,11 @@ func (h *RuntimeHandlers) forwardAutonomousTurn(em *sessionEmitter, at agentrunt
 			h.unregister(em.rid, owner)
 		}
 		if !interrupted {
-			h.work.flush(em.conversationID)
 			done := frame
 			if undelivered {
 				reportUndelivered(&done)
 			}
-			em.emit(wire.NotifyAutonomousTurnDone, &done)
+			h.emitTerminal(em, wire.NotifyAutonomousTurnDone, &done)
 		}
 		seat.End()
 	}
@@ -3069,7 +3061,12 @@ func (h *RuntimeHandlers) Steer(ctx context.Context, req *agentrewire.RuntimeSte
 	if err != nil {
 		return nil, err
 	}
-	leave, err := turnHandovers.InOrder(ctx, rid)
+	// 会话归谁由请求点名,省略就是调用方自己;上面已经验过。
+	peer, err := ResolveSessionPeer(ctx, params.PeerFingerprint, h.deps.LoggedInAccountID)
+	if err != nil {
+		return nil, err
+	}
+	leave, err := h.queue.table.InOrder(ctx, rid)
 	if err != nil {
 		return nil, err
 	}
@@ -3078,38 +3075,52 @@ func (h *RuntimeHandlers) Steer(ctx context.Context, req *agentrewire.RuntimeSte
 	if err != nil {
 		return nil, fmt.Errorf("decode steer blocks: %w", err)
 	}
-	// R17:记下这条 steer 的**提交方**(调用连接自己的对端 —— 他端接管别人的会话时,
-	// 提交方 ≠ 会话发起方,而来源标识要标的是「谁发的」)。等 backend 把这条 steer
-	// 消费掉、SteerConsumed 事件经 fanout 流出时,盖回 ConsumedSteer.SourcePeer。
-	// 要在交给 backend **之前**记:它可能在 Steer 返回之前就已经消费。没交出去就清掉。
-	if params.QueuedID != "" {
-		h.deps.SteerSource.Record(params.QueuedID, SteerSourceEntry{
-			Peer:           peerFingerprint(ctx),
-			Name:           peerName(ctx),
-			SurfaceReplies: params.SurfaceReplies,
-		})
+	switch {
+	case params.QueuedID == "":
+		params.QueuedID = idgen.New()
+	case !turnhandover.ValidCallerID(params.QueuedID):
+		return nil, &rpcerror.Error{Code: rpcerror.CodeInvalidParams, Message: "runtime.steer: queued_id is blank or too long"}
+	case h.queue.table.Used(rid, params.QueuedID):
+		return nil, &rpcerror.Error{Code: rpcerror.CodeInvalidParams, Message: "runtime.steer: queued_id is already in use"}
 	}
-	if _, opens := s.(agentruntime.AutonomousTurnSource); opens && params.QueuedID != "" {
-		turnHandovers.Accept(rid, turnhandover.Message{ID: params.QueuedID, Text: params.Text})
-	}
+	// 要在交给 backend **之前**登记:它可能在 Steer 返回之前就已经消费。没交出去就移除。
+	h.queue.bindIfUnknown(peer, params.ConversationID)
+	h.queue.table.Accept(rid, turnhandover.Message{
+		ID: params.QueuedID, Text: params.Text, Blocks: content,
+		Source: steerSource(ctx, params), SurfaceReplies: params.SurfaceReplies,
+		HostOpens: !h.engineOpensQueued(rid, s),
+	})
 	receipt, err := s.Steer(ctx, rid, agentruntime.SteerRequest{
 		QueuedID: params.QueuedID, Text: params.Text, Blocks: content, Mode: params.Mode, SurfaceReplies: params.SurfaceReplies,
 	})
 	leave() // 下面可能要等会话放开,后面的不必跟着等
 	if err != nil {
-		h.forgetSteers(rid, []string{params.QueuedID})
+		h.queue.table.Take(rid, params.QueuedID)
 		if errors.Is(err, agentruntime.ErrNoActiveTurn) {
 			// 发起方随即改成开新的一轮:先让正等着引擎开下一轮的那一轮放开会话。
-			turnHandovers.EngineIdle(rid)
-			turnHandovers.Yield(ctx, rid)
+			if len(h.queue.table.Owed(rid)) > 0 {
+				h.queue.table.EngineIdle(rid)
+			}
+			h.queue.table.Yield(ctx, rid)
 		}
 		return nil, err
 	}
-	return steerResponse(params.QueuedID, receipt), nil
+	response := steerResponse(params.QueuedID, receipt)
+	response.QueueRevision = h.queue.table.Update(rid, params.QueuedID, agentruntime.DeliveryProfileOf(s, rid), params.Mode, receipt)
+	return response, nil
+}
+
+// engineOpensQueued 报告引擎会不会为排着的插话自己另开一轮。Pi 的全由 agentred 轮末取走补发。
+func (h *RuntimeHandlers) engineOpensQueued(rid int64, rt any) bool {
+	if owner := h.lookupSession(rid); owner != nil && owner.backendType == engine_profile_entity.TypePiAgent {
+		return false
+	}
+	_, opens := rt.(agentruntime.AutonomousTurnSource)
+	return opens
 }
 
 // changeSteerMode 给一条已经排着的插话改送达方式。它的提交方不因此改变:改的人可以是另一个
-// 对端,来源标识要标的仍是「谁发的」,所以这里不碰 SteerSource。
+// 对端,来源标识要标的仍是「谁发的」。
 func (h *RuntimeHandlers) changeSteerMode(ctx context.Context, params wire.SteerParams) (*agentrewire.RuntimeSteerResponse, error) {
 	if params.QueuedID == "" || params.Mode == "" {
 		return nil, rpcerror.ErrInvalidParams
@@ -3122,6 +3133,7 @@ func (h *RuntimeHandlers) changeSteerMode(ctx context.Context, params wire.Steer
 	if err != nil {
 		return nil, err
 	}
+	h.queue.table.Update(rid, params.QueuedID, agentruntime.DeliveryProfileOf(c, rid), params.Mode, receipt)
 	return steerResponse(params.QueuedID, receipt), nil
 }
 
@@ -3171,12 +3183,10 @@ func (h *RuntimeHandlers) CancelSteer(ctx context.Context, req *agentrewire.Runt
 		return nil, err
 	}
 	removed, err := c.CancelSteer(ctx, rid, req.GetQueuedId())
+	h.queue.table.Take(rid, removed...) // 半途出错时已经撤掉的几条同样不会再送达
 	if err != nil {
 		return nil, err
 	}
-	// 被撤回的 steer 不会再被消费,清掉它的来源映射避免无界增长。
-	h.deps.SteerSource.Forget(req.GetQueuedId())
-	h.forgetSteers(rid, removed)
 	return &agentrewire.RuntimeCancelSteerResponse{Removed: removed}, nil
 }
 
@@ -3190,6 +3200,27 @@ func (h *RuntimeHandlers) Abort(ctx context.Context, req *agentrewire.RuntimeAbo
 		return nil, err
 	}
 	rid := runtimeSessionID(req.GetConversationId())
+	undelivered := h.queue.table.TrackFate(rid)
+	response, err := h.abortTurn(ctx, req, rid)
+	if err != nil {
+		return nil, err
+	}
+	if response == nil {
+		response = &agentrewire.RuntimeAbortResponse{}
+	}
+	if response.GetTurnKind() != string(agentruntime.TurnKindNone) {
+		// 排着的有没有送到,要等这一轮收场才定;停不下来的一轮不能让停止一直等着。
+		settled, cancel := context.WithTimeout(ctx, abortSettleLimit)
+		defer cancel()
+		response.Undelivered = int32(undelivered(settled)) // #nosec G115 -- 一条会话排着的消息数
+	}
+	return response, nil
+}
+
+// abortSettleLimit 是停止的应答最多等多久,好说出有几条排着的插话没有送到。没有排着的不等。
+const abortSettleLimit = 2 * time.Second
+
+func (h *RuntimeHandlers) abortTurn(ctx context.Context, req *agentrewire.RuntimeAbortRequest, rid int64) (*agentrewire.RuntimeAbortResponse, error) {
 	// retried 是上一圈判定「交棒已结束」时看到的属主：重解析后仍是它（例如它还在关闭、
 	// 尚未摘表）就不再空转，按它的收尾等待。
 	var retried *runtimeSession
@@ -4114,6 +4145,10 @@ func (h *RuntimeHandlers) finalizePiGeneration(ctx context.Context, sid int64, o
 		owner.cancel()
 	}
 	closeErr := owner.closePrepared(ctx, prepared)
+	// 没开起来的一轮收下的插话不会再送达。会话已经交给下一轮时(补发)它们归下一轮。
+	if h.isCurrent(sid, owner) && agentruntime.AdmitTurn() == nil && h.queue.table.Queued(sid) {
+		h.abandonQueued(context.WithoutCancel(ctx), h.lookupRuntimeByType(owner.backendType), h.queue.conversationOf(sid), sid)
+	}
 	h.unregister(sid, owner)
 	h.mu.Lock()
 	owner.finalErr = closeErr

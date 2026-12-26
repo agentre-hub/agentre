@@ -141,7 +141,6 @@ import {
   selectActivePreviewTab,
   useFilePreviewTabsStore,
 } from "@/stores/file-preview-tabs-store";
-import { useQueuedMessagesStore } from "@/stores/queued-messages-store";
 import { useSessionStatusStore } from "@/stores/session-status-store";
 import {
   DEFAULT_TOOL_WINDOW_MODES,
@@ -282,7 +281,6 @@ describe("对话侧边「审阅」工具窗", () => {
     eventsHandlers.clear();
     __resetDesktopReviewPortsForTest();
     useFilePreviewTabsStore.setState({ previewTabsBySession: {} });
-    useQueuedMessagesStore.getState().__reset();
     useSessionStatusStore.setState({ statuses: new Map() });
     resetLayout("changes");
 
@@ -409,18 +407,6 @@ describe("对话侧边「审阅」工具窗", () => {
         "true",
       ),
     );
-    // 排队中的整理请求也要写入 useQueuedMessagesStore
-    expect(
-      useQueuedMessagesStore.getState().queuedBySession.get(10)?.items,
-    ).toEqual([
-      {
-        id: "q-arrange-1",
-        text: "请整理成审阅",
-        cancellable: true,
-        pending: false,
-      },
-    ]);
-
     // 即使前一个 turn 的 doneTick 递增，只要 Go 侧仍报 arranging=true，就不应过早复原
     act(() => {
       useSessionStatusStore.getState().bumpDone(10, { kind: "done" });

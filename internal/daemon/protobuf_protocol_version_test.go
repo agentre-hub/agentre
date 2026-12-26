@@ -130,3 +130,22 @@ func TestAuth_GivenADesktopOnAnotherProtocolVersion_WhenItHandshakes_ThenRefused
 		}
 	}
 }
+
+// Given a desktop on 0.14.0, whose auth.direct is method 67, When it presents its
+// local direct credential here, Then the call lands on our auth.direct and both
+// ends learn that the versions differ. The version travels in the payload, so a
+// handshake under another number would answer "unauthorized" instead.
+func TestAuthDirect_GivenADesktopOnTheLastReleasedVersion_WhenAuthenticating_ThenItIsToldTheVersionsDiffer(t *testing.T) {
+	const authDirectMethod = 67
+	conn, _, ctx := protobufHandshakeConns(t)
+
+	_, err := protorpc.CallMethod(ctx, conn, authDirectMethod,
+		&agentrewire.AuthDirectRequest{Credential: "token", ProtocolVersion: "0.14.0"},
+		func() *agentrewire.AuthDirectResponse { return &agentrewire.AuthDirectResponse{} })
+
+	var rpcErr *protorpc.Error
+	require.ErrorAs(t, err, &rpcErr)
+	require.Equal(t, int32(rpcerror.CodeProtocolVersion), rpcErr.Code)
+	require.Contains(t, rpcErr.Message, "0.14.0")
+	require.Contains(t, rpcErr.Message, wireversion.Protocol)
+}

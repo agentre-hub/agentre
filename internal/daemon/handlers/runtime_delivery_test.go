@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"testing"
+	"time"
 
 	"github.com/cago-frame/agents/agent/blocks"
 	"github.com/stretchr/testify/assert"
@@ -13,6 +14,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
+	"github.com/agentre-hub/agentre/internal/pkg/turnhandover"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
@@ -29,6 +31,28 @@ type deliveryRT struct {
 	requests []agentruntime.SteerRequest
 	changes  []modeChange
 	profiles map[int64]agentruntime.DeliveryProfile
+}
+
+// phone 是另一台设备发来的插话的来源。
+var phone = turnhandover.Source{Device: "sha256:phone", Name: "iPhone"}
+
+// queueHolding 交回一份已经排着 msgs 的队列。
+func queueHolding(cid string, msgs ...turnhandover.Message) *handlers.SessionQueue {
+	q := handlers.NewSessionQueue(nil)
+	for _, m := range msgs {
+		q.AcceptForTest(cid, m)
+	}
+	return q
+}
+
+// lastQueue 交回最近推出去的那份队列，没推过为 nil。
+func lastQueue(frames []notifyFrame) (last *wire.MessageQueueFrame) {
+	for _, f := range frames {
+		if q, ok := f.params.(*wire.MessageQueueFrame); ok {
+			last = q
+		}
+	}
+	return last
 }
 
 type modeChange struct {
@@ -57,13 +81,13 @@ func storedImage(t *testing.T, data []byte) *agentrewire.StoredBlock {
 }
 
 // deliveryHandlers 在 conversation cid 上开着一轮，其后的插话由 rt 收。
-func deliveryHandlers(t *testing.T, rt *deliveryRT, src handlers.SteerSourcePort, cid string) (*handlers.RuntimeHandlers, *recordingOutbound, *scriptedTurns) {
+func deliveryHandlers(t *testing.T, rt *deliveryRT, queue *handlers.SessionQueue, cid string) (*handlers.RuntimeHandlers, *recordingOutbound, *scriptedTurns) {
 	t.Helper()
 	turns := newScriptedTurns(3)
 	rt.runFn = turns.run
 	notif, sess := newRecordingOutbound(), newRecordingSessions()
 	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
-		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess, SteerSource: src,
+		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess, Queue: queue,
 		RuntimeFor: func(engine_profile_entity.BackendType) agentruntime.Runtime { return rt },
 	})
 	_, err := h.Run(context.Background(), claudeRunRequest(t, cid))
@@ -77,7 +101,7 @@ func TestRuntime_Steer_GivenModeAndImages_ThenTheEngineGetsThemAndItsReceiptCome
 	receipt := agentruntime.SteerReceipt{Mode: agentruntime.DeliverAfterTurn, State: agentruntime.SteerAfterTurn, Cancellable: true, CanSendNow: true}
 	rt := &deliveryRT{fullRT: &fullRT{}, receipt: receipt}
 	cid := convID(401)
-	h, _, turns := deliveryHandlers(t, rt, newFakeSteerSource(), cid)
+	h, _, turns := deliveryHandlers(t, rt, nil, cid)
 	defer close(turns.turns[0].events)
 	image := blocks.ImageBlock{MediaType: "image/png", Source: blocks.BlobSource{Inline: []byte{1, 2}}}
 	text := &agentrewire.StoredBlock{Type: "text", Data: []byte(`{"text":"看图"}`)}
@@ -95,12 +119,12 @@ func TestRuntime_Steer_GivenModeAndImages_ThenTheEngineGetsThemAndItsReceiptCome
 		t.Run(name, func(t *testing.T) {
 			rt.requests = nil
 			res, err := h.Steer(context.Background(), &agentrewire.RuntimeSteerRequest{
-				ConversationId: cid, QueuedId: "q", Text: tc.text, Mode: "insert", UserBlocks: tc.stored,
+				ConversationId: cid, QueuedId: name, Text: tc.text, Mode: "insert", UserBlocks: tc.stored,
 			})
 			require.NoError(t, err)
 			require.Len(t, rt.requests, 1)
-			assert.Equal(t, agentruntime.SteerRequest{QueuedID: "q", Text: tc.text, Mode: agentruntime.DeliverInsert, Blocks: tc.want}, rt.requests[0])
-			assert.Equal(t, []any{"q", "after_turn", "after_turn", true, true},
+			assert.Equal(t, agentruntime.SteerRequest{QueuedID: name, Text: tc.text, Mode: agentruntime.DeliverInsert, Blocks: tc.want}, rt.requests[0])
+			assert.Equal(t, []any{name, "after_turn", "after_turn", true, true},
 				[]any{res.GetQueuedId(), res.GetMode(), res.GetState(), res.GetCancellable(), res.GetCanSendNow()})
 		})
 	}
@@ -116,9 +140,8 @@ func TestRuntime_Steer_GivenModeAndImages_ThenTheEngineGetsThemAndItsReceiptCome
 func TestRuntime_Steer_GivenAModeChange_ThenTheSubmitterStays(t *testing.T) {
 	receipt := agentruntime.SteerReceipt{Mode: agentruntime.DeliverNow, State: agentruntime.SteerWaitingStep}
 	rt := &deliveryRT{fullRT: &fullRT{}, receipt: receipt}
-	src := newFakeSteerSource()
-	src.Record("q", handlers.SteerSourceEntry{Peer: "sha256:phone", Name: "iPhone"})
 	cid := convID(402)
+	src := queueHolding(cid, turnhandover.Message{ID: "q", Source: phone})
 	h, notif, turns := deliveryHandlers(t, rt, src, cid)
 	change := &agentrewire.RuntimeSteerRequest{ConversationId: cid, QueuedId: "q", Mode: "now", ChangeMode: true}
 
@@ -173,7 +196,7 @@ func TestRuntime_Capabilities_AnswersDeliveryPerSession(t *testing.T) {
 	usual := agentruntime.DeliveryProfile{Modes: []agentruntime.DeliveryMode{agentruntime.DeliverInsert, agentruntime.DeliverNow}, NowKeepsCommands: true, Receipts: true}
 	oldCLI := agentruntime.DeliveryProfile{Modes: []agentruntime.DeliveryMode{agentruntime.DeliverAfterTurn}}
 	rt := &deliveryRT{fullRT: &fullRT{}, profiles: map[int64]agentruntime.DeliveryProfile{0: usual, handlers.RuntimeSessionKey(cid): oldCLI}}
-	h, _, turns := deliveryHandlers(t, rt, newFakeSteerSource(), cid)
+	h, _, turns := deliveryHandlers(t, rt, nil, cid)
 	defer close(turns.turns[0].events)
 
 	res, err := h.Capabilities(context.Background(), &agentrewire.RuntimeCapabilitiesRequest{BackendType: "claudecode"})
@@ -199,8 +222,7 @@ func TestRuntime_Fanout_GivenLeftoverImages_ThenTheReplayCarriesThem(t *testing.
 		{QueuedID: "empty"},
 	}
 	rt := &deliveryRT{fullRT: &fullRT{drainFn: drainOnce(steers...)}}
-	src := newFakeSteerSource()
-	src.Record("q2", handlers.SteerSourceEntry{Peer: "sha256:phone", Name: "iPhone"})
+	src := queueHolding(convID(405), turnhandover.Message{ID: "q2", Source: phone})
 	_, notif, turns := deliveryHandlers(t, rt, src, convID(405))
 	turns.turns[0].result.Preempted = true
 	close(turns.turns[0].events)
@@ -231,9 +253,8 @@ func TestRuntime_AutonomousTurn_GivenQueuedMessages_ThenTheirSubmittersReachTheP
 	rt := &deliveryRT{fullRT: &fullRT{}}
 	source := autonomousSource(rt.fullRT)
 	defer close(source)
-	src := newFakeSteerSource()
-	src.Record("q1", handlers.SteerSourceEntry{Peer: "sha256:phone", Name: "iPhone"})
-	src.Record("q2", handlers.SteerSourceEntry{Peer: "sha256:web", Name: "Chrome"})
+	src := queueHolding(convID(406), turnhandover.Message{ID: "q1", Source: phone, HostOpens: true},
+		turnhandover.Message{ID: "q2", Source: turnhandover.Source{Device: "sha256:web", Name: "Chrome"}, HostOpens: true})
 	_, notif, turns := deliveryHandlers(t, rt, src, convID(406))
 	close(turns.turns[0].events)
 	waitDone(t, notif, wire.NotifyRunResultDone, 1, "the user's turn to end")
@@ -295,7 +316,7 @@ func TestRuntime_GivenATurnStillStarting_ThenItTakesMessagesAndCanBeStopped(t *t
 	rt := &startingRT{fullRT: &fullRT{}, starting: make(chan struct{}), aborted: make(chan struct{})}
 	notif, sess := newRecordingOutbound(), newRecordingSessions()
 	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
-		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess, SteerSource: newFakeSteerSource(),
+		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess,
 		RuntimeFor: func(engine_profile_entity.BackendType) agentruntime.Runtime { return rt },
 	})
 	cid := convID(403)
@@ -318,5 +339,11 @@ func TestRuntime_GivenATurnStillStarting_ThenItTakesMessagesAndCanBeStopped(t *t
 	}
 	assert.Equal(t, string(agentruntime.TurnKindUser), out.GetTurnKind())
 	assert.ErrorIs(t, <-ran, agentruntime.ErrAborted)
-	assert.Empty(t, handlers.OwedForTest(cid), "没开起来的一轮收下的消息不再等引擎回答，否则下一轮收不了场")
+	_, err = h.Steer(context.Background(), &agentrewire.RuntimeSteerRequest{ConversationId: cid, QueuedId: "q", Text: "m"})
+	var used *rpcerror.Error
+	require.ErrorAs(t, err, &used, "编号还占着")
+	assert.Eventually(t, func() bool {
+		last := lastQueue(notif.snapshot())
+		return last != nil && len(last.Queued) == 0 && len(last.Undelivered) == 1
+	}, 2*time.Second, time.Millisecond, "没开起来的一轮收下的消息留给用户，不再等引擎回答")
 }

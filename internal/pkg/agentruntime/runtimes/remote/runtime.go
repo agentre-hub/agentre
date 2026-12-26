@@ -133,10 +133,16 @@ type Runtime struct {
 	// 它们在本进程内**没有**在飞的一轮 —— 那正是重启后的常态 —— 但断连后仍要重连补齐,
 	// 所以必须与 sessions / autoSessions 一起进补齐范围。受 mu 保护。
 	tracked map[int64]struct{}
+	// ended 见 retire。
+	ended bool
 
 	// works 是每条会话最近一次的后台工作,见 background_work.go。
 	workMu sync.Mutex
 	works  map[int64]*remoteWork
+
+	// queues 是每条会话最近一次的排队消息,见 message_queue.go。
+	queueMu sync.Mutex
+	queues  map[int64]*remoteQueue
 
 	// hints 是有人订阅的会话提示流,见 session_hints.go。
 	hintsMu sync.Mutex
@@ -156,13 +162,20 @@ type Runtime struct {
 	backoff      []time.Duration
 	cursorFlush  time.Duration
 
-	// connMu 只保护「当前这条连接」相关的三个字段:client / daemonFP / connGen。
+	// connMu 只保护「当前这条连接」相关的字段:client / daemonFP / connGen / catchingUp / connChanged。
 	// 它与 mu 分开,是因为重连期间要在不持有会话表锁的前提下换连接。
 	connMu   sync.Mutex
 	daemonFP devicefp.Carrier
 	// connGen 是「第几条连接」的代号,adoptConn 每换一条连接 +1。开轮位置的探测结果
 	// 按它作废(见 turnStartFloor):同一条连接上探一次就够,换了连接必须重探。
 	connGen int64
+	// catchingUp 从发现断线起、到自己那趟补齐做完(或放弃)为止。connChanged 在它变化、以及换上一条新连接
+	// 且 handler 都挂好之后关闭并换新。都由 connMu 保护。
+	catchingUp  bool
+	connChanged chan struct{}
+	// wake 让正等着退避表的重连立刻试一次;retired 在断线后确定不再重连(或 Close)时关闭。见 awaitConnState。
+	wake    chan struct{}
+	retired chan struct{}
 
 	// sessionState 是每条会话的补齐状态(游标 + 补洞串行化)。
 	// 与 sessions 分开:sessions 只活在一轮之内,游标要跨轮存活。
@@ -248,6 +261,9 @@ func New(c client.ProtobufConnection, opts ...Option) *Runtime {
 		backoff:         defaultReconnectBackoff,
 		cursorFlush:     defaultCursorFlushInterval,
 		stopped:         make(chan struct{}),
+		connChanged:     make(chan struct{}),
+		wake:            make(chan struct{}, 1),
+		retired:         make(chan struct{}),
 	}
 	for _, o := range opts {
 		o(r)
@@ -255,6 +271,8 @@ func New(c client.ProtobufConnection, opts ...Option) *Runtime {
 	r.registerHandlers(c)
 	if closed := c.Closed(); closed != nil {
 		go r.watchClose(closed)
+	} else {
+		close(r.retired)
 	}
 	return r
 }
@@ -283,6 +301,7 @@ var notifyHandlers = map[string]notifyHandler{
 	wire.NotifyTurnStarted:           (*Runtime).handleTurnStarted,
 	wire.NotifyBackgroundWork:        (*Runtime).handleBackgroundWork,
 	wire.NotifySessionHint:           (*Runtime).handleSessionHint,
+	wire.NotifyMessageQueue:          (*Runtime).handleMessageQueue,
 }
 
 // handleTurnStarted 收下「客户端要的这一轮开始了」,不做任何事。
@@ -1094,11 +1113,22 @@ func stopErrFromFrame(f wire.RunResultDoneFrame) error {
 
 // Steer 把消息原样交给执行端:收不收、实际采用哪种方式都由那边在跑的 runtime 说了算。
 func (r *Runtime) Steer(ctx context.Context, sessionID int64, req agentruntime.SteerRequest) (agentruntime.SteerReceipt, error) {
-	params := wire.SteerParams{QueuedID: req.QueuedID, Text: req.Text, SurfaceReplies: req.SurfaceReplies, Mode: req.Mode}
+	receipt, _, err := r.SteerHosted(ctx, sessionID, req)
+	return receipt, err
+}
+
+// SteerHosted 同 Steer,并交回执行端收下之后的队列版本(RuntimeSteerResponse.queue_revision)。
+func (r *Runtime) SteerHosted(
+	ctx context.Context, sessionID int64, req agentruntime.SteerRequest,
+) (receipt agentruntime.SteerReceipt, queueRevision uint64, err error) {
+	params := wire.SteerParams{
+		QueuedID: req.QueuedID, Text: req.Text, SurfaceReplies: req.SurfaceReplies, Mode: req.Mode,
+		SourceDevice: req.SourcePeer, SourceDeviceName: req.SourceName, Origin: req.Origin,
+	}
 	if len(req.Blocks) > 0 {
 		stored, err := blocks.EncodeAll(req.Blocks)
 		if err != nil {
-			return agentruntime.SteerReceipt{}, fmt.Errorf("encode steer blocks: %w", err)
+			return agentruntime.SteerReceipt{}, 0, fmt.Errorf("encode steer blocks: %w", err)
 		}
 		params.UserBlocks = stored
 	}
@@ -1107,20 +1137,30 @@ func (r *Runtime) Steer(ctx context.Context, sessionID int64, req agentruntime.S
 
 // ChangeSteerMode 实现 agentruntime.SteerModeChanger。
 func (r *Runtime) ChangeSteerMode(ctx context.Context, sessionID int64, queuedID string, mode agentruntime.DeliveryMode) (agentruntime.SteerReceipt, error) {
-	return r.callSteer(ctx, sessionID, wire.SteerParams{QueuedID: queuedID, Mode: mode, ChangeMode: true})
+	receipt, _, err := r.callSteer(ctx, sessionID, wire.SteerParams{QueuedID: queuedID, Mode: mode, ChangeMode: true})
+	return receipt, err
 }
 
-func (r *Runtime) callSteer(ctx context.Context, sessionID int64, params wire.SteerParams) (agentruntime.SteerReceipt, error) {
+func (r *Runtime) callSteer(
+	ctx context.Context, sessionID int64, params wire.SteerParams,
+) (receipt agentruntime.SteerReceipt, queueRevision uint64, err error) {
 	if !r.hasSession(sessionID) {
-		return agentruntime.SteerReceipt{}, agentruntime.ErrNoActiveTurn
+		return receipt, 0, agentruntime.ErrNoActiveTurn
+	}
+	if !r.Connected() {
+		// 正在重连:没发出去,调用方可以放心让用户重发(与 OutcomeUnknown 相对)。
+		return receipt, 0, ErrDaemonDisconnected
 	}
 	params.ConversationID, params.PeerFingerprint = r.conversationID(sessionID), r.originFor(sessionID)
 	res, err := callSession(ctx, r, sessionID, wirecall.RuntimeSteer, wire.MethodSteer, protowire.SteerParamsToProto(params))
 	if err != nil {
-		return agentruntime.SteerReceipt{}, err
+		return receipt, 0, err
 	}
 	result := protowire.SteerResultFromProto(res)
-	return agentruntime.SteerReceipt{Mode: result.Mode, State: result.State, Cancellable: result.Cancellable, CanSendNow: result.CanSendNow}, nil
+	receipt = agentruntime.SteerReceipt{
+		Mode: result.Mode, State: result.State, Cancellable: result.Cancellable, CanSendNow: result.CanSendNow,
+	}
+	return receipt, result.QueueRevision, nil
 }
 
 // SessionDeliveryProfile 向执行端问这条会话的 DeliveryProfile,并记下供 DeliveryProfile 同步返。
@@ -1200,7 +1240,11 @@ func (r *Runtime) Abort(ctx context.Context, sessionID int64, turnToken uint64) 
 	if err != nil {
 		return agentruntime.AbortOutcome{}, err
 	}
-	return agentruntime.AbortOutcome{TurnKind: agentruntime.TurnKind(res.GetTurnKind())}, nil
+	return abortOutcomeOf(res), nil
+}
+
+func abortOutcomeOf(res *agentrewire.RuntimeAbortResponse) agentruntime.AbortOutcome {
+	return agentruntime.AbortOutcome{TurnKind: agentruntime.TurnKind(res.GetTurnKind()), Undelivered: int(res.GetUndelivered())}
 }
 
 // StopBackgroundTask 不看本机是否还登记着这条会话的轮次:后台任务活过发起它的那一轮,
@@ -1465,7 +1509,7 @@ func (r *Runtime) abortGeneration(ctx context.Context, sess *remoteSession, turn
 			err = nil
 		}
 		sess.abortErr = err
-		sess.abortOutcome = agentruntime.AbortOutcome{TurnKind: agentruntime.TurnKind(res.GetTurnKind())}
+		sess.abortOutcome = abortOutcomeOf(res)
 		r.finishSession(sess, agentruntime.ErrAborted)
 	})
 	return sess.abortOutcome, sess.abortErr

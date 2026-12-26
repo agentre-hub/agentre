@@ -29,7 +29,6 @@ const probes = vi.hoisted(() => ({
 // ── wailsjs ─────────────────────────────────────────────────────────────────
 
 const appMocks = vi.hoisted(() => ({
-  CancelQueuedChatMessage: vi.fn(),
   CompactChatSession: vi.fn(),
   DeleteChatSession: vi.fn(),
   EditChatMessage: vi.fn(),
@@ -46,6 +45,7 @@ const appMocks = vi.hoisted(() => ({
   LoadChatSession: vi.fn(),
   PeerRunFresh: vi.fn(),
   RemoteDeviceFingerprint: vi.fn().mockResolvedValue("sha256:local-desktop"),
+  ServerListDevices: vi.fn().mockResolvedValue([]),
   RemoteDeviceList: vi.fn().mockResolvedValue([]),
   RemoteDeviceListProviders: vi.fn().mockResolvedValue([]),
   SetChatSessionProvider: vi.fn(),

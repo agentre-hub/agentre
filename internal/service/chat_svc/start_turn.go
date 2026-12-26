@@ -353,7 +353,7 @@ func (ts *turnStart) dispatchTurn(ctx context.Context, stream string) {
 	gogo.Go(func() error {
 		// defer 顺序：LIFO。先注册 unlock，最后释放；中间的 cancel cleanup
 		// 跑在 lock 还持有期间，新 turn 起不来 → 直接 Delete 安全。
-		defer ts.svc.leaveSeat(seat)
+		defer ts.svc.leaveSeat(ts.sess.ID, seat)
 		defer ts.lock.Unlock()
 		defer ts.svc.markStreamDoneForTest(ts.assistantMsg.ID)
 		defer func() {

@@ -856,8 +856,8 @@ type stopRequest struct {
 	As             string `json:"as,omitempty"`
 }
 
-// stopDTO:Running=false 表示会话本就没在跑(什么都没做);DroppedSteers 是被丢弃的、
-// 尚未送达的插话条数。
+// stopDTO:Running=false 表示会话本就没在跑(什么都没做);DroppedSteers 是没有送到的插话条数,
+// 它们留在会话的「未发送」里。
 type stopDTO struct {
 	Stopped       bool `json:"stopped"`
 	Running       bool `json:"running"`
@@ -892,21 +892,23 @@ func (h *ctlHandler) serveStop(w http.ResponseWriter, r *http.Request, cred cred
 		writeJSON(w, http.StatusOK, stopDTO{})
 		return
 	}
-	// 先撤插话再停:被中止的这一轮收尾不会再取走它们,留着就会混进下一轮。
-	dropped, err := h.conversations.DiscardCtlSteers(r.Context(), c.SessionID)
+	// 先撤插话再停:撤下来的转成「未发送」。交给了引擎、撤不回来的要等停下之后才知道送到没有;在
+	// agentred 上执行的不撤,停下之后由那边报。
+	undelivered, err := h.conversations.DiscardCtlSteers(r.Context(), c.SessionID)
 	if err != nil {
 		logger.Ctx(r.Context()).Warn("ctl_svc.serveStop: discard steers failed",
 			zap.Int64("sessionId", c.SessionID), zap.Error(err))
-		dropped = 0
 	}
-	if _, err := h.chat.Stop(r.Context(), &chat_svc.StopRequest{SessionID: c.SessionID}); err != nil {
+	stopped, err := h.chat.Stop(r.Context(), &chat_svc.StopRequest{SessionID: c.SessionID})
+	if err != nil {
 		if hasErrCode(err, code.ChatStopNoActive) {
-			writeJSON(w, http.StatusOK, stopDTO{DroppedSteers: dropped})
+			writeJSON(w, http.StatusOK, stopDTO{DroppedSteers: undelivered(r.Context())})
 			return
 		}
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	dropped := undelivered(r.Context()) + stopped.Undelivered
 	logger.Ctx(r.Context()).Info("ctl_svc.serveStop: stopped",
 		zap.Int64("sessionId", c.SessionID), zap.Int("droppedSteers", dropped))
 	writeJSON(w, http.StatusOK, stopDTO{Stopped: true, Running: true, DroppedSteers: dropped})

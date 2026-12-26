@@ -231,3 +231,19 @@ func TestNoopCloseClient_ReportsWhetherTheUnderlyingConnectionIsDirect(t *testin
 	require.True(t, ok)
 	assert.False(t, relayed.DirectRoute())
 }
+
+// runningHostConn 是握手时报过进程号的一条连接。
+type runningHostConn struct{ client.ProtobufConnection }
+
+func (runningHostConn) HostRunID() string { return "run-1" }
+
+// Given 池里的连接握手时得知了对端的进程号 When 借给会话 Then 包的那一层照样说得出;没得知的为空。
+func TestNoopCloseClient_ReportsTheHostRunOfTheUnderlyingConnection(t *testing.T) {
+	hostRunOf := func(underlying client.ProtobufConnection) string {
+		runner, ok := client.ProtobufConnection(noopCloseClient{ProtobufConnection: underlying}).(interface{ HostRunID() string })
+		require.True(t, ok)
+		return runner.HostRunID()
+	}
+	assert.Equal(t, "run-1", hostRunOf(runningHostConn{}))
+	assert.Empty(t, hostRunOf(relayRouteConn{}))
+}

@@ -23,7 +23,7 @@ import { desktopSurfaceDrafts } from "@/lib/surface-drafts";
 import { useChatTabsStore } from "@/stores/chat-tabs-store";
 import { useFilePreviewTabsStore } from "@/stores/file-preview-tabs-store";
 import { useFileSettingsStore } from "@/stores/file-settings-store";
-import { queuedSurfaceReplies } from "@/stores/queued-messages-store";
+import { queuedSurfaceReplies } from "@/stores/message-queue-store";
 import { useSessionMetaStore } from "@/stores/session-meta-store";
 import {
   type WorkRoot,

@@ -1,12 +1,22 @@
 import * as React from "react";
 import { useShallow } from "zustand/react/shallow";
 
-import { RequestChatLiveSnapshot } from "../../../wailsjs/go/app/App";
+import {
+  applyQueueSnapshot,
+  type MessageQueueSnapshot,
+} from "@agentre-hub/agentre-ui";
+
+import {
+  ListChatMessageQueues,
+  RequestChatLiveSnapshot,
+} from "../../../wailsjs/go/app/App";
 import {
   BACKGROUND_WORK_EVENT,
+  MESSAGE_QUEUE_EVENT,
   TURN_END_EVENT,
   type BackgroundWorkEvent,
   type ChatStreamEvent,
+  type MessageQueueEvent,
   type TurnEndEvent,
 } from "@/hooks/use-chat-stream";
 import { clientLog } from "@/lib/client-log";
@@ -14,6 +24,7 @@ import {
   streamForMessage,
   useChatStreamsStore,
 } from "@/stores/chat-streams-store";
+import { useMessageQueueStore } from "@/stores/message-queue-store";
 import { usePromptSuggestionStore } from "@/stores/prompt-suggestion-store";
 import { useSessionConnStore } from "@/stores/session-conn-store";
 import {
@@ -37,6 +48,7 @@ import type { AgentStatus } from "@/stores/types";
 //
 // 这里不该有任何业务判断,只做「Wails event → store action」一次翻译。
 export function ChatStreamsHost(): React.ReactElement | null {
+  useSeedMessageQueues();
   // 只订阅「当前有哪些流」这一身份集合(sessionId + assistantMessageId + 事件流名),不订阅流内容。
   // appendLiveText 等每个 chunk 都重建 streams Map,但 host 只用 name 挂 EventsOn
   // 订阅 + 用 (sessionId, assistantMessageId) 路由事件 —— 这些在一条流的整个生命周期里都不变。把身份
@@ -497,8 +509,38 @@ export function ChatStreamsHost(): React.ReactElement | null {
             .setWork(work.sessionId, sessionWorkOf(work));
         }}
       />
+      <StreamSubscriber
+        streamName={MESSAGE_QUEUE_EVENT}
+        onEvent={(ev) => {
+          const { sessionId, ...snapshot } = ev as unknown as MessageQueueEvent;
+          useMessageQueueStore
+            .getState()
+            .update(sessionId, (queue) => applyQueueSnapshot(queue, snapshot));
+        }}
+      />
     </>
   );
+}
+
+// useSeedMessageQueues 在窗口（重新）加载时取回全部非空队列：之前的事件已经错过了。
+// 事件订阅者是子组件，先于它订上；比事件旧的那份由快照版本挡掉。
+function useSeedMessageQueues(): void {
+  React.useEffect(() => {
+    void Promise.resolve()
+      .then(() => ListChatMessageQueues())
+      .then((queues) => {
+        for (const { sessionId, ...snapshot } of queues ?? []) {
+          useMessageQueueStore
+            .getState()
+            .update(sessionId, (queue) =>
+              applyQueueSnapshot(queue, snapshot as MessageQueueSnapshot),
+            );
+        }
+      })
+      .catch((e: unknown) => {
+        console.warn("[chat] message queues not loaded", e);
+      });
+  }, []);
 }
 
 // requestMissedOutput 在一条中途接上的流(needsSnapshot)订阅好之后,向后端要一份到此刻为止的

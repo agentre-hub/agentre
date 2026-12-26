@@ -9,7 +9,12 @@ import {
 } from "../../wailsjs/go/app/App";
 import type { chat_svc } from "../../wailsjs/go/models";
 import { clientLog } from "@/lib/client-log";
-import { isNoticeOnlyMessage } from "@agentre-hub/agentre-ui";
+import {
+  applyQueueSnapshot,
+  isNoticeOnlyMessage,
+  settleMissing,
+  type MessageQueueSnapshot,
+} from "@agentre-hub/agentre-ui";
 import { samePayload } from "@/lib/same-payload";
 import {
   hasSessionStream,
@@ -17,7 +22,15 @@ import {
   streamForMessage,
   useChatStreamsStore,
 } from "@/stores/chat-streams-store";
-import { useSessionConnStore } from "@/stores/session-conn-store";
+import {
+  hasMissingMessages,
+  useMessageQueue,
+  useMessageQueueStore,
+} from "@/stores/message-queue-store";
+import {
+  useSessionConnStore,
+  useSessionConnectionState,
+} from "@/stores/session-conn-store";
 import { useSessionMetaStore } from "@/stores/session-meta-store";
 import {
   normalizeSessionSnapshot,
@@ -287,6 +300,9 @@ function retainLiveMessageBlocks(
   return { messages, frozenIds };
 }
 
+const textOf = (m: ChatMessage): string =>
+  m.blocks?.find((b) => b.type === "text")?.text ?? "";
+
 // 手上留的完整正文超过 HISTORY_RELEASE_LIMIT 条就放掉旧的,只留最近 HISTORY_KEEP 条。
 // 两个数分开,免得每来一轮都放一条、转录顶部跟着动一次。HISTORY_KEEP 不能小于后端一次下发
 // 的窗口(chat_svc.TranscriptBlockWindow):窗口内的旧消息被改写时会带着完整正文交回来,
@@ -462,6 +478,15 @@ export function useChatSession(
       };
       let resp = await fetchSession(sinceVersion);
       if (superseded()) return;
+      const { messageQueue } = resp;
+      // 没有执行端编号 = 后端还没问到，或与执行端断着、说不准：留着手上那份。
+      if (messageQueue?.hostRunId) {
+        useMessageQueueStore
+          .getState()
+          .update(sessionId, (queue) =>
+            applyQueueSnapshot(queue, messageQueue as MessageQueueSnapshot),
+          );
+      }
       // 增量读:把交回的消息合进手上那份,拼成全量读会给的那张表。changedIds 是
       // 这次真正交回来的消息,派生视图的补数只需要照顾它们(null = 全量,全部)。
       let loadedMessages = resp.messages ?? [];
@@ -732,6 +757,18 @@ export function useChatSession(
           );
         }
       }
+      // 对话不全时(重连还没补齐、较早的正文没取到)不核对:会把已经送达的当成没送到。
+      if (
+        !derivedBlocksMissing &&
+        useSessionConnStore.getState().stateOf(sessionId) === "connected"
+      ) {
+        const rows = loadedMessages
+          .filter((m) => m.role === "user")
+          .map((m) => ({ seq: m.seq, text: textOf(m) }));
+        useMessageQueueStore
+          .getState()
+          .update(sessionId, (queue) => settleMissing(queue, rows));
+      }
       const cursor = cursorAfterLoad(
         resp.version,
         loadedMessages,
@@ -818,6 +855,13 @@ export function useChatSession(
       openSessionRef.current = null;
     };
   }, [reload, sessionId]);
+
+  // 执行端重启后不知道去向的消息要拿对话核对(见上面的 settleMissing),先取一份新的。
+  const missing = hasMissingMessages(useMessageQueue(sessionId));
+  const connected = useSessionConnectionState(sessionId) === "connected";
+  useEffect(() => {
+    if (missing && connected) void reload();
+  }, [connected, missing, reload]);
 
   // loadEarlierBlocks:向上滚动时把更早一段消息的完整正文取回来。
   //

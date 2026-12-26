@@ -64,6 +64,7 @@ func (r *Runtime) CatchUpSessions(ctx context.Context, sessionIDs []int64) (live
 			// 连 attach 都不该发。
 			logger.Ctx(ctx).Info("remote runtime: session not on this daemon, skipping catch-up",
 				zap.Int64("sid", sid))
+			r.clearMessageQueue(sid)
 			continue
 		}
 		if sum.LifecycleState == wire.SessionLifecycleInterrupted {
@@ -139,7 +140,9 @@ func (r *Runtime) releaseCaughtUp(all, live []int64) {
 // 没落下就不必 attach + pull —— 那是两次白跑的往返,而重启后本地记着同一台 daemon 的
 // 会话可能有几十条。
 //
-// 三种例外:
+// 四种例外:
+//   - 还有排队中或未发送的消息(清单说有,或桌面端手上那份还有):接管时才会补发当前的队列,之后的
+//     变化也才推得过来。
 //   - 主对话之外还有工作在跑的会话:与还在跑的同理,不接管就收不到它的变化。
 //   - 还在跑的会话必须接管,哪怕此刻一条都没落下 —— attach 认领的是**推送流**,不接
 //     管的话它接下来产生的通知在 daemon 那侧没有目标,只落库不推送,用户盯着一条正在
@@ -148,7 +151,7 @@ func (r *Runtime) releaseCaughtUp(all, live []int64) {
 //     之后才关的),没有新的持久帧,但待决策清单必须重新枚举一遍,否则用户回来看到
 //     的是一条静止的会话,而远端正在等他拍板。
 func (r *Runtime) needsCatchUp(ctx context.Context, sid int64, sum wire.SessionSummary) bool {
-	if liveOnDaemon(sum) || r.hasBackgroundWork(sid) {
+	if liveOnDaemon(sum) || r.hasBackgroundWork(sid) || sum.QueuedMessages > 0 || r.hasQueuedMessages(sid) {
 		return true
 	}
 	ss := r.syncFor(ctx, sid)
