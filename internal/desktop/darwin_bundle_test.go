@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/agentre-hub/agentre/internal/pkg/paths"
@@ -37,6 +38,33 @@ func TestDarwinDevBundleIdentityIsDistinctFromProduction(t *testing.T) {
 			t.Fatalf("dev CFBundleDisplayName = %q, want %q so Dock matches the app menu", devDisplay, devName)
 		}
 	})
+}
+
+// TestDarwinBundlesAllowPlainHTTPOnlyForLocalhost：对话右侧的应用从本机的
+// http://<随机名>.localhost 打开。不放行这个主机名，macOS 会拦下内嵌页面；
+// 放行范围只能是它，别的网址照系统默认要求 https。
+func TestDarwinBundlesAllowPlainHTTPOnlyForLocalhost(t *testing.T) {
+	const want = `<key>NSExceptionDomains</key><dict>` +
+		`<key>localhost</key><dict>` +
+		`<key>NSIncludesSubdomains</key><true/>` +
+		`<key>NSExceptionAllowsInsecureHTTPLoads</key><true/>` +
+		`</dict></dict>`
+
+	for _, name := range []string{"Info.plist", "Info.dev.plist"} {
+		t.Run("Given "+name+" When a page inside the window loads over http Then only localhost and its subdomains are allowed", func(t *testing.T) {
+			data, err := os.ReadFile(darwinPlist(name))
+			if err != nil {
+				t.Fatalf("read %s: %v", name, err)
+			}
+			compact := regexp.MustCompile(`>\s+<`).ReplaceAllString(string(data), "><")
+			if !strings.Contains(compact, want) {
+				t.Fatalf("%s must except exactly localhost and its subdomains from App Transport Security", name)
+			}
+			if strings.Contains(compact, "NSAllowsArbitraryLoads") {
+				t.Fatalf("%s must not turn App Transport Security off", name)
+			}
+		})
+	}
 }
 
 func darwinPlist(name string) string {
