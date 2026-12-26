@@ -23,7 +23,7 @@
     "offline": "{{device}} 离线",
     "notInstalled": "{{device}} 上还没有安装{{app}}",
     "notInMarket": "市场里没有{{app}}，没法装到 {{device}}。",
-    "useDevice": "改用{{device}}",
+    "useDevice": "改用 {{device}}",
     "needsConfig": "还没有填写：{{items}}",
     "listSeparator": "、",
     "keyboardInApp": "键盘在应用中",
