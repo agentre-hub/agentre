@@ -236,9 +236,21 @@ function StripGroup({
         drag !== null && "min-h-[30px] min-w-[30px]",
       )}
     >
-      {items.map((w) => (
-        <StripButton key={w.id} window={w} />
-      ))}
+      {items.map(
+        ({ id, label, icon, count, countBadge, alert, running, menuItems }) => (
+          <StripButton
+            key={id}
+            id={id}
+            label={label}
+            icon={icon}
+            count={count}
+            countBadge={countBadge}
+            alert={alert}
+            running={running}
+            menuItems={menuItems}
+          />
+        ),
+      )}
       {isTarget ? (
         <span
           aria-hidden="true"
@@ -250,7 +262,20 @@ function StripGroup({
   );
 }
 
-function StripButton({ window: w }: { window: ToolWindowDefinition }) {
+/** 图标用得到的部分。窗口内容每次渲染都换新，不传进来，图标才不会跟着重画。 */
+type StripButtonProps = Pick<
+  ToolWindowDefinition,
+  | "id"
+  | "label"
+  | "icon"
+  | "count"
+  | "countBadge"
+  | "alert"
+  | "running"
+  | "menuItems"
+>;
+
+const StripButton = React.memo(function StripButton(w: StripButtonProps) {
   const { t } = useUiTranslation();
   const shown = useLayoutState(selectIsToolWindowShown(w.id));
   const toggle = useLayoutState((s) => s.toggle);
@@ -381,7 +406,7 @@ function StripButton({ window: w }: { window: ToolWindowDefinition }) {
       </DropdownMenu>
     </div>
   );
-}
+});
 
 /** 工具栏内 ↑/↓ 在图标之间移动焦点（Home / End 到两端）。 */
 function handleStripKeyDown(event: React.KeyboardEvent<HTMLElement>) {

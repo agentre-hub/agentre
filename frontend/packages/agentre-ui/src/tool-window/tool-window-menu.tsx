@@ -44,6 +44,15 @@ type Props = {
  * （当前项打勾）、最大化、隐藏、恢复默认布局。
  */
 export function ToolWindowMenuContent({ id, items, ...contentProps }: Props) {
+  // 内容单独一个组件：菜单关着时不渲染，也不订阅布局。
+  return (
+    <DropdownMenuContent className="min-w-52" {...contentProps}>
+      <MenuItems id={id} items={items} />
+    </DropdownMenuContent>
+  );
+}
+
+function MenuItems({ id, items }: Pick<Props, "id" | "items">) {
   const { t } = useUiTranslation();
   const { shortcuts, moveWindow, restoreDefaults } =
     useToolWindowLayoutContext();
@@ -57,7 +66,7 @@ export function ToolWindowMenuContent({ id, items, ...contentProps }: Props) {
   const requestFocus = useLayoutState((s) => s.requestFocus);
 
   return (
-    <DropdownMenuContent className="min-w-52" {...contentProps}>
+    <>
       <DropdownMenuLabel className="text-2xs font-medium text-muted-foreground">
         {t("toolWindows.menu.viewMode")}
       </DropdownMenuLabel>
@@ -113,7 +122,7 @@ export function ToolWindowMenuContent({ id, items, ...contentProps }: Props) {
           <ToolWindowOwnMenuItems items={items} />
         </>
       ) : null}
-    </DropdownMenuContent>
+    </>
   );
 }
 

@@ -135,6 +135,35 @@ describe("ToolWindowLayout", () => {
     );
   });
 
+  it("Given a host that rebuilds its window list on every render, When only the content changed, Then the icons are left alone and closed menus are not built", async () => {
+    const drawn = vi.fn();
+    const Icon = () => {
+      drawn();
+      return <svg />;
+    };
+    const actionLabel = vi.fn(() => "");
+    const shortcuts = {
+      matchFocused: () => null,
+      toggleLabel: () => "",
+      actionLabel,
+    };
+    const windows = (count: number) => [
+      { ...INFO, icon: Icon, count, content: <div>body {Math.random()}</div> },
+    ];
+    const view = render(layout({ windows: windows(1), shortcuts }));
+    expect(actionLabel).not.toHaveBeenCalled();
+    drawn.mockClear();
+
+    view.rerender(layout({ windows: windows(1), shortcuts }));
+    expect(drawn).not.toHaveBeenCalled();
+
+    view.rerender(layout({ windows: windows(2), shortcuts }));
+    expect(stripButton("Info")).toHaveAccessibleDescription("2");
+    fireEvent.contextMenu(stripButton("Info")!);
+    expect(await screen.findByRole("menu")).toBeInTheDocument();
+    expect(actionLabel).toHaveBeenCalled();
+  });
+
   it("Given host shortcuts, When their keys are pressed inside a window, Then the bound action runs; without them the same key does nothing", () => {
     const view = render(layout());
     const press = () =>
