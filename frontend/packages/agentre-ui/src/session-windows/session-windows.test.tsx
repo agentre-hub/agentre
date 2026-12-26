@@ -641,6 +641,87 @@ describe("RelationsPanel & useRelations", () => {
     expect(port.openSession).not.toHaveBeenCalled();
   });
 
+  it("Given 派发我的带着状态与耗时, When rendered, Then 这一行与「我派发的」一样说出状态与耗时；宿主不给时两样都不出现", async () => {
+    const port = createFakeRelationsPort({
+      listDispatchedBy: async () => [
+        {
+          dispatchId: "d-1",
+          sessionId: "s-1",
+          title: "Parent with status",
+          method: "agent_call",
+          createdAt: 0,
+          status: "completed",
+          durationMs: 65_000,
+        },
+        {
+          dispatchId: "d-2",
+          sessionId: "s-2",
+          title: "Parent without status",
+          method: "agent_call",
+          createdAt: 0,
+        },
+      ],
+    });
+
+    render(<RelationsHarness port={port} />);
+
+    const row = await screen.findByRole("button", {
+      name: /Parent with status/,
+    });
+    expect(row).toHaveTextContent("1m 05s");
+    expect(row.querySelector('[data-state="done"]')).not.toBeNull();
+
+    const bare = screen.getByRole("button", { name: /Parent without status/ });
+    expect(bare.querySelector("[data-state]")).toBeNull();
+    expect(bare).toHaveTextContent(/^Parent without status[^·]*$/);
+  });
+
+  it("Given 已保存的会话还没有标题, When rendered, Then 三组都不说「未保存到账号」且仍可打开", async () => {
+    const port = createFakeRelationsPort({
+      listDispatchedBy: async () => [
+        {
+          dispatchId: "d-1",
+          sessionId: "s-parent",
+          title: "",
+          agentName: "Boss",
+          method: "agent_call",
+          createdAt: 0,
+        },
+      ],
+      listDispatched: async () => [
+        {
+          dispatchId: "d-2",
+          sessionId: "s-child",
+          title: "",
+          agentName: "Worker",
+          method: "agrctl_send",
+          status: "running",
+        },
+      ],
+      listSharing: async () => [
+        {
+          sessionId: "s-same",
+          title: "",
+          agentName: "Peer",
+          status: "running",
+        },
+      ],
+    });
+
+    render(<RelationsHarness port={port} />);
+
+    const user = userEvent.setup();
+    for (const name of [/Boss/, /Worker/, /Peer/]) {
+      await user.click(await screen.findByRole("button", { name }));
+    }
+    expect(port.openSession.mock.calls).toEqual([
+      ["s-parent"],
+      ["s-child"],
+      ["s-same"],
+    ]);
+    expect(screen.queryByText(/Not saved to account/)).toBeNull();
+  });
+
   it("Given a stale response resolves after scopeKey changes, When rendered, Then the stale response is discarded", async () => {
     const first = deferred<RelationLinkedTask[]>();
     const second = deferred<RelationLinkedTask[]>();

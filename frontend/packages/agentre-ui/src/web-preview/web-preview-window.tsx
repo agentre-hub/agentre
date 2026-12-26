@@ -12,6 +12,7 @@ import { EmbeddedPage } from "../embedded-page";
 import { useUiTranslation } from "../i18n";
 import { cn } from "../lib/utils";
 import { KeepAlive } from "../tool-window/keep-alive";
+import { useContentVisible } from "../tool-window/keep-alive/frame-slots";
 import { ToolWindowTitleBarSlot } from "../tool-window/tool-window-frame";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -37,6 +38,9 @@ import {
 
 /** How long to wait for the iframe load event before declaring timeout. */
 export const WEB_PREVIEW_LOAD_TIMEOUT_MS = 8000;
+
+/** How often to re-list ports while the window is visible and manages its own tabs. */
+export const WEB_PREVIEW_LIST_POLL_MS = 5000;
 
 export interface WebPreviewWindowProps {
   port: LocalPagesPort;
@@ -181,31 +185,39 @@ function WebPreviewContent({
     "idle" | "loading" | "ready" | "offline" | "error"
   >(controlled ? "ready" : "loading");
   const [listEpoch, setListEpoch] = React.useState(0);
+  const visible = useContentVisible();
+  const listing = !controlled && visible;
 
-  const portRef = React.useRef(port);
-  React.useLayoutEffect(() => {
-    portRef.current = port;
-  });
-
+  // 看得见时先列一次、之后定时重列：之后才启动的服务自动出现标签，停掉的随之标明。重列
+  // 失败不动已有标签；上一次还没答完就不再发。
   React.useEffect(() => {
-    if (controlled) return;
+    if (!listing) return;
     let cancelled = false;
-    setListState("loading");
-    portRef.current.list().then(
-      (entries) => {
-        if (cancelled) return;
-        setInternalSession((prev) => syncPreviewPorts(prev, entries));
-        setListState("ready");
-      },
-      (err: unknown) => {
-        if (cancelled) return;
-        setListState(isOfflineError(err) ? "offline" : "error");
-      },
-    );
+    let inFlight = false;
+    const load = () => {
+      if (inFlight) return;
+      inFlight = true;
+      port.list().then(
+        (entries) => {
+          if (cancelled) return;
+          inFlight = false;
+          setInternalSession((prev) => syncPreviewPorts(prev, entries));
+          setListState("ready");
+        },
+        (err: unknown) => {
+          if (cancelled) return;
+          inFlight = false;
+          setListState(isOfflineError(err) ? "offline" : "error");
+        },
+      );
+    };
+    load();
+    const timer = setInterval(load, WEB_PREVIEW_LIST_POLL_MS);
     return () => {
       cancelled = true;
+      clearInterval(timer);
     };
-  }, [controlled, listEpoch]);
+  }, [listing, port, listEpoch]);
 
   const session = controlled ? controlledSession : internalSession;
 
@@ -248,6 +260,7 @@ function WebPreviewContent({
     if (controlled) {
       onRefreshPorts?.();
     } else {
+      setListState("loading");
       setListEpoch((n) => n + 1);
     }
   };

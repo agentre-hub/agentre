@@ -28,6 +28,9 @@ export interface RelationDispatchedByItem {
   title: string;
   agentName?: string;
   method: string;
+  /** 与「我派发的」同一套取值；宿主不给时不显示状态图标。 */
+  status?: string;
+  durationMs?: number;
   createdAt: number;
   /** 为 false 时显示「未保存到账号」且不可点。缺省视为 true。 */
   savedToAccount?: boolean;

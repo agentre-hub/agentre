@@ -19,8 +19,11 @@ import {
   vi,
 } from "vitest";
 
+import { ContentShownContext } from "../tool-window/keep-alive/frame-slots";
+
 import type { LocalPagesPort, LocalPageResolveResult } from "./ports";
 import {
+  WEB_PREVIEW_LIST_POLL_MS,
   WEB_PREVIEW_LOAD_TIMEOUT_MS,
   WebPreviewWindow,
 } from "./web-preview-window";
@@ -176,5 +179,95 @@ describe("WebPreviewWindow", () => {
     expect(screen.getByText(/did not load/i)).toBeInTheDocument();
     const openBtns = screen.getAllByRole("button", { name: "Open in new tab" });
     expect(openBtns.length).toBeGreaterThan(0);
+  });
+
+  describe("宿主不接管标签时，端口清单跟着会话变", () => {
+    const flush = (ms = 0) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    const tabs = () => screen.queryAllByRole("tab").map((t) => t.textContent);
+
+    it("Given 打开时没有端口, When 之后启动了开发服务, Then 标签自动出现；When 它停了, Then 说明端口已不在", async () => {
+      vi.useFakeTimers();
+      const list = vi.fn<LocalPagesPort["list"]>().mockResolvedValue([]);
+      render(<WebPreviewWindow port={createPort({ list })} />);
+      await flush();
+      expect(screen.getByText(/No listening ports yet/)).toBeInTheDocument();
+
+      list.mockResolvedValue([{ port: 3000, command: "vite" }]);
+      await flush(WEB_PREVIEW_LIST_POLL_MS);
+      expect(tabs()).toEqual([":3000 vite"]);
+      const frame = getFrame(":3000 vite");
+
+      await flush(WEB_PREVIEW_LIST_POLL_MS);
+      expect(getFrame(":3000 vite")).toBe(frame);
+
+      list.mockResolvedValue([]);
+      await flush(WEB_PREVIEW_LIST_POLL_MS);
+      expect(queryFrame(":3000 vite")).toBeNull();
+      expect(
+        screen.getByText(/no longer listening|stopped listening/i),
+      ).toBeInTheDocument();
+    });
+
+    it("Given 设备离线, When 宿主换上连好的端口, Then 不用点重试就列出来", async () => {
+      vi.useFakeTimers();
+      const offline = createPort({
+        list: vi
+          .fn()
+          .mockRejectedValue(
+            Object.assign(new Error("x"), { kind: "offline" }),
+          ),
+      });
+      const { rerender } = render(<WebPreviewWindow port={offline} />);
+      await flush();
+      expect(screen.getByText(/Device is offline/i)).toBeInTheDocument();
+
+      rerender(<WebPreviewWindow port={createPort()} />);
+      await flush();
+      expect(tabs()).toEqual([":3000 npm run dev", ":8080 go run ."]);
+    });
+
+    it("Given 已有标签, When 后台重列失败, Then 标签与页面都留着", async () => {
+      vi.useFakeTimers();
+      const list = vi
+        .fn<LocalPagesPort["list"]>()
+        .mockResolvedValueOnce([{ port: 3000, command: "vite" }])
+        .mockRejectedValue(new Error("boom"));
+      render(<WebPreviewWindow port={createPort({ list })} />);
+      await flush();
+      const frame = getFrame(":3000 vite");
+
+      await flush(WEB_PREVIEW_LIST_POLL_MS);
+      expect(list).toHaveBeenCalledTimes(2);
+      expect(tabs()).toEqual([":3000 vite"]);
+      expect(getFrame(":3000 vite")).toBe(frame);
+    });
+
+    it("Given 上一次还没答完, When 到了下一次, Then 不叠加请求；When 窗口看不见, Then 停止重列，恢复可见立刻重列", async () => {
+      vi.useFakeTimers();
+      const list = vi
+        .fn<LocalPagesPort["list"]>()
+        .mockReturnValueOnce(new Promise(() => {}))
+        .mockResolvedValue([]);
+      const port = createPort({ list });
+      const view = (shown: boolean) => (
+        <ContentShownContext.Provider value={shown}>
+          <WebPreviewWindow port={port} />
+        </ContentShownContext.Provider>
+      );
+      const { rerender } = render(view(true));
+      await flush(WEB_PREVIEW_LIST_POLL_MS * 3);
+      expect(list).toHaveBeenCalledTimes(1);
+
+      rerender(view(false));
+      await flush(WEB_PREVIEW_LIST_POLL_MS * 3);
+      expect(list).toHaveBeenCalledTimes(1);
+
+      rerender(view(true));
+      await flush();
+      expect(list).toHaveBeenCalledTimes(2);
+    });
   });
 });

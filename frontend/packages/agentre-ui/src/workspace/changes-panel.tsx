@@ -87,10 +87,11 @@ export function ChangesPanel({
 
   const state = externalState ?? fetched.state;
   const onRetry = externalRetry ?? fetched.reload;
-  const noWorkingDir = effectiveCwd === "";
-  const gitAvailable = noWorkingDir
-    ? false
-    : (externalGitAvailable ?? !fetched.notARepo);
+  // 宿主自己判断能不能列变更时以它为准（桌面端没有目录与不是仓库说同一句）。
+  const noWorkingDir =
+    externalGitAvailable === undefined && effectiveCwd === "";
+  const gitAvailable =
+    externalGitAvailable ?? (!noWorkingDir && !fetched.notARepo);
 
   return (
     <>

@@ -58,6 +58,18 @@ export function formatDuration(ms: number): string {
   return `${hours}h ${remMin.toString().padStart(2, "0")}m`;
 }
 
+function durationText(ms: number | undefined): string {
+  return ms !== undefined && ms > 0 ? formatDuration(ms) : "";
+}
+
+function DispatchMark({ status }: { status: string }) {
+  return (
+    <span className="mt-0.5 flex shrink-0">
+      <StatusMark state={DISPATCH_MARK[status] ?? "unknown"} />
+    </span>
+  );
+}
+
 function GroupHeading({ children }: { children: React.ReactNode }) {
   return (
     <h4 className="px-2 pt-3 pb-1 text-3xs font-semibold tracking-wide text-muted-foreground">
@@ -318,6 +330,7 @@ function DispatchedByRow({
   const metaParts = [
     item.agentName,
     methodLabel(t, item.method),
+    durationText(item.durationMs),
     item.createdAt > 0 ? formatRelativeTime(item.createdAt, now, t) : "",
     unsaved && item.title ? notSavedLabel : "",
   ].filter(Boolean);
@@ -332,9 +345,10 @@ function DispatchedByRow({
         unsaved ? undefined : () => onOpenSession(item.sessionId as string)
       }
     >
+      {item.status ? <DispatchMark status={item.status} /> : null}
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="truncate text-foreground">
-          {item.title || notSavedLabel}
+          {item.title || (unsaved ? notSavedLabel : "")}
         </span>
         {metaParts.length > 0 ? (
           <span className="truncate text-2xs text-muted-foreground">
@@ -356,7 +370,6 @@ function DispatchedRow({
   const { t } = useUiTranslation();
   const [expanded, setExpanded] = React.useState(false);
   const replyId = React.useId();
-  const state = DISPATCH_MARK[item.status] ?? "unknown";
   const isolated = Boolean(item.isolated);
   const unsaved =
     !isolated && (item.savedToAccount === false || !item.sessionId);
@@ -372,7 +385,7 @@ function DispatchedRow({
     item.agentName,
     methodLabel(t, item.method),
     isolated ? t("sessionWindows.relations.isolated") : "",
-    (item.durationMs ?? 0) > 0 ? formatDuration(item.durationMs as number) : "",
+    durationText(item.durationMs),
     unsaved && item.title ? notSavedLabel : "",
   ].filter(Boolean);
 
@@ -387,12 +400,10 @@ function DispatchedRow({
         aria-controls={isolated && expanded ? replyId : undefined}
         onClick={onClick}
       >
-        <span className="mt-0.5 flex shrink-0">
-          <StatusMark state={state} />
-        </span>
+        <DispatchMark status={item.status} />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="truncate text-foreground">
-            {item.title || notSavedLabel}
+            {item.title || (unsaved ? notSavedLabel : "")}
           </span>
           {metaParts.length > 0 ? (
             <span className="truncate text-2xs text-muted-foreground">
@@ -459,7 +470,7 @@ function SharingRow({
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="truncate text-foreground">
-          {item.title || notSavedLabel}
+          {item.title || (unsaved ? notSavedLabel : "")}
         </span>
         {metaParts.length > 0 ? (
           <span className="truncate text-2xs text-muted-foreground">

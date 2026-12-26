@@ -308,11 +308,13 @@ describe("「变更」页 · 非 git 仓库与无工作目录", () => {
     ).toBeNull();
   });
 
-  it("Given 会话没有工作目录, When 打开「变更」, Then 说明没有工作目录，且完全不打后端", () => {
+  it("Given 会话没有工作目录, When 打开「变更」, Then 同一句说明，且完全不打后端", () => {
     renderSidebar({ cwd: "" });
 
     expect(
-      screen.getByText("This session has no working directory"),
+      screen.getByText(
+        "This folder isn't a git repository, so changes can't be listed",
+      ),
     ).toBeInTheDocument();
     expect(screen.queryByRole("tab")).toBeNull();
     expect(gitChangesMock).not.toHaveBeenCalled();
