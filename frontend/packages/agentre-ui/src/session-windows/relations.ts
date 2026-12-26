@@ -66,22 +66,31 @@ export interface RelationSharingItem {
   savedToAccount?: boolean;
 }
 
-export interface RelationsPort {
+interface RelationsCapabilities {
+  /** 可选能力：「改了相同文件」提醒；未提供或为 false 时不出现提醒与空位。 */
+  supportsFileOverlap?: boolean;
+}
+
+/** 读四组内容，`useRelations` 用。 */
+export interface RelationsSource extends RelationsCapabilities {
   listTasks(): Promise<RelationLinkedTask[]>;
   listDispatchedBy(): Promise<RelationDispatchedByItem[]>;
   listDispatched(): Promise<RelationDispatchedItem[]>;
   listSharing(): Promise<RelationSharingItem[]>;
+}
 
+/** 面板上能做的事，`RelationsPanel` 用。 */
+export interface RelationsActions extends RelationsCapabilities {
   openTask(taskId: string): void;
   openSession(sessionId: string): void;
   searchTasks(keyword: string): Promise<RelationTaskCandidate[]>;
   linkTask(taskId: string): Promise<void>;
   createLinkedTask(title: string): Promise<void>;
   unlinkTask(taskId: string): Promise<void>;
-
-  /** 可选能力：「改了相同文件」提醒；未提供或为 false 时不出现提醒与空位。 */
-  supportsFileOverlap?: boolean;
 }
+
+/** 两半由同一处实现的宿主用这一个。 */
+export interface RelationsPort extends RelationsSource, RelationsActions {}
 
 export interface RelationGroupState<T> {
   items: T[];

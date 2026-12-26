@@ -4,12 +4,9 @@ import {
   countSubtreeChanges,
   deriveGitRows,
   deriveGitTree,
+  type Change,
   type GitTreeLevel,
-} from "../git-rows";
-
-import type { workspace_fs_svc } from "@/../wailsjs/go/models";
-
-type Change = workspace_fs_svc.ChangeView;
+} from "./git-rows";
 
 function change(partial: Partial<Change> & { path: string }): Change {
   return {
@@ -19,7 +16,7 @@ function change(partial: Partial<Change> & { path: string }): Change {
     deleted: 0,
     binary: false,
     ...partial,
-  } as Change;
+  };
 }
 
 describe("deriveGitRows", () => {

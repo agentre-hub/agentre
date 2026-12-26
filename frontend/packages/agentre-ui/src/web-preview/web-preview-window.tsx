@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 
 import { EmbeddedPage } from "../embedded-page";
+import { isHttpUrl } from "../embedded-page/page-frame";
 import { useUiTranslation } from "../i18n";
 import { cn } from "../lib/utils";
 import { KeepAlive } from "../tool-window/keep-alive";
@@ -76,15 +77,6 @@ export interface WebPreviewWindowProps {
 }
 
 const NO_DRAFT = { for: "", text: "" };
-
-function isHttpUrl(raw: string): boolean {
-  try {
-    const u = new URL(raw);
-    return u.protocol === "http:" || u.protocol === "https:";
-  } catch {
-    return false;
-  }
-}
 
 function tabLabel(tab: PreviewTab): string {
   if (tab.port !== null) {

@@ -506,6 +506,79 @@ func TestForward_GivenAProtocolUpgrade_ThenBothDirectionsCarryRawBytes(t *testin
 	}, 5*time.Second, 10*time.Millisecond, "升级之后浏览器发上来的字节没有原样交给设备")
 }
 
+// pipeWriter 把升级后的连接交给一条内存管道:没有缓冲,测试不读,写的那一侧就停在那里。
+type pipeWriter struct {
+	header http.Header
+	conn   net.Conn
+}
+
+func (w *pipeWriter) Header() http.Header       { return w.header }
+func (w *pipeWriter) Write([]byte) (int, error) { return 0, http.ErrHijacked }
+func (w *pipeWriter) WriteHeader(int)           {}
+func (w *pipeWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	return w.conn, bufio.NewReadWriter(bufio.NewReader(w.conn), bufio.NewWriter(w.conn)), nil
+}
+
+// Given 升级后的连接上浏览器一直在往上送、也读得慢, When 设备送来最后一段并收流,
+// Then 最后一段仍然送到:上行因收流而停,不能把还没写出去的下行一起带走。
+func TestForward_GivenAnUpgradedStream_WhenTheDeviceEndsItDuringAnUpload_ThenTheLastBytesStillArrive(t *testing.T) {
+	t.Parallel()
+	hostConn, deviceConn := connPair(t)
+	device := scriptDevice(t, deviceConn)
+	proxy := portforwardhost.NewProxy(hostConn, 5173, nil)
+	t.Cleanup(proxy.Close)
+	streamIDs := make(chan string, 1)
+	device.onOpen = func(d *scriptedDevice, req *agentrewire.PortForwardOpenRequest) error {
+		go func() {
+			d.head(req.GetStreamId(), 101, nil, true)
+			streamIDs <- req.GetStreamId()
+		}()
+		return nil
+	}
+
+	// 选中哪个出口是随机的,跑多次才碰得到。
+	for range 20 {
+		browser, server := net.Pipe()
+		request := httptest.NewRequest(http.MethodGet, "/ws", nil)
+		request.Header.Set("Upgrade", "websocket")
+		request.Header.Set("Connection", "Upgrade")
+		served := make(chan struct{})
+		go func() {
+			defer close(served)
+			proxy.ServeHTTP(&pipeWriter{header: http.Header{}, conn: server}, request)
+		}()
+		go func() {
+			for {
+				if _, err := browser.Write([]byte("up")); err != nil {
+					return
+				}
+			}
+		}()
+		require.NoError(t, browser.SetReadDeadline(time.Now().Add(5*time.Second)))
+		reader := bufio.NewReader(browser)
+		for {
+			line, err := reader.ReadString('\n')
+			require.NoError(t, err)
+			if strings.TrimSpace(line) == "" {
+				break
+			}
+		}
+
+		streamID := <-streamIDs
+		device.data(streamID, []byte("first,"))
+		time.Sleep(5 * time.Millisecond)
+		device.data(streamID, []byte("last"))
+		device.finish(streamID, "eof")
+		time.Sleep(5 * time.Millisecond)
+
+		got, err := io.ReadAll(reader)
+		require.NoError(t, err)
+		require.Equal(t, "first,last", string(got))
+		_ = browser.Close()
+		<-served
+	}
+}
+
 // Given 浏览器中途断开(关标签 / 取消下载), When 宿主发觉, Then 它给设备发一条
 // close —— 否则设备那一侧到本机服务的连接就悬在那里。
 func TestForward_GivenTheBrowserGoesAway_ThenTheHostClosesTheStreamOnTheDevice(t *testing.T) {

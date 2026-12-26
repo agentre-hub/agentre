@@ -6,7 +6,7 @@ import {
   type RelationDispatchedItem,
   type RelationLinkedTask,
   type RelationSharingItem,
-  type RelationsPort,
+  type RelationsSource,
   type RelationsState,
 } from "@agentre-hub/agentre-ui";
 import {
@@ -79,7 +79,7 @@ function runningPeersKey(
   return ids.sort((a, b) => a - b).join(",");
 }
 
-function createDesktopReadPort(sessionId: number): RelationsPort {
+function createDesktopReadPort(sessionId: number): RelationsSource {
   let inflightDispatches: ReturnType<typeof ListSessionDispatches> | null =
     null;
 
@@ -147,15 +147,6 @@ function createDesktopReadPort(sessionId: number): RelationsPort {
         savedToAccount: true,
       }));
     },
-    // 导航与写操作由 RelationsToolWindow 的桌面端口提供。
-    openTask() {},
-    openSession() {},
-    async searchTasks() {
-      return [];
-    },
-    async linkTask() {},
-    async createLinkedTask() {},
-    async unlinkTask() {},
   };
 }
 

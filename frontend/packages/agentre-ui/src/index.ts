@@ -1547,7 +1547,6 @@ export {
   DIVIDER_LIMITS,
   MIN_FLOAT_SIZE,
   RIGHT_WIDTH_LIMITS,
-  TOOL_WINDOW_MODES,
   ToolWindowLayout,
   ToolWindowTitleBarSlot,
   createToolWindowLayoutStore,
@@ -1577,61 +1576,24 @@ export type {
 } from "./tool-window/index";
 export {
   ChangesPanel,
-  CONTEXT_MENU_PARTS,
-  DROPDOWN_MENU_PARTS,
   DirectoryPanel,
-  DirectorySearchPanel,
-  DirectoryView,
   FileTypeIcon,
-  GIT_STATUS_META,
-  GitStatusBar,
-  GitView,
-  INACTIVE_DIRECTORY_SEARCH,
-  PanelError,
-  PanelNotice,
-  PanelSkeleton,
-  RowMenu,
-  SidebarList,
   SidebarRow,
   classifyFileType,
-  collapseDirChain,
-  countSubtreeChanges,
   createWorkspaceError,
-  deriveGitRows,
-  deriveGitTree,
-  gitStatusLabel,
-  indentStyle,
-  useDirectorySearch,
-  useSidebarListRow,
-  useWorkRoots,
   useWorkspaceGitChanges,
   useWorkspaceGitState,
   workspaceFailureKind,
   workspaceFailureUserMessage,
 } from "./workspace/index";
 export type {
-  ChainEntry,
-  ChainResult,
   Change,
   ChangesPanelProps,
   DirectoryPanelProps,
-  DirectorySearch,
-  DirectorySearchState,
-  DirectoryViewProps,
   FileTypeIconProps,
   FileTypeMeta,
   FileTypeTone,
   GitChangesState,
-  GitRow,
-  GitStatusBarProps,
-  GitStatusMeta,
-  GitTreeDir,
-  GitTreeLevel,
-  GitViewProps,
-  RowMenuModel,
-  RowMenuParts,
-  SearchHit,
-  SidebarRowActions,
   SidebarRowProps,
   UseWorkspaceGitChangesParams,
   UseWorkspaceGitStateParams,
@@ -1656,7 +1618,6 @@ export type {
 } from "./workspace/index";
 export {
   OutlinePanel,
-  OutlineView,
   RelationsPanel,
   SessionInfoPanel,
   deriveOutline,
@@ -1670,7 +1631,6 @@ export type {
   OutlineMessageInput,
   OutlinePanelProps,
   OutlineSource,
-  OutlineViewProps,
   RelationDispatchedByItem,
   RelationDispatchedItem,
   RelationGroupKey,
@@ -1679,7 +1639,9 @@ export type {
   RelationSharingItem,
   RelationTaskCandidate,
   RelationsPanelProps,
+  RelationsActions,
   RelationsPort,
+  RelationsSource,
   RelationsState,
   SessionInfoAgent,
   SessionInfoContextUsage,
@@ -1689,12 +1651,7 @@ export type {
   SessionUsageTotals,
   UseRelationsParams,
 } from "./session-windows/index";
-export {
-  SessionTerminalWindow,
-  TerminalMobileKeybar,
-  applyCtrlModifier,
-  wrapTransportWithCtrl,
-} from "./session-terminal/index";
+export { SessionTerminalWindow } from "./session-terminal/index";
 export type {
   SessionTerminalRootOption,
   SessionTerminalTab,
@@ -1703,7 +1660,6 @@ export type {
   SessionTerminalWindowProps,
   SessionTerminalsPort,
   SessionTerminalsSnapshot,
-  TerminalMobileKeybarProps,
 } from "./session-terminal/index";
 export {
   EMPTY_SESSION_PREVIEW,
@@ -1736,11 +1692,8 @@ export {
   AppPanelAddButton,
   AppPanelPicker,
   PROGRAM_APP_IFRAME_SANDBOX,
-  appPanelKey,
-  appPanelWindowId,
   createAppPanels,
   useAppPanelWindows,
-  useAppPanelsState,
 } from "./app-panels/index";
 export type {
   AppFramePort,
@@ -1759,10 +1712,4 @@ export type {
   ToolWindowSheetApp,
   ToolWindowSheetProps,
 } from "./tool-window/sheet/index";
-export { EmbeddedPage } from "./embedded-page/index";
-export type { EmbeddedPageProps } from "./embedded-page/index";
-export {
-  KeepAlive,
-  KeepAliveProvider,
-  renderToolWindowContent,
-} from "./tool-window/keep-alive/index";
+export { KeepAlive, KeepAliveProvider } from "./tool-window/keep-alive/index";

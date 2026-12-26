@@ -5,12 +5,7 @@ export {
   type OutlineMessageInput,
   type OutlineSource,
 } from "./outline";
-export {
-  OutlinePanel,
-  OutlineView,
-  type OutlinePanelProps,
-  type OutlineViewProps,
-} from "./outline-panel";
+export { OutlinePanel, type OutlinePanelProps } from "./outline-panel";
 export {
   type SessionInfoAgent,
   type SessionInfoContextUsage,
@@ -30,7 +25,9 @@ export {
   type RelationLinkedTask,
   type RelationSharingItem,
   type RelationTaskCandidate,
+  type RelationsActions,
   type RelationsPort,
+  type RelationsSource,
   type RelationsState,
 } from "./relations";
 export { useRelations, type UseRelationsParams } from "./use-relations";

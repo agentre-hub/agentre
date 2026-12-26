@@ -4,7 +4,6 @@ export {
   DIVIDER_LIMITS,
   MIN_FLOAT_SIZE,
   RIGHT_WIDTH_LIMITS,
-  TOOL_WINDOW_MODES,
   fitRightWidth,
   resolvePresentation,
 } from "./layout-model";

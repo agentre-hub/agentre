@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -674,6 +674,25 @@ describe("RelationsPanel & useRelations", () => {
     const bare = screen.getByRole("button", { name: /Parent without status/ });
     expect(bare.querySelector("[data-state]")).toBeNull();
     expect(bare).toHaveTextContent(/^Parent without status[^·]*$/);
+  });
+
+  it("Given 新建还没答复, When 连点「新建任务」, Then 只建一个，答复之后还能再建", async () => {
+    let settle = () => {};
+    const port = createFakeRelationsPort({
+      createLinkedTask: vi.fn(
+        () => new Promise<void>((resolve) => (settle = resolve)),
+      ),
+    });
+    render(<RelationsHarness port={port} />);
+
+    const user = userEvent.setup();
+    const button = await screen.findByRole("button", { name: "New task" });
+    await user.dblClick(button);
+    expect(port.createLinkedTask).toHaveBeenCalledTimes(1);
+
+    await act(async () => settle());
+    await user.click(button);
+    expect(port.createLinkedTask).toHaveBeenCalledTimes(2);
   });
 
   it("Given 已保存的会话还没有标题, When rendered, Then 三组都不说「未保存到账号」且仍可打开", async () => {

@@ -17,12 +17,12 @@ import type {
   RelationLinkedTask,
   RelationSharingItem,
   RelationTaskCandidate,
-  RelationsPort,
+  RelationsActions,
   RelationsState,
 } from "./relations";
 
 export interface RelationsPanelProps {
-  port: RelationsPort;
+  port: RelationsActions;
   relations: RelationsState;
 }
 
@@ -140,8 +140,12 @@ export function RelationsPanel({ port, relations }: RelationsPanelProps) {
     relations;
   const supportsFileOverlap = Boolean(port.supportsFileOverlap);
 
+  // 上一次还没答复：再点一下会多建一个。
+  const creatingRef = React.useRef(false);
   const createLinked = React.useCallback(
     async (title: string) => {
+      if (creatingRef.current) return false;
+      creatingRef.current = true;
       try {
         await port.createLinkedTask(title);
         reloadGroup("tasks");
@@ -149,6 +153,8 @@ export function RelationsPanel({ port, relations }: RelationsPanelProps) {
       } catch {
         toast.error(t("sessionWindows.relations.failed"));
         return false;
+      } finally {
+        creatingRef.current = false;
       }
     },
     [port, reloadGroup, t],
@@ -498,7 +504,7 @@ function SharingRow({
 }
 
 type TaskActionsProps = {
-  port: RelationsPort;
+  port: RelationsActions;
   onChanged: () => void;
   /** 新建并关联；title 为空 = 用会话标题。成功交回 true。 */
   onCreate: (title: string) => Promise<boolean>;

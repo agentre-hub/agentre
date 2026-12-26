@@ -37,6 +37,7 @@ vi.mock("@/../wailsjs/go/app/App", () => ({
   ) => listDirMock(sessionId, relPath, ignored),
 }));
 
+import { useChatSidebarStore } from "@/stores/chat-sidebar-store";
 import {
   selectActivePreviewTab,
   useFilePreviewTabsStore,
@@ -46,10 +47,12 @@ import {
   useFileSettingsStore,
 } from "@/stores/file-settings-store";
 
-import { DirectoryView } from "../views/directory-view";
-import { GitView } from "../views/git-view";
+import { DirectoryPanel } from "../views/directory-panel";
+import { ChangesPanel } from "../views/changes-panel";
 
 import type { GitChangesState } from "../views/use-git-changes";
+
+import { tabIntoList } from "./tool-window-helpers";
 
 const CWD = "/Users/me/proj";
 
@@ -67,12 +70,12 @@ function setupUser() {
 
 function renderChanges(props: { remote?: boolean }) {
   return render(
-    <GitView
-      view="list"
+    <ChangesPanel
+      gitAvailable
       sessionId={1}
       cwd={CWD}
       remote={props.remote ?? false}
-      state={
+      git={
         {
           status: "loaded",
           view: { notARepo: false, baseRef: "", truncated: false, changes },
@@ -83,14 +86,14 @@ function renderChanges(props: { remote?: boolean }) {
   );
 }
 
-function renderGit(props: Partial<React.ComponentProps<typeof GitView>>) {
+function renderGit(props: Partial<React.ComponentProps<typeof ChangesPanel>>) {
   return render(
-    <GitView
-      view="list"
+    <ChangesPanel
+      gitAvailable
       sessionId={1}
       cwd={CWD}
       remote={false}
-      state={
+      git={
         {
           status: "loaded",
           view: {
@@ -142,6 +145,7 @@ function menuItemNames(menu: HTMLElement): string[] {
 
 beforeEach(() => {
   localStorage.clear();
+  useChatSidebarStore.setState({ changesView: "list" });
   openPathMock.mockReset();
   openPathMock.mockResolvedValue(undefined);
   revealPathMock.mockReset();
@@ -201,15 +205,7 @@ describe("行的统一点击语义", () => {
               ],
       }),
     );
-    render(
-      <DirectoryView
-        sessionId={1}
-        cwd={CWD}
-        root=""
-        remote={false}
-        showIgnored
-      />,
-    );
+    render(<DirectoryPanel sessionId={1} cwd={CWD} root="" remote={false} />);
 
     await user.click(await screen.findByRole("button", { name: /internal/ }));
     await user.click(await screen.findByRole("button", { name: /chat\.go/ }));
@@ -371,7 +367,7 @@ describe("单击去向跟随 files.open_action", () => {
     renderChanges({});
     const user = setupUser();
 
-    await user.tab();
+    await tabIntoList(user);
     await user.keyboard("{Enter}");
 
     expect(openPathMock).toHaveBeenCalledTimes(1);
@@ -387,15 +383,7 @@ describe("单击去向跟随 files.open_action", () => {
       entries: [{ name: "internal", isDir: true }],
       truncated: false,
     });
-    render(
-      <DirectoryView
-        sessionId={1}
-        cwd={CWD}
-        root=""
-        remote={false}
-        showIgnored
-      />,
-    );
+    render(<DirectoryPanel sessionId={1} cwd={CWD} root="" remote={false} />);
 
     const dir = await screen.findByRole("button", { name: /internal/ });
     await setupUser().click(dir);
@@ -560,15 +548,7 @@ describe("行的右键菜单", () => {
             : [],
       }),
     );
-    render(
-      <DirectoryView
-        sessionId={1}
-        cwd={CWD}
-        root=""
-        remote={false}
-        showIgnored
-      />,
-    );
+    render(<DirectoryPanel sessionId={1} cwd={CWD} root="" remote={false} />);
     await screen.findByRole("button", { name: /internal/ });
 
     const menu = await openRowMenu("internal");

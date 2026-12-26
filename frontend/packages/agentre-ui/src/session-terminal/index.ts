@@ -7,12 +7,6 @@ export type {
   SessionTerminalUnavailableReason,
 } from "./ports";
 export {
-  applyCtrlModifier,
-  TerminalMobileKeybar,
-  wrapTransportWithCtrl,
-  type TerminalMobileKeybarProps,
-} from "./mobile-keybar";
-export {
   SessionTerminalWindow,
   type SessionTerminalWindowProps,
 } from "./session-terminal-window";

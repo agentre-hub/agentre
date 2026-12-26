@@ -5,9 +5,7 @@ export {
   type AppPanelsPort,
 } from "./ports";
 export {
-  appPanelKey,
   createAppPanels,
-  useAppPanelsState,
   type AppPanelEntry,
   type AppPanels,
   type AppPanelsState,
@@ -20,4 +18,4 @@ export {
 } from "./app-frame";
 export { AppPanel, type AppPanelProps } from "./app-panel";
 export { AppPanelAddButton, AppPanelPicker } from "./app-panel-picker";
-export { appPanelWindowId, useAppPanelWindows } from "./use-app-panel-windows";
+export { useAppPanelWindows } from "./use-app-panel-windows";

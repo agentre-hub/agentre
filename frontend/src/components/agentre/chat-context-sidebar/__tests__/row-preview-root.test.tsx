@@ -13,6 +13,7 @@ vi.mock("@/../wailsjs/go/app/App", () => ({
   RevealPath: vi.fn(),
 }));
 
+import { useChatSidebarStore } from "@/stores/chat-sidebar-store";
 import {
   selectActivePreviewTab,
   useFilePreviewTabsStore,
@@ -23,7 +24,7 @@ import {
 } from "@/stores/file-settings-store";
 import { useSessionRootStore } from "@/stores/session-root-store";
 
-import { GitView } from "../views/git-view";
+import { ChangesPanel } from "../views/changes-panel";
 import type { GitChangesState } from "../views/use-git-changes";
 
 const CWD = "/Users/me/proj";
@@ -53,6 +54,7 @@ function seedRoots(select?: string) {
 
 beforeEach(() => {
   localStorage.clear();
+  useChatSidebarStore.setState({ changesView: "list" });
   useFilePreviewTabsStore.setState({ previewTabsBySession: {} });
   useSessionRootStore.setState({ bySession: {} });
   useFileSettingsStore.setState({ settings: { ...DEFAULT_FILE_SETTINGS } });
@@ -84,12 +86,12 @@ describe("sidebar row · 预览标签绑定打开时的工作根", () => {
   it("opens the tab under the session's current non-primary root", async () => {
     seedRoots(WT);
     render(
-      <GitView
-        view="list"
+      <ChangesPanel
+        gitAvailable
         sessionId={1}
         cwd={WT}
         remote={false}
-        state={loaded}
+        git={loaded}
         onRetry={() => {}}
       />,
     );
@@ -114,12 +116,12 @@ describe("sidebar row · 预览标签绑定打开时的工作根", () => {
       .getState()
       .openPreview(1, { root: "", path: "src/a.ts" }, "git");
     render(
-      <GitView
-        view="list"
+      <ChangesPanel
+        gitAvailable
         sessionId={1}
         cwd={CWD}
         remote={false}
-        state={loaded}
+        git={loaded}
         onRetry={() => {}}
       />,
     );

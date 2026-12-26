@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom";
 import {
   RelationsPanel,
   type RelationTaskCandidate,
-  type RelationsPort,
+  type RelationsActions,
 } from "@agentre-hub/agentre-ui";
 import {
   IssueCreateLinked,
@@ -24,24 +24,14 @@ type Props = {
 };
 
 /**
- * 「关联」工具窗桌面端适配器：提供基于 Wails 绑定、路由与标签页 store 的 RelationsPort，
+ * 「关联」工具窗桌面端适配器：提供基于 Wails 绑定、路由与标签页 store 的 RelationsActions（四组内容由外层 useSessionRelations 读），
  * 渲染共享组件 RelationsPanel。
  */
 export function RelationsToolWindow({ sessionId, relations }: Props) {
   const navigate = useNavigate();
-  const relationsRef = React.useRef(relations);
-  React.useEffect(() => {
-    relationsRef.current = relations;
-  }, [relations]);
-
-  const port = React.useMemo<RelationsPort>(
+  const port = React.useMemo<RelationsActions>(
     () => ({
       supportsFileOverlap: true,
-      // 四组读数据由外层 useSessionRelations 管理；这里只给面板操作端口。
-      listTasks: async () => relationsRef.current.tasks.items,
-      listDispatchedBy: async () => relationsRef.current.dispatchedBy.items,
-      listDispatched: async () => relationsRef.current.dispatched.items,
-      listSharing: async () => relationsRef.current.sharing.items,
       openTask(taskId: string) {
         navigate(`/issues?issue=${taskId}`);
       },

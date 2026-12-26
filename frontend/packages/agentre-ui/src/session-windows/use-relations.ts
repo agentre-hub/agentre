@@ -6,12 +6,12 @@ import type {
   RelationGroupKey,
   RelationLinkedTask,
   RelationSharingItem,
-  RelationsPort,
+  RelationsSource,
   RelationsState,
 } from "./relations";
 
 export interface UseRelationsParams {
-  port: RelationsPort;
+  port: RelationsSource;
   /** 切换会话时重置各组并丢弃旧会话的在途响应。 */
   scopeKey: string;
   enabled?: boolean;

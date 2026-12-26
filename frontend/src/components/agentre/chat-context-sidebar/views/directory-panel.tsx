@@ -1,15 +1,16 @@
-import { DirectoryPanel as SharedDirectoryPanel } from "@agentre-hub/agentre-ui";
+import {
+  DirectoryPanel as SharedDirectoryPanel,
+  type Change,
+} from "@agentre-hub/agentre-ui";
 
 import { useChatSidebarStore } from "@/stores/chat-sidebar-store";
 import { useSessionStatus } from "@/stores/session-status-store";
-
-import type { Change } from "../git-rows";
 
 import {
   useDesktopFileActions,
   useDesktopWorkspacePort,
 } from "./desktop-workspace-port";
-import { LocalPathMissingSlot } from "./directory-view";
+import { LocalPathMissingSlot } from "./local-path-missing-slot";
 import type { GitState } from "./use-git-state";
 
 type Props = {

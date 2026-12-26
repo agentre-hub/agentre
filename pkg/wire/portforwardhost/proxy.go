@@ -559,7 +559,13 @@ func (p *Proxy) serveUpgraded(
 	// 交出去之后,上行读到头就是「浏览器那一侧走了」,该把整条流收掉 —— 与带请求体的
 	// 普通请求相反,那一条读到头只是上行结束。
 	go func() {
-		defer cancel()
+		defer func() {
+			// 设备已经收流时上行也会停,但那不是浏览器走了:还压在手上的下行由
+			// pumpDownload 写完再收场,这里取消会把最后一段丢掉。
+			if !stream.finished() {
+				cancel()
+			}
+		}()
 		if !p.pumpUpload(ctx, streamID, stream, buffered.Reader) {
 			return
 		}

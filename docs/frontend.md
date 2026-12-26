@@ -95,7 +95,7 @@ back out to the placeholder's neighbouring tabbable element.
 | Window | Shared module | Host port / data contract |
 | --- | --- | --- |
 | Changes & Directory | `workspace/` | `WorkspacePort` (`listDir`, `searchFiles`, `gitChanges`, `gitState`) + optional `WorkRootsSource` |
-| Outline / Session info / Relations | `session-windows/` | `OutlineSource`, `SessionInfoView`, `RelationsPort` |
+| Outline / Session info / Relations | `session-windows/` | `OutlineSource`, `SessionInfoView`, `RelationsSource` (read) + `RelationsActions` (navigate / write), or `RelationsPort` for both |
 | Terminal | `session-terminal/` | `SessionTerminalsPort` (tab lifecycle, `getTransport`, optional `roots` / `retry`) |
 | Web preview | `web-preview/` | `LocalPagesPort` (`list`, `resolve`; preflight probing is optional) |
 | App panels | `app-panels/` | `AppPanelsPort` (`openApp`, `openExternal`, `onChanged` and the read / control part of `AppsPort`; `market`, `hosting` and `openForwardingSettings` are optional) |

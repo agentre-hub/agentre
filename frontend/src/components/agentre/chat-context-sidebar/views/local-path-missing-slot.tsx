@@ -3,23 +3,11 @@ import * as React from "react";
 import { useTranslation } from "react-i18next";
 
 import { ProjectSetLocalPath, SelectDirectory } from "@/../wailsjs/go/app/App";
-import {
-  Button,
-  DirectoryView as SharedDirectoryView,
-  Spinner,
-  type DirectorySearch,
-} from "@agentre-hub/agentre-ui";
+import { Button, Spinner } from "@agentre-hub/agentre-ui";
 
 import { classifyAppError, type AppError } from "@/lib/app-error";
-import { useSessionStatus } from "@/stores/session-status-store";
 
 import { FailureBody } from "../../failure-body";
-import type { Change } from "../git-rows";
-
-import {
-  useDesktopFileActions,
-  useDesktopWorkspacePort,
-} from "./desktop-workspace-port";
 
 export function LocalPathMissingSlot({
   projectId,
@@ -85,57 +73,5 @@ export function LocalPathMissingSlot({
         </div>
       ) : null}
     </div>
-  );
-}
-
-type Props = {
-  sessionId: number;
-  cwd: string;
-  root: string;
-  remote: boolean;
-  showIgnored: boolean;
-  cwdUnavailableReason?: string;
-  projectId?: number;
-  onCwdSpecified?: () => void;
-  gitChanges?: Change[] | null;
-  search?: DirectorySearch;
-};
-
-export function DirectoryView({
-  sessionId,
-  cwd,
-  root,
-  remote,
-  showIgnored,
-  cwdUnavailableReason,
-  projectId,
-  onCwdSpecified,
-  gitChanges = null,
-  search,
-}: Props) {
-  const port = useDesktopWorkspacePort(sessionId);
-  const doneTick = useSessionStatus(sessionId)?.doneTick ?? 0;
-  const fileActions = useDesktopFileActions(sessionId, cwd, remote);
-
-  return (
-    <SharedDirectoryView
-      port={port}
-      sourceKey={String(sessionId)}
-      cwd={cwd}
-      root={root}
-      showIgnored={showIgnored}
-      refreshTick={doneTick}
-      gitChanges={gitChanges}
-      search={search}
-      fileActions={fileActions}
-      emptyCwdSlot={
-        cwdUnavailableReason === "local-path-missing" ? (
-          <LocalPathMissingSlot
-            projectId={projectId}
-            onCwdSpecified={onCwdSpecified}
-          />
-        ) : undefined
-      }
-    />
   );
 }
