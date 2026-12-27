@@ -31,6 +31,10 @@ const (
 	// 只存在这台桌面端上，不随账号同步（spec 2026-11-25 决策 5）。
 	KeyDeviceLocalFirst = "device.local_first"
 
+	// KeyConsoleTerminalAllowed 是否允许控制台在这台电脑上开终端（"true"/"false"）；缺省不允许。
+	// 只存本机、不参与同步。由「设置 → 设备」的开关写入（spec 2026-12-22-app-panels 决策 13）。
+	KeyConsoleTerminalAllowed = "device.console_terminal"
+
 	// KeyDebugLogging 是否开启 debug 级别日志（"true"/"false"）；缺省关闭。
 	// 由「设置 → 版本 & 更新」开关写入。
 	KeyDebugLogging = "logger.debug_enabled"

@@ -70,6 +70,74 @@ func (p *memPipe) WriteFrame(b []byte) error {
 func (p *memPipe) Close() error          { p.once.Do(func() { close(p.done) }); return nil }
 func (p *memPipe) Done() <-chan struct{} { return p.done }
 
+// delayPipe 是一条**有往返时延、但不停等**的链路:每帧各自晚到 oneWay,多帧可以同时在
+// 途,次序不变。memPipe 的 latency 是每帧排队耗时,量不出「一个来回送得了多少」。
+//
+// hold 暂扣从这一端读到的帧(帧留在途中,放行后照原次序交付),用来证明对面不等应答也
+// 会继续发 —— 这样判据是在途量,不是墙上时间。
+type delayPipe struct {
+	in, out chan delayedFrame
+	oneWay  time.Duration
+	done    chan struct{}
+	once    *sync.Once
+
+	mu   sync.Mutex
+	held chan struct{}
+}
+
+type delayedFrame struct {
+	due     time.Time
+	payload []byte
+}
+
+func delayPipePair(oneWay time.Duration) (*delayPipe, *delayPipe) {
+	a, b := make(chan delayedFrame, 65536), make(chan delayedFrame, 65536)
+	done, once := make(chan struct{}), &sync.Once{}
+	return &delayPipe{in: a, out: b, oneWay: oneWay, done: done, once: once},
+		&delayPipe{in: b, out: a, oneWay: oneWay, done: done, once: once}
+}
+
+func (p *delayPipe) hold() (release func()) {
+	gate := make(chan struct{})
+	p.mu.Lock()
+	p.held = gate
+	p.mu.Unlock()
+	var once sync.Once
+	return func() { once.Do(func() { close(gate) }) }
+}
+
+func (p *delayPipe) ReadFrame() ([]byte, error) {
+	select {
+	case frame := <-p.in:
+		time.Sleep(time.Until(frame.due))
+		p.mu.Lock()
+		held := p.held
+		p.mu.Unlock()
+		if held != nil {
+			select {
+			case <-held:
+			case <-p.done:
+				return nil, io.EOF
+			}
+		}
+		return frame.payload, nil
+	case <-p.done:
+		return nil, io.EOF
+	}
+}
+
+func (p *delayPipe) WriteFrame(b []byte) error {
+	select {
+	case p.out <- delayedFrame{due: time.Now().Add(p.oneWay), payload: append([]byte(nil), b...)}:
+		return nil
+	case <-p.done:
+		return io.EOF
+	}
+}
+
+func (p *delayPipe) Close() error          { p.once.Do(func() { close(p.done) }); return nil }
+func (p *delayPipe) Done() <-chan struct{} { return p.done }
+
 // fakeLease 是连接池那一侧交出来的租约。closed 关掉 = 那台设备掉线。
 type fakeLease struct {
 	conn     *protorpc.Conn
@@ -133,12 +201,22 @@ func newDevicesWithLatency(
 	t *testing.T, latency time.Duration, deviceIDs ...int64,
 ) (*fakeDevices, map[int64]*protorpc.Conn) {
 	t.Helper()
+	return newDevicesOver(t, func() (protorpc.FrameConn, protorpc.FrameConn) {
+		return memPipePairWithLatency(latency)
+	}, deviceIDs...)
+}
+
+// newDevicesOver 同上,链路由调用方给。
+func newDevicesOver(
+	t *testing.T, link func() (protorpc.FrameConn, protorpc.FrameConn), deviceIDs ...int64,
+) (*fakeDevices, map[int64]*protorpc.Conn) {
+	t.Helper()
 	devices := &fakeDevices{leases: map[int64]*fakeLease{}, releases: map[int64]*int32{}}
 	far := map[int64]*protorpc.Conn{}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	for _, id := range deviceIDs {
-		hostSide, deviceSide := memPipePairWithLatency(latency)
+		hostSide, deviceSide := link()
 		host := protorpc.NewConn(hostSide, protorpc.NewRegistry())
 		device := protorpc.NewConn(deviceSide, protorpc.NewRegistry())
 		go host.Serve(ctx)

@@ -1,3 +1,5 @@
+import type { FocusedToolWindowAction } from "@agentre-hub/agentre-ui";
+
 import {
   TOOL_WINDOW_IDS,
   useToolWindowLayout,
@@ -89,8 +91,6 @@ export function dispatchGlobalToolWindowShortcut(
   return false;
 }
 
-export type FocusedToolWindowAction = "hide" | "returnFocus" | "maximize";
-
 /** 只在焦点落在某个工具窗里时才有意义的按键：⇧Esc、Esc、⇧⌘'。 */
 export function matchFocusedToolWindowShortcut(
   event: KeyEventLike,
@@ -123,12 +123,14 @@ export function isToolWindowShortcutForTerminal(
   return focused === "hide" || focused === "maximize";
 }
 
-/** 工具窗切换快捷键的按键文案（图标悬停提示用）。 */
+/** 工具窗切换快捷键的按键文案（图标悬停提示用）；没有快捷键的窗口返回空串。 */
 export function formatToolWindowToggle(
-  id: ToolWindowId,
+  id: string,
   platform: DesktopPlatform,
 ): string {
-  const def = getDef(TOOL_WINDOW_TOGGLE_IDS[id]);
+  const def = Object.hasOwn(TOOL_WINDOW_TOGGLE_IDS, id)
+    ? getDef(TOOL_WINDOW_TOGGLE_IDS[id as ToolWindowId])
+    : undefined;
   return def ? formatChord(def.defaultBinding, platform) : "";
 }
 

@@ -793,6 +793,21 @@ type WebAppPayload struct {
 	Icon                 string `json:"icon,omitempty"`
 	HTML                 string `json:"html"`
 	OriginConversationID string `json:"origin_conversation_id,omitempty"`
+	// Panel 对应清单的 panel；不是从清单装来的网页应用用 DefaultAppPanel。
+	Panel AppPanel `json:"panel"`
+	// Shareable 为 false 时应用不能分享：不建新链接，已有的链接也不放行。
+	Shareable bool `json:"shareable"`
+}
+
+// UnmarshalJSON 把没写的 panel 与 shareable 当成清单没写：默认面板、可以分享。
+func (p *WebAppPayload) UnmarshalJSON(raw []byte) error {
+	type plain WebAppPayload
+	out := plain{Panel: DefaultAppPanel(), Shareable: true}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return err
+	}
+	*p = WebAppPayload(out)
+	return nil
 }
 
 // ── kind ↔ 载荷类型 ─────────────────────────────────────────────────────────
@@ -826,6 +841,9 @@ var payloadTypes = map[string]reflect.Type{
 	KindReviewThread:    reflect.TypeOf(ReviewThreadPayload{}),
 	KindReviewComment:   reflect.TypeOf(ReviewCommentPayload{}),
 	KindReviewMark:      reflect.TypeOf(ReviewMarkPayload{}),
+
+	KindSessionIssueLink: reflect.TypeOf(SessionIssueLinkPayload{}),
+	KindSessionDispatch:  reflect.TypeOf(SessionDispatchPayload{}),
 }
 
 // PayloadFor 按对象类型造一份新的空载荷,返回的是**指针**,可以直接交给

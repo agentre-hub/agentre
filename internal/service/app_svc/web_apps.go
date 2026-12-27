@@ -41,6 +41,7 @@ func (s *Service) CreateWebApp(ctx context.Context, input CreateWebAppInput) (*A
 		Icon:                 strings.TrimSpace(input.Icon),
 		HTML:                 input.HTML,
 		OriginConversationID: strings.TrimSpace(input.OriginConversationID),
+		Shareable:            true,
 		Status:               consts.ACTIVE,
 		SyncMeta:             syncmeta_entity.SyncMeta{SyncID: strings.TrimSpace(input.SyncID)},
 	}
@@ -182,6 +183,11 @@ func (s *Service) upsertWebAppFromDirectory(ctx context.Context, dir string, man
 		existing.Name = manifest.Name
 		existing.Icon = iconURI
 		existing.HTML = string(rawHTML)
+		existing.Shareable = manifest.Shareable
+		if err := existing.SetPanel(manifest.Panel); err != nil {
+			s.rowMu.Unlock()
+			return nil, err
+		}
 		if err := existing.Check(); err != nil {
 			s.rowMu.Unlock()
 			return nil, err
@@ -207,11 +213,16 @@ func (s *Service) upsertWebAppFromDirectory(ctx context.Context, dir string, man
 		return nil, err
 	}
 	row := &app_entity.WebApp{
-		Name:     manifest.Name,
-		Icon:     iconURI,
-		HTML:     string(rawHTML),
-		Status:   consts.ACTIVE,
-		SyncMeta: syncmeta_entity.SyncMeta{SyncID: nextSyncID},
+		Name:      manifest.Name,
+		Icon:      iconURI,
+		HTML:      string(rawHTML),
+		Shareable: manifest.Shareable,
+		Status:    consts.ACTIVE,
+		SyncMeta:  syncmeta_entity.SyncMeta{SyncID: nextSyncID},
+	}
+	if err := row.SetPanel(manifest.Panel); err != nil {
+		s.rowMu.Unlock()
+		return nil, err
 	}
 	if err := row.Check(); err != nil {
 		s.rowMu.Unlock()
@@ -278,6 +289,10 @@ func (s *Service) webAppToView(row *app_entity.WebApp) AppView {
 	if row.OriginConversationID != "" {
 		srcType = "agent"
 	}
+	panel, err := row.GetPanel()
+	if err != nil {
+		panel = syncwire.DefaultAppPanel()
+	}
 	return AppView{
 		ID:           row.SyncID,
 		Name:         row.Name,
@@ -290,6 +305,8 @@ func (s *Service) webAppToView(row *app_entity.WebApp) AppView {
 			OriginConversationID: row.OriginConversationID,
 		},
 		HTML:      row.HTML,
+		Panel:     AppPanelView(panel),
+		Shareable: row.Shareable,
 		UpdatedAt: row.Updatetime,
 	}
 }

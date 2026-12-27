@@ -79,9 +79,9 @@ func link(sessionID, issueID int64) *session_issue_link_entity.SessionIssueLink 
 func TestLinkSession_DoesNotChangeTheIssueStage(t *testing.T) {
 	r := newLinkRig(t)
 	doing := &issue_entity.Issue{ID: 8, Stage: issue_entity.StageDoing}
-	r.sessions.EXPECT().Find(r.ctx, int64(3)).Return(&chat_entity.Session{ID: 3}, nil)
+	r.sessions.EXPECT().Find(r.ctx, int64(3)).Return(&chat_entity.Session{ID: 3, ConversationID: "conv-3"}, nil)
 	r.issues.EXPECT().Find(r.ctx, int64(8)).Return(doing, nil)
-	r.links.EXPECT().Link(r.ctx, int64(3), int64(8)).Return(nil)
+	r.links.EXPECT().Link(r.ctx, "conv-3", int64(8)).Return(link(3, 8), nil)
 
 	require.NoError(t, r.svc.LinkSession(r.ctx, 3, 8))
 	assert.Equal(t, issue_entity.StageDoing, doing.Stage)
@@ -96,28 +96,28 @@ func TestLinkSession_RejectsMissingSessionOrIssue(t *testing.T) {
 	})
 	t.Run("issue missing", func(t *testing.T) {
 		r := newLinkRig(t)
-		r.sessions.EXPECT().Find(r.ctx, int64(3)).Return(&chat_entity.Session{ID: 3}, nil)
+		r.sessions.EXPECT().Find(r.ctx, int64(3)).Return(&chat_entity.Session{ID: 3, ConversationID: "conv-3"}, nil)
 		r.issues.EXPECT().Find(r.ctx, int64(8)).Return(nil, nil)
 		assert.Error(t, r.svc.LinkSession(r.ctx, 3, 8))
 	})
 	t.Run("repo error is returned", func(t *testing.T) {
 		r := newLinkRig(t)
-		r.sessions.EXPECT().Find(r.ctx, int64(3)).Return(&chat_entity.Session{ID: 3}, nil)
+		r.sessions.EXPECT().Find(r.ctx, int64(3)).Return(&chat_entity.Session{ID: 3, ConversationID: "conv-3"}, nil)
 		r.issues.EXPECT().Find(r.ctx, int64(8)).Return(&issue_entity.Issue{ID: 8}, nil)
-		r.links.EXPECT().Link(r.ctx, int64(3), int64(8)).Return(errors.New("locked"))
+		r.links.EXPECT().Link(r.ctx, "conv-3", int64(8)).Return(nil, errors.New("locked"))
 		assert.Error(t, r.svc.LinkSession(r.ctx, 3, 8))
 	})
 }
 
 func TestUnlinkSession_RemovesOnlyThePairAndKeepsTheStage(t *testing.T) {
 	r := newLinkRig(t)
-	r.links.EXPECT().Unlink(r.ctx, int64(3), int64(8)).Return(nil)
+	r.links.EXPECT().Unlink(r.ctx, int64(3), int64(8)).Return(link(3, 8), nil)
 	require.NoError(t, r.svc.UnlinkSession(r.ctx, 3, 8))
 }
 
 func TestUnlinkSession_ReturnsRepoError(t *testing.T) {
 	r := newLinkRig(t)
-	r.links.EXPECT().Unlink(r.ctx, int64(3), int64(8)).Return(errors.New("locked"))
+	r.links.EXPECT().Unlink(r.ctx, int64(3), int64(8)).Return(nil, errors.New("locked"))
 	assert.Error(t, r.svc.UnlinkSession(r.ctx, 3, 8))
 }
 
@@ -312,7 +312,7 @@ func TestSearchForSession_MissingSessionIsAnError(t *testing.T) {
 // 新建并关联:标题缺省取会话标题,项目取会话所属项目,阶段「待办」,创建后立即关联。
 func TestCreateLinked_DefaultsToSessionTitleProjectAndTodoThenLinks(t *testing.T) {
 	r := newLinkRig(t)
-	r.sessions.EXPECT().Find(r.ctx, int64(3)).Return(&chat_entity.Session{ID: 3, Title: "排查登录", ProjectID: 5}, nil)
+	r.sessions.EXPECT().Find(r.ctx, int64(3)).Return(&chat_entity.Session{ID: 3, ConversationID: "conv-3", Title: "排查登录", ProjectID: 5}, nil)
 	r.issues.EXPECT().MaxPosition(r.ctx, issue_entity.StageTodo).Return(0.0, nil)
 	r.issues.EXPECT().Create(r.ctx, gomock.Any()).DoAndReturn(func(_ context.Context, i *issue_entity.Issue) error {
 		assert.Equal(t, "排查登录", i.Title)
@@ -322,7 +322,7 @@ func TestCreateLinked_DefaultsToSessionTitleProjectAndTodoThenLinks(t *testing.T
 		return nil
 	})
 	r.labels.EXPECT().SetLabels(r.ctx, int64(21), gomock.Any()).Return(nil)
-	r.links.EXPECT().Link(r.ctx, int64(3), int64(21)).Return(nil)
+	r.links.EXPECT().Link(r.ctx, "conv-3", int64(21)).Return(link(3, 21), nil)
 
 	got, err := r.svc.CreateLinked(r.ctx, &issue_svc.CreateLinkedRequest{SessionID: 3})
 	require.NoError(t, err)
@@ -332,7 +332,7 @@ func TestCreateLinked_DefaultsToSessionTitleProjectAndTodoThenLinks(t *testing.T
 // 从搜索列表进入时标题是搜索词(去空白)。
 func TestCreateLinked_ExplicitTitleWins(t *testing.T) {
 	r := newLinkRig(t)
-	r.sessions.EXPECT().Find(r.ctx, int64(3)).Return(&chat_entity.Session{ID: 3, Title: "排查登录", ProjectID: 5}, nil)
+	r.sessions.EXPECT().Find(r.ctx, int64(3)).Return(&chat_entity.Session{ID: 3, ConversationID: "conv-3", Title: "排查登录", ProjectID: 5}, nil)
 	r.issues.EXPECT().MaxPosition(r.ctx, issue_entity.StageTodo).Return(0.0, nil)
 	r.issues.EXPECT().Create(r.ctx, gomock.Any()).DoAndReturn(func(_ context.Context, i *issue_entity.Issue) error {
 		assert.Equal(t, "搜索词", i.Title)
@@ -340,7 +340,7 @@ func TestCreateLinked_ExplicitTitleWins(t *testing.T) {
 		return nil
 	})
 	r.labels.EXPECT().SetLabels(r.ctx, int64(22), gomock.Any()).Return(nil)
-	r.links.EXPECT().Link(r.ctx, int64(3), int64(22)).Return(nil)
+	r.links.EXPECT().Link(r.ctx, "conv-3", int64(22)).Return(link(3, 22), nil)
 
 	_, err := r.svc.CreateLinked(r.ctx, &issue_svc.CreateLinkedRequest{SessionID: 3, Title: " 搜索词 "})
 	require.NoError(t, err)
@@ -358,14 +358,14 @@ func TestCreateLinked_MissingSessionCreatesNothing(t *testing.T) {
 // 创建成功但关联失败:把错误交给调用方(任务已创建,不假装成功)。
 func TestCreateLinked_LinkFailureIsReturned(t *testing.T) {
 	r := newLinkRig(t)
-	r.sessions.EXPECT().Find(r.ctx, int64(3)).Return(&chat_entity.Session{ID: 3, Title: "t"}, nil)
+	r.sessions.EXPECT().Find(r.ctx, int64(3)).Return(&chat_entity.Session{ID: 3, ConversationID: "conv-3", Title: "t"}, nil)
 	r.issues.EXPECT().MaxPosition(r.ctx, issue_entity.StageTodo).Return(0.0, nil)
 	r.issues.EXPECT().Create(r.ctx, gomock.Any()).DoAndReturn(func(_ context.Context, i *issue_entity.Issue) error {
 		i.ID = 23
 		return nil
 	})
 	r.labels.EXPECT().SetLabels(r.ctx, int64(23), gomock.Any()).Return(nil)
-	r.links.EXPECT().Link(r.ctx, int64(3), int64(23)).Return(errors.New("locked"))
+	r.links.EXPECT().Link(r.ctx, "conv-3", int64(23)).Return(nil, errors.New("locked"))
 
 	_, err := r.svc.CreateLinked(r.ctx, &issue_svc.CreateLinkedRequest{SessionID: 3})
 	assert.Error(t, err)

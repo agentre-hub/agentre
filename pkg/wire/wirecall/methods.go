@@ -143,7 +143,7 @@ var TerminalWrite = Define[*agentrewire.TerminalWriteRequest](agentrewire.RpcMet
 // ── 端口转发 ────────────────────────────────────────────────────
 //
 // 声明族(list/create/set_enabled/delete)挂 daemon 级注册面,流族
-// (open/write/close/ack)挂连接级 —— 一条转发流的生命周期跟着承载它的连接走。
+// (open/close/ack)挂连接级 —— 一条转发流的生命周期跟着承载它的连接走。
 // 这层薄壳看不出这个区别,它由两侧的装配点决定。
 
 var PortForwardAck = Define[*agentrewire.PortForwardAckRequest](agentrewire.RpcMethod_RPC_METHOD_PORT_FORWARD_ACK,
@@ -168,9 +168,6 @@ var PortForwardSetEnabled = Define[*agentrewire.PortForwardSetEnabledRequest](ag
 	func() *agentrewire.PortForwardSetEnabledResponse {
 		return &agentrewire.PortForwardSetEnabledResponse{}
 	})
-
-var PortForwardWrite = Define[*agentrewire.PortForwardWriteRequest](agentrewire.RpcMethod_RPC_METHOD_PORT_FORWARD_WRITE,
-	func() *agentrewire.Empty { return &agentrewire.Empty{} })
 
 // ── 会话 ────────────────────────────────────────────────────────
 

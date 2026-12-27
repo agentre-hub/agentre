@@ -19,6 +19,7 @@ const (
 	codeAppShareContentRequired     = 31505
 	codeAppShareInvalidExpiry       = 31506
 	codeAppSharePasswordTooLong     = 31507
+	codeAppShareNotAllowed          = 31508
 )
 
 // 应用分享客户端的类型化哨兵错误。
@@ -31,6 +32,7 @@ var (
 	ErrAppShareContentRequired     = errors.New("server: app share web content required")
 	ErrAppShareInvalidExpiry       = errors.New("server: app share invalid expiry")
 	ErrAppSharePasswordTooLong     = errors.New("server: app share password too long")
+	ErrAppShareNotAllowed          = errors.New("server: app does not allow sharing")
 )
 
 // AppShare 对应服务端 /v1/app-shares 返回的单条应用分享摘要（不含密码摘要与网页正文）。
@@ -128,6 +130,8 @@ func mapAppShareError(status int, bizCode int, err error) error {
 		return ErrAppShareInvalidExpiry
 	case codeAppSharePasswordTooLong:
 		return ErrAppSharePasswordTooLong
+	case codeAppShareNotAllowed:
+		return ErrAppShareNotAllowed
 	}
 	if err != nil {
 		if status == http.StatusNotFound {

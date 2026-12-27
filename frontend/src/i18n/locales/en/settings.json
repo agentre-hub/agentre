@@ -169,6 +169,10 @@
         "external": "Open with external app"
       }
     },
+    "consoleTerminal": {
+      "label": "Allow the console to use the terminal",
+      "hint": "When on, you can sign in to the same account on the web and open terminals on this computer."
+    },
     "memory": {
       "title": "Memory",
       "description": "Choose whether a CLI keeps its own memory alongside Agentre's.",

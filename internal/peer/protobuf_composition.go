@@ -17,6 +17,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	remotewire "github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
+	"github.com/agentre-hub/agentre/internal/pkg/apphost"
 	"github.com/agentre-hub/agentre/internal/pkg/extidentity"
 	"github.com/agentre-hub/agentre/internal/pkg/turnhandover"
 	"github.com/agentre-hub/agentre/internal/pkg/wireinbound"
@@ -128,6 +129,14 @@ func (desktopInboundApps) port() wireinbound.AppPort {
 		return nil
 	}
 	return svc.InboundAppPort()
+}
+
+// running 供端口转发打开应用映射时查应用此刻的进程、端口与访问凭据。
+func (desktopInboundApps) running(appID string) (apphost.RunningApp, bool) {
+	if svc := app_svc.App(); svc != nil {
+		return svc.RunningApp(appID)
+	}
+	return apphost.RunningApp{}, false
 }
 
 func (a desktopInboundApps) List(ctx context.Context, req *agentrewire.AppListRequest) (*agentrewire.AppListResponse, error) {
@@ -317,6 +326,22 @@ func productionProtobufInboundDeps(portForward *portforward.Handlers) ProtobufIn
 			}
 			_, err = adapter().Delete(ctx, &chat_svc.DeleteRequest{SessionID: sessionID})
 			return err
+		},
+		// 与 pull 同一口径:只读,不限发起端。
+		ListProcesses: func(ctx context.Context, conversationID string) ([]chat_svc.SessionProcessView, error) {
+			sessionID, err := chat_svc.ResolvePeerConversation(ctx, conversationID)
+			if err != nil {
+				return nil, err
+			}
+			svc := chat_svc.SessionProcesses()
+			if svc == nil {
+				return nil, rpcerror.ErrMethodNotFound
+			}
+			response, err := svc.ListSessionProcesses(ctx, &chat_svc.ListSessionProcessesRequest{SessionID: sessionID})
+			if err != nil {
+				return nil, err
+			}
+			return response.Processes, nil
 		},
 		// AbortSession 停掉这一条会话正在跑的那一轮。
 		//

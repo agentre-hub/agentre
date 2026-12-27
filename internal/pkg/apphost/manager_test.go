@@ -15,6 +15,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
 func newTestManager(t *testing.T, mutate func(*Config)) (*Manager, *memRecords, *memSecrets, *fakeIdentity, *fakeMapper) {
@@ -63,6 +65,8 @@ func TestManager_GivenMarketApp_WhenInstalled_ThenCopiesStartsAndEnforcesUniquen
 		"autostart":    true,
 		"usesAgents":   true,
 		"visitorAware": true,
+		"panel":        map[string]any{"defaultSlot": "bottomLeft", "follow": false, "permissions": []string{"fullscreen"}},
+		"shareable":    false,
 		"config": map[string]any{
 			helperModeEnv: map[string]any{"type": "string", "default": modeHTTPServer},
 		},
@@ -82,6 +86,8 @@ func TestManager_GivenMarketApp_WhenInstalled_ThenCopiesStartsAndEnforcesUniquen
 	assert.True(t, app.Autostart)
 	assert.True(t, app.UsesAgents)
 	assert.True(t, app.VisitorAware)
+	assert.Equal(t, syncwire.AppPanel{DefaultSlot: "bottomLeft", Permissions: []string{"fullscreen"}}, app.Panel)
+	assert.False(t, app.Shareable)
 	assert.Equal(t, "/ui", app.Entry)
 	assert.NotEqual(t, srcDir, app.Dir)
 	assert.Greater(t, app.Port, 0)

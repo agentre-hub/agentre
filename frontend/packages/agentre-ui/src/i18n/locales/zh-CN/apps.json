@@ -207,6 +207,7 @@
       "shareDomainNotConfigured": "服务端尚未配置应用分享域名，请联系管理员配置后再试。",
       "shareNotFound": "未找到该分享记录，可能已被取消或过期，请刷新后重试。",
       "shareAgentAckRequired": "请先确认访客风险提示，再开启带成员能力的应用分享。",
+      "shareNotAllowed": "这个应用不能分享。",
       "sharePasswordTooShort": "访问密码至少需要 6 位字符，请重新输入。",
       "sharePasswordTooLong": "访问密码过长，请缩短后重试。",
       "shareContentTooLarge": "分享内容超过体积上限，请精简应用内容后重试。",

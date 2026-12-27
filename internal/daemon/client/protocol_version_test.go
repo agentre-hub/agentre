@@ -1,6 +1,7 @@
 package client
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -191,6 +192,49 @@ func TestAuthDirect_GivenPeerSpeaksAnotherProtocolVersion_WhenAuthenticating_The
 	require.Error(t, err)
 	assert.ErrorIs(t, err, ErrPeerProtocolVersionMismatch)
 	assert.Contains(t, err.Error(), "0.0.9")
+}
+
+// Given an agentred on 0.14.0, whose auth.direct is method 67 and which answers
+// any other method "unauthorized" before authentication, When this desktop
+// presents its local direct credential, Then it reads a version mismatch.
+func TestAuthDirect_GivenAnAgentredOnTheLastReleasedVersion_WhenAuthenticating_ThenFailsWithVersionMismatch(t *testing.T) {
+	const authDirectMethod = 67
+	registry := protorpc.NewRegistry()
+	refuse := func(code int32, message string) func(context.Context, *agentrewire.AuthDirectRequest) (*agentrewire.AuthDirectResponse, error) {
+		return func(context.Context, *agentrewire.AuthDirectRequest) (*agentrewire.AuthDirectResponse, error) {
+			return nil, &protorpc.Error{Code: code, Message: message}
+		}
+	}
+	for number := range agentrewire.RpcMethod_name {
+		if number == 0 {
+			continue
+		}
+		answer := refuse(int32(rpcerror.CodeUnauthorized), "unauthorized")
+		if number == authDirectMethod {
+			answer = refuse(int32(rpcerror.CodeProtocolVersion), wireversion.Rejection(wireversion.Protocol, "0.14.0"))
+		}
+		protorpc.RegisterMethod(registry, uint32(number),
+			func() *agentrewire.AuthDirectRequest { return &agentrewire.AuthDirectRequest{} }, answer)
+	}
+	upgrader := websocket.Upgrader{Subprotocols: []string{protorpc.Subprotocol}}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ws, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		protorpc.NewConn(protorpc.NewWebSocketFrameConn(ws), registry).Serve(r.Context())
+	}))
+	defer server.Close()
+
+	c, err := DialProtobuf(t.Context(), Options{URL: "ws" + strings.TrimPrefix(server.URL, "http")})
+	require.NoError(t, err)
+	defer func() { _ = c.Close() }()
+
+	_, err = c.AuthDirect(t.Context(), &agentrewire.AuthDirectRequest{Credential: "direct-cred"})
+	var mismatch *ProtocolVersionMismatchError
+	require.ErrorAs(t, err, &mismatch)
+	assert.Equal(t, "0.14.0", mismatch.Peer)
+	assert.Equal(t, wireversion.Protocol, mismatch.Self)
 }
 
 // Given a peer that does not offer the agentre-protobuf subprotocol at all,

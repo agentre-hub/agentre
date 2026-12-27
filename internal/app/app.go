@@ -123,9 +123,11 @@ type App struct {
 	portForwardsMu sync.Mutex
 	portForwards   *portforward.Listeners
 
-	// relayForwards 保存经账号中继打开的远端桌面端应用监听，Shutdown 时统一关闭。
-	relayForwardsMu sync.Mutex
-	relayForwards   map[string]*portforward.Listeners
+	// appForwards 是本机应用与经账号中继到达的应用各自的入口监听（见 app_forward.go），
+	// openedApps 索引开着的应用入口。Shutdown 时统一关闭。
+	appForwardsMu sync.Mutex
+	appForwards   map[string]*portforward.Listeners
+	openedApps    map[string]openedApp
 
 	lastImportPath   string
 	lastImportPathMu sync.Mutex
@@ -282,7 +284,7 @@ func (a *App) startServices(ctx context.Context) {
 		appSvc.SetAccessPromptEmitter(func(prompt app_svc.AppAgentAccessPrompt) {
 			wailsruntime.EventsEmit(a.ctx, app_svc.AppAgentAccessRequestEvent, prompt)
 		})
-		appSvc.SetRemoteForwardOpener(a.openRemoteAppForward)
+		appSvc.SetAppForwarder(appForwarder{a})
 	}
 	bootstrap.AppBoot(context.Background())
 	a.watchDevicesChanged(sync_svc.Default())
@@ -475,7 +477,7 @@ func (a *App) Shutdown(ctx context.Context) {
 		// 们各自握着一条**长活**的连接池租约,必须赶在 cleanupResources 关掉整个
 		// 连接池之前还回去,否则那些 entry 的引用计数永远降不下来。
 		a.forwards().CloseAll()
-		a.closeAllRelayAppForwards()
+		a.closeAllAppForwards()
 		go func() {
 			logger.Ctx(ctx).Info("app.Shutdown: shutdown cleanup scheduled")
 			a.shutdownCleanup(context.WithoutCancel(ctx))

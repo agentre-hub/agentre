@@ -61,10 +61,18 @@ func (s *service) NotifyLocalChange(ctx context.Context, ch LocalChange) {
 		return
 	}
 
-	if err := s.enqueue(ctx, accountID, ch, cascadeUpdates...); err != nil {
-		logger.Ctx(ctx).Warn("sync_svc.NotifyLocalChange: enqueue failed",
-			zap.String("kind", ch.Kind), zap.String("op", ch.Op), zap.Error(err))
+	// savedOnly 的增改不在这里入队：传不传、带哪几端由下面这一轮的 claimSaved 决定。它们从没
+	// 上传过的行，账号里也没有副本要删。
+	savedOnly := s.isSavedOnly(ch.Kind)
+	if savedOnly && ch.Op == OpDelete && !ch.Meta.IsClaimed() {
 		return
+	}
+	if !savedOnly || ch.Op == OpDelete {
+		if err := s.enqueue(ctx, accountID, ch, cascadeUpdates...); err != nil {
+			logger.Ctx(ctx).Warn("sync_svc.NotifyLocalChange: enqueue failed",
+				zap.String("kind", ch.Kind), zap.String("op", ch.Op), zap.Error(err))
+			return
+		}
 	}
 
 	bgCtx := context.WithoutCancel(ctx)
@@ -122,11 +130,15 @@ func (s *service) claimAnonymousQueue(ctx context.Context, accountID int64) erro
 // 因此已经被新账号那份覆盖、归属也已改写；认领于是自然跳过它，不会把上一个账号的
 // 那份推上去。次序反过来这条保证就没了。
 //
-// accountFirst 的类型不在这里认领，它们等下行之后（claimAccountFirst）。held 是还没裁定的
+// accountFirst 与 savedOnly 的类型不在这里认领，它们等下行之后（claimAccountFirst、
+// claimSaved）。held 是还没裁定的
 // 暂定引擎配置（provisional.go），这一次不收。
 func (s *service) claimForCurrentAccount(ctx context.Context, accountID int64, held []string) error {
 	for _, kind := range syncKinds {
 		if _, ok := s.adapters[kind].(accountFirst); ok {
+			continue
+		}
+		if s.isSavedOnly(kind) {
 			continue
 		}
 		var except []string

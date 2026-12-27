@@ -74,6 +74,8 @@ func TestMapping_AppRoundTripAndPendingFlag(t *testing.T) {
 		UsesAgents:   true,
 		VisitorAware: false,
 		Entry:        "/ui",
+		Panel:        syncwire.AppPanel{DefaultSlot: "rightBottom", Follow: true, Permissions: []string{"clipboard-read", "fullscreen"}},
+		Shareable:    true,
 		AgentAccess: apphost.AgentAccess{
 			Enabled:      true,
 			AgentSyncIDs: []string{"agent-1", "agent-2"},
@@ -87,6 +89,8 @@ func TestMapping_AppRoundTripAndPendingFlag(t *testing.T) {
 	assert.True(t, syncApp.AgentAccess.Enabled)
 	assert.Equal(t, []string{"agent-1", "agent-2"}, syncApp.AgentAccess.AgentSyncIDs)
 	assert.True(t, syncApp.AgentAccess.Pending)
+	assert.Equal(t, app.Panel, syncApp.Panel)
+	assert.True(t, syncApp.Shareable)
 
 	pb := pluginrpc.AppToProto(app, true)
 	roundTripped := pluginrpc.DeviceAppFromProto(pb)

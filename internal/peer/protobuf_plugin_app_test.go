@@ -2,8 +2,11 @@ package peer
 
 import (
 	"context"
+	"net"
 	"testing"
 
+	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/cago-frame/cago/pkg/utils/testutils"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -11,6 +14,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/daemon/auth"
 	"github.com/agentre-hub/agentre/internal/daemon/portforward"
 	"github.com/agentre-hub/agentre/internal/model/entity/port_forward_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/apphost"
 	"github.com/agentre-hub/agentre/internal/pkg/wireversion"
 	"github.com/agentre-hub/agentre/internal/repository/port_forward_repo/mock_port_forward_repo"
 	"github.com/agentre-hub/agentre/internal/service/app_svc"
@@ -115,6 +119,48 @@ func TestProductionProtobufInbound_DelegatesAppRPCsAndAppSecretsToRegisteredAppS
 	var rpcErr *rpcerror.Error
 	require.ErrorAs(t, err, &rpcErr)
 	assert.NotEqual(t, protorpc.CodeMethodNotFound, rpcErr.Code, "app 密钥写入应进入 app_svc 处理器")
+}
+
+type runningAppStub struct {
+	app_svc.AppSvc
+	app apphost.RunningApp
+}
+
+func (s runningAppStub) RunningApp(appID string) (apphost.RunningApp, bool) {
+	return s.app, appID == "vnc"
+}
+
+// 桌面端的生产装配按应用 ID 问 app_svc 应用此刻在哪；没有 app_svc 或应用没在运行时打不开。
+func TestNewDevicePortForward_ResolvesAppMappingsThroughAppSvc(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = listener.Close() })
+	prev := app_svc.App()
+	t.Cleanup(func() { app_svc.RegisterApp(prev) })
+	stub := runningAppStub{app: apphost.RunningApp{Port: listener.Addr().(*net.TCPAddr).Port, Key: apphost.NewAccessKey("k")}}
+
+	for _, tc := range []struct {
+		name, appID string
+		svc         app_svc.AppSvc
+		ok          bool
+	}{{"running", "vnc", stub, true}, {"not running", "other", stub, false}, {"no service", "vnc", nil, false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			app_svc.RegisterApp(tc.svc)
+			ctx, _, mock := testutils.Database(t)
+			mock.ExpectQuery("SELECT \\* FROM `port_forwards` WHERE id = \\?").
+				WillReturnRows(sqlmock.NewRows([]string{"id", "name", "target", "enabled"}).
+					AddRow(2, portforward.AppPortForwardName(tc.appID), portforward.AppTarget(tc.appID), true))
+			conn, _, err := newDevicePortForward().DialDeclared(ctx, 2)
+			if tc.ok {
+				require.NoError(t, err)
+				require.NoError(t, conn.Close())
+				return
+			}
+			var rpcErr *rpcerror.Error
+			require.ErrorAs(t, err, &rpcErr)
+			assert.EqualValues(t, rpcerror.CodePortForwardNoListener, rpcErr.Code)
+		})
+	}
 }
 
 func TestPortForwardHandlers_HidesAppOwnedMappingsFromList(t *testing.T) {

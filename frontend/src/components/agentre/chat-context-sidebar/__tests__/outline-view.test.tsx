@@ -4,9 +4,34 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { OutlineView } from "../views/outline-view";
+import {
+  ChatContextDataContext,
+  type ChatContextData,
+} from "../windows/context";
+import { OutlineToolWindow } from "../windows/outline";
 
 import type { OutlineItem } from "../derive";
+
+function Outline({
+  items,
+  activeMessageId,
+  onSelect,
+}: {
+  items: OutlineItem[];
+  activeMessageId: number | null;
+  onSelect: (messageId: number) => void;
+}) {
+  const data = {
+    outline: items,
+    activeOutlineId: activeMessageId,
+    onJumpToMessage: onSelect,
+  } as Partial<ChatContextData> as ChatContextData;
+  return (
+    <ChatContextDataContext value={data}>
+      <OutlineToolWindow />
+    </ChatContextDataContext>
+  );
+}
 
 const items: OutlineItem[] = [
   {
@@ -27,10 +52,10 @@ const items: OutlineItem[] = [
   },
 ];
 
-describe("OutlineView", () => {
+describe("OutlineToolWindow", () => {
   it("renders each outline item", () => {
     render(
-      <OutlineView items={items} activeMessageId={null} onSelect={() => {}} />,
+      <Outline items={items} activeMessageId={null} onSelect={() => {}} />,
     );
     expect(screen.getByText("do thing one")).toBeInTheDocument();
     expect(screen.getByText("do thing two")).toBeInTheDocument();
@@ -38,7 +63,7 @@ describe("OutlineView", () => {
 
   it("Given an item with edits, When rendered, Then the time row ends with ✎ N instead of a separate boxed chip row", () => {
     render(
-      <OutlineView items={items} activeMessageId={null} onSelect={() => {}} />,
+      <Outline items={items} activeMessageId={null} onSelect={() => {}} />,
     );
     const row = screen
       .getByText("do thing one")
@@ -57,7 +82,7 @@ describe("OutlineView", () => {
 
   it("Given an item without edits, When rendered, Then the time row carries no edit count", () => {
     render(
-      <OutlineView items={items} activeMessageId={null} onSelect={() => {}} />,
+      <Outline items={items} activeMessageId={null} onSelect={() => {}} />,
     );
     const row = screen
       .getByText("do thing two")
@@ -70,9 +95,7 @@ describe("OutlineView", () => {
   });
 
   it("highlights the active row with the raised surface and no brand-coloured left rule", () => {
-    render(
-      <OutlineView items={items} activeMessageId={22} onSelect={() => {}} />,
-    );
+    render(<Outline items={items} activeMessageId={22} onSelect={() => {}} />);
     const active = screen.getByText("do thing two").closest("[data-active]")!;
     expect(active.getAttribute("data-active")).toBe("true");
     expect(active).toHaveClass("bg-raised");
@@ -85,7 +108,7 @@ describe("OutlineView", () => {
   it("calls onSelect with messageId when row clicked", async () => {
     const onSelect = vi.fn();
     render(
-      <OutlineView items={items} activeMessageId={null} onSelect={onSelect} />,
+      <Outline items={items} activeMessageId={null} onSelect={onSelect} />,
     );
     await userEvent.click(screen.getByText("do thing one"));
     expect(onSelect).toHaveBeenCalledWith(11);
@@ -98,7 +121,7 @@ describe("OutlineView", () => {
     const long =
       "internal/controller/relay_ctr/TestRelayClient_GivenAReservedChannelID_ThenTheClientCannotConnect";
     render(
-      <OutlineView
+      <Outline
         items={[
           {
             messageId: 33,
@@ -117,9 +140,7 @@ describe("OutlineView", () => {
   });
 
   it("Given the current outline item, When rendered, Then only that row carries aria-current", () => {
-    render(
-      <OutlineView items={items} activeMessageId={22} onSelect={() => {}} />,
-    );
+    render(<Outline items={items} activeMessageId={22} onSelect={() => {}} />);
     const active = screen.getByText("do thing two").closest("button")!;
     const idle = screen.getByText("do thing one").closest("button")!;
     expect(active).toHaveAttribute("aria-current", "true");
@@ -131,7 +152,7 @@ describe("OutlineView", () => {
     await i18n.changeLanguage("zh-CN");
     try {
       render(
-        <OutlineView
+        <Outline
           items={[{ ...items[0], err: true }]}
           activeMessageId={null}
           onSelect={() => {}}
@@ -151,9 +172,7 @@ describe("OutlineView", () => {
   });
 
   it("renders empty state when items is empty", () => {
-    render(
-      <OutlineView items={[]} activeMessageId={null} onSelect={() => {}} />,
-    );
+    render(<Outline items={[]} activeMessageId={null} onSelect={() => {}} />);
     expect(screen.getByText(/No messages in this session/)).toBeInTheDocument();
   });
 });

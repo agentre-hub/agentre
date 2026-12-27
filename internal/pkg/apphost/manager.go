@@ -18,6 +18,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/pkg/supervise"
 	"github.com/agentre-hub/agentre/pkg/pluginspec"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
 const (
@@ -72,6 +73,7 @@ type Manager struct {
 	clock         supervise.Clock
 	backoff       func(int) time.Duration
 	httpClient    *http.Client
+	newAccessKey  func() (string, error)
 
 	mu            sync.Mutex
 	closed        bool
@@ -113,6 +115,8 @@ type runAttempt struct {
 	failedCh          chan supervise.State
 	failOnce          sync.Once
 	gaveUpOnce        sync.Once
+	// accessKey 是当前这个子进程的访问凭据；nil 表示还没启动过，或启动前端口就被别人占着。
+	accessKey atomic.Pointer[string]
 
 	// procMu 序列化首次 Start 与并发 Stop，杜绝 Stop 抢先返回后 Start 仍拉起孤儿进程的窗口。
 	procMu  sync.Mutex
@@ -163,6 +167,7 @@ func New(ctx context.Context, cfg Config) (*Manager, error) {
 				DisableKeepAlives: true,
 			},
 		},
+		newAccessKey:  generateAccessKey,
 		apps:          make(map[string]*appEntry),
 		installing:    make(map[string]struct{}),
 		reservedPorts: make(map[int]string),
@@ -518,6 +523,9 @@ func (m *Manager) startLocked(ctx context.Context, appID string, cancellableBySt
 		Env:     childEnv,
 		Restart: true,
 		Secrets: secretValues,
+		PerStart: func() (supervise.StartVars, error) {
+			return m.perStart(attempt)
+		},
 		Clock:   m.clock,
 		Backoff: m.backoff,
 		OnState: func(s supervise.State) {
@@ -1670,9 +1678,13 @@ func (m *Manager) releasePortLocked(appID string, port int) {
 	}
 }
 
+// shareable 读不到清单就不知道作者允不允许分享，按不允许处理。
+func (e *appEntry) shareable() bool { return e.manifest != nil && e.manifest.Shareable }
+
 func (m *Manager) snapshotLocked(entry *appEntry) App {
 	entryPath := "/"
 	var usesAgents, visitorAware bool
+	panel := syncwire.DefaultAppPanel()
 	var schema []pluginspec.ConfigField
 	if entry.manifest != nil {
 		if entry.manifest.Entry != "" {
@@ -1680,6 +1692,7 @@ func (m *Manager) snapshotLocked(entry *appEntry) App {
 		}
 		usesAgents = entry.manifest.UsesAgents
 		visitorAware = entry.manifest.VisitorAware
+		panel = cloneAppPanel(entry.manifest.Panel)
 		schema = cloneConfigSchema(entry.manifest.Config)
 	}
 
@@ -1703,6 +1716,8 @@ func (m *Manager) snapshotLocked(entry *appEntry) App {
 		Autostart:     entry.rec.Autostart,
 		UsesAgents:    usesAgents,
 		VisitorAware:  visitorAware,
+		Panel:         panel,
+		Shareable:     entry.shareable(),
 		ConfigSchema:  schema,
 		Config:        cfgCopy,
 		SecretsSet:    slices.Clone(entry.secretsSet),

@@ -629,6 +629,8 @@ func TestSyncState_GivenPluginAndWebAppKinds_ResolvesTablesAndExcludesLocalOnlyP
 		{syncwire.KindPluginSource, "plugin_sources"},
 		{syncwire.KindWebApp, "web_apps"},
 		{syncwire.KindModelPrice, "model_prices"},
+		{syncwire.KindSessionIssueLink, "session_issue_links"},
+		{syncwire.KindSessionDispatch, "session_dispatches"},
 	} {
 		ctx, _, mock := testutils.Database(t)
 		mock.ExpectQuery("SELECT id,sync_id,sync_version,sync_account_id FROM `"+tc.table+

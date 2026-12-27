@@ -117,7 +117,7 @@ import { useToolWindowLayout } from "@/stores/tool-window-layout-store";
 import { deleteChatSession } from "../../session-index/delete-chat-session";
 import { SessionTerminalsHost } from "../session-terminals-host";
 import { TerminalToolWindow } from "../terminal-tool-window";
-import { ToolWindowFrame } from "../tool-window-frame";
+import { ToolWindowLayout } from "../tool-window-layout";
 
 const CWD = "/work/demo-app";
 const WT = "/work/demo-app-dark-mode";
@@ -190,14 +190,18 @@ function FramedHarness({ sessionId = 7 }: { sessionId?: number }) {
   return (
     <TooltipProvider>
       <SessionTerminalsHost />
-      <ToolWindowFrame
-        window={{
-          id: "terminal",
-          label: "Terminal",
-          icon: (() => null) as never,
-          content: <TerminalToolWindow sessionId={sessionId} />,
-        }}
-      />
+      <ToolWindowLayout
+        windows={[
+          {
+            id: "terminal",
+            label: "Terminal",
+            icon: () => null,
+            content: <TerminalToolWindow sessionId={sessionId} />,
+          },
+        ]}
+      >
+        <main />
+      </ToolWindowLayout>
     </TooltipProvider>
   );
 }

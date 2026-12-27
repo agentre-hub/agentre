@@ -1,4 +1,5 @@
 import { screen, within } from "@testing-library/react";
+import type { UserEvent } from "@testing-library/user-event";
 
 import {
   DEFAULT_TOOL_WINDOW_SLOTS,
@@ -38,4 +39,11 @@ export function changesHeading(): HTMLElement {
   return within(screen.getByRole("region", { name: "Changes" })).getAllByRole(
     "heading",
   )[0];
+}
+
+/** 用 Tab 走进文件树 / 列表：标题栏的按钮排在它前面。 */
+export async function tabIntoList(user: UserEvent): Promise<void> {
+  const list = screen.queryByRole("tree") ?? screen.getByRole("listbox");
+  for (let i = 0; i < 10 && !list.contains(document.activeElement); i++)
+    await user.tab();
 }

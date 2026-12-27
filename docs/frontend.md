@@ -67,6 +67,60 @@ real capability difference as an optional port or prop; no port means no afforda
 the two features only have similar names but different product contracts, keep them
 separate rather than adding `isDesktop` / `isWeb` branches to a shared component.
 
+**The tool window skeleton** beside a conversation (`packages/agentre-ui/src/tool-window/`: strip,
+slots, floating / maximised windows, dividers, layout memory) is one such shared component. A host
+creates its store with `createToolWindowLayoutStore({ storage, layoutKey, defaults })` and passes
+`ToolWindowLayout` its window list; window ids are open strings, and a saved window that is not in
+the list keeps its record without being shown. Shortcut bindings (`shortcuts`) and whether the panel
+is on screen (`active`) are props. The desktop adapter is
+`src/components/agentre/tool-windows/tool-window-layout.tsx`; the session list's collapsed state is a
+desktop field stored under the same key through the store's `host` option.
+
+**Keep-alive layer (`packages/agentre-ui/src/tool-window/keep-alive/`):** Windows whose content
+would reload on reparenting — embedded iframes such as web previews and app panels (not terminals,
+which keep their own host/pane lifecycle) — declare `keepAlive: { key, idleMs? }` on their
+`ToolWindowDefinition` or wrap content in `<KeepAlive id idleMs>`. Mount a single
+`<KeepAliveProvider>` above the highest boundary the content must survive (above chat tabs on
+desktop, or above the session detail shell in the console); nested providers reuse the outer layer,
+and the layer renders at `z-45` (above mobile full-screen sheets at `z-40`, below popovers/dialogs
+at `z-50`). Hidden items become `inert` with `visibility: hidden` and are reclaimed after `idleMs`
+(or immediately when `idleMs` is omitted and no placeholder/hold remains). Because the fixed layer
+sits outside the placeholder's DOM subtree, `<Placeholder>` links to its mounted item via
+`aria-owns` and places focusable seam guards (`data-keep-alive-guard`) around both the placeholder
+and the item so `Tab` / `Shift+Tab` step seamlessly into the item's first/last tabbable element and
+back out to the placeholder's neighbouring tabbable element.
+
+**Host ports for shared right-sidebar windows:**
+
+| Window | Shared module | Host port / data contract |
+| --- | --- | --- |
+| Changes & Directory | `workspace/` | `WorkspacePort` (`listDir`, `searchFiles`, `gitChanges`, `gitState`) + optional `WorkRootsSource` |
+| Outline / Session info / Relations | `session-windows/` | `OutlineSource`, `SessionInfoView`, `RelationsSource` (read) + `RelationsActions` (navigate / write), or `RelationsPort` for both |
+| Terminal | `session-terminal/` | `SessionTerminalsPort` (tab lifecycle, `getTransport`, optional `roots` / `retry`) |
+| Web preview | `web-preview/` | `LocalPagesPort` (`list`, `resolve`; preflight probing is optional) |
+| App panels | `app-panels/` | `AppPanelsPort` (`openApp`, `openExternal`, `onChanged` and the read / control part of `AppsPort`; `market`, `hosting` and `openForwardingSettings` are optional) |
+
+**Messages between an app and Agentre.** Program apps (cross-origin iframe, `app-panels/app-frame.tsx`)
+and web apps (sealed frame, `sandbox/sandbox-frame.tsx`) use the same JSON-RPC 2.0 notifications,
+defined in `sandbox/protocol.ts`; the app author's side is the bundled `agentre-app` skill.
+
+| Direction | `method` | `params` | When |
+| --- | --- | --- | --- |
+| Agentre → app | `ui/notifications/host-context-changed` | `theme`, `locale`, `styles.variables`, `agentreCss` (allow-listed design tokens only) | After every page load; again when the theme or the language changes |
+| Agentre → app | `panel/visibility` | `visible` | After every page load; again on every change |
+| App → Agentre | `panel/release-focus` | none | Honoured only while keyboard focus is inside that app's own frame |
+
+- Content learns whether it can be seen from `useContentVisible()` (`tool-window/keep-alive/frame-slots.ts`):
+  false while its window is closed, another conversation is shown, another window is maximised over it,
+  the full-screen window on a phone is closed, or the page itself is in the background. A place that
+  hides content without unmounting it provides `ContentShownContext`.
+- Send to the exact origin of the address; accept only when both `event.source` is that iframe's window
+  and `event.origin` is the expected one. A web app's frame has an opaque origin, so messages to it can
+  only use `"*"` and messages from it carry the string `"null"`. A program app gets no answer to
+  anything else it sends.
+- The address of a program app works like a password: it must appear in the iframe's `src` and nowhere
+  else (no logs, storage or other attributes).
+
 When moving an existing `agentre-server` implementation here, use this order:
 
 1. Write the shared-package behavior or regression test and observe the required red
@@ -98,7 +152,7 @@ prove either host wired the ports or data contract correctly.
 
 **Copy inside the package uses `useUiTranslation()`, never a bare `useTranslation()`.** The package owns a separate namespace (`agentreUi`) so its keys cannot silently collide with the host's `common`; a bare call resolves against the host's default namespace, which *works* while a component is mid-migration and only breaks once the host key is deleted. The host merges the bundle at init — see `src/i18n/index.ts`.
 
-The `agentreUi` namespace is physically split into `chat` / `common` / `file-preview` / `llm` / `onboarding` / `org` / `port-forward` / `projects` / `session` / `transcript` domain modules under `packages/agentre-ui/src/i18n/locales/<lang>/`, merged by that language's `index.ts`. The module name is not part of the translation key. Add new copy to the owning module in both languages; the package i18n guard requires matching module sets, unique top-level ownership, complete barrel merges, and matching keys.
+The `agentreUi` namespace is physically split into `chat` / `common` / `file-preview` / `llm` / `onboarding` / `org` / `port-forward` / `projects` / `session` / `tool-window` / `transcript` (and others) domain modules under `packages/agentre-ui/src/i18n/locales/<lang>/`, merged by that language's `index.ts`. The module name is not part of the translation key. Add new copy to the owning module in both languages; the package i18n guard requires matching module sets, unique top-level ownership, complete barrel merges, and matching keys.
 
 **Depending on a third-party package is a decision, not a detail.** The criterion for `peerDependencies` is one question: *does correctness depend on this being the same instance as the host?* React's hook dispatcher, the host's i18next instance, and anything holding module-level state say yes — a second copy fails at runtime, not at build. Pure rendering and pure functions say no, and a second copy only costs bytes. The current split and the reasoning per package live in the header comment of `packages/agentre-ui/src/boundary.test.ts`, next to the check that enforces it; read that rather than a copy here. `zustand` and `react-router-dom` are deliberately absent from both lists: state and navigation belong to the host.
 

@@ -9,7 +9,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
+	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/issue_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/session_issue_link_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
 	"github.com/agentre-hub/agentre/internal/service/issue_svc"
 	"github.com/agentre-hub/agentre/internal/service/sync_svc"
@@ -377,4 +379,65 @@ func TestIssueDeleteLabel_GivenTheLabelRowFailsToDelete_StillNotifiesTheLinkTomb
 		"关联行已经从库里消失了，这条删除只有这一刻能入队")
 	assert.NotContains(t, kinds, syncwire.KindLabel,
 		"目录行还在本机活着，它自己那条墓碑不该发")
+}
+
+// syncedLink 是已经在账号里的一条会话关联。
+func syncedLink() *session_issue_link_entity.SessionIssueLink {
+	return &session_issue_link_entity.SessionIssueLink{ID: 5, ConversationID: "conv-3", IssueID: 8,
+		SyncMeta: syncmeta_entity.SyncMeta{SyncID: "l-1", SyncAccountID: 7, SyncVersion: 4}}
+}
+
+// 关联与取消关联落库之后各交出一条改动，带着那一行自己的同步标识。
+func TestSessionLink_NotifiesSyncOnLinkAndUnlink(t *testing.T) {
+	r := newLinkRig(t)
+	rec := registerRecordingSync(t)
+	r.sessions.EXPECT().Find(r.ctx, int64(3)).Return(&chat_entity.Session{ID: 3, ConversationID: "conv-3"}, nil)
+	r.issues.EXPECT().Find(r.ctx, int64(8)).Return(&issue_entity.Issue{ID: 8}, nil)
+	fresh := &session_issue_link_entity.SessionIssueLink{ID: 5, SyncMeta: syncmeta_entity.SyncMeta{SyncID: "l-1"}}
+	r.links.EXPECT().Link(r.ctx, "conv-3", int64(8)).Return(fresh, nil)
+	require.NoError(t, r.svc.LinkSession(r.ctx, 3, 8))
+	r.links.EXPECT().Unlink(r.ctx, int64(3), int64(8)).Return(syncedLink(), nil)
+	require.NoError(t, r.svc.UnlinkSession(r.ctx, 3, 8))
+
+	require.Len(t, rec.changes, 2)
+	assert.Equal(t, sync_svc.LocalChange{
+		Kind: syncwire.KindSessionIssueLink, LocalID: 5, Op: sync_svc.OpCreate, Meta: fresh.SyncMeta,
+	}, rec.changes[0])
+	assert.Equal(t, sync_svc.LocalChange{
+		Kind: syncwire.KindSessionIssueLink, LocalID: 5, Op: sync_svc.OpDelete, Meta: syncedLink().SyncMeta,
+	}, rec.changes[1])
+}
+
+// 本来就关联着 / 本来就没有关联：什么都没变，不交出改动。
+func TestSessionLink_NotifiesNothingWhenNothingChanged(t *testing.T) {
+	r := newLinkRig(t)
+	rec := registerRecordingSync(t)
+	r.sessions.EXPECT().Find(r.ctx, int64(3)).Return(&chat_entity.Session{ID: 3, ConversationID: "conv-3"}, nil)
+	r.issues.EXPECT().Find(r.ctx, int64(8)).Return(&issue_entity.Issue{ID: 8}, nil)
+	r.links.EXPECT().Link(r.ctx, "conv-3", int64(8)).Return(nil, nil)
+	require.NoError(t, r.svc.LinkSession(r.ctx, 3, 8))
+	r.links.EXPECT().Unlink(r.ctx, int64(3), int64(8)).Return(nil, nil)
+	require.NoError(t, r.svc.UnlinkSession(r.ctx, 3, 8))
+
+	assert.Empty(t, rec.changes)
+}
+
+// 新建并关联：任务在前、关联在后，对端因此先收到任务。
+func TestCreateLinked_NotifiesTheIssueThenTheLink(t *testing.T) {
+	r := newLinkRig(t)
+	rec := registerRecordingSync(t)
+	r.sessions.EXPECT().Find(r.ctx, int64(3)).Return(&chat_entity.Session{ID: 3, ConversationID: "conv-3", Title: "t"}, nil)
+	r.issues.EXPECT().MaxPosition(r.ctx, issue_entity.StageTodo).Return(0.0, nil)
+	r.issues.EXPECT().Create(r.ctx, gomock.Any()).DoAndReturn(func(_ context.Context, i *issue_entity.Issue) error {
+		i.ID, i.SyncID = 8, "issue-8"
+		return nil
+	})
+	r.labels.EXPECT().SetLabels(r.ctx, int64(8), gomock.Any()).Return(nil)
+	r.links.EXPECT().Link(r.ctx, "conv-3", int64(8)).Return(syncedLink(), nil)
+
+	_, err := r.svc.CreateLinked(r.ctx, &issue_svc.CreateLinkedRequest{SessionID: 3})
+	require.NoError(t, err)
+	require.Len(t, rec.changes, 2)
+	assert.Equal(t, syncwire.KindIssue, rec.changes[0].Kind)
+	assert.Equal(t, syncwire.KindSessionIssueLink, rec.changes[1].Kind)
 }

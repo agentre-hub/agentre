@@ -187,6 +187,7 @@ func TestAppShare_NotLoggedInAndDomainNotConfiguredReasons(t *testing.T) {
 	_, err = svc.UpdateAppShare(ctx, created.ID, "", app_svc.AppShareUpdateInput{Enabled: true})
 	require.Error(t, err)
 	assert.Equal(t, app_svc.ReasonShareDomainNotConfigured, app_svc.ReasonCodeOf(err))
+	assert.Equal(t, app_svc.ReasonShareNotAllowed, app_svc.ReasonCodeOf(server_svc.ErrAppShareNotAllowed))
 }
 
 func TestAppShare_WebAppOpenRotateRefreshAndOutdatedFlag(t *testing.T) {

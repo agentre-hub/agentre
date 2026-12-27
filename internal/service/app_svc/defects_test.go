@@ -156,9 +156,10 @@ func TestDefectA_LastPortPersistedAcrossRestart(t *testing.T) {
 	})
 	_, err := svc1.RegisterDirectoryApp(ctx, app_svc.AppRegisterDirectoryInput{Path: appDir})
 	require.NoError(t, err)
-	open1, err := svc1.OpenApp(ctx, "persist-port", "")
+	svc1.SetAppForwarder(&fakeForwarder{})
+	open1, err := svc1.OpenApp(ctx, "persist-port", "", app_svc.OpenModeEmbed)
 	require.NoError(t, err)
-	require.NotZero(t, open1.LocalPort)
+	url1 := appOwnURL(t, svc1, "persist-port")
 	require.NotZero(t, open1.MappingID)
 
 	require.NoError(t, svc1.Close(ctx))
@@ -171,9 +172,10 @@ func TestDefectA_LastPortPersistedAcrossRestart(t *testing.T) {
 	})
 	_, err = svc2.ControlApp(ctx, "persist-port", "", "start")
 	require.NoError(t, err)
-	open2, err := svc2.OpenApp(ctx, "persist-port", "")
+	svc2.SetAppForwarder(&fakeForwarder{})
+	open2, err := svc2.OpenApp(ctx, "persist-port", "", app_svc.OpenModeEmbed)
 	require.NoError(t, err)
-	assert.Equal(t, open1.LocalPort, open2.LocalPort, "LastPort must be persisted and reused after restart")
+	assert.Equal(t, url1, appOwnURL(t, svc2, "persist-port"), "LastPort must be persisted and reused after restart")
 	assert.Equal(t, open1.MappingID, open2.MappingID, "mapping ID must stay stable after restart")
 }
 

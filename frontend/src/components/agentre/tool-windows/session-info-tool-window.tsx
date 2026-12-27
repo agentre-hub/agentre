@@ -2,14 +2,8 @@ import * as React from "react";
 import { useTranslation } from "react-i18next";
 
 import {
-  AgentAvatar,
-  Button,
-  PERMISSION_MODE_META_UI,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-  fallbackPermissionModeMetaUI,
-  formatTokens,
+  SessionInfoPanel,
+  type SessionInfoView,
 } from "@agentre-hub/agentre-ui";
 import { ListEngineProfiles } from "@/../wailsjs/go/app/App";
 import { useSessionRoot } from "@/stores/session-root-store";
@@ -72,101 +66,9 @@ function useEngineProfileName(engineProfileId: number): string | null {
   return name;
 }
 
-function Row({
-  rowKey,
-  label,
-  children,
-}: {
-  rowKey: string;
-  label: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div
-      data-testid={`session-info-row-${rowKey}`}
-      className="flex flex-col gap-0.5 px-3 py-1.5"
-    >
-      <dt className="text-3xs font-semibold tracking-wide text-muted-foreground">
-        {label}
-      </dt>
-      {/* 值只读、可选中复制（不放复制按钮）。 */}
-      <dd
-        data-testid="session-info-value"
-        data-selectable-text="true"
-        className="m-0 min-w-0 text-xs break-words text-foreground"
-      >
-        {children}
-      </dd>
-    </div>
-  );
-}
-
-function ContextBar({ used, max }: { used: number; max: number }) {
-  const ratio = max > 0 ? Math.min(1, Math.max(0, used) / max) : 0;
-  return (
-    <div className="flex flex-col gap-1">
-      <div
-        aria-hidden="true"
-        className="h-1 w-full overflow-hidden rounded-full bg-muted"
-      >
-        <div
-          className="h-full rounded-full bg-primary"
-          style={{ width: `${Math.round(ratio * 100)}%` }}
-        />
-      </div>
-      <span className="font-mono tabular-nums">
-        {formatTokens(Math.max(0, used))} / {formatTokens(max)}
-      </span>
-    </div>
-  );
-}
-
-/** sections 的每一层是 [层标题, 条目…]（见 ChatSessionDetail.carriedMemory）。 */
-function CarriedMemory({ sections }: { sections: string[][] }) {
-  const { t } = useTranslation();
-  const count = sections.reduce((n, s) => n + s.length - 1, 0);
-  if (count === 0) return <>{t("sessionInfoToolWindow.memory.none")}</>;
-  return (
-    <span className="flex items-center gap-2">
-      <span>{t("sessionInfoToolWindow.memory.count", { count })}</span>
-      <Popover>
-        <PopoverTrigger asChild>
-          <Button type="button" variant="ghost" size="xs">
-            {t("sessionInfoToolWindow.memory.view")}
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent
-          align="end"
-          className="max-h-80 w-80 overflow-auto p-3"
-          data-testid="session-info-memory-view"
-          data-selectable-text="true"
-        >
-          <p className="pb-2 text-xs font-semibold">
-            {t("sessionInfoToolWindow.memory.title")}
-          </p>
-          {sections.map(([heading, ...entries]) => (
-            <section key={heading} className="pb-2">
-              <h5 className="text-3xs font-semibold text-muted-foreground">
-                {heading}
-              </h5>
-              <ul className="m-0 list-none p-0 text-xs">
-                {entries.map((entry) => (
-                  <li key={entry} className="py-0.5">
-                    {entry}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
-        </PopoverContent>
-      </Popover>
-    </span>
-  );
-}
-
 /**
- * 「会话信息」工具窗：只读键值列表（spec「会话信息工具窗」）。每个值都是可选中的
- * 文本；某项数据不可得时整行不显示，从不编一个值。
+ * 「会话信息」工具窗桌面端适配器：解析桌面端的引擎配置名与工作根，构造宿主无关的
+ * SessionInfoView 交给共享组件 SessionInfoPanel 渲染。
  */
 export function SessionInfoToolWindow({ sessionId, info }: Props) {
   const { t } = useTranslation();
@@ -174,128 +76,47 @@ export function SessionInfoToolWindow({ sessionId, info }: Props) {
   const engineName = useEngineProfileName(session?.engineProfileId ?? 0);
   const { roots, currentRoot } = useSessionRoot(sessionId);
 
-  if (!session) return null;
+  const view = React.useMemo<SessionInfoView | null>(() => {
+    if (!session) return null;
 
-  const permissionLabel =
-    info.permissionMode === undefined
-      ? null
-      : (
-          PERMISSION_MODE_META_UI[info.permissionMode] ??
-          fallbackPermissionModeMetaUI(info.permissionMode)
-        ).label;
+    const otherWorktrees = currentRoot
+      ? roots.filter((r) => r.isWorktree && r.path !== currentRoot.path).length
+      : 0;
 
-  const modelText = info.modelLabel
-    ? info.reasoningEffort
-      ? `${info.modelLabel} · ${info.reasoningEffort}`
-      : info.modelLabel
-    : null;
+    const canCopyLaunch =
+      LAUNCH_COMMAND_BACKENDS.has(session.backendType) &&
+      info.onCopyLaunchCommand !== undefined;
 
-  const otherWorktrees = currentRoot
-    ? roots.filter((r) => r.isWorktree && r.path !== currentRoot.path).length
-    : 0;
+    return {
+      agent: {
+        name: session.agentName,
+        color: session.agentColor,
+        iconKey: session.agentIcon,
+        avatarDataUrl: session.agentAvatarDataUrl,
+      },
+      engineProfileName: engineName,
+      deviceLabel: session.deviceID
+        ? session.deviceName || session.deviceID
+        : t("deviceTag.local"),
+      modelLabel: info.modelLabel,
+      reasoningEffort: info.reasoningEffort,
+      permissionMode: info.permissionMode,
+      contextUsage: info.contextUsage,
+      usage: info.usage,
+      carriedMemory: session.carriedMemory ?? [],
+      location: currentRoot
+        ? {
+            name: currentRoot.name,
+            isWorktree: currentRoot.isWorktree,
+            otherWorktrees,
+          }
+        : null,
+      createdAt: session.createtime,
+      turns: info.turns,
+      cliSessionId: session.providerSessionId,
+      onCopyLaunchCommand: canCopyLaunch ? info.onCopyLaunchCommand : undefined,
+    };
+  }, [session, engineName, roots, currentRoot, info, t]);
 
-  const carried = session.carriedMemory ?? [];
-  const canCopyLaunch =
-    LAUNCH_COMMAND_BACKENDS.has(session.backendType) &&
-    info.onCopyLaunchCommand !== undefined;
-
-  return (
-    <div className="min-h-0 flex-1 overflow-auto py-1">
-      <dl className="m-0 flex flex-col">
-        <Row rowKey="agent" label={t("sessionInfoToolWindow.rows.agent")}>
-          <span className="flex items-center gap-1.5">
-            <AgentAvatar
-              name={session.agentName}
-              color={session.agentColor}
-              iconKey={session.agentIcon}
-              avatarDataUrl={session.agentAvatarDataUrl}
-              size="sm"
-            />
-            <span>{session.agentName}</span>
-          </span>
-        </Row>
-        {engineName ? (
-          <Row rowKey="engine" label={t("sessionInfoToolWindow.rows.engine")}>
-            {engineName} ·{" "}
-            {session.deviceID
-              ? session.deviceName || session.deviceID
-              : t("deviceTag.local")}
-          </Row>
-        ) : null}
-        {modelText ? (
-          <Row rowKey="model" label={t("sessionInfoToolWindow.rows.model")}>
-            {modelText}
-          </Row>
-        ) : null}
-        {permissionLabel ? (
-          <Row
-            rowKey="permission"
-            label={t("sessionInfoToolWindow.rows.permission")}
-          >
-            {permissionLabel}
-          </Row>
-        ) : null}
-        {info.contextUsage && info.contextUsage.max > 0 ? (
-          <Row rowKey="context" label={t("sessionInfoToolWindow.rows.context")}>
-            <ContextBar
-              used={info.contextUsage.used}
-              max={info.contextUsage.max}
-            />
-          </Row>
-        ) : null}
-        {info.usage ? (
-          <Row rowKey="usage" label={t("sessionInfoToolWindow.rows.usage")}>
-            {t("sessionInfoToolWindow.usage", {
-              input: formatTokens(info.usage.input),
-              output: formatTokens(info.usage.output),
-              cache: formatTokens(info.usage.cacheHits),
-            })}
-          </Row>
-        ) : null}
-        <Row rowKey="memory" label={t("sessionInfoToolWindow.rows.memory")}>
-          <CarriedMemory sections={carried} />
-        </Row>
-        {currentRoot ? (
-          <Row
-            rowKey="location"
-            label={t("sessionInfoToolWindow.rows.location")}
-          >
-            {currentRoot.name} ·{" "}
-            {currentRoot.isWorktree
-              ? t("chatContext.workRoots.worktree")
-              : t("chatContext.workRoots.mainRepo")}
-            {otherWorktrees > 0
-              ? ` · ${t("sessionInfoToolWindow.otherWorktrees", { count: otherWorktrees })}`
-              : ""}
-          </Row>
-        ) : null}
-        {session.createtime > 0 ? (
-          <Row rowKey="created" label={t("sessionInfoToolWindow.rows.created")}>
-            {new Date(session.createtime).toLocaleString()} ·{" "}
-            {t("sessionInfoToolWindow.turns", { count: info.turns })}
-          </Row>
-        ) : null}
-        {session.providerSessionId ? (
-          <Row
-            rowKey="cliSession"
-            label={t("sessionInfoToolWindow.rows.cliSession")}
-          >
-            <span className="font-mono">{session.providerSessionId}</span>
-          </Row>
-        ) : null}
-      </dl>
-      {canCopyLaunch ? (
-        <div className="px-3 pt-2 pb-1">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={info.onCopyLaunchCommand}
-          >
-            {t("chatPanel.launchCommand.copy")}
-          </Button>
-        </div>
-      ) : null}
-    </div>
-  );
+  return <SessionInfoPanel view={view} />;
 }

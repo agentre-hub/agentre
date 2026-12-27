@@ -12,6 +12,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/app_entity"
 	"github.com/agentre-hub/agentre/internal/repository/app_repo"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
 func setupWebAppRepo(t *testing.T) (context.Context, sqlmock.Sqlmock, app_repo.WebAppRepo) {
@@ -36,8 +37,8 @@ func TestWebAppRepo_CRUD(t *testing.T) {
 	assert.NotEmpty(t, w.SyncID)
 
 	mock.ExpectBegin()
-	mock.ExpectExec("UPDATE `web_apps` SET `html`=\\?,`icon`=\\?,`name`=\\?,`origin_conversation_id`=\\?,`status`=\\?,`sync_id`=\\?,`updatetime`=\\? WHERE id = \\?").
-		WithArgs("<main>v2</main>", "calc2", "Calc v2", "conv-1", consts.ACTIVE, w.SyncID, sqlmock.AnyArg(), int64(9)).
+	mock.ExpectExec("UPDATE `web_apps` SET `html`=\\?,`icon`=\\?,`name`=\\?,`origin_conversation_id`=\\?,`panel_json`=\\?,`shareable`=\\?,`status`=\\?,`sync_id`=\\?,`updatetime`=\\? WHERE id = \\?").
+		WithArgs("<main>v2</main>", "calc2", "Calc v2", "conv-1", w.PanelJSON, false, consts.ACTIVE, w.SyncID, sqlmock.AnyArg(), int64(9)).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 	w.Name, w.Icon, w.HTML = "Calc v2", "calc2", "<main>v2</main>"
@@ -78,5 +79,21 @@ func TestWebAppRepo_FindBySyncIDIncludeDeleted(t *testing.T) {
 	require.NotNil(t, got)
 	assert.Equal(t, consts.DELETE, got.Status)
 	assert.Equal(t, "calc-web", got.SyncID)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+// 不能分享的网页应用新建时必须把 false 写进 INSERT：漏掉这一列就会落成库里的默认值「可以分享」。
+func TestWebAppRepo_CreateWritesShareableFalse(t *testing.T) {
+	ctx, mock, repo := setupWebAppRepo(t)
+	mock.ExpectBegin()
+	mock.ExpectExec("INSERT INTO `web_apps` \\(`name`,`icon`,`html`,`origin_conversation_id`,`panel_json`,`shareable`,").
+		WithArgs("Desk", "", "", "", `{"default_slot":"rightTop","follow":true}`, false,
+			sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
+			sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WillReturnResult(sqlmock.NewResult(9, 1))
+	mock.ExpectCommit()
+	w := &app_entity.WebApp{Name: "Desk"}
+	require.NoError(t, w.SetPanel(syncwire.DefaultAppPanel()))
+	require.NoError(t, repo.Create(ctx, w))
 	assert.NoError(t, mock.ExpectationsWereMet())
 }

@@ -1,0 +1,12 @@
+{
+  "embeddedPage": {
+    "loading": "Loading…",
+    "noLoad": "The page did not load.",
+    "invalid": "This address can't be shown.",
+    "retry": "Retry",
+    "openExternal": "Open in new tab"
+  },
+  "keepAlive": {
+    "showHere": "Show here"
+  }
+}

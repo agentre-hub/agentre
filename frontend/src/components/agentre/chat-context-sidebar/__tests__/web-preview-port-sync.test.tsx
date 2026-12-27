@@ -143,8 +143,14 @@ describe("网页预览 · 重新加载", () => {
     rerender(windows([], refresh));
 
     const region = await screen.findByRole("region", { name: "Web preview" });
+    // 预览内容固定挂在常驻层，窗口经 aria-owns 认领它，不是窗口的 DOM 后代。
+    const owned = region
+      .querySelector("[aria-owns]")!
+      .getAttribute("aria-owns")!;
     await userEvent.click(
-      await within(region).findByRole("button", { name: "Reload" }),
+      await within(document.getElementById(owned)!).findByRole("button", {
+        name: "Reload",
+      }),
     );
 
     expect(refresh).toHaveBeenCalledTimes(1);

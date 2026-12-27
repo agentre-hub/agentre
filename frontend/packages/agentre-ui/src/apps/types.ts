@@ -9,6 +9,7 @@ import type {
   PluginConfigFieldSpec,
   PluginDeviceOption,
 } from "../plugins/types";
+import type { SlotId } from "../tool-window";
 
 export type AppKind = "program" | "web";
 
@@ -85,6 +86,27 @@ export interface AppShareView {
   unavailableReason?: AppShareUnavailableReason;
 }
 
+/**
+ * 应用可以声明的浏览器权限；取值就是内嵌框 `allow` 属性里的名字。宿主拼 `allow` 时只放行
+ * 这里列出的。
+ */
+export const APP_PANEL_PERMISSIONS = [
+  "clipboard-read",
+  "clipboard-write",
+  "fullscreen",
+] as const;
+
+export type AppPanelPermission = (typeof APP_PANEL_PERMISSIONS)[number];
+
+/** 应用放到对话右侧时的样子，来自清单的 `panel`；没写的项已填上默认值。 */
+export interface AppPanelView {
+  defaultSlot: SlotId;
+  /** 默认是否跟随会话所在设备；对网页应用没有意义。 */
+  follow: boolean;
+  /** 缺省 = 不给额外权限。 */
+  permissions?: AppPanelPermission[];
+}
+
 export interface AppView {
   id: string;
   name: string;
@@ -119,6 +141,9 @@ export interface AppView {
   usesAgents?: boolean;
   /** 清单声明应用区分访客与本人。 */
   visitorAware?: boolean;
+  panel?: AppPanelView;
+  /** false = 应用不能分享，分享入口与「已分享」标记都不显示。 */
+  shareable?: boolean;
   agentAccess?: AppAgentAccessView;
   share?: AppShareView;
   sessions?: AppStartedSessionView[];

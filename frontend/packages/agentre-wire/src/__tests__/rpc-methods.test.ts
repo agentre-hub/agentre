@@ -21,9 +21,11 @@ describe("typed protobuf RPC methods", () => {
     // 会话思考力度那条(55)与 agentred 自更新那条(56)。
     //
     // 59–62 是端口转发的**声明族**(列举/新增/启停/删除):控制台的设备卡要列它、
-    // 改它,所以浏览器侧有调用方。同族的**流族**(63–66:open/write/close/ack)
+    // 改它,所以浏览器侧有调用方。同族的**流族**(63–65:open/close/ack)
     // 刻意不在这张表里 —— 转发流由服务端那侧的 Go 代理与设备对接,浏览器发出的是
     // 普通 HTTP 请求,它一个字节都不经这条 RPC 通道。
+    //
+    // 78 是列出会话进程;同族的结束进程(79)浏览器没有调用方。
     expect(
       Object.values(rpcMethods)
         .map((method) => method.id)
@@ -38,6 +40,7 @@ describe("typed protobuf RPC methods", () => {
       60,
       61,
       62,
+      66,
       68,
       69,
       70,
@@ -47,12 +50,12 @@ describe("typed protobuf RPC methods", () => {
       74,
       75,
       76,
-      77,
+      78,
+      80,
       81,
-      82,
-      ...Array.from({ length: 24 }, (_, index) => index + 83),
+      ...Array.from({ length: 24 }, (_, index) => index + 82),
+      107,
       108,
-      109,
     ]);
   });
 
@@ -296,6 +299,12 @@ describe("typed protobuf RPC methods", () => {
               pending: false,
             },
             entry: "/",
+            panel: {
+              defaultSlot: "rightBottom",
+              follow: true,
+              permissions: ["clipboard-read"],
+            },
+            shareable: true,
           },
         ],
       },
@@ -304,7 +313,19 @@ describe("typed protobuf RPC methods", () => {
       decodeRpcMethodResponse(facts, rpcMethods.deviceFacts),
     ).toMatchObject({
       plugins: [{ syncId: "plg-1", key: "github", secretsSet: ["TOKEN"] }],
-      apps: [{ id: "status", kind: "program", state: "running" }],
+      apps: [
+        {
+          id: "status",
+          kind: "program",
+          state: "running",
+          panel: {
+            defaultSlot: "rightBottom",
+            follow: true,
+            permissions: ["clipboard-read"],
+          },
+          shareable: true,
+        },
+      ],
     });
   });
 
@@ -599,7 +620,7 @@ describe("typed protobuf RPC methods", () => {
     });
   });
 
-  // 设备本地后端凭据一族(69–74):控制台对绑定设备发这六个操作。68(auth.direct)不在
+  // 设备本地后端凭据一族(66、68–72):控制台对绑定设备发这六个操作。67(auth.direct)不在
   // 表里,只有桌面端的 Go 连接池发它。
   it("pairs every backend credential descriptor with its generated proto ID", () => {
     expect(rpcMethods.backendCredentialStatus.id).toBe(

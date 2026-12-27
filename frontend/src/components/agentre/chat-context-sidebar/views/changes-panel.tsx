@@ -1,13 +1,12 @@
 import * as React from "react";
-import { FolderTree, GitPullRequest, List } from "lucide-react";
+import { GitPullRequest } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
 import {
   Button,
+  ChangesPanel as SharedChangesPanel,
   NewReviewDialog,
-  SegmentedControl,
-  SegmentedControlItem,
 } from "@agentre-hub/agentre-ui";
 
 import {
@@ -15,15 +14,10 @@ import {
   ReviewsOfConversation,
 } from "../../../../../wailsjs/go/app/App";
 import { getDesktopReviewPorts } from "../../reviews/review-ports-desktop";
-import {
-  useChatSidebarStore,
-  type ChangesView,
-} from "@/stores/chat-sidebar-store";
+import { useChatSidebarStore } from "@/stores/chat-sidebar-store";
+import { useSessionRootArg } from "@/stores/session-root-store";
 
-import { ToolWindowTitleBarSlot } from "../../tool-windows/tool-window-frame";
-
-import { GitView } from "./git-view";
-import { PanelNotice } from "./panel-feedback";
+import { useDesktopFileActions } from "./desktop-workspace-port";
 import type { GitChangesState } from "./use-git-changes";
 
 type Props = {
@@ -41,14 +35,6 @@ type Props = {
   onRetry: () => void;
 };
 
-/**
- * ChangesPanel 是「变更」工具窗的内容：工作区相对 HEAD 还没提交的文件，按目录树
- * （默认）或扁平列表显示，在标题栏切换。
- *
- * 它只读 git，不从消息里按工具名派生——AI 常用 Bash / python 写文件，按工具名认出
- * 来的清单是残缺的，与 git 并列只会给出两个对不上的数字。没有 git 工作区时也就
- * 无从列出，给一句说明而不是空白。
- */
 export function ChangesPanel({
   sessionId,
   cwd,
@@ -61,40 +47,33 @@ export function ChangesPanel({
   git,
   onRetry,
 }: Props) {
-  const { t } = useTranslation();
   const view = useChatSidebarStore((s) => s.changesView);
+  const setView = useChatSidebarStore((s) => s.setChangesView);
+  const root = useSessionRootArg(sessionId);
+  const fileActions = useDesktopFileActions(sessionId, cwd, remote);
+
   return (
-    <>
-      <ToolWindowTitleBarSlot>
-        <div className="ml-auto flex shrink-0 items-center gap-1">
-          <StartReviewButton
-            sessionId={sessionId}
-            projectId={projectId}
-            gitAvailable={gitAvailable}
-            branch={branch}
-            onOpenReview={onOpenReview}
-            onOpenSideReview={onOpenSideReview}
-          />
-          {gitAvailable ? <ViewSwitch view={view} /> : null}
-        </div>
-      </ToolWindowTitleBarSlot>
-      <div className="min-h-0 flex-1 overflow-auto">
-        {gitAvailable ? (
-          <GitView
-            // 收起状态属于这个会话的这个工作根，换了就从全部展开重新开始。
-            key={`${sessionId}:${cwd}`}
-            sessionId={sessionId}
-            cwd={cwd}
-            remote={remote}
-            view={view}
-            state={git}
-            onRetry={onRetry}
-          />
-        ) : (
-          <PanelNotice text={t("chatContext.changes.notARepo")} />
-        )}
-      </div>
-    </>
+    <SharedChangesPanel
+      sourceKey={String(sessionId)}
+      cwd={cwd}
+      root={root}
+      state={git}
+      onRetry={onRetry}
+      gitAvailable={gitAvailable}
+      view={view}
+      onViewChange={setView}
+      fileActions={fileActions}
+      titleBarExtra={
+        <StartReviewButton
+          sessionId={sessionId}
+          projectId={projectId}
+          gitAvailable={gitAvailable}
+          branch={branch}
+          onOpenReview={onOpenReview}
+          onOpenSideReview={onOpenSideReview}
+        />
+      }
+    />
   );
 }
 
@@ -147,7 +126,6 @@ export function StartReviewButton({
         const existing = await ReviewsOfConversation(src.conversation).catch(
           () => [],
         );
-        // 只有这条分支已有未结束的审阅时才打开它；其余一律打开新建对话框。
         const openExisting = (existing ?? []).find(
           (r) =>
             OPEN_REVIEW_STATUSES.has(r.status) &&
@@ -198,7 +176,6 @@ export function StartReviewButton({
 
   return (
     <>
-      {/* 共享 Button 在 disabled 态带 pointer-events-none，提示挂在包裹层才能悬停显示。 */}
       <span title={tooltip} className="inline-flex">
         <Button
           type="button"
@@ -229,38 +206,5 @@ export function StartReviewButton({
         />
       ) : null}
     </>
-  );
-}
-
-function ViewSwitch({ view }: { view: ChangesView }) {
-  const { t } = useTranslation();
-  const setView = useChatSidebarStore((s) => s.setChangesView);
-  const items = [
-    {
-      value: "tree",
-      icon: FolderTree,
-      label: t("chatContext.changes.viewTree"),
-    },
-    { value: "list", icon: List, label: t("chatContext.changes.viewList") },
-  ] as const;
-  return (
-    <SegmentedControl
-      value={view}
-      onValueChange={(next) => setView(next as ChangesView)}
-      aria-label={t("chatContext.changes.viewLabel")}
-      className="ml-auto shrink-0"
-    >
-      {items.map(({ value, icon: Icon, label }) => (
-        <SegmentedControlItem
-          key={value}
-          value={value}
-          aria-label={label}
-          title={label}
-          className="size-6 cursor-pointer p-0"
-        >
-          <Icon className="size-3.5" aria-hidden="true" />
-        </SegmentedControlItem>
-      ))}
-    </SegmentedControl>
   );
 }

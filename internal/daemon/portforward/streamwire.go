@@ -32,7 +32,7 @@ func BindConn(conn *protorpc.Conn, gate *Handlers, auth func(context.Context) er
 	return streams
 }
 
-// RegisterStreamMethods 挂上 open / write / close / ack 四个方法。
+// RegisterStreamMethods 挂上 open / close / ack 三个方法与上行通知的订阅。
 //
 // 闸门或宿主闸门（auth）**任缺一个都不注册**：一条能开转发流却不问「这个端口声明过
 // 没有」或者不问「你是谁」的连接，比没有这个能力更糟——调用方收到 method not found，
@@ -47,6 +47,19 @@ func RegisterStreamMethods(registry *protorpc.Registry, streams *Streams, auth f
 	}
 	guard := func(ctx context.Context) error { return auth(ctx) }
 
+	// 通知不经过方法那条派发路,没有人替它问闸门;不在这里问,上行就是一条绕过授权的路。
+	registry.SubscribeNotification(func(ctx context.Context, notification *agentrewire.RpcNotification) error {
+		upload := notification.GetPortForwardUpload()
+		if upload == nil {
+			return nil
+		}
+		if err := guard(ctx); err != nil {
+			streams.rejectUpload(upload.GetStreamId(), err)
+			return err
+		}
+		streams.Upload(upload)
+		return nil
+	})
 	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_PORT_FORWARD_OPEN),
 		func() *agentrewire.PortForwardOpenRequest { return &agentrewire.PortForwardOpenRequest{} },
 		func(ctx context.Context, request *agentrewire.PortForwardOpenRequest) (*agentrewire.PortForwardOpenResponse, error) {
@@ -54,14 +67,6 @@ func RegisterStreamMethods(registry *protorpc.Registry, streams *Streams, auth f
 				return nil, err
 			}
 			return streams.Open(ctx, request)
-		})
-	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_PORT_FORWARD_WRITE),
-		func() *agentrewire.PortForwardWriteRequest { return &agentrewire.PortForwardWriteRequest{} },
-		func(ctx context.Context, request *agentrewire.PortForwardWriteRequest) (*agentrewire.Empty, error) {
-			if err := guard(ctx); err != nil {
-				return nil, err
-			}
-			return streams.Write(ctx, request)
 		})
 	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_PORT_FORWARD_CLOSE),
 		func() *agentrewire.PortForwardCloseRequest { return &agentrewire.PortForwardCloseRequest{} },

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildHostContextChangedNotification,
+  buildPanelVisibilityNotification,
   buildJsonRpcError,
   buildJsonRpcResult,
   buildResourceTeardownRequest,
@@ -279,6 +280,42 @@ describe("isAllowedMessageSource", () => {
     expect(isAllowedMessageSource({ source: otherWin }, ownWin)).toBe(false);
     expect(isAllowedMessageSource({ source: null }, ownWin)).toBe(false);
     expect(isAllowedMessageSource({ source: ownWin }, null)).toBe(false);
+  });
+
+  it("Given an expected origin, Then the right window on any other origin is refused", () => {
+    const ownWin = {} as Window;
+    const from = (origin: string) =>
+      isAllowedMessageSource(
+        { source: ownWin, origin },
+        ownWin,
+        "http://a.test",
+      );
+    expect(from("http://a.test")).toBe(true);
+    expect(from("http://b.test")).toBe(false);
+    expect(from("null")).toBe(false);
+  });
+});
+
+describe("app panel messages", () => {
+  it("tells the page its language and whether it can be seen", () => {
+    expect(
+      buildHostContextChangedNotification({
+        theme: "light",
+        locale: "en",
+        variables: {},
+      }).params,
+    ).toEqual({ theme: "light", locale: "en", styles: { variables: {} } });
+    expect(buildPanelVisibilityNotification(false)).toEqual({
+      jsonrpc: "2.0",
+      method: "panel/visibility",
+      params: { visible: false },
+    });
+  });
+
+  it("reads the page giving the keyboard back", () => {
+    expect(
+      parseFrameMessage({ jsonrpc: "2.0", method: "panel/release-focus" }),
+    ).toEqual({ kind: "release-focus" });
   });
 });
 

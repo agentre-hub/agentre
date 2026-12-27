@@ -31,7 +31,7 @@ function shownWindows(): ToolWindowId[] {
 }
 
 async function rehydrate() {
-  await useToolWindowLayout.persist.rehydrate();
+  useToolWindowLayout.rehydrate();
 }
 
 function resetToDefaults() {
@@ -263,6 +263,34 @@ describe("tool-window-layout-store", () => {
     await expect(rehydrate()).resolves.toBeUndefined();
     expect(shownWindows()).toEqual(["outline"]);
     expect(localStorage.getItem(TOOL_WINDOW_LAYOUT_KEY)).toBe("{broken");
+  });
+
+  describe("此刻不认识的窗口（例如应用已删除）", () => {
+    const saved = {
+      slotOf: { ...DEFAULT_TOOL_WINDOW_SLOTS, "app:vnc": "bottomRight" },
+      shown: {
+        rightTop: "changes",
+        rightBottom: null,
+        bottomLeft: null,
+        bottomRight: "app:vnc",
+      },
+      mode: { ...DEFAULT_TOOL_WINDOW_MODES, "app:vnc": "float" },
+      floatRect: { "app:vnc": { x: 5, y: 6, width: 300, height: 300 } },
+    };
+
+    it("Given 已存布局里有它的槽位、显示、模式与浮动位置, When 读回、改动别的窗口再重启, Then 它的记录原样保留", async () => {
+      persistLayout(saved);
+      await rehydrate();
+      useToolWindowLayout.getState().toggle("directory");
+      await rehydrate();
+
+      const s = useToolWindowLayout.getState();
+      expect(s.shown.rightBottom).toBe("directory");
+      expect(s.slotOf).toEqual(saved.slotOf);
+      expect(s.shown.bottomRight).toBe("app:vnc");
+      expect(s.mode).toEqual(saved.mode);
+      expect(s.floatRect).toEqual(saved.floatRect);
+    });
   });
 
   describe("与 chat-sidebar-store 互不影响", () => {

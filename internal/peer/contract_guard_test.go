@@ -5,6 +5,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/daemon/relaytransport"
 	"github.com/agentre-hub/agentre/internal/pkg/wireinbound"
+	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
 )
 
 // 桌面端这一侧的注册面必须覆盖它作为**被调方**的义务。
@@ -32,7 +33,10 @@ func TestContract_DesktopRegistersWhatCallersSend(t *testing.T) {
 	link := relaytransport.NewHubLink(relaytransport.HubLinkOptions{
 		ServerURL: "http://127.0.0.1:1", AccessToken: "contract-guard",
 	})
-	registry := NewInbound(link).protobufRegistry
+	inbound := NewInbound(link)
+	// 终端族挂在每条连接上,所以问的是两级注册面的并集(与 agentred 那条守卫相同)。
+	registry := inbound.protobufRegistry.Clone()
+	inbound.bindProtobufConn(protorpc.NewConn(nil, registry))
 	result := wireinbound.CheckContract(wireinbound.HostDesktop, registry.RegisteredMethods())
 
 	for _, missing := range result.Missing {

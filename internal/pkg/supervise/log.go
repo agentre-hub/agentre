@@ -99,6 +99,8 @@ type logBuffer struct {
 	mu     sync.Mutex
 	limit  int
 	filter secretFilter
+	// secrets 是一直要遮盖的那部分,不随 useSecrets 换掉。
+	secrets []string
 	// held 是还没法下结论的尾巴:它可能正是某个密钥的前半截,要等下一次写入。
 	held []byte
 	// body 是已经遮盖好、可以直接交出去的最近 limit 字节。
@@ -106,7 +108,16 @@ type logBuffer struct {
 }
 
 func newLogBuffer(limit int, secrets []string) *logBuffer {
-	return &logBuffer{limit: limit, filter: newSecretFilter(secrets)}
+	return &logBuffer{limit: limit, filter: newSecretFilter(secrets), secrets: secrets}
+}
+
+// useSecrets 换掉只属于上一次启动的密钥。上一次的输出到此为止,没定论的尾巴先按旧的遮盖。
+func (b *logBuffer) useSecrets(perStart []string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.body = trimTail(append(b.body, b.filter.redact(b.held)...), b.limit)
+	b.held = nil
+	b.filter = newSecretFilter(append(append([]string(nil), b.secrets...), perStart...))
 }
 
 func (b *logBuffer) Write(p []byte) (int, error) {

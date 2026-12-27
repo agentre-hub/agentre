@@ -355,6 +355,66 @@ func TestClaudeNativeMemory(t *testing.T) {
 	})
 }
 
+func TestConsoleTerminalAllowed(t *testing.T) {
+	const key = app_setting_entity.KeyConsoleTerminalAllowed
+	convey.Convey("允许控制台使用终端", t, func() {
+		ctx, repo, _, svc := setupSvcTest(t)
+
+		convey.Convey("键不存在 → 缺省不允许", func() {
+			repo.EXPECT().Get(gomock.Any(), key).Return(nil, nil)
+			assert.False(t, svc.ConsoleTerminalAllowed(ctx))
+		})
+
+		convey.Convey("读库出错 → 不允许", func() {
+			repo.EXPECT().Get(gomock.Any(), key).Return(nil, errors.New("boom"))
+			assert.False(t, svc.ConsoleTerminalAllowed(ctx))
+		})
+
+		convey.Convey("写 true 后读到允许", func() {
+			var stored string
+			repo.EXPECT().Set(gomock.Any(), gomock.Any()).DoAndReturn(
+				func(_ context.Context, s *app_setting_entity.AppSetting) error {
+					stored = s.Value
+					return nil
+				})
+			repo.EXPECT().Get(gomock.Any(), key).DoAndReturn(
+				func(context.Context, string) (*app_setting_entity.AppSetting, error) {
+					return &app_setting_entity.AppSetting{Key: key, Value: stored}, nil
+				})
+			_, err := svc.Update(ctx, &UpdateRequest{Entries: []SettingEntry{{Key: key, Value: "true"}}})
+			assert.NoError(t, err)
+			assert.True(t, svc.ConsoleTerminalAllowed(ctx))
+		})
+
+		convey.Convey("非法取值直接拒,不落库", func() {
+			_, err := svc.Update(ctx, &UpdateRequest{Entries: []SettingEntry{{Key: key, Value: "maybe"}}})
+			assert.Error(t, err)
+		})
+
+		convey.Convey("只有关掉才通知,而且在落库之后;撤销登记后不再通知", func() {
+			var saved, revoked []string
+			repo.EXPECT().Set(gomock.Any(), gomock.Any()).DoAndReturn(
+				func(_ context.Context, s *app_setting_entity.AppSetting) error {
+					saved = append(saved, s.Value)
+					return nil
+				}).Times(3)
+			cancel := svc.OnConsoleTerminalRevoked(func() { revoked = append(revoked, saved[len(saved)-1]) })
+			set := func(value string) {
+				_, err := svc.Update(ctx, &UpdateRequest{Entries: []SettingEntry{{Key: key, Value: value}}})
+				assert.NoError(t, err)
+			}
+
+			set("true")
+			assert.Empty(t, revoked)
+			set("false")
+			assert.Equal(t, []string{"false"}, revoked)
+			cancel()
+			set("false")
+			assert.Equal(t, []string{"false"}, revoked)
+		})
+	})
+}
+
 func TestUILanguage(t *testing.T) {
 	convey.Convey("界面语言（前端上报，记忆段落的固定文字随它）", t, func() {
 		ctx, repo, _, svc := setupSvcTest(t)

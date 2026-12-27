@@ -2,10 +2,12 @@ import { render, screen, within } from "@testing-library/react";
 import { Terminal } from "lucide-react";
 import { describe, expect, it } from "vitest";
 
-import { TooltipProvider } from "@agentre-hub/agentre-ui";
+import {
+  TooltipProvider,
+  type ToolWindowDefinition,
+} from "@agentre-hub/agentre-ui";
 
 import { ToolWindowLayout } from "../tool-window-layout";
-import type { ToolWindowDefinition } from "../types";
 
 function renderStrip(running: boolean | undefined) {
   const defs: ToolWindowDefinition[] = [

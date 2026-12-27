@@ -119,6 +119,12 @@ export const rpcMethods = {
     pb.RuntimeStopBackgroundTaskRequestSchema,
     pb.EmptySchema,
   ),
+  runtimeListSessionProcesses: method(
+    "runtimeListSessionProcesses",
+    pb.RpcMethod.RUNTIME_LIST_SESSION_PROCESSES,
+    pb.RuntimeListSessionProcessesRequestSchema,
+    pb.RuntimeListSessionProcessesResponseSchema,
+  ),
   runtimeSetCLIModel: method(
     "runtimeSetCLIModel",
     pb.RpcMethod.RUNTIME_SET_CLI_MODEL,
@@ -245,7 +251,7 @@ export const rpcMethods = {
     pb.SkillCommandsRequestSchema,
     pb.SkillCommandsResponseSchema,
   ),
-  // 端口转发的**声明族**。流族(open/write/close/ack)刻意不在这张表里:转发流由
+  // 端口转发的**声明族**。流族(open/close/ack)刻意不在这张表里:转发流由
   // 服务端那侧的 Go 代理与设备对接,浏览器发出的是普通 HTTP 请求,一个字节都不经
   // 这条 RPC 通道(转录导入与活动汇总也因为浏览器没有调用方而不在这张表里)。
   portForwardList: method(

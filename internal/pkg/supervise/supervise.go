@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/agentre-hub/agentre/internal/pkg/clienv"
@@ -85,6 +86,9 @@ type Spec struct {
 	Restart bool
 	// Secrets 是日志里要遮盖的值。
 	Secrets []string
+	// PerStart 在每次启动子进程(包括崩溃后的自动拉起)之前调用,交回只给这一次用的环境
+	// 变量与要遮盖的值。它失败就不启动。不持锁。
+	PerStart func() (StartVars, error)
 	// PipeStdio 把 stdin/stdout 交给调用方(MCP stdio 的协议流),只有 stderr 进日志。
 	// 每次(重新)启动后管道都是新的:调用方按 OnState 的 running 重新取。
 	PipeStdio bool
@@ -94,6 +98,14 @@ type Spec struct {
 	Backoff func(attempt int) time.Duration
 	// Clock 覆盖时间来源,测试用它跳过退避与崩溃窗口。
 	Clock Clock
+}
+
+// StartVars 是只属于一次启动的那部分。
+type StartVars struct {
+	// Env 叠在 Spec.Env 之上。
+	Env []string
+	// Secrets 与 Spec.Secrets 一起在日志里遮盖,下一次启动时换掉。
+	Secrets []string
 }
 
 // Process 守护一个子进程。零值不可用,用 New 构造。
@@ -227,6 +239,17 @@ func (p *Process) State() State {
 	return p.state
 }
 
+// Alive 报告子进程此刻是不是还在。它比 State 准:崩溃后等退避的那段时间 State 仍是 running。
+func (p *Process) Alive() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.run == nil || p.run.cmd == nil {
+		return false
+	}
+	// 子进程被回收之后、输出管道排空之前,cmd 还没清掉,但它已经不在了。
+	return !errors.Is(p.run.cmd.Process.Signal(syscall.Signal(0)), os.ErrProcessDone)
+}
+
 // Log 是最近的输出(已遮盖密钥);PipeStdio 时只有 stderr。
 func (p *Process) Log() string { return p.log.String() }
 
@@ -268,7 +291,16 @@ func (p *Process) spawn(r *run) error {
 	}
 	p.setState(State{Kind: StateStarting})
 
-	cmd, stdin, stdout, err := p.build()
+	specEnv := p.spec.Env
+	if p.spec.PerStart != nil {
+		vars, err := p.spec.PerStart()
+		if err != nil {
+			return err
+		}
+		specEnv = append(append([]string(nil), specEnv...), vars.Env...)
+		p.log.useSecrets(vars.Secrets)
+	}
+	cmd, stdin, stdout, err := p.build(specEnv)
 	if err != nil {
 		if stopping(r) {
 			return errStopped
@@ -305,9 +337,9 @@ func (p *Process) spawn(r *run) error {
 }
 
 // build 配好一次子进程:进程组、无控制台窗口、白名单环境,以及两条流归谁。
-func (p *Process) build() (*exec.Cmd, io.WriteCloser, io.ReadCloser, error) {
+func (p *Process) build(specEnv []string) (*exec.Cmd, io.WriteCloser, io.ReadCloser, error) {
 	hostEnv := os.Environ()
-	probeEnv := buildChildEnv(hostEnv, p.spec.Env, p.spec.Command, isWindowsOS)
+	probeEnv := buildChildEnv(hostEnv, specEnv, p.spec.Command, isWindowsOS)
 	binary, ok := clienv.ResolveBinaryForEnv(p.spec.Command, probeEnv)
 	if !ok {
 		return nil, nil, nil, fmt.Errorf("%w: %s", ErrCommandNotFound, p.spec.Command)
@@ -320,7 +352,7 @@ func (p *Process) build() (*exec.Cmd, io.WriteCloser, io.ReadCloser, error) {
 	if p.spec.Dir != "" {
 		cmd.Dir = p.spec.Dir
 	}
-	cmd.Env = buildChildEnv(hostEnv, p.spec.Env, binary, isWindowsOS)
+	cmd.Env = buildChildEnv(hostEnv, specEnv, binary, isWindowsOS)
 	// 两种模式下都把 stderr 直接交给 exec 拷贝到 p.log:Wait 会在 WaitDelay 内把崩溃前
 	// 最后几行排空后再返回,避免手动 StderrPipe+io.Copy 与 Wait 竞态丢日志。
 	cmd.Stderr = p.log

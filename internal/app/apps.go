@@ -3,8 +3,6 @@ package app
 import (
 	"context"
 	"fmt"
-	"strconv"
-	"strings"
 
 	"github.com/agentre-hub/agentre/internal/pkg/pluginstore"
 	"github.com/agentre-hub/agentre/internal/pkg/portforward"
@@ -215,13 +213,14 @@ func (a *App) ListAppSessions(appID, deviceFingerprint string) ([]app_svc.AppSta
 	return out, appError(err)
 }
 
-// OpenApp 打开网页应用或程序应用（本机返回 http://127.0.0.1:<port><entry>，远端走端口转发打开路径）。
-func (a *App) OpenApp(id, deviceFingerprint string) (*app_svc.OpenAppResult, error) {
+// OpenApp 打开网页应用或程序应用。程序应用返回可以直接加载的地址，本机与远端相同；地址里的票据
+// 30 秒内有效、只能用一次，页面失效或要再打开一处时重新调用。mode 取 app_svc.OpenMode*。
+func (a *App) OpenApp(id, deviceFingerprint, mode string) (*app_svc.OpenAppResult, error) {
 	svc, err := requireAppSvc()
 	if err != nil {
 		return nil, err
 	}
-	out, err := svc.OpenApp(a.appContext(), id, deviceFingerprint)
+	out, err := svc.OpenApp(a.appContext(), id, deviceFingerprint, mode)
 	return out, appError(err)
 }
 
@@ -263,47 +262,6 @@ func (a *App) RefreshWebAppShare(id string) (*app_svc.AppShareView, error) {
 	}
 	out, err := svc.RefreshWebAppShare(a.appContext(), id)
 	return out, appError(err)
-}
-
-// openRemoteAppForward 复用桌面端既有端口转发打开路径（PortForwardOpen）为远端应用映射绑定本机监听；
-// 若目标是不在 paired_agentred 表中的另一台账号桌面端，则经账号中继借出长活监听（随 Shutdown 一起关闭）。
-func (a *App) openRemoteAppForward(ctx context.Context, deviceFingerprint string, remoteDeviceID int64, mappingID int64) (string, error) {
-	if remoteDeviceID > 0 {
-		return a.PortForwardOpen(strconv.FormatInt(remoteDeviceID, 10), strconv.FormatInt(mappingID, 10))
-	}
-	key := strings.TrimSpace(deviceFingerprint)
-	if key == "" {
-		return "", app_svc.ErrDeviceOffline
-	}
-	a.relayForwardsMu.Lock()
-	if a.relayForwards == nil {
-		a.relayForwards = make(map[string]*portforward.Listeners)
-	}
-	listeners, ok := a.relayForwards[key]
-	if !ok {
-		listeners = portforward.NewListeners(relayDesktopForwardDevices{fingerprint: devicefp.Carrier(key)})
-		a.relayForwards[key] = listeners
-	}
-	a.relayForwardsMu.Unlock()
-
-	addr, err := listeners.Open(ctx, portforward.Target{
-		DeviceID:  1,
-		MappingID: strconv.FormatInt(mappingID, 10),
-	})
-	if err != nil {
-		return "", app_svc.ErrDeviceOffline
-	}
-	return addr, nil
-}
-
-func (a *App) closeAllRelayAppForwards() {
-	a.relayForwardsMu.Lock()
-	all := a.relayForwards
-	a.relayForwards = nil
-	a.relayForwardsMu.Unlock()
-	for _, l := range all {
-		l.CloseAll()
-	}
 }
 
 type relayDesktopForwardDevices struct {

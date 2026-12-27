@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"runtime"
 	"sync"
 	"syscall"
 	"time"
@@ -26,6 +27,10 @@ func NewBackend() *Backend { return &Backend{} }
 const (
 	sigkillGrace   = 200 * time.Millisecond
 	reaperDeadline = 200 * time.Millisecond
+	// tailDrainLimit 是进程退出后留给 reader 读完余下输出的时间。那些输出已经在内核缓冲里，读完
+	// 只要微秒级，读完就往下走；真等满的只有后台子进程还占着终端这一种，结束会晚这么久才报出去。
+	// 取半秒：机器满载时 reader 也排得上，人又觉不出终端关得慢。
+	tailDrainLimit = 500 * time.Millisecond
 )
 
 // Open spawns a shell under a PTY and starts the reaper + reader goroutines.
@@ -56,6 +61,12 @@ func (b *Backend) Open(ctx context.Context, spec pkgpty.Spec) (pkgpty.Handle, er
 	if err != nil {
 		return nil, err
 	}
+	if err := makeReadInterruptible(f); err != nil {
+		_ = f.Close()
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		return nil, err
+	}
 	h := &handleImpl{
 		cmd:        cmd,
 		file:       f,
@@ -63,18 +74,40 @@ func (b *Backend) Open(ctx context.Context, spec pkgpty.Spec) (pkgpty.Handle, er
 		exit:       make(chan pkgpty.ExitInfo, 1),
 		done:       make(chan struct{}),
 		stopReader: make(chan struct{}),
+		readerDone: make(chan struct{}),
+		tailLimit:  tailDrainLimit,
 	}
 	go h.reader()
 	go h.reaper()
 	return h, nil
 }
 
+// makeReadInterruptible 让关掉 PTY 能叫醒正在读它的 reader。creack/pty 取过 Fd()，描述符因此是
+// 阻塞的；Linux 上只要后台子进程还占着终端，那次读就一直不返回，Data() 也就一直不关。macOS 在
+// shell 退出时会收回终端，读自己就会结束。之后不能再对 file 调 Fd()，它会把描述符改回阻塞。
+func makeReadInterruptible(f *os.File) error {
+	if runtime.GOOS != "linux" {
+		return nil
+	}
+	return ioctl(f, func(fd int) error { return unix.SetNonblock(fd, true) })
+}
+
+// ioctl 在描述符有效期间对它做一次操作，不改变它的阻塞方式；文件已关闭时报错。
+func ioctl(f *os.File, op func(fd int) error) error {
+	conn, err := f.SyscallConn()
+	if err != nil {
+		return err
+	}
+	var opErr error
+	if err := conn.Control(func(fd uintptr) { opErr = op(int(fd)) }); err != nil {
+		return err
+	}
+	return opErr
+}
+
 type handleImpl struct {
 	cmd  *exec.Cmd
 	file *os.File
-	// fileMu 只串行化 Fd ioctl 与 reaper Close；os.File 的普通 Read/Write 自身
-	// 支持并发，不把终端热路径锁进来。
-	fileMu sync.Mutex
 
 	data chan []byte
 	exit chan pkgpty.ExitInfo
@@ -84,6 +117,9 @@ type handleImpl struct {
 	done   chan struct{}
 
 	stopReader chan struct{}
+	// readerDone 在 reader 读完或读不动时关闭。
+	readerDone chan struct{}
+	tailLimit  time.Duration
 }
 
 func (h *handleImpl) Write(p []byte) (int, error) {
@@ -97,7 +133,9 @@ func (h *handleImpl) Write(p []byte) (int, error) {
 }
 
 func (h *handleImpl) Resize(cols, rows uint16) error {
-	return creackpty.Setsize(h.file, &creackpty.Winsize{Cols: cols, Rows: rows})
+	return ioctl(h.file, func(fd int) error {
+		return unix.IoctlSetWinsize(fd, unix.TIOCSWINSZ, &unix.Winsize{Col: cols, Row: rows})
+	})
 }
 
 func (h *handleImpl) Close() error {
@@ -150,9 +188,11 @@ func (h *handleImpl) foregroundProcessGroup(sessionID int) int {
 	if sessionID == 0 {
 		return 0
 	}
-	h.fileMu.Lock()
-	pgid, err := unix.IoctlGetInt(int(h.file.Fd()), unix.TIOCGPGRP)
-	h.fileMu.Unlock()
+	var pgid int
+	err := ioctl(h.file, func(fd int) (err error) {
+		pgid, err = unix.IoctlGetInt(fd, unix.TIOCGPGRP)
+		return err
+	})
 	if err != nil || !processGroupBelongsToSession(pgid, sessionID) {
 		return 0
 	}
@@ -199,6 +239,7 @@ func (h *handleImpl) reader() {
 	// channel, so there is never a concurrent send-and-close (which would panic
 	// "send on closed channel"). The reaper must NOT close h.data.
 	defer close(h.data)
+	defer close(h.readerDone)
 	buf := make([]byte, 8192)
 	for {
 		n, err := h.file.Read(buf)
@@ -219,15 +260,6 @@ func (h *handleImpl) reader() {
 
 func (h *handleImpl) reaper() {
 	err := h.cmd.Wait()
-	// Closing the PTY releases a reader blocked in Read. Natural process exit is
-	// deliberately not sent through stopReader: if Read already returned the
-	// final bytes, reader must publish them instead of randomly selecting a
-	// process-completion cancellation branch and discarding them.
-	h.fileMu.Lock()
-	_ = h.file.Close()
-	h.fileMu.Unlock()
-	close(h.done)
-
 	info := pkgpty.ExitInfo{}
 	if err == nil {
 		info.Reason = "natural"
@@ -245,6 +277,22 @@ func (h *handleImpl) reaper() {
 			info.Msg = err.Error()
 		}
 	}
+
+	// Output written just before the exit may still sit in the PTY: closing it
+	// now would discard whatever the reader has not picked up. Natural exit is
+	// deliberately not sent through stopReader, or a reader holding the final
+	// bytes could pick that branch at random and drop them.
+	limit := time.NewTimer(h.tailLimit)
+	defer limit.Stop()
+	select {
+	case <-h.readerDone:
+	case <-h.stopReader:
+	case <-limit.C:
+	}
+	// Closing the PTY releases a reader blocked in Read.
+	_ = h.file.Close()
+	close(h.done)
+
 	h.exit <- info
 	close(h.exit)
 	// h.data is closed by reader() (its sole owner), not here — closing it from

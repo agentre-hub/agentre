@@ -326,11 +326,17 @@ func (webAppAdapter) load(ctx context.Context, syncID string) (*outbound, error)
 	if err != nil || !found {
 		return nil, err
 	}
+	panel, err := row.GetPanel()
+	if err != nil {
+		return nil, err
+	}
 	payload, err := json.Marshal(syncwire.WebAppPayload{
 		Name:                 row.Name,
 		Icon:                 row.Icon,
 		HTML:                 row.HTML,
 		OriginConversationID: row.OriginConversationID,
+		Panel:                panel,
+		Shareable:            row.Shareable,
 	})
 	if err != nil {
 		return nil, err
@@ -357,6 +363,10 @@ func (webAppAdapter) apply(ctx context.Context, in *inbound, _ map[string]int64)
 	row.Icon = p.Icon
 	row.HTML = p.HTML
 	row.OriginConversationID = p.OriginConversationID
+	row.Shareable = p.Shareable
+	if err := row.SetPanel(p.Panel); err != nil {
+		return err
+	}
 	row.Status = consts.ACTIVE
 	row.SyncID = in.SyncID
 	if err := row.Check(); err != nil {

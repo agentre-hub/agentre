@@ -110,6 +110,8 @@ func defaultAdapters(avatar avatarTransport) map[string]adapter {
 		&labelAdapter{},
 		&issueAdapter{},
 		&issueLabelAdapter{},
+		&sessionIssueLinkAdapter{},
+		&sessionDispatchAdapter{},
 		&reviewAdapter{},
 		&reviewActivityAdapter{},
 		&reviewThreadAdapter{},

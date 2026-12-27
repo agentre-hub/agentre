@@ -14,7 +14,7 @@ import type { AppView, AppsPort } from "./types";
 
 export interface AppOutputTabProps {
   app: AppView;
-  port: AppsPort;
+  port: Pick<AppsPort, "getAppLog">;
   /** 页签切回可见时在后台静默刷新并保留旧输出。 */
   active?: boolean;
 }

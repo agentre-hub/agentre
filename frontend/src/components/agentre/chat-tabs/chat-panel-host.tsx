@@ -4,6 +4,7 @@ import { Sparkles } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   Button,
+  KeepAliveProvider,
   cn,
   loadRecentCombos,
   pruneChatPanelScrollState,
@@ -161,44 +162,47 @@ export function ChatPanelHost({
   );
 
   return (
-    <div className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden">
-      {/* 会话终端的面板常驻在这里（不随任何会话标签卸载）：终端只在用户关标签或进程自己
-          退出时才结束，隐藏终端工具窗、关掉 / 替换会话标签都不该杀进程。 */}
-      <SessionTerminalsHost />
-      {/* 空白页与标签页在同一个列表里：发出首条消息后它以同一个 key 变成标签，输入框还是
-          原来那一个，焦点与已写的字都不丢。 */}
-      {(blankMounted ? [...panelTabs, blankTab] : panelTabs).map((t) =>
-        t.meta.kind === "terminal" ? (
-          <HostedTerminalPanel
-            key={t.id}
-            tab={t}
-            active={t.id === activeTabId}
-          />
-        ) : t.meta.kind === "peer" ? (
-          <HostedPeerPanel key={t.id} tab={t} active={t.id === activeTabId} />
-        ) : t === blankTab ? (
-          <HostedPanel
-            key={t.id}
-            tab={t}
-            active={blankActive}
-            shown={shown && blankActive}
-            onOpenReview={onOpenReview}
-            onBlankDraftChange={handleBlankDraftChange}
-          />
-        ) : activated.has(t.id) ? (
-          <HostedPanel
-            key={t.id}
-            tab={t}
-            active={t.id === activeTabId}
-            shown={shown && t.id === activeTabId}
-            onOpenReview={onOpenReview}
-          />
-        ) : (
-          // 恢复后还没被点开过的对话 tab 不挂面板（启动时只有活动 tab 发请求）。
-          <DormantSessionTab key={t.id} tab={t} />
-        ),
-      )}
-    </div>
+    // 比任何标签页都高：换会话、关标签时，别处的应用面板还在用的那一份不重新加载。
+    <KeepAliveProvider>
+      <div className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden">
+        {/* 会话终端的面板常驻在这里（不随任何会话标签卸载）：终端只在用户关标签或进程自己
+            退出时才结束，隐藏终端工具窗、关掉 / 替换会话标签都不该杀进程。 */}
+        <SessionTerminalsHost />
+        {/* 空白页与标签页在同一个列表里：发出首条消息后它以同一个 key 变成标签，输入框还是
+            原来那一个，焦点与已写的字都不丢。 */}
+        {(blankMounted ? [...panelTabs, blankTab] : panelTabs).map((t) =>
+          t.meta.kind === "terminal" ? (
+            <HostedTerminalPanel
+              key={t.id}
+              tab={t}
+              active={t.id === activeTabId}
+            />
+          ) : t.meta.kind === "peer" ? (
+            <HostedPeerPanel key={t.id} tab={t} active={t.id === activeTabId} />
+          ) : t === blankTab ? (
+            <HostedPanel
+              key={t.id}
+              tab={t}
+              active={blankActive}
+              shown={shown && blankActive}
+              onOpenReview={onOpenReview}
+              onBlankDraftChange={handleBlankDraftChange}
+            />
+          ) : activated.has(t.id) ? (
+            <HostedPanel
+              key={t.id}
+              tab={t}
+              active={t.id === activeTabId}
+              shown={shown && t.id === activeTabId}
+              onOpenReview={onOpenReview}
+            />
+          ) : (
+            // 恢复后还没被点开过的对话 tab 不挂面板（启动时只有活动 tab 发请求）。
+            <DormantSessionTab key={t.id} tab={t} />
+          ),
+        )}
+      </div>
+    </KeepAliveProvider>
   );
 }
 

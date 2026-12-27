@@ -1419,7 +1419,7 @@ export type {
 export { AppsView } from "./apps/apps-view";
 export type { AppsViewProps } from "./apps/apps-view";
 export { AppDetail } from "./apps/app-detail";
-export type { AppDetailProps } from "./apps/app-detail";
+export type { AppDetailProps, AppDetailTab } from "./apps/app-detail";
 export { AgentAccessDialog } from "./apps/agent-access-dialog";
 export type { AgentAccessDialogProps } from "./apps/agent-access-dialog";
 export { ShareDialog } from "./apps/share-dialog";
@@ -1432,6 +1432,7 @@ export { AppSecretDialog } from "./apps/app-secret-dialog";
 export type { AppSecretDialogProps } from "./apps/app-secret-dialog";
 export { decodeProgramAppId, encodeProgramAppId } from "./apps/program-app-id";
 export {
+  APP_PANEL_PERMISSIONS,
   appOriginFromDevice,
   awaitsAgentAccess,
   effectiveAppStatus,
@@ -1448,6 +1449,8 @@ export type {
   AppEffectiveStatus,
   AppKind,
   AppOriginView,
+  AppPanelPermission,
+  AppPanelView,
   AppRegisterDirectoryInput,
   AppRuntimeState,
   AppShareExpiry,
@@ -1547,3 +1550,176 @@ export type {
   AttentionQuestion,
   AttentionQueueProps,
 } from "./attention-queue/index";
+// 对话右侧的工具窗骨架：图标条、槽位、布局记忆。
+export {
+  DEFAULT_DIVIDER_RATIOS,
+  DEFAULT_RIGHT_WIDTH,
+  DIVIDER_LIMITS,
+  MIN_FLOAT_SIZE,
+  RIGHT_WIDTH_LIMITS,
+  ToolWindowLayout,
+  ToolWindowTitleBarSlot,
+  createToolWindowLayoutStore,
+  fitRightWidth,
+  resolvePresentation,
+  rightWidthCss,
+  selectIsToolWindowShown,
+  selectRegionState,
+  useToolWindowFrameKeys,
+  useToolWindowLayoutStore,
+} from "./tool-window/index";
+export type {
+  FloatRect,
+  FocusedToolWindowAction,
+  SlotId,
+  ToolWindowDefinition,
+  ToolWindowIcon,
+  ToolWindowLayoutDefaults,
+  ToolWindowLayoutProps,
+  ToolWindowLayoutState,
+  ToolWindowLayoutStore,
+  ToolWindowLayoutStoreOptions,
+  ToolWindowMode,
+  ToolWindowRegion,
+  ToolWindowScope,
+  ToolWindowShortcuts,
+} from "./tool-window/index";
+export {
+  ChangesPanel,
+  DirectoryPanel,
+  FileTypeIcon,
+  SidebarRow,
+  classifyFileType,
+  createWorkspaceError,
+  useWorkspaceGitChanges,
+  useWorkspaceGitState,
+  workspaceFailureKind,
+  workspaceFailureUserMessage,
+} from "./workspace/index";
+export type {
+  Change,
+  ChangesPanelProps,
+  DirectoryPanelProps,
+  FileTypeIconProps,
+  FileTypeMeta,
+  FileTypeTone,
+  GitChangesState,
+  SidebarRowProps,
+  UseWorkspaceGitChangesParams,
+  UseWorkspaceGitStateParams,
+  WorkRootItem,
+  WorkRootsSnapshot,
+  WorkRootsSource,
+  WorkspaceChange,
+  WorkspaceChangesView,
+  WorkspaceEntry,
+  WorkspaceFailure,
+  WorkspaceFailureKind,
+  WorkspaceGitChanges,
+  WorkspaceGitChangesResult,
+  WorkspaceGitState,
+  WorkspaceListDirResult,
+  WorkspaceOpenAction,
+  WorkspacePort,
+  WorkspacePreviewSourceMode,
+  WorkspaceRowFileActions,
+  WorkspaceSearchFilesResult,
+  WorkspaceSearchHit,
+} from "./workspace/index";
+export {
+  OutlinePanel,
+  RelationsPanel,
+  SessionInfoPanel,
+  deriveOutline,
+  formatDuration,
+  useRelations,
+  useVisibleMessageId,
+} from "./session-windows/index";
+export type {
+  OutlineItem,
+  OutlineMessageBlockInput,
+  OutlineMessageInput,
+  OutlinePanelProps,
+  OutlineSource,
+  RelationDispatchedByItem,
+  RelationDispatchedItem,
+  RelationGroupKey,
+  RelationGroupState,
+  RelationLinkedTask,
+  RelationSharingItem,
+  RelationTaskCandidate,
+  RelationsPanelProps,
+  RelationsActions,
+  RelationsPort,
+  RelationsSource,
+  RelationsState,
+  SessionInfoAgent,
+  SessionInfoContextUsage,
+  SessionInfoLocation,
+  SessionInfoPanelProps,
+  SessionInfoView,
+  SessionUsageTotals,
+  UseRelationsParams,
+} from "./session-windows/index";
+export { SessionTerminalWindow } from "./session-terminal/index";
+export type {
+  SessionTerminalRootOption,
+  SessionTerminalTab,
+  SessionTerminalUnavailable,
+  SessionTerminalUnavailableReason,
+  SessionTerminalWindowProps,
+  SessionTerminalsPort,
+  SessionTerminalsSnapshot,
+} from "./session-terminal/index";
+export {
+  EMPTY_SESSION_PREVIEW,
+  WEB_PREVIEW_LOAD_TIMEOUT_MS,
+  WebPreviewWindow,
+  activatePreview,
+  backPreview,
+  closePreviewTab,
+  currentPreviewUrl,
+  navigatePreview,
+  openPreviewUrl,
+  reloadPreview,
+  selectActivePreviewTab,
+  syncPreviewPorts,
+} from "./web-preview/index";
+export type {
+  LocalPageEntry,
+  LocalPageFailureKind,
+  LocalPageForwardFailureKind,
+  LocalPageResolveResult,
+  LocalPagesPort,
+  PreviewTab,
+  SessionPreview,
+  WebPreviewWindowProps,
+} from "./web-preview/index";
+export {
+  AppAddressError,
+  AppFrame,
+  AppPanel,
+  AppPanelAddButton,
+  AppPanelPicker,
+  PROGRAM_APP_IFRAME_SANDBOX,
+  createAppPanels,
+  useAppPanelWindows,
+} from "./app-panels/index";
+export type {
+  AppFramePort,
+  AppFrameProps,
+  AppOpenResult,
+  AppPanelDevice,
+  AppPanelEntry,
+  AppPanelProps,
+  AppPanels,
+  AppPanelsPort,
+  AppPanelsState,
+} from "./app-panels/index";
+export { ToolWindowScreen, ToolWindowSheet } from "./tool-window/sheet/index";
+export type {
+  ToolWindowScreenProps,
+  ToolWindowSheetApp,
+  ToolWindowSheetProps,
+} from "./tool-window/sheet/index";
+export { KeepAlive, KeepAliveProvider } from "./tool-window/keep-alive/index";

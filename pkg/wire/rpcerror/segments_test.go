@@ -39,6 +39,7 @@ var codeSegments = []struct {
 	{"transcriptImport.*", -32062, -32060},
 	{"portforward.*", -32078, -32070},
 	{"sessionprocess.*", -32080, -32080},
+	{"terminal.*", -32090, -32090},
 }
 
 // TestCodeSegments_GivenTwoFamiliesOnOneConnection_WhenAFamilyAllocatesANewCode_ThenItCannotReuseAnotherFamilysNumber

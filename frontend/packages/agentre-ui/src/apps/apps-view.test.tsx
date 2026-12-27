@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+import { useContentVisible } from "../tool-window/keep-alive/frame-slots";
 import { AppsView } from "./apps-view";
 import { isShareExpired, type AppView } from "./types";
 import {
@@ -133,6 +134,41 @@ describe("AppsView", () => {
     expect(port.openExternalUrl).toHaveBeenCalledWith(
       "https://github.com/agentre-hub/extensions",
     );
+  });
+
+  it("Given an app that cannot be shared but still carries an old share, Then neither the list nor the detail page offers or shows sharing", async () => {
+    for (const base of [sampleRunningProgramApp, sampleWebApp]) {
+      const port = createMockAppsPort({
+        listApps: vi.fn(async () => [{ ...base, shareable: false }]),
+      });
+      const { unmount } = render(
+        <AppsView port={port} selected={null} onSelect={vi.fn()} />,
+      );
+      expect(await screen.findByText(base.name)).toBeInTheDocument();
+      expect(screen.queryByText(/Shared/i)).not.toBeInTheDocument();
+      unmount();
+
+      const detail = render(
+        <AppsView port={port} selected={base.id} onSelect={vi.fn()} />,
+      );
+      expect((await screen.findAllByText(base.name)).length).toBeGreaterThan(0);
+      expect(
+        screen.queryByRole("button", { name: /share/i }),
+      ).not.toBeInTheDocument();
+      detail.unmount();
+    }
+  });
+
+  it("Given an app whose manifest allows sharing, Then the detail page keeps the share button", async () => {
+    const port = createMockAppsPort({
+      listApps: vi.fn(async () => [
+        { ...sampleRunningProgramApp, shareable: true },
+      ]),
+    });
+    render(<AppsView port={port} selected="app-status" onSelect={vi.fn()} />);
+    expect(
+      await screen.findByRole("button", { name: /^Shared$/i }),
+    ).toBeInTheDocument();
   });
 
   it("Given apps in all states, Then list shows name, description, device, status, shared badge, and the single most useful action per state; offline apps cannot be operated", async () => {
@@ -666,6 +702,27 @@ describe("AppsView", () => {
 
     expect(await screen.findByText(/not running/i)).toBeInTheDocument();
     expect(screen.queryByTestId("live-frame")).not.toBeInTheDocument();
+  });
+
+  it("Given a running app's page is behind another tab, Then the page knows it cannot be seen", async () => {
+    const Probe = () => (
+      <output>{useContentVisible() ? "seen" : "hidden"}</output>
+    );
+    render(
+      <AppsView
+        port={createMockAppsPort({
+          listApps: vi.fn(async () => [sampleRunningProgramApp]),
+        })}
+        selected={sampleRunningProgramApp.id}
+        onSelect={vi.fn()}
+        renderApp={() => <Probe />}
+      />,
+    );
+    expect(await screen.findByText("seen")).toBeVisible();
+    await userEvent.click(screen.getByRole("tab", { name: "Settings" }));
+    expect(screen.getByText("hidden")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("tab", { name: "App" }));
+    expect(screen.getByText("seen")).toBeVisible();
   });
 
   // Defect 2: Live app uses full width + remaining height; settings/output/not-running keep 920px

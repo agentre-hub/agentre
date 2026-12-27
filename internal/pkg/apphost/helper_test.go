@@ -28,6 +28,8 @@ const (
 	modeHTTPTriggerCrash = "http-trigger-crash"
 	modeHang             = "hang"
 	modeCrash            = "crash"
+	modeHTTPThenHang     = "http-then-hang"
+	modePrintKey         = "print-key"
 	modeGrandchild       = "grandchild"
 )
 
@@ -77,6 +79,25 @@ func runHelperProcess(mode string) {
 		os.Exit(1)
 	case modeHTTPServer:
 		runHTTPHelper()
+	case modeHTTPThenHang:
+		// 崩溃一次之后，再启动时活着但不监听。
+		if _, err := os.Stat(os.Getenv(helperCrashCountEnv)); err == nil { //nolint:gosec // G703: 测试自有临时路径
+			for {
+				time.Sleep(time.Hour)
+			}
+		}
+		runHTTPHelper()
+	case modePrintKey:
+		key := os.Getenv("AGENTRE_APP_ACCESS_KEY")
+		half := len(key) / 2
+		_, _ = fmt.Fprintf(os.Stdout, "out=%s\n", key)
+		_, _ = fmt.Fprintf(os.Stderr, "err=%s\n", key)
+		_, _ = fmt.Fprintf(os.Stdout, "wrapped=%s\n%s\n", key[:half], key[half:])
+		_, _ = fmt.Fprintf(os.Stderr, "split=%s", key[:half])
+		time.Sleep(20 * time.Millisecond)
+		_, _ = fmt.Fprintf(os.Stderr, "%s\n", key[half:])
+		_, _ = fmt.Fprintf(os.Stderr, "panic: env AGENTRE_APP_ACCESS_KEY=%q", key)
+		os.Exit(1)
 	case modeHTTPTriggerCrash:
 		// 若已有崩溃触发标记文件，则直接模拟崩坏后继续崩溃（用于验证运行后连续崩溃 4 次）。
 		if marker := os.Getenv(helperCrashCountEnv); marker != "" {

@@ -26,12 +26,14 @@ const (
 	ReasonAppFailed                = "app_failed"
 	ReasonAppUnsupportedKind       = "app_unsupported_kind"
 	ReasonDeviceOffline            = "app_device_offline"
+	ReasonAppCannotEmbed           = "app_cannot_embed"
 	ReasonWebAppTooLarge           = "web_app_too_large"
 	ReasonInvalidParams            = pluginrpc.ReasonInvalidParams
 	ReasonShareNotLoggedIn         = "share_not_logged_in"
 	ReasonShareDomainNotConfigured = "share_domain_not_configured"
 	ReasonShareNotFound            = "share_not_found"
 	ReasonShareAgentAckRequired    = "share_agent_ack_required"
+	ReasonShareNotAllowed          = "share_not_allowed"
 	ReasonSharePasswordTooShort    = "share_password_too_short"
 	ReasonSharePasswordTooLong     = "share_password_too_long"
 	ReasonShareContentTooLarge     = "share_content_too_large"
@@ -44,10 +46,12 @@ var (
 	ErrAppNotFound              = pluginrpc.ErrAppNotFound
 	ErrAppNotRunning            = pluginrpc.ErrAppNotRunning
 	ErrDeviceOffline            = &pluginrpc.Error{Code: pluginrpc.CodePluginUnavailable, Reason: ReasonDeviceOffline, Message: "target device is offline"}
+	ErrAppCannotEmbed           = &pluginrpc.Error{Code: pluginrpc.CodePluginUnavailable, Reason: ReasonAppCannotEmbed, Message: "this computer cannot show the app inside the window"}
 	ErrWebAppTooLarge           = &pluginrpc.Error{Code: pluginrpc.ErrPayloadTooLarge.Code, Reason: ReasonWebAppTooLarge, Message: "web app html exceeds 1 MiB limit"}
 	ErrShareNotLoggedIn         = &pluginrpc.Error{Code: -32130, Reason: ReasonShareNotLoggedIn, Message: "login required to share apps"}
 	ErrShareDomainNotConfigured = &pluginrpc.Error{Code: -32131, Reason: ReasonShareDomainNotConfigured, Message: "server app share domain is not configured"}
 	ErrShareAgentAckRequired    = &pluginrpc.Error{Code: -32132, Reason: ReasonShareAgentAckRequired, Message: "visitor risk acknowledgement is required"}
+	ErrShareNotAllowed          = &pluginrpc.Error{Code: -32133, Reason: ReasonShareNotAllowed, Message: "the app does not allow sharing"}
 )
 
 // ReasonCodeOf 从任意错误提取稳定的机器可读原因码，确保传给前端的错误不退化为裸英文文本。
@@ -101,6 +105,8 @@ func ReasonCodeOf(err error) string {
 		return ReasonShareContentRequired
 	case errors.Is(err, server_svc.ErrAppShareInvalidExpiry):
 		return ReasonShareInvalidExpiry
+	case errors.Is(err, server_svc.ErrAppShareNotAllowed):
+		return ReasonShareNotAllowed
 	case errors.Is(err, server_svc.ErrServerUnreachable):
 		return ReasonShareFailed
 	default:

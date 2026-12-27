@@ -315,7 +315,9 @@
         "plugin": "Plugin",
         "project": "Project",
         "projectLocation": "Project path",
-        "projectMember": "Project member"
+        "projectMember": "Project member",
+        "sessionDispatch": "Dispatch record",
+        "sessionIssueLink": "Linked task"
       },
       "errors": {
         "notFound": "This change no longer exists.",

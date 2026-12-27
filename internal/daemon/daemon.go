@@ -57,8 +57,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/pluginevents"
 	"github.com/agentre-hub/agentre/internal/pkg/plugingate"
 	"github.com/agentre-hub/agentre/internal/pkg/procscan"
-	"github.com/agentre-hub/agentre/internal/pkg/pty"
-	"github.com/agentre-hub/agentre/internal/pkg/pty/local"
 	"github.com/agentre-hub/agentre/internal/pkg/relaypeer"
 	localsync "github.com/agentre-hub/agentre/internal/pkg/syncwire"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript"
@@ -996,13 +994,13 @@ func New(opts Options) (*Daemon, error) {
 		sessionStore:  daemonSessionStore{db: gormDB},
 		pairing:       pm, ratelim: rl,
 		protobufRegistry: protorpc.NewRegistry(),
-		// 只拨声明里存着的目标,open 只带映射 id —— 目标不由请求携带。
-		portForward: portforward.NewHandlers(portforward.Options{
-			Repo: port_forward_repo.NewPortForward(), Dial: portforward.DialTarget,
-		}),
-		generations:     sessions.NewRegistry(),
-		runtimeHandlers: map[connection.Conn]*handlers.RuntimeHandlers{},
+		generations:      sessions.NewRegistry(),
+		runtimeHandlers:  map[connection.Conn]*handlers.RuntimeHandlers{},
 	}
+	// 只拨声明里存着的目标(应用映射则是应用此刻的端口),open 只带映射 id —— 目标不由请求携带。
+	d.portForward = portforward.NewHandlers(portforward.Options{
+		Repo: port_forward_repo.NewPortForward(), Dial: portforward.DialTarget, Apps: d.runningApp,
+	})
 	// 订阅资格的账号门:登记表每次解析收件人时现问 daemon 此刻的归属账号。
 	d.conns.loggedInAccountID = d.loggedInAccountID
 	// 中转链路无条件构造：登录状态改由每次 dial 时重新解析（relayServerURL），
@@ -3322,16 +3320,3 @@ func ipFromContext(ctx context.Context) string {
 	}
 	return ""
 }
-
-// localPTYBackendAdapter bridges *local.Backend (returns pty.Handle) to
-// handlers.PTYBackend (returns handlers.PTYHandle). The returned pty.Handle
-// structurally satisfies handlers.PTYHandle (identical method set).
-type localPTYBackendAdapter struct {
-	be *local.Backend
-}
-
-func (a localPTYBackendAdapter) Open(ctx context.Context, spec pty.Spec) (handlers.PTYHandle, error) {
-	return a.be.Open(ctx, spec)
-}
-
-var _ handlers.PTYBackend = localPTYBackendAdapter{}

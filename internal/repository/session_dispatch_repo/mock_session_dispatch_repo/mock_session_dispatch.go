@@ -42,6 +42,20 @@ func (m *MockSessionDispatchRepo) EXPECT() *MockSessionDispatchRepoMockRecorder 
 	return m.recorder
 }
 
+// Claim mocks base method.
+func (m *MockSessionDispatchRepo) Claim(ctx context.Context, accountID int64, claims []session_dispatch_repo.UploadClaim) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Claim", ctx, accountID, claims)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// Claim indicates an expected call of Claim.
+func (mr *MockSessionDispatchRepoMockRecorder) Claim(ctx, accountID, claims any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Claim", reflect.TypeOf((*MockSessionDispatchRepo)(nil).Claim), ctx, accountID, claims)
+}
+
 // Create mocks base method.
 func (m *MockSessionDispatchRepo) Create(ctx context.Context, row *session_dispatch_entity.SessionDispatch) error {
 	m.ctrl.T.Helper()
@@ -68,6 +82,20 @@ func (m *MockSessionDispatchRepo) DeleteBySession(ctx context.Context, sessionID
 func (mr *MockSessionDispatchRepoMockRecorder) DeleteBySession(ctx, sessionID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteBySession", reflect.TypeOf((*MockSessionDispatchRepo)(nil).DeleteBySession), ctx, sessionID)
+}
+
+// DeleteBySyncID mocks base method.
+func (m *MockSessionDispatchRepo) DeleteBySyncID(ctx context.Context, syncID string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteBySyncID", ctx, syncID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeleteBySyncID indicates an expected call of DeleteBySyncID.
+func (mr *MockSessionDispatchRepoMockRecorder) DeleteBySyncID(ctx, syncID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteBySyncID", reflect.TypeOf((*MockSessionDispatchRepo)(nil).DeleteBySyncID), ctx, syncID)
 }
 
 // FinishUnfinished mocks base method.
@@ -115,12 +143,56 @@ func (mr *MockSessionDispatchRepoMockRecorder) ListByDispatcher(ctx, sessionID a
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListByDispatcher", reflect.TypeOf((*MockSessionDispatchRepo)(nil).ListByDispatcher), ctx, sessionID)
 }
 
-// UpdateState mocks base method.
-func (m *MockSessionDispatchRepo) UpdateState(ctx context.Context, id int64, change session_dispatch_repo.StateChange) error {
+// ListPending mocks base method.
+func (m *MockSessionDispatchRepo) ListPending(ctx context.Context, accountID int64) ([]*session_dispatch_entity.SessionDispatch, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "UpdateState", ctx, id, change)
+	ret := m.ctrl.Call(m, "ListPending", ctx, accountID)
+	ret0, _ := ret[0].([]*session_dispatch_entity.SessionDispatch)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListPending indicates an expected call of ListPending.
+func (mr *MockSessionDispatchRepoMockRecorder) ListPending(ctx, accountID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListPending", reflect.TypeOf((*MockSessionDispatchRepo)(nil).ListPending), ctx, accountID)
+}
+
+// ReleaseUnversioned mocks base method.
+func (m *MockSessionDispatchRepo) ReleaseUnversioned(ctx context.Context, accountID int64) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReleaseUnversioned", ctx, accountID)
 	ret0, _ := ret[0].(error)
 	return ret0
+}
+
+// ReleaseUnversioned indicates an expected call of ReleaseUnversioned.
+func (mr *MockSessionDispatchRepoMockRecorder) ReleaseUnversioned(ctx, accountID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReleaseUnversioned", reflect.TypeOf((*MockSessionDispatchRepo)(nil).ReleaseUnversioned), ctx, accountID)
+}
+
+// SaveFromSync mocks base method.
+func (m *MockSessionDispatchRepo) SaveFromSync(ctx context.Context, row *session_dispatch_entity.SessionDispatch) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SaveFromSync", ctx, row)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SaveFromSync indicates an expected call of SaveFromSync.
+func (mr *MockSessionDispatchRepoMockRecorder) SaveFromSync(ctx, row any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SaveFromSync", reflect.TypeOf((*MockSessionDispatchRepo)(nil).SaveFromSync), ctx, row)
+}
+
+// UpdateState mocks base method.
+func (m *MockSessionDispatchRepo) UpdateState(ctx context.Context, id int64, change session_dispatch_repo.StateChange) (*session_dispatch_entity.SessionDispatch, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateState", ctx, id, change)
+	ret0, _ := ret[0].(*session_dispatch_entity.SessionDispatch)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
 }
 
 // UpdateState indicates an expected call of UpdateState.

@@ -27,7 +27,7 @@ func TestRegisterStreamMethodsRegistersNothingWithoutAuth(t *testing.T) {
 	}
 }
 
-// 对照：闸门与 auth 都在时四个方法都挂上。
+// 对照：闸门与 auth 都在时三个方法都挂上。
 //
 // 没有这一条，上面那条会因为「方法号写错了、一个都没注册」而假绿。
 func TestRegisterStreamMethodsRegistersTheWholeFamily(t *testing.T) {
@@ -36,8 +36,8 @@ func TestRegisterStreamMethodsRegistersTheWholeFamily(t *testing.T) {
 
 	RegisterStreamMethods(registry, streams, func(context.Context) error { return nil })
 
-	if got := registry.RegisteredMethods(); len(got) != 4 {
-		t.Errorf("gate 与 auth 都在时应当挂上 open / write / close / ack 四个方法，实得 %d 个：%v", len(got), got)
+	if got := registry.RegisteredMethods(); len(got) != 3 {
+		t.Errorf("gate 与 auth 都在时应当挂上 open / close / ack 三个方法，实得 %d 个：%v", len(got), got)
 	}
 }
 

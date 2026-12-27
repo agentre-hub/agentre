@@ -252,43 +252,23 @@ func (h *TerminalHandlers) pump(ctx context.Context, id string, entry *terminalE
 		}
 	}
 
-	// Data() and Exit() are independent channels with no ordering guarantee.
-	// Drain every data chunk AND read the single exit value before tearing
-	// down — a naive select that returns on a closed Data() channel races the
-	// buffered Exit() value and drops the exit ~50% of the time (remote
-	// terminal stuck "open"), or returns on Exit() while data is still
-	// buffered and drops the trailing output.
+	// Data() and Exit() are independent channels with no ordering guarantee:
+	// the exit may arrive before the last output. Read both to their end — only
+	// a closed Data() says no more output will come.
 	dataCh := entry.handle.Data()
 	exitCh := entry.handle.Exit()
 	var exitInfo pty.ExitInfo
-stream:
-	for {
+	exited := false
+	for dataCh != nil || !exited {
 		select {
 		case data, ok := <-dataCh:
 			if !ok {
-				// Data closed before we observed exit; block for the single
-				// exit value (real handles always deliver it).
-				exitInfo = <-exitCh
-				break stream
+				dataCh = nil
+				continue
 			}
 			enqueue(data)
-		case info := <-exitCh:
-			exitInfo = info
-			// Drain any already-buffered data so trailing output is queued
-			// before the exit event.
-			for drained := false; !drained; {
-				select {
-				case data, ok := <-dataCh:
-					if !ok {
-						drained = true
-					} else {
-						enqueue(data)
-					}
-				default:
-					drained = true
-				}
-			}
-			break stream
+		case exitInfo = <-exitCh:
+			exited, exitCh = true, nil
 		}
 	}
 
@@ -394,6 +374,36 @@ func (h *TerminalHandlers) CloseAll() {
 	}
 	for _, hd := range hs {
 		_ = hd.Close()
+	}
+}
+
+// EndAll terminates every live PTY and pending open like CloseAll, but leaves
+// the handler usable and lets each exit event reach the peer: the connection is
+// still there and has to learn that its terminals ended.
+func (h *TerminalHandlers) EndAll() {
+	h.mu.Lock()
+	live := make(map[string]PTYHandle, len(h.terminals))
+	for id, entry := range h.terminals {
+		live[id] = entry.handle
+	}
+	cancels := make([]context.CancelFunc, 0, len(h.pending))
+	for _, attempt := range h.pending {
+		attempt.canceled = true
+		cancels = append(cancels, attempt.cancel)
+	}
+	h.mu.Unlock()
+
+	for _, cancel := range cancels {
+		cancel()
+	}
+	for id, hd := range live {
+		// Close waits for the shell to go; the caller must not wait for each in turn.
+		go func() {
+			if err := hd.Close(); err != nil {
+				logger.Default().Warn("handlers.TerminalHandlers.EndAll: close failed",
+					zap.String("terminalId", id), zap.Error(err))
+			}
+		}()
 	}
 }
 

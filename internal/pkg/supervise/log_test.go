@@ -121,3 +121,16 @@ func TestLogBuffer_GivenRepeatedSecrets_WhenReading_ThenEveryOccurrenceIsRedacte
 
 	assert.Equal(t, "a "+string(redactedMark)+" b "+string(redactedMark)+"\n", buf.String())
 }
+
+// Given 换了一次启动专用的密钥，When 上一次的输出还留着半截没定论，Then 旧密钥照旧遮盖，此后按新
+// 密钥遮盖；固定的密钥一直有效。
+func TestLogBuffer_GivenPerStartSecretsAreReplaced_WhenReading_ThenBothStartsAreRedacted(t *testing.T) {
+	const base, first, second = "sk-base-0000", "first-start-1111", "second-start-2222"
+	b := newLogBuffer(logLimit, []string{base})
+	b.useSecrets([]string{first})
+	_, _ = b.Write([]byte("a " + first + " b " + first))
+	b.useSecrets([]string{second})
+	_, _ = b.Write([]byte(" c " + second[:7]))
+	_, _ = b.Write([]byte(second[7:] + " d " + base))
+	assert.Equal(t, "a •••• b •••• c •••• d ••••", b.String())
+}

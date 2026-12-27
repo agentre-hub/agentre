@@ -16,17 +16,20 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/issue_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo"
 	"github.com/agentre-hub/agentre/internal/repository/session_issue_link_repo"
+	"github.com/agentre-hub/agentre/internal/service/sync_svc"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
-// session_link.go 是会话 ↔ 看板任务的多对多关联(spec 2026-11-24 决策 23):三个入口(看板
-// 卡片「开始会话」、关联窗关联已有任务、关联窗新建任务)最终都落在这里。关联只存本机、
-// 不同步,也从不改变任务阶段;任务 / 会话删除时的清理分别在 issueSvc.Delete、
-// sync_svc 的任务墓碑下行和 chat_svc.Delete。
+// session_link.go 是会话 ↔ 看板任务的多对多关联:三个入口(看板卡片「开始会话」、关联窗关联
+// 已有任务、关联窗新建任务)最终都落在这里。关联随账号同步(spec 2026-12-22-app-panels「关联」),
+// 从不改变任务阶段;任务 / 会话删除时的清理分别在 issueSvc.Delete、sync_svc 的任务墓碑下行和
+// chat_svc.Delete。
 
 // LinkSession 关联一对(会话,任务)。会话或任务不存在时报错而不写关联;已关联时幂等。
 // 只写关联行,不读写任务本身——阶段、位置、更新时间都不动。
 func (s *issueSvc) LinkSession(ctx context.Context, sessionID, issueID int64) error {
-	if _, err := s.requireSession(ctx, sessionID); err != nil {
+	sess, err := s.requireSession(ctx, sessionID)
+	if err != nil {
 		return err
 	}
 	issue, err := issue_repo.Issue().Find(ctx, issueID)
@@ -36,12 +39,27 @@ func (s *issueSvc) LinkSession(ctx context.Context, sessionID, issueID int64) er
 	if issue == nil {
 		return i18n.NewError(ctx, code.IssueNotFound)
 	}
-	return session_issue_link_repo.SessionIssueLink().Link(ctx, sessionID, issueID)
+	return linkSession(ctx, sess, issueID)
 }
 
 // UnlinkSession 取消一对关联;本来就没有时不是错误。
 func (s *issueSvc) UnlinkSession(ctx context.Context, sessionID, issueID int64) error {
-	return session_issue_link_repo.SessionIssueLink().Unlink(ctx, sessionID, issueID)
+	link, err := session_issue_link_repo.SessionIssueLink().Unlink(ctx, sessionID, issueID)
+	if err != nil || link == nil {
+		return err
+	}
+	sync_svc.NotifyDelete(ctx, syncwire.KindSessionIssueLink, link.ID, link.SyncMeta)
+	return nil
+}
+
+// linkSession 写下关联并交给同步层;会话有没有保存到账号、传不传由那边判断。
+func linkSession(ctx context.Context, sess *chat_entity.Session, issueID int64) error {
+	link, err := session_issue_link_repo.SessionIssueLink().Link(ctx, sess.ConversationID, issueID)
+	if err != nil || link == nil {
+		return err
+	}
+	sync_svc.NotifyCreate(ctx, syncwire.KindSessionIssueLink, link.ID, link.SyncMeta)
+	return nil
 }
 
 // CreateLinked 在「待办」阶段创建任务并立即关联到会话:项目取会话所属项目,标题缺省取会话
@@ -63,7 +81,7 @@ func (s *issueSvc) CreateLinked(ctx context.Context, req *CreateLinkedRequest) (
 	if err != nil {
 		return nil, err
 	}
-	if err := session_issue_link_repo.SessionIssueLink().Link(ctx, sess.ID, detail.Issue.ID); err != nil {
+	if err := linkSession(ctx, sess, detail.Issue.ID); err != nil {
 		logger.Ctx(ctx).Warn("issue_svc.CreateLinked: link created issue failed",
 			zap.Int64("sessionId", sess.ID), zap.Int64("issueId", detail.Issue.ID), zap.Error(err))
 		return nil, err

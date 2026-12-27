@@ -68,6 +68,8 @@ var (
 	// ErrInvalidMapping:映射 id 不是一个正整数。open 按映射在设备上的 id 定位,一个
 	// 解析不出来的 id 发出去只会被设备当成另一条(或不存在的)映射。
 	ErrInvalidMapping = errors.New("portforward: invalid mapping id")
+	// ErrAppMapping:这条映射是应用,只能经 OpenApp 打开;Open 交出的地址不要会话。
+	ErrAppMapping = errors.New("portforward: app mapping must be opened as an app")
 )
 
 // readHeaderTimeout 与 httpgateway 取同一个值:它只覆盖读请求头这一段,不影响之后
@@ -77,6 +79,8 @@ const readHeaderTimeout = 30 * time.Second
 // Listeners 是本进程内开着的全部专属监听。
 type Listeners struct {
 	devices Devices
+	now     func() time.Time
+	lookup  *localhostLookup
 
 	mu   sync.Mutex
 	open map[mappingKey]*forward
@@ -96,6 +100,8 @@ type forward struct {
 	lease   DeviceConn
 	stop    chan struct{}
 	once    sync.Once
+	// app 只有应用映射才有,见 app_entry.go。
+	app *appEntry
 }
 
 func (f *forward) close() {
@@ -111,7 +117,7 @@ func (f *forward) close() {
 }
 
 func NewListeners(devices Devices) *Listeners {
-	return &Listeners{devices: devices, open: make(map[mappingKey]*forward)}
+	return &Listeners{devices: devices, now: time.Now, lookup: newLocalhostLookup(), open: make(map[mappingKey]*forward)}
 }
 
 // Open 为这条映射绑一条专属监听,交回它的访问地址(形如 http://127.0.0.1:54321)。
@@ -119,37 +125,112 @@ func NewListeners(devices Devices) *Listeners {
 // 同一条映射重复 Open 交回同一条地址:用户再点一次「打开」不该多出一条没人索引得到、
 // 因而没人关得掉的监听。
 func (l *Listeners) Open(ctx context.Context, target Target) (string, error) {
+	entry, err := l.ensure(ctx, target, bindManual)
+	if err != nil {
+		return "", err
+	}
+	if entry.app != nil {
+		return "", ErrAppMapping
+	}
+	return entry.address, nil
+}
+
+// OpenApp 为一个应用绑入口,交回带一次性票据的地址;每次调用都是一张新票据,入口还是同一个。
+func (l *Listeners) OpenApp(ctx context.Context, target AppTarget) (string, error) {
+	hostname, _ := appAddress(target.Key)
+	if target.Loopback {
+		l.lookup.forget()
+	} else if ok, err := l.lookup.resolves(ctx, hostname); !ok {
+		if !target.Embedded {
+			target.Loopback = true
+		} else if err == nil {
+			return "", ErrCannotEmbed
+		}
+		// 内嵌框而且没问出结果:照常打开。打不开时票据没人来换,界面据此给出别的办法。
+	}
+	entry, err := l.ensure(ctx, target.Target, l.bindApp(target.Key))
+	if err != nil {
+		return "", err
+	}
+	if entry.app == nil {
+		return "", ErrAppMapping
+	}
+	return entry.app.issue(target)
+}
+
+// binding 是一条监听占住的地址,外加挡在转发前面的东西。
+type binding struct {
+	address   string
+	listeners []net.Listener
+	guard     func(next http.Handler) (http.Handler, *appEntry)
+}
+
+func bindManual() (binding, error) {
+	// 只绑 IPv4 环回。写死主机那一格是这条限制唯一的落点:换成 ":0" 一样跑得通、
+	// 一样能从本机连上,区别只在局域网里的别人也够得着(用例 …ThenItBindsALoopbackOnly…
+	// 会判红)。
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return binding{}, err
+	}
+	return binding{
+		address: "http://" + listener.Addr().String(), listeners: []net.Listener{listener},
+		guard: func(next http.Handler) (http.Handler, *appEntry) { return next, nil },
+	}, nil
+}
+
+func (l *Listeners) bindApp(key string) func() (binding, error) {
+	return func() (binding, error) {
+		hostname, preferred := appAddress(key)
+		listeners, port, err := listenLoopback(preferred, hasIPv6Loopback())
+		if err != nil {
+			return binding{}, err
+		}
+		return binding{
+			address: "http://" + net.JoinHostPort(hostname, strconv.Itoa(port)), listeners: listeners,
+			guard: func(next http.Handler) (http.Handler, *appEntry) {
+				entry := newAppEntry(hostname, port, next, l.now)
+				return entry, entry
+			},
+		}, nil
+	}
+}
+
+func (b binding) close() {
+	for _, listener := range b.listeners {
+		_ = listener.Close()
+	}
+}
+
+// ensure 交出这条映射的监听,没有就按 bind 绑一条。
+func (l *Listeners) ensure(ctx context.Context, target Target, bind func() (binding, error)) (*forward, error) {
 	mappingID, err := strconv.ParseInt(target.MappingID, 10, 64)
 	if err != nil || mappingID <= 0 {
-		return "", ErrInvalidMapping
+		return nil, ErrInvalidMapping
 	}
 	key := mappingKey{device: target.DeviceID, mapping: target.MappingID}
 
 	l.mu.Lock()
 	if l.shut {
 		l.mu.Unlock()
-		return "", ErrShutDown
+		return nil, ErrShutDown
 	}
 	if existing, ok := l.open[key]; ok {
-		address := existing.address
 		l.mu.Unlock()
-		return address, nil
+		return existing, nil
 	}
 	l.mu.Unlock()
 
 	// 借租约要拨号,不能握着锁做 —— 一台设备连不上会把别的映射的 Open 一起卡住。
 	lease, err := l.devices.Borrow(ctx, target.DeviceID)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 
-	// 只绑 IPv4 环回。写死主机那一格是这条限制唯一的落点:换成 ":0" 一样跑得通、
-	// 一样能从本机连上,区别只在局域网里的别人也够得着(用例 …ThenItBindsALoopbackOnly…
-	// 会判红)。
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	bound, err := bind()
 	if err != nil {
 		lease.Release()
-		return "", err
+		return nil, err
 	}
 
 	// open 按映射 id 定位:设备只拨那条声明里存着的目标。
@@ -167,37 +248,38 @@ func (l *Listeners) Open(ctx context.Context, target Target) (string, error) {
 	proxy := portforwardhost.NewProxy(lease.Conn(), mappingID, func(string) {
 		l.CloseMapping(target.DeviceID, target.MappingID)
 	})
+	handler, app := bound.guard(proxy)
 	entry := &forward{
-		address: "http://" + listener.Addr().String(),
-		server:  &http.Server{Handler: proxy, ReadHeaderTimeout: readHeaderTimeout},
+		address: bound.address,
+		server:  &http.Server{Handler: handler, ReadHeaderTimeout: readHeaderTimeout},
 		proxy:   proxy,
 		lease:   lease,
 		stop:    make(chan struct{}),
+		app:     app,
 	}
 
 	l.mu.Lock()
 	if l.shut {
 		l.mu.Unlock()
-		_ = listener.Close()
+		bound.close()
 		proxy.Close()
 		lease.Release()
-		return "", ErrShutDown
+		return nil, ErrShutDown
 	}
 	if existing, ok := l.open[key]; ok {
 		// 两个 Open 撞在一起(用户连点两下)。留先到的那条,这一条整个丢掉。
-		address := existing.address
 		l.mu.Unlock()
-		_ = listener.Close()
+		bound.close()
 		proxy.Close()
 		lease.Release()
-		return address, nil
+		return existing, nil
 	}
 	l.open[key] = entry
 	l.mu.Unlock()
 
-	go func() {
-		_ = entry.server.Serve(listener)
-	}()
+	for _, listener := range bound.listeners {
+		go func() { _ = entry.server.Serve(listener) }()
+	}
 	// 设备掉线这条路上没有人来调 Close:是这条监听自己盯着租约的失效信号。生产上
 	// 那个信号由连接池在 daemon drop / Pool.Close 时发出。
 	go func() {
@@ -208,7 +290,7 @@ func (l *Listeners) Open(ctx context.Context, target Target) (string, error) {
 		}
 	}()
 
-	return entry.address, nil
+	return entry, nil
 }
 
 // CloseMapping 关掉一条映射的监听。停用与删除在这一层是同一件事:这条声明此后不该

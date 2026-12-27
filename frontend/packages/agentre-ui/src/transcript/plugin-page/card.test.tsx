@@ -18,6 +18,7 @@ function dispatchFrom(source: unknown, data: unknown) {
   window.dispatchEvent(
     new MessageEvent("message", {
       data,
+      origin: "null",
       source: source as MessageEventSource | null,
     }),
   );

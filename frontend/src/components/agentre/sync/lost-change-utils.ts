@@ -15,6 +15,8 @@ const ENTITY_LABEL_KEYS: Record<string, string> = {
   memory: "sync.lostChanges.entity.memory",
   model_price: "sync.lostChanges.entity.modelPrice",
   plugin: "sync.lostChanges.entity.plugin",
+  session_issue_link: "sync.lostChanges.entity.sessionIssueLink",
+  session_dispatch: "sync.lostChanges.entity.sessionDispatch",
 };
 
 // reason 字面量,与 syncqueue_entity.Reason* 逐字一致。

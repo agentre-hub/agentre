@@ -10,6 +10,7 @@ const sonnerMocks = vi.hoisted(() => ({
 vi.mock("sonner", () => sonnerMocks);
 
 const listDirMock = vi.fn();
+const searchFilesMock = vi.fn();
 vi.mock("@/../wailsjs/go/app/App", () => ({
   // 多工作根：本组用例都是单根会话，认领集合恒为空 → 根切换器不渲染，
   // 分支状态条整条收起，chrome 与本轮之前一致。
@@ -27,7 +28,7 @@ vi.mock("@/../wailsjs/go/app/App", () => ({
     }),
   OpenPath: vi.fn(),
   RevealPath: vi.fn(),
-  WorkspaceFsSearchFiles: vi.fn(),
+  WorkspaceFsSearchFiles: () => searchFilesMock(),
   WorkspaceFsListDir: (
     sessionId: number,
     _root: string,
@@ -36,17 +37,18 @@ vi.mock("@/../wailsjs/go/app/App", () => ({
   ) => listDirMock(sessionId, relPath, ignored),
 }));
 
+import { useChatSidebarStore } from "@/stores/chat-sidebar-store";
 import {
   selectActivePreviewTab,
   useFilePreviewTabsStore,
 } from "@/stores/file-preview-tabs-store";
 
-import { DirectorySearchPanel } from "../views/directory-search-panel";
-import { DirectoryView } from "../views/directory-view";
-import { GitView } from "../views/git-view";
+import { DirectoryPanel } from "../views/directory-panel";
+import { ChangesPanel } from "../views/changes-panel";
 
-import type { DirectorySearch } from "../views/use-directory-search";
 import type { GitChangesState } from "../views/use-git-changes";
+
+import { tabIntoList } from "./tool-window-helpers";
 
 const CWD = "/Users/me/proj";
 
@@ -64,13 +66,7 @@ function listing(entries: ReturnType<typeof entry>[]) {
 
 function renderDirectory() {
   return render(
-    <DirectoryView
-      sessionId={1}
-      cwd={CWD}
-      root=""
-      remote={false}
-      showIgnored={false}
-    />,
+    <DirectoryPanel sessionId={1} cwd={CWD} root="" remote={false} />,
   );
 }
 
@@ -110,6 +106,7 @@ function namesOf(items: HTMLElement[]): (string | null)[] {
 
 beforeEach(() => {
   localStorage.clear();
+  useChatSidebarStore.setState({ changesView: "list" });
   listDirMock.mockReset();
   listDirMock.mockResolvedValue(listing([]));
   sonnerMocks.toast.success.mockReset();
@@ -142,7 +139,7 @@ describe("文件树的键盘模型", () => {
     expect(items[1]).not.toHaveAttribute("aria-expanded");
 
     // roving tabindex：树内同时只有一个 tabindex=0。
-    await user.tab();
+    await tabIntoList(user);
     expect(items[0]).toHaveFocus();
     expect(items.map((el) => el.getAttribute("tabindex"))).toEqual([
       "0",
@@ -160,7 +157,7 @@ describe("文件树的键盘模型", () => {
     const user = setupUser();
     await renderExpandedTree(user);
 
-    await user.tab();
+    await tabIntoList(user);
     await user.keyboard("{ArrowDown}");
     expect(treeRows()[1]).toHaveFocus();
     await user.keyboard("{ArrowDown}{ArrowDown}");
@@ -198,7 +195,7 @@ describe("文件树的键盘模型", () => {
     const user = setupUser();
     await renderExpandedTree(user);
 
-    await user.tab();
+    await tabIntoList(user);
     await user.keyboard("{ArrowLeft}");
     expect(treeRows()[0]).toHaveAttribute("aria-expanded", "false");
     expect(treeRows()[0]).toHaveFocus();
@@ -229,18 +226,10 @@ describe("文件树的键盘模型", () => {
           }),
     );
     const user = setupUser();
-    render(
-      <DirectoryView
-        sessionId={1}
-        cwd={CWD}
-        root=""
-        remote={false}
-        showIgnored={false}
-      />,
-    );
+    render(<DirectoryPanel sessionId={1} cwd={CWD} root="" remote={false} />);
 
     await screen.findByRole("treeitem");
-    await user.tab();
+    await tabIntoList(user);
     const dirRow = treeRows()[0];
     expect(dirRow).toHaveFocus();
 
@@ -276,18 +265,10 @@ describe("文件树的键盘模型", () => {
       return Promise.resolve(listing([entry("deep.go")]));
     });
     const user = setupUser();
-    render(
-      <DirectoryView
-        sessionId={1}
-        cwd={CWD}
-        root=""
-        remote={false}
-        showIgnored={false}
-      />,
-    );
+    render(<DirectoryPanel sessionId={1} cwd={CWD} root="" remote={false} />);
 
     await screen.findByText("zzz");
-    await user.tab();
+    await tabIntoList(user);
     await user.keyboard("{ArrowDown}");
     const zzzRow = treeRows()[1];
     await user.keyboard("{ArrowRight}");
@@ -302,7 +283,7 @@ describe("文件树的键盘模型", () => {
     const user = setupUser();
     await renderExpandedTree(user);
 
-    await user.tab();
+    await tabIntoList(user);
     await user.keyboard("{Enter}");
     expect(treeRows()[0]).toHaveAttribute("aria-expanded", "false");
     await user.keyboard("{Enter}");
@@ -334,7 +315,7 @@ describe("文件树的键盘模型", () => {
     const user = setupUser();
     await renderExpandedTree(user);
 
-    await user.tab();
+    await tabIntoList(user);
     await user.keyboard("{ArrowDown}");
     await user.keyboard("{Shift>}{F10}{/Shift}");
 
@@ -351,7 +332,7 @@ describe("文件树的键盘模型", () => {
     const user = setupUser();
     await renderExpandedTree(user);
 
-    await user.tab();
+    await tabIntoList(user);
     await user.keyboard("{ArrowDown}{ContextMenu}");
     expect(
       within(await screen.findByRole("menu")).getByRole("menuitem", {
@@ -391,12 +372,12 @@ describe("扁平列表的键盘模型", () => {
 
   function renderGit() {
     return render(
-      <GitView
-        view="list"
+      <ChangesPanel
+        gitAvailable
         sessionId={1}
         cwd={CWD}
         remote={false}
-        state={gitState}
+        git={gitState}
         onRetry={() => {}}
       />,
     );
@@ -413,7 +394,7 @@ describe("扁平列表的键盘模型", () => {
     expect(options[0]).not.toHaveAttribute("aria-expanded");
     expect(screen.queryByRole("tree")).toBeNull();
 
-    await user.tab();
+    await tabIntoList(user);
     expect(options[0]).toHaveFocus();
     await user.keyboard("{ArrowDown}");
     expect(options[1]).toHaveFocus();
@@ -432,7 +413,7 @@ describe("扁平列表的键盘模型", () => {
     const user = setupUser();
     renderGit();
 
-    await user.tab();
+    await tabIntoList(user);
     await user.keyboard("{Enter}");
 
     expect(
@@ -444,33 +425,19 @@ describe("扁平列表的键盘模型", () => {
   });
 
   it("搜索结果同样是 listbox / option", async () => {
-    const search: DirectorySearch = {
-      active: true,
-      toggle: () => {},
-      close: () => {},
-      query: "chat",
-      setQuery: () => {},
-      state: {
-        status: "loaded",
-        hits: [
-          { path: "internal/chat.go", isDir: false },
-          { path: "chat_svc", isDir: true },
-        ],
-        truncated: false,
-      },
-      retry: () => {},
-    };
+    searchFilesMock.mockResolvedValue({
+      hits: [
+        { path: "internal/chat.go", isDir: false },
+        { path: "chat_svc", isDir: true },
+      ],
+      truncated: false,
+    });
     const user = setupUser();
-    render(
-      <DirectorySearchPanel
-        sessionId={1}
-        cwd={CWD}
-        remote={false}
-        search={search}
-      />,
-    );
+    renderDirectory();
+    await user.click(screen.getByRole("button", { name: "Search" }));
+    await user.type(screen.getByRole("textbox"), "chat");
 
-    const list = screen.getByRole("listbox", { name: "Search results" });
+    const list = await screen.findByRole("listbox", { name: "Search results" });
     const options = within(list).getAllByRole("option");
     expect(namesOf(options)).toEqual(["chat.go", "chat_svc"]);
 

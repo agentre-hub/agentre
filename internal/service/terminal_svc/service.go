@@ -478,12 +478,9 @@ func (s *Service) lookupHandle(terminalID string) pty.Handle {
 
 func (s *Service) pump(terminalID string, entry *sessionEntry) {
 	ctx := entry.ctx
-	// Data() and Exit() are independent channels with no ordering guarantee
-	// between them. We must drain every data chunk AND read the single exit
-	// value before emitting the exit event — otherwise a naive select that
-	// returns on a closed Data() channel races the buffered Exit() value and
-	// drops the exit ~50% of the time (terminal stuck "open"), or returns on
-	// Exit() while data is still buffered and drops the trailing output.
+	// Data() and Exit() are independent channels with no ordering guarantee:
+	// the exit may arrive before the last output. Read both to their end before
+	// emitting the exit event — only a closed Data() says no more output will come.
 	dataCh := entry.handle.Data()
 	exitCh := entry.handle.Exit()
 
@@ -512,17 +509,14 @@ func (s *Service) pump(terminalID string, entry *sessionEntry) {
 	}
 
 	var exitInfo pty.ExitInfo
-stream:
-	for {
+	exited := false
+	for dataCh != nil || !exited {
 		select {
 		case data, ok := <-dataCh:
 			if !ok {
-				// Data closed before we observed exit; flush trailing output,
-				// then block for the single exit value (real handles always
-				// deliver it).
+				dataCh = nil
 				flush()
-				exitInfo = <-exitCh
-				break stream
+				continue
 			}
 			pending = append(pending, data...)
 			if len(pending) >= flushThreshold {
@@ -532,23 +526,8 @@ stream:
 			}
 		case <-flushC:
 			flush()
-		case info := <-exitCh:
-			exitInfo = info
-			// Drain any already-buffered data so trailing output is flushed
-			// before the exit event.
-			for drained := false; !drained; {
-				select {
-				case data, ok := <-dataCh:
-					if !ok {
-						drained = true
-					} else {
-						pending = append(pending, data...)
-					}
-				default:
-					drained = true
-				}
-			}
-			break stream
+		case exitInfo = <-exitCh:
+			exited, exitCh = true, nil
 		}
 	}
 	// Flush whatever remains so no trailing output arrives after the exit event.

@@ -40,6 +40,8 @@ func TestDeviceFactsReport_GivenAFullReport_WhenEncoded_ThenItRoundTripsWithCont
 			Autostart: true, UsesAgents: true, VisitorAware: true,
 			AgentAccess: &syncwire.DeviceAppAgentAccess{Enabled: true, AgentSyncIDs: []string{"agent-1"}, Pending: false},
 			Entry:       "/",
+			Panel:       syncwire.AppPanel{DefaultSlot: syncwire.AppPanelSlotRightBottom, Follow: true, Permissions: []string{syncwire.AppPanelFullscreen}},
+			Shareable:   true,
 		}},
 	}
 
@@ -53,6 +55,7 @@ func TestDeviceFactsReport_GivenAFullReport_WhenEncoded_ThenItRoundTripsWithCont
 	}
 	assert.Contains(t, string(raw), `"secrets_set":["TOKEN"]`)
 	assert.Contains(t, string(raw), `"agent_access":{"enabled":true,"agent_sync_ids":["agent-1"]}`)
+	assert.Contains(t, string(raw), `"panel":{"default_slot":"rightBottom","follow":true,"permissions":["fullscreen"]},"shareable":true`)
 	assert.Contains(t, string(raw), `"native_login":"loggedIn","native_login_method":"claudeAccount"`)
 	assert.Contains(t, string(raw), `{"runtime":"piagent","found":false,"below_minimum":false}`) // 没有登录态与方式时两个键都不出现
 	assert.Contains(t, string(raw), `"below_minimum":true`)

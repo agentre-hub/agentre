@@ -125,11 +125,13 @@ func (w *rpcWebAppInstaller) InstallWebApp(ctx context.Context, dir string, mani
 		return apphost.App{}, err
 	}
 	return apphost.App{
-		ID:    view.ID,
-		Name:  view.Name,
-		Icon:  view.Icon,
-		Kind:  syncwire.AppKindWeb,
-		State: apphost.StateRunning,
-		Dir:   dir,
+		ID:        view.ID,
+		Name:      view.Name,
+		Icon:      view.Icon,
+		Kind:      syncwire.AppKindWeb,
+		State:     apphost.StateRunning,
+		Dir:       dir,
+		Panel:     manifest.Panel,
+		Shareable: manifest.Shareable,
 	}, nil
 }

@@ -170,12 +170,25 @@ type HubLink struct {
 	opts HubLinkOptions
 
 	mu      sync.RWMutex
-	conn    *websocket.Conn
+	conn    *hubConn
 	writeMu sync.Mutex
 	frames  chan HubFrame
 
 	lifecycleMu        sync.RWMutex
 	lifecycleListeners []hubLifecycleListener
+}
+
+// hubConn 是一次拨通的物理连接。它比裸连接多一格 closed:读循环停在收件口上时不在读
+// socket,连接被别处关掉(写失败、心跳失败、收工)它看不见,得有人告诉它。
+type hubConn struct {
+	*websocket.Conn
+	closed chan struct{}
+	once   sync.Once
+}
+
+func (c *hubConn) Close() error {
+	c.once.Do(func() { close(c.closed) })
+	return c.Conn.Close()
 }
 
 type hubLifecycleListener struct {
@@ -453,7 +466,7 @@ func (l *HubLink) notifyDisconnect(err error) {
 	}
 }
 
-func (l *HubLink) dial(ctx context.Context) (*websocket.Conn, error) {
+func (l *HubLink) dial(ctx context.Context) (*hubConn, error) {
 	serverURL := l.opts.ServerURL
 	if l.opts.ServerURLProvider != nil {
 		serverURL = l.opts.ServerURLProvider()
@@ -474,7 +487,7 @@ func (l *HubLink) dial(ctx context.Context) (*websocket.Conn, error) {
 		headers = make(http.Header)
 	}
 	headers.Set("Authorization", "Bearer "+token)
-	conn, resp, err := websocket.DefaultDialer.DialContext(ctx, endpoint, headers)
+	ws, resp, err := websocket.DefaultDialer.DialContext(ctx, endpoint, headers)
 	// The handshake response body is a no-op reader on both outcomes (gorilla
 	// replaces it before returning); closing it keeps the HTTP contract explicit.
 	if resp != nil && resp.Body != nil {
@@ -491,11 +504,11 @@ func (l *HubLink) dial(ctx context.Context) (*websocket.Conn, error) {
 	// 超限时 gorilla 回一个 1009 关闭帧并让 ReadMessage 报错,读循环因此走既有的
 	// 断连重拨路径 —— 这正是想要的:超限说明对面要么坏了要么不怀好意,继续按帧
 	// 边界读下去没有意义。
-	conn.SetReadLimit(l.maxFrameBytes())
-	return conn, nil
+	ws.SetReadLimit(l.maxFrameBytes())
+	return &hubConn{Conn: ws, closed: make(chan struct{})}, nil
 }
 
-func (l *HubLink) serve(ctx context.Context, conn *websocket.Conn) (error, bool) {
+func (l *HubLink) serve(ctx context.Context, conn *hubConn) (error, bool) {
 	readDeadline := 2 * l.opts.HeartbeatInterval
 	if err := conn.SetReadDeadline(time.Now().Add(readDeadline)); err != nil {
 		return fmt.Errorf("set relay read deadline: %w", err), false
@@ -528,16 +541,42 @@ func (l *HubLink) serve(ctx context.Context, conn *websocket.Conn) (error, bool)
 		frame := HubFrame{MessageType: messageType, Payload: append([]byte(nil), payload...)}
 		select {
 		case l.frames <- frame:
-		case <-ctx.Done():
-			return ctx.Err(), renewed.Load()
+			continue
 		default:
-			_ = conn.Close()
-			return errors.New("relay frame consumer is not keeping up"), renewed.Load()
+		}
+		if err := l.awaitConsumer(ctx, conn, frame, readDeadline); err != nil {
+			return err, renewed.Load()
 		}
 	}
 }
 
-func (l *HubLink) heartbeat(ctx context.Context, conn *websocket.Conn, stop <-chan struct{}) {
+// awaitConsumer 在收件口满了的时候等消费者,把压力交还给 TCP。
+//
+// 满并不说明消费者卡住了:读循环会从同一个缓冲里连读几十帧都不让出,核少或机器忙时
+// 消费者根本还没轮到运行。为此断开,断的是这台机器上所有对端。
+//
+// 等待期间没有人读 socket,读期限因此不起作用,得自己数 limit:消费者真卡死时照样要断。
+// 等完再把读期限推满 —— 这段时间收不到 pong 是本端没在读,不是对端没了。
+func (l *HubLink) awaitConsumer(ctx context.Context, conn *hubConn, frame HubFrame, limit time.Duration) error {
+	timer := time.NewTimer(limit)
+	defer timer.Stop()
+	select {
+	case l.frames <- frame:
+		if err := conn.SetReadDeadline(time.Now().Add(limit)); err != nil {
+			return fmt.Errorf("set relay read deadline: %w", err)
+		}
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-conn.closed:
+		return errors.New("relay connection closed while waiting for the frame consumer")
+	case <-timer.C:
+		_ = conn.Close()
+		return errors.New("relay frame consumer is not keeping up")
+	}
+}
+
+func (l *HubLink) heartbeat(ctx context.Context, conn *hubConn, stop <-chan struct{}) {
 	ticker := time.NewTicker(l.opts.HeartbeatInterval)
 	defer ticker.Stop()
 	for {
@@ -580,19 +619,19 @@ func (l *HubLink) writeMessage(conn relayWriter, messageType int, payload []byte
 	return conn.WriteMessage(messageType, payload)
 }
 
-func (l *HubLink) writeControl(conn *websocket.Conn, messageType int, payload []byte, deadline time.Time) error {
+func (l *HubLink) writeControl(conn *hubConn, messageType int, payload []byte, deadline time.Time) error {
 	l.writeMu.Lock()
 	defer l.writeMu.Unlock()
 	return conn.WriteControl(messageType, payload, deadline)
 }
 
-func (l *HubLink) setConn(conn *websocket.Conn) {
+func (l *HubLink) setConn(conn *hubConn) {
 	l.mu.Lock()
 	l.conn = conn
 	l.mu.Unlock()
 }
 
-func (l *HubLink) clearConn(conn *websocket.Conn) {
+func (l *HubLink) clearConn(conn *hubConn) {
 	l.mu.Lock()
 	if l.conn == conn {
 		l.conn = nil

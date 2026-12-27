@@ -46,7 +46,7 @@ func (f *fakeFlushTimers) fireLatest(t *testing.T) {
 }
 
 // openPumpWithTimers opens a terminal whose flush timers are fake. Every test
-// that uses it must end by delivering an exit and calling waitForExit, so the
+// that uses it must end by delivering an exit, closing data and calling waitForExit, so the
 // pump goroutine has finished reading the seam before the restore runs.
 func openPumpWithTimers(t *testing.T, data chan []byte, exit chan pty.ExitInfo) (*recordingEmitter, *fakeFlushTimers) {
 	t.Helper()
@@ -67,6 +67,7 @@ func TestService_Pump_IdleTerminalStartsNoFlushTimer(t *testing.T) {
 	require.Zero(t, timers.startCount(), "an idle terminal must not arm a flush timer")
 
 	exit <- pty.ExitInfo{Code: 0, Reason: "natural"}
+	close(data)
 	waitForExit(t, rec)
 }
 
@@ -100,6 +101,7 @@ func TestService_Pump_FirstByteArmsOneTimerAndFiringFlushesIt(t *testing.T) {
 	require.Equal(t, 1, timers.startCount(), "after the flush, an idle terminal must not arm another timer")
 
 	exit <- pty.ExitInfo{Code: 0, Reason: "natural"}
+	close(data)
 	waitForExit(t, rec)
 }
 
@@ -118,6 +120,7 @@ func TestService_Pump_ExitFlushesPendingOutputBeforeTimerFires(t *testing.T) {
 	require.Equal(t, 1, timers.startCount(), "first byte must arm a flush timer")
 
 	exit <- pty.ExitInfo{Code: 0, Reason: "natural"}
+	close(data)
 	waitForExit(t, rec)
 
 	got, _ := decodeDataEvents(t, rec.Snapshot(), "1")
@@ -159,5 +162,6 @@ func TestService_Pump_ThresholdSizedChunkFlushesWithoutTimer(t *testing.T) {
 	require.Equal(t, big, got, "a threshold-sized chunk must be flushed without the timer firing")
 
 	exit <- pty.ExitInfo{Code: 0, Reason: "natural"}
+	close(data)
 	waitForExit(t, rec)
 }

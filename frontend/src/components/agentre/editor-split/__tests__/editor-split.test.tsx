@@ -59,9 +59,10 @@ import {
   DEFAULT_FILE_SETTINGS,
   useFileSettingsStore,
 } from "@/stores/file-settings-store";
+import { useChatSidebarStore } from "@/stores/chat-sidebar-store";
 import { useSessionStatusStore } from "@/stores/session-status-store";
 
-import { GitView } from "../../chat-context-sidebar/views/git-view";
+import { ChangesPanel } from "../../chat-context-sidebar/views/changes-panel";
 import type { GitChangesState } from "../../chat-context-sidebar/views/use-git-changes";
 import { FilePreviewPanel } from "../../file-preview/file-preview-panel";
 import { ShortcutsProvider } from "../../shortcuts/shortcuts-provider";
@@ -72,6 +73,7 @@ const CWD = "/repo";
 
 beforeEach(() => {
   localStorage.clear();
+  useChatSidebarStore.setState({ changesView: "list" });
   useFilePreviewTabsStore.setState({ previewTabsBySession: {} });
   useEditorSplitStore.setState({
     fileRatio: DEFAULT_FILE_RATIO,
@@ -182,12 +184,12 @@ describe("EditorSplit · 分屏", () => {
     // 变更行开的是 git 来源的预览：它的取数挂着不回，本例只看分屏。
     appMocks.gitFileContent.mockReturnValue(new Promise(() => {}));
     render(
-      <GitView
-        view="list"
+      <ChangesPanel
+        gitAvailable
         sessionId={1}
         cwd={CWD}
         remote={false}
-        state={state}
+        git={state}
         onRetry={() => {}}
       />,
     );

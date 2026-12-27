@@ -368,9 +368,12 @@ func payloadCases() []payloadCase {
 			full: syncwire.WebAppPayload{
 				Name: "Calculator", Icon: "calc", HTML: "<!doctype html><h1>Hi</h1>",
 				OriginConversationID: "conv-1",
+				Panel:                syncwire.AppPanel{DefaultSlot: "bottomLeft", Follow: true, Permissions: []string{"clipboard-write"}},
+				Shareable:            true,
 			},
-			zeroJSON: `{"name":"","html":""}`,
-			fullJSON: `{"name":"Calculator","icon":"calc","html":"\u003c!doctype html\u003e\u003ch1\u003eHi\u003c/h1\u003e","origin_conversation_id":"conv-1"}`,
+			zeroJSON: `{"name":"","html":"","panel":{"default_slot":"","follow":false},"shareable":false}`,
+			fullJSON: `{"name":"Calculator","icon":"calc","html":"\u003c!doctype html\u003e\u003ch1\u003eHi\u003c/h1\u003e","origin_conversation_id":"conv-1",` +
+				`"panel":{"default_slot":"bottomLeft","follow":true,"permissions":["clipboard-write"]},"shareable":true}`,
 		},
 		{
 			kind: syncwire.KindModelPrice,
@@ -387,6 +390,24 @@ func payloadCases() []payloadCase {
 			full:     syncwire.IssueLabelPayload{IssueSyncID: "issue-1", LabelSyncID: "label-1"},
 			zeroJSON: `{"issue_sync_id":"","label_sync_id":""}`,
 			fullJSON: `{"issue_sync_id":"issue-1","label_sync_id":"label-1"}`,
+		},
+		{
+			kind:     syncwire.KindSessionIssueLink,
+			full:     syncwire.SessionIssueLinkPayload{ConversationID: "conv-1", IssueSyncID: "issue-1"},
+			zeroJSON: `{"conversation_id":"","issue_sync_id":""}`,
+			fullJSON: `{"conversation_id":"conv-1","issue_sync_id":"issue-1"}`,
+		},
+		{
+			kind: syncwire.KindSessionDispatch,
+			full: syncwire.SessionDispatchPayload{
+				DispatcherConversationID: "conv-1", DispatchedConversationID: "conv-2",
+				Method: syncwire.DispatchMethodAgentCall, Isolated: true, Status: syncwire.DispatchStatusCompleted,
+				StartedAt: 1000, FinishedAt: 2000,
+			},
+			zeroJSON: `{"dispatcher_conversation_id":"","dispatched_conversation_id":"","method":"","isolated":false,` +
+				`"status":"","started_at":0,"finished_at":0}`,
+			fullJSON: `{"dispatcher_conversation_id":"conv-1","dispatched_conversation_id":"conv-2","method":"agent_call",` +
+				`"isolated":true,"status":"completed","started_at":1000,"finished_at":2000}`,
 		},
 		{
 			kind: syncwire.KindReview,

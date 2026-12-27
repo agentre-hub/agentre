@@ -187,6 +187,8 @@ describe("LostChangeRow 的对象类型", () => {
     ["engine_profile", "Engine profile"],
     ["device_pref", "Device preference"],
     ["device_cli_path", "CLI path"],
+    ["session_issue_link", "Linked task"],
+    ["session_dispatch", "Dispatch record"],
   ])("同步对象 %s 显示成「%s」，而不是原始类型串", (entityType, label) => {
     renderRow({ ...overwrittenRow("server"), entityType });
     expect(screen.getByText(label, { exact: false })).toBeInTheDocument();
