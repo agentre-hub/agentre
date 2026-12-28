@@ -131,33 +131,32 @@ compose 里两侧用的是同一个 `${AGENTRED_WORKSPACE}` 变量，就是为�
 **拉不到 docker.io 的网络要自己指镜像源。** `Dockerfile` 里 `RUNTIME_IMAGE` 的默认值
 是上游的 `node:24-bookworm-slim`；换源用 `--build-arg RUNTIME_IMAGE=<你的镜像源>`。
 
-## dev 环境
+## 手动部署到一台机器
 
-推 `dev` 分支到 Gitea 就自动部署：runner 上 `make agentred-linux` 编出二进制送到目标机，
-目标机用 `Dockerfile` 的 `prebuilt` 目标打镜像再 compose。三个 CLI 那几层由
+没有自动流水线，每次由人把二进制送上去再 compose。本地 `make agentred-linux` 编出
+`bin/agentred` 与 `bin/agrctl`，连同 `Dockerfile`、`docker-compose.yml` 一起放到目标机的
+部署目录；目标机上用 `Dockerfile` 的 `prebuilt` 目标打镜像再 compose。三个 CLI 那几层由
 `RUNTIME_IMAGE` 与版本 arg 决定，不变就全部命中 layer cache，每次部署只重打最后一层。
-
-送文件和跑远端脚本直接使用 runner 自带的 OpenSSH，避免动作在运行时从 GitHub Release
-下载 `drone-scp` / `drone-ssh`。私钥只写入 `0600` 的临时文件，并由 shell trap 清理；上传的
-是 `bin/agentred.next`，远端脚本里再原子换名成 `bin/agentred`，免得覆盖正在跑的那个。
-dev 流水线不保存也不校验目标机 host key；严格环境应由管理员预置 `known_hosts`，不要在
-流水线里动态扫描后立即信任。
 
 部署目录在机器上，不在仓库里：
 
 ```
 /srv/agentred-dev/
-  Dockerfile           流水线覆盖
-  docker-compose.yml   流水线覆盖
-  bin/agentred         流水线覆盖，同时是 docker build 的上下文
+  Dockerfile           从仓库 deploy/ 拷过来
+  docker-compose.yml   从仓库 deploy/ 拷过来
+  bin/agentred         本次构建的产物，同时是 docker build 的上下文
+  bin/agrctl
   .env                 机器本地
 ```
+
+上传的先落 `bin/agentred.next`，再原子换名成 `bin/agentred`，免得覆盖正在跑的那个。
+目标机的 host key 应由管理员预置 `known_hosts`，不要临时扫描后立即信任。
 
 判据是容器内 `agentred status` 能应答本地 IPC，**且** `agentred --version` 的 commit
 等于本次构建。只看容器 `Up` 不够——起不来时它会反复重启，某一秒抓到的也是 `Up`。
 不自动回滚：坏状态应当可见。
 
-### 首次部署（每台机器只做一次，不进流水线）
+### 首次部署（每台机器只做一次）
 
 1. **机器上有旧的 agentred 时，先做完[安装首个版本之前](#安装首个版本之前)的前两步。**
 2. **建部署目录与 `.env`**：
@@ -176,7 +175,8 @@ dev 流水线不保存也不校验目标机 host key；严格环境应由管理�
    ```bash
    ls -la /root/.claude.json /root/.gitconfig
    ```
-4. 推一次 `dev` 触发部署。登录要先用 `docker compose stop agentred` 停掉容器，再按
+4. 拷好文件后 `docker build -f Dockerfile --target prebuilt -t agentre/agentred:dev bin`
+   再 `docker compose up -d`。登录要先用 `docker compose stop agentred` 停掉容器，再按
    [安装首个版本之前](#安装首个版本之前)的第 3 步登录并配对。
 5. **开一个真实会话确认**挂载齐全、路径解析得通——这件事只能靠真跑一次会话来确认。
 

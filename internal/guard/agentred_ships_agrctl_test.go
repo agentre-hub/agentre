@@ -67,8 +67,8 @@ func makeRecipe(t *testing.T, target string) string {
 	return strings.Join(lines, "\n")
 }
 
-// dev 流水线用 --target prebuilt 拿现成二进制打镜像(.gitea/workflows/dev.yaml):这条路
-// 也得把同平台的 agrctl 放到 agentred 旁边,否则 dev 环境里 agentred 会话用不了 agrctl。
+// 手动部署用 --target prebuilt 拿现成二进制打镜像(deploy/README.md「手动部署到一台机器」):
+// 这条路也得把同平台的 agrctl 放到 agentred 旁边,否则部署环境里 agentred 会话用不了 agrctl。
 func TestGivenTheAgentredImageWhenBuiltFromPrebuiltBinariesThenAgrctlSitsNextToAgentred(t *testing.T) {
 	t.Parallel()
 	root := repositoryRoot(t)
@@ -88,13 +88,5 @@ func TestGivenTheAgentredImageWhenBuiltFromPrebuiltBinariesThenAgrctlSitsNextToA
 	linux := makeRecipe(t, "agentred-linux")
 	if !strings.Contains(linux, `-o "$(AGRCTL_LINUX_BINARY)" ./cmd/agrctl`) {
 		t.Errorf("agentred-linux must cross-build agrctl for the same platform:\n%s", linux)
-	}
-
-	workflow, err := os.ReadFile(filepath.Join(root, ".gitea", "workflows", "dev.yaml")) //nolint:gosec // 守卫读取仓库内固定相对路径。
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(workflow), `"$remote:$DEPLOY_DIR/bin/agrctl"`) {
-		t.Error(".gitea/workflows/dev.yaml must ship agrctl into the prebuilt build context (bin/)")
 	}
 }
