@@ -19,6 +19,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/paths"
 	"github.com/agentre-hub/agentre/internal/pkg/portforward"
+	"github.com/agentre-hub/agentre/internal/pkg/webkitgpu"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/service/agent_svc"
 	"github.com/agentre-hub/agentre/internal/service/app_svc"
@@ -118,6 +119,12 @@ type App struct {
 	primaryConfirmOnce sync.Once
 	primary            chan struct{}
 
+	// runGPUWatchdog 跑到 ctx 结束为止,见 startGPUWatchdog;NewApp 接上真实实现,单测替换。
+	runGPUWatchdog    func(context.Context)
+	gpuWatchdogOnce   sync.Once
+	gpuWatchdogMu     sync.Mutex
+	cancelGPUWatchdog context.CancelFunc
+
 	// portForwards 是端口转发那些专属监听(每条映射一个 127.0.0.1:<随机端口>)。
 	// 懒装配:零值 App(单测里直接构造的那种)与 NewApp 出来的都得能用。
 	portForwardsMu sync.Mutex
@@ -172,6 +179,7 @@ func NewApp(modes ...RuntimeMode) *App {
 		shutdownAgents:  agentruntime.ShutdownAll,
 		agentStopLimit:  agentStopHardLimit,
 		relaunch:        startRelaunchHelper,
+		runGPUWatchdog:  webkitgpu.Run,
 	}
 	a.shutdownCleanup = a.cleanupResources
 	return a
@@ -197,8 +205,32 @@ var settleUnfinishedNativeCards = func(ctx context.Context, cutoff time.Time) (i
 // therefore confirms this process is the primary one (dev builds take no lock, so
 // there it means the only one). Wails calls it on the UI thread and again after a
 // page reload, so it only signals, once.
-func (a *App) DomReady(context.Context) {
+func (a *App) DomReady(ctx context.Context) {
 	a.primaryConfirmOnce.Do(func() { close(a.primaryConfirmed()) })
+	a.startGPUWatchdog(ctx)
+}
+
+// startGPUWatchdog 在后台清理卡死的 WebKit GPU 进程(见 webkitgpu),整个进程只起一个。
+// 它跟着窗口走而不是跟着服务走:初始化失败页同样要靠 GPU 进程显示。
+func (a *App) startGPUWatchdog(ctx context.Context) {
+	if a.runGPUWatchdog == nil {
+		return
+	}
+	a.gpuWatchdogOnce.Do(func() {
+		ctx, cancel := context.WithCancel(ctx)
+		a.gpuWatchdogMu.Lock()
+		a.cancelGPUWatchdog = cancel
+		a.gpuWatchdogMu.Unlock()
+		go a.runGPUWatchdog(ctx)
+	})
+}
+
+func (a *App) stopGPUWatchdog() {
+	a.gpuWatchdogMu.Lock()
+	defer a.gpuWatchdogMu.Unlock()
+	if a.cancelGPUWatchdog != nil {
+		a.cancelGPUWatchdog()
+	}
 }
 
 // primaryConfirmed 在 DomReady 确认本进程是主实例时关闭。
@@ -453,6 +485,7 @@ func (a *App) resetStaleSessionsOnStartup(ctx context.Context) {
 // 所有 agent 共用)。其余资源清理放进 goroutine,不等 —— 卡住的连接或外部进程不得拖住退出;
 // 整个进程的存活上限由 armForcedExit 兜底。
 func (a *App) Shutdown(ctx context.Context) {
+	a.stopGPUWatchdog()
 	if !a.servicesStarted() {
 		// 初始化没成功（或还没结束）：服务从没启动过，没有要收尾的。
 		logger.Ctx(ctx).Info("app.Shutdown: services never started, nothing to clean up")
