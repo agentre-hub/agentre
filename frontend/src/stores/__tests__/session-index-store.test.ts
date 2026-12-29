@@ -371,6 +371,53 @@ describe("session-index-store", () => {
     );
   });
 
+  // ── 重拉的窗口 ────────────────────────────────────────────────────────────
+  // 替身按 offset / limit 截取，与后端一样：重拉要少了，多出来的会话就进不了列表。
+  function serveSessions(ids: number[]) {
+    listIndex.mockImplementation(
+      ({ offset, limit }: { offset: number; limit: number }) =>
+        Promise.resolve({
+          sessions: ids.slice(offset, offset + limit).map((id) => lite(id)),
+          total: ids.length,
+          hasMore: offset + limit < ids.length,
+        }),
+    );
+  }
+  const projectPage = () =>
+    useSessionIndexStore.getState().pages.get(scopeKey(projectScope(3)))!;
+
+  it("Given a project with a single session, When two more are started, Then the refresh lists all three", async () => {
+    serveSessions([2]);
+    await useSessionIndexStore.getState().loadFirstPage(projectScope(3), 5);
+
+    serveSessions([4, 3, 2]);
+    await useSessionIndexStore.getState().reloadLoaded();
+
+    expect(projectPage().ids).toEqual([4, 3, 2]);
+    expect(projectPage().hasMore).toBe(false);
+  });
+
+  it("Given an empty project, When more sessions appear than the first page holds, Then the refresh stops at the first page", async () => {
+    serveSessions([]);
+    await useSessionIndexStore.getState().loadFirstPage(projectScope(3), 5);
+
+    serveSessions([7, 6, 5, 4, 3, 2, 1]);
+    await useSessionIndexStore.getState().reloadLoaded();
+
+    expect(projectPage().ids).toEqual([7, 6, 5, 4, 3]);
+    expect(projectPage().hasMore).toBe(true);
+  });
+
+  it("Given a page the user has scrolled further into, When it is refreshed, Then the rows already paged in stay", async () => {
+    serveSessions([7, 6, 5, 4, 3, 2, 1]);
+    await useSessionIndexStore.getState().loadFirstPage(projectScope(3), 2);
+    await useSessionIndexStore.getState().loadMore(projectScope(3), 3);
+
+    await useSessionIndexStore.getState().reloadLoaded();
+
+    expect(projectPage().ids).toEqual([7, 6, 5, 4, 3]);
+  });
+
   // ── 在飞期间又要重拉 ──────────────────────────────────────────────────────
 
   function pendingPages() {

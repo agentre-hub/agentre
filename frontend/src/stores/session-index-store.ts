@@ -97,6 +97,11 @@ export type IndexPage = {
   scope: IndexScope;
   /** 已加载的会话 id，保持服务端给的顺序（最近活动优先）。 */
   ids: number[];
+  /**
+   * 这一格该摆多少条，刷新照它取。不能拿 ids.length 代替：会话还没摆满时那是「现在有几条」，
+   * 照它重拉，之后新建的会话永远挤不进来。
+   */
+  window: number;
   total: number;
   hasMore: boolean;
   loading: boolean;
@@ -106,6 +111,7 @@ export type IndexPage = {
 const emptyPage: IndexPage = {
   scope: recentScope(),
   ids: [],
+  window: INDEX_PAGE_SIZE,
   total: 0,
   hasMore: false,
   loading: false,
@@ -214,7 +220,7 @@ export const useSessionIndexStore = create<State & Actions>((set, get) => {
    */
   function commitPage(
     key: string,
-    next: { scope: IndexScope; ids: number[]; total: number; hasMore: boolean },
+    next: Pick<IndexPage, "scope" | "ids" | "window" | "total" | "hasMore">,
   ): void {
     set((state) => {
       const prev = state.pages.get(key);
@@ -222,6 +228,7 @@ export const useSessionIndexStore = create<State & Actions>((set, get) => {
       if (
         prev &&
         idsUnchanged &&
+        prev.window === next.window &&
         prev.total === next.total &&
         prev.hasMore === next.hasMore &&
         !prev.loading &&
@@ -233,7 +240,7 @@ export const useSessionIndexStore = create<State & Actions>((set, get) => {
       pages.set(key, {
         ...(prev ?? emptyPage),
         ...next,
-        // 只有 total/hasMore 变化时保住 ids 的引用, 让 useGroupRows 那层的 memo 也不动。
+        // 只有 window/total/hasMore 变化时保住 ids 的引用, 让 useGroupRows 那层的 memo 也不动。
         ids: idsUnchanged ? prev.ids : next.ids,
         loading: false,
         error: null,
@@ -278,7 +285,8 @@ export const useSessionIndexStore = create<State & Actions>((set, get) => {
         fanOutToStores(sessions);
 
         const incoming = sessions.map((s) => s.id);
-        const prev = append ? (get().pages.get(key)?.ids ?? []) : [];
+        const loaded = append ? get().pages.get(key) : undefined;
+        const prev = loaded?.ids ?? [];
         // 翻页期间有新会话插到最前面会把窗口整体后移，第二页第一条可能就是第一页的
         // 最后一条 —— 去重而不是让它在列表里出现两次。
         const seen = new Set(prev);
@@ -287,6 +295,7 @@ export const useSessionIndexStore = create<State & Actions>((set, get) => {
         commitPage(key, {
           scope,
           ids,
+          window: loaded ? Math.max(loaded.window, ids.length) : limit,
           total: resp?.total ?? ids.length,
           hasMore: resp?.hasMore ?? false,
         });
@@ -354,8 +363,7 @@ export const useSessionIndexStore = create<State & Actions>((set, get) => {
         loaded.map((page) => {
           // 重拉时把已经翻出来的那么多条一次拉回来，避免用户滚到一半被截回首屏。
           // 超过单次上限的部分会被截掉 —— 侧栏没有这么长的组，时间轴滚回去即可。
-          const limit = clampLimit(page.ids.length || INDEX_PAGE_SIZE);
-          return refetch(page.scope, limit);
+          return refetch(page.scope, clampLimit(page.window));
         }),
       );
     },
