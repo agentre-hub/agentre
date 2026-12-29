@@ -12,6 +12,7 @@ const appMocks = vi.hoisted(() => ({
   SendPluginCall: vi.fn(),
   AckPluginCall: vi.fn(),
   CancelPluginCall: vi.fn(),
+  LogClient: vi.fn(),
 }));
 
 const runtimeMocks = vi.hoisted(() => ({
@@ -66,6 +67,7 @@ beforeEach(() => {
   appMocks.SendPluginCall.mockReset().mockResolvedValue(undefined);
   appMocks.AckPluginCall.mockReset().mockResolvedValue(undefined);
   appMocks.CancelPluginCall.mockReset().mockResolvedValue(undefined);
+  appMocks.LogClient.mockReset().mockResolvedValue(undefined);
   runtimeMocks.EventsOn.mockClear();
   resetDesktopPluginCallPageForTest();
   useSessionMetaStore.getState().__reset();
@@ -656,5 +658,30 @@ describe("desktopSurfaces.openCall", () => {
 
     scoped.dispose();
     expect(appMocks.CancelPluginCall).toHaveBeenCalledWith(req.callId, true);
+  });
+
+  it("Given a segment could not be shown in a session, When reported, Then agentre.log gets the plugin and the reason", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { port } = createScopedSurfacesPort(createDesktopSurfacesPort(), {
+      conversationId: "conv-1",
+    });
+    const failure = {
+      sessionId: 42,
+      messageId: 2,
+      pluginKey: "cards",
+      version: "0.1.0",
+      surface: "tag:card",
+      stage: "init" as const,
+      message: "Script error.",
+    };
+
+    port.reportFailure!(failure);
+
+    expect(appMocks.LogClient).toHaveBeenCalledExactlyOnceWith({
+      level: "warn",
+      scope: "desktop-surfaces",
+      message: "plugin surface failed",
+      fields: failure,
+    });
   });
 });

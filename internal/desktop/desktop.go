@@ -185,6 +185,10 @@ func singleInstanceUniqueID(dataDir string) string {
 }
 
 func configurePlatformWindowOptions(appOptions *options.App, goos string, id paths.Identity) {
+	// 关着这个选项时，Wails 在 macOS 上会往每个 iframe 里注入一行引用 window.wails 的脚本。隔离框里
+	// 没有 window.wails，脚本报错，界面插件的内容就全部显示失败。右键菜单改由主页面自己关闭，见
+	// frontend/src/lib/default-context-menu.ts。
+	appOptions.EnableDefaultContextMenu = goos == "darwin"
 	if goos != "windows" {
 		return
 	}

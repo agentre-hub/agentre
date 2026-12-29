@@ -11,6 +11,7 @@ require (
 	github.com/agentre-hub/agentre/pkg/syncwire v0.0.0
 	github.com/agentre-hub/agentre/pkg/usagekit v0.0.0
 	github.com/agentre-hub/agentre/pkg/wire v0.0.0
+	github.com/alicebob/miniredis/v2 v2.32.1
 	github.com/cago-frame/agents v0.0.0-20261224014252-fd69f6426218
 	github.com/cago-frame/cago v0.0.0-20260609091633-ba2f550b2729
 	github.com/coder/acp-go-sdk v0.13.5
@@ -45,7 +46,6 @@ require (
 	github.com/JohannesKaufmann/html-to-markdown/v2 v2.5.0 // indirect
 	github.com/KyleBanks/depth v1.2.1 // indirect
 	github.com/alicebob/gopher-json v0.0.0-20200520072559-a9ecdc9d1d3a // indirect
-	github.com/alicebob/miniredis/v2 v2.32.1 // indirect
 	github.com/anthropics/anthropic-sdk-go v1.26.0 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/bep/debounce v1.2.1 // indirect

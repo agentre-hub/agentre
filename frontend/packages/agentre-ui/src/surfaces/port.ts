@@ -1,3 +1,4 @@
+import type { SandboxErrorPhase } from "../sandbox/protocol";
 import type { SurfaceIdentity } from "./identity";
 import type { SurfaceAction, SurfaceValues } from "./protocol";
 import type {
@@ -30,6 +31,20 @@ export interface OpenSurfaceCallInput {
   userActivated: boolean;
 }
 
+/** 一段被接管的内容没能显示。 */
+export interface SurfaceFailure {
+  sessionId: number;
+  messageId: number;
+  pluginKey: string;
+  version: string;
+  /** `登记位置:名称`，见 `SurfaceIdentity.surface`。 */
+  surface: string;
+  /** `load` 是没取到页面文件，其余是页面自己报告的错误出在哪个阶段。 */
+  stage: "load" | SandboxErrorPhase;
+  /** 原始错误，只供排查，不给用户看。 */
+  message: string;
+}
+
 /** 可订阅的登记表；没有变化时 `getSnapshot` 要返回同一个对象。 */
 export interface SurfaceRegistrySource {
   getSnapshot(): SurfaceRegistry<SurfacePlugin>;
@@ -50,6 +65,8 @@ export interface SurfacesPort {
   ): Promise<ArrayBuffer>;
   /** 打开一次插件调用；不提供时页面的调用请求被拒绝。 */
   openCall?(input: OpenSurfaceCallInput): SurfaceCallHandle;
+  /** 每次显示失败时调一次，供宿主写日志。 */
+  reportFailure?(failure: SurfaceFailure): void;
 }
 
 export interface SendSurfaceReplyInput {

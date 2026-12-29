@@ -1391,6 +1391,7 @@ export type {
   OpenSurfaceCallInput,
   SendSurfaceReplyInput,
   SurfaceDraftsPort,
+  SurfaceFailure,
   SurfacePlugin,
   SurfaceRegistrySource,
   SurfaceRepliesPort,

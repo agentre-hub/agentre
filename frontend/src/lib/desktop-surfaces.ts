@@ -21,6 +21,7 @@ import {
 } from "../../wailsjs/go/app/App";
 import { plugin_svc, plugingate } from "../../wailsjs/go/models";
 import { EventsOn } from "../../wailsjs/runtime/runtime";
+import { clientLog } from "./client-log";
 import {
   surfaceCallErrors,
   toSurfaceCallEndFromError,
@@ -390,7 +391,8 @@ function openDesktopPluginCall(
  * - 登记表内容未变时保持同一个 `SurfaceRegistry` 引用且不触发通知；
  * - `loadFile` 仅传递插件标识与内容哈希，不向后端传任何路径；
  * - `openCall` 经 `AttachPluginCallPage` / `OpenPluginCall` / `SendPluginCall` / `AckPluginCall` /
- *   `CancelPluginCall` 与 `plugin:call:<callId>` 事件流完成双向调用。
+ *   `CancelPluginCall` 与 `plugin:call:<callId>` 事件流完成双向调用；
+ * - `reportFailure` 写进 agentre.log。
  */
 export function createDesktopSurfacesPort(): SurfacesPort {
   const syncIdByKey = new Map<string, string>();
@@ -425,6 +427,11 @@ export function createDesktopSurfacesPort(): SurfacesPort {
     },
     openCall(input) {
       return openWithTarget(input, {});
+    },
+    reportFailure(failure) {
+      clientLog.warn("desktop-surfaces", "plugin surface failed", {
+        ...failure,
+      });
     },
     [CALL_TARGET_OVERRIDE]: openWithTarget,
   };
@@ -464,6 +471,7 @@ export function createScopedSurfacesPort(
   const port: SurfacesPort = {
     registry: base.registry,
     loadFile: (plugin, hash) => base.loadFile(plugin, hash),
+    reportFailure: (failure) => base.reportFailure?.(failure),
     ...(base.openCall
       ? {
           openCall: (input: OpenSurfaceCallInput) =>

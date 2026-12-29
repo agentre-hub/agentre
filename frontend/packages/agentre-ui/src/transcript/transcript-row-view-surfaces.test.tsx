@@ -474,6 +474,53 @@ describe("被接管的内容在对话里由插件显示", () => {
     expect(view.frames()[1]).toBe(second);
   });
 
+  it("Given a segment cannot be shown, When its file or its page fails, Then the host is told once which plugin failed and why", async () => {
+    const reportFailure = vi.fn();
+    const surfaces = fakeSurfaces([POLL, PLOT], { reportFailure });
+    surfaces.loadFile.mockImplementation(async (_plugin, hash) => {
+      if (hash.startsWith("acme.poll")) throw new Error("offline");
+      return new TextEncoder().encode(hash).buffer as ArrayBuffer;
+    });
+    const view = await open({
+      messages: [answer("<poll>a</poll>\n\n```plot\n1\n```")],
+      surfaces: surfaces.port,
+    });
+
+    expect(reportFailure.mock.calls).toEqual([
+      [
+        {
+          sessionId: 42,
+          messageId: 2,
+          pluginKey: "acme.poll",
+          version: "1.0.0",
+          surface: "tag:poll",
+          stage: "load",
+          message: "offline",
+        },
+      ],
+    ]);
+
+    reportFailure.mockClear();
+    await connectPage(view.frames()[0]!).post("agentre/error", {
+      message: "x is undefined",
+      phase: "init",
+    });
+
+    expect(reportFailure.mock.calls).toEqual([
+      [
+        {
+          sessionId: 42,
+          messageId: 2,
+          pluginKey: "acme.plot",
+          version: "1.0.0",
+          surface: "fence:plot",
+          stage: "init",
+          message: "x is undefined",
+        },
+      ],
+    ]);
+  });
+
   it("Given a page does not recognise its content, When it says so, Then the answer shows as without plugins and stays so after the row comes back", async () => {
     const messages = [answer("Hi\n\n<poll>???</poll>\n\nBye")];
     const plain = await open({ messages });

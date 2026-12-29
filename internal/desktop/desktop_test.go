@@ -262,3 +262,17 @@ func TestNewWailsOptionsSeparatesWebView2StoragePerChannel(t *testing.T) {
 		}
 	})
 }
+
+// Wails 在 macOS 上关闭默认右键菜单的办法，是往每个 iframe 里注入一行引用 window.wails 的脚本；
+// 隔离框里没有 window.wails，脚本一执行就报错，界面插件的内容全部显示成「没能加载」。
+// 主页面自己关闭右键菜单，见 frontend/src/lib/default-context-menu.ts。
+func TestNewWailsOptionsKeepsWailsScriptsOutOfFramesOnDarwin(t *testing.T) {
+	for goos, want := range map[string]bool{"darwin": true, "linux": false, "windows": false} {
+		t.Run("Given "+goos, func(t *testing.T) {
+			opts := newWailsOptions(app.NewApp(app.RuntimeModeInteractive), fstest.MapFS{}, goos, "/tmp/x")
+			if opts.EnableDefaultContextMenu != want {
+				t.Fatalf("EnableDefaultContextMenu = %v, want %v", opts.EnableDefaultContextMenu, want)
+			}
+		})
+	}
+}

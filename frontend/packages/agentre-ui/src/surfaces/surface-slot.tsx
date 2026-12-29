@@ -7,7 +7,12 @@ import type { SurfaceConversation } from "./conversation";
 import { createSurfaceDraftWriter } from "./draft-writer";
 import type { SurfaceReply } from "./history";
 import { useHoldRow } from "./keep-mounted";
-import type { SurfaceDraftsPort, SurfacePlugin, SurfacesPort } from "./port";
+import type {
+  SurfaceDraftsPort,
+  SurfaceFailure,
+  SurfacePlugin,
+  SurfacesPort,
+} from "./port";
 import type {
   SurfaceClaim,
   SurfacePlacement,
@@ -251,6 +256,22 @@ function SurfaceContent({
     files.cachedPage(plugin.entryHash),
   );
   const [failed, setFailed] = React.useState(false);
+  const fail = (stage: SurfaceFailure["stage"], message: string) => {
+    setFailed(true);
+    port.reportFailure?.({
+      sessionId,
+      messageId: identity.message,
+      pluginKey: plugin.pluginKey,
+      version: plugin.version,
+      surface,
+      stage,
+      message,
+    });
+  };
+  const failRef = React.useRef(fail);
+  React.useLayoutEffect(() => {
+    failRef.current = fail;
+  });
 
   // 隔离框因滚远被回收时，先把防抖中的草稿落盘。
   React.useEffect(() => () => draftWriter.flush(), [draftWriter]);
@@ -260,7 +281,13 @@ function SurfaceContent({
     let alive = true;
     files.loadPage(plugin).then(
       (loaded) => alive && setPage(loaded),
-      () => alive && setFailed(true),
+      (error) => {
+        if (!alive) return;
+        failRef.current(
+          "load",
+          error instanceof Error ? error.message : String(error),
+        );
+      },
     );
     return () => {
       alive = false;
@@ -362,7 +389,7 @@ function SurfaceContent({
       config={current.ref.config}
       labels={labels}
       initialHeight={height}
-      onError={() => setFailed(true)}
+      onError={({ phase, message }) => fail(phase, message)}
       onUnrecognized={() => onUnrecognized(slotKey, surface, attempt)}
       onHeightChange={(next) =>
         conversation.rememberHeight(slotKey, surface, next)
