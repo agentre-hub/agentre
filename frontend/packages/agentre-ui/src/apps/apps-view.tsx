@@ -35,6 +35,11 @@ import {
 } from "../plugins/error-text";
 import { PluginIcon } from "../plugins/plugin-icon";
 import type { PluginDeviceOption } from "../plugins/types";
+import { installJobs } from "../market/install-jobs";
+import {
+  InstallingAppCard,
+  useInstallingApps,
+} from "../market/install-progress";
 import { AddDirectoryAppDialog } from "./add-directory-app-dialog";
 import { AgentAccessDialog } from "./agent-access-dialog";
 import {
@@ -150,6 +155,10 @@ export function AppsView({
   React.useEffect(() => {
     void loadAll();
   }, [loadAll, refreshKey]);
+
+  // 从市场装的应用做完时重取一次；装完之前由占位的卡片说明进度。
+  const installing = useInstallingApps(apps);
+  React.useEffect(() => installJobs.onSettled(() => void loadAll()), [loadAll]);
 
   const filteredApps = React.useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -432,7 +441,7 @@ export function AppsView({
                 {...loadFailure}
                 onRetry={() => void loadAll()}
               />
-            ) : apps.length === 0 ? (
+            ) : apps.length === 0 && installing.length === 0 ? (
               <div className="flex flex-col items-center gap-3 rounded-lg bg-field-fill px-6 py-16 text-center">
                 <LayoutGrid
                   className="size-8 text-muted-foreground"
@@ -483,12 +492,17 @@ export function AppsView({
                   </div>
                 ) : null}
               </div>
-            ) : filteredApps.length === 0 ? (
+            ) : filteredApps.length === 0 && query.trim() ? (
               <p className="py-12 text-center text-xs text-muted-foreground">
                 {t("apps.emptySearch", { query: query.trim() })}
               </p>
             ) : (
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                {query.trim()
+                  ? null
+                  : installing.map((job) => (
+                      <InstallingAppCard key={job.id} job={job} />
+                    ))}
                 {filteredApps.map((app) => {
                   const status = effectiveAppStatus(app);
                   const isBusy = busyAppId === app.id;

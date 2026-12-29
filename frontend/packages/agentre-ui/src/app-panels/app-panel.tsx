@@ -17,6 +17,7 @@ import {
 } from "../apps/types";
 import { WebAppPage } from "../apps/web-app-page";
 import { useUiTranslation } from "../i18n";
+import { installJobs } from "../market/install-jobs";
 import { MarketInstallConfirmDialog } from "../market/market-install-confirm-dialog";
 import type { MarketCatalogItemView, PluginsPort } from "../plugins/types";
 import { Button } from "../ui/button";
@@ -292,6 +293,10 @@ function NotInstalled({
     () => [{ fingerprint, name, online: true }],
     [fingerprint, name],
   );
+  React.useEffect(
+    () => installJobs.onSettled(() => void panels.refresh()),
+    [panels],
+  );
   const installed = copies[0];
   const names = { app: installed.name, device: name };
 
@@ -351,7 +356,6 @@ function NotInstalled({
           item={item}
           devices={onlyTarget}
           port={market}
-          onInstalled={() => void panels.refresh()}
         />
       ) : null}
     </PanelNotice>

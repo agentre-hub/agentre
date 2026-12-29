@@ -10,47 +10,53 @@
  * - 本地目录选择复用既有原生目录选择框 `SelectDirectory`。
  */
 
-import type {
-  AddPluginInput,
-  MarketCatalogItemView,
-  MarketCatalogResult,
-  MarketItemKind,
-  MarketSourceView,
-  PluginAgentOption,
-  PluginBindStartResult,
-  PluginBindState,
-  PluginBindStatusResult,
-  PluginCallbackCapability,
-  PluginConfigFieldSpec,
-  PluginConfigFieldType,
-  PluginDeviceOption,
-  PluginDeviceStateView,
-  PluginDeviceStatus,
-  PluginEventKind,
-  PluginInspectPreview,
-  PluginInstallMarketInput,
-  PluginLinkView,
-  PluginManifestUIView,
-  PluginManifestView,
-  PluginOAuthStartResult,
-  PluginOriginView,
-  PluginPatchInput,
-  PluginPlacementMode,
-  PluginPlacementView,
-  PluginServerSummary,
-  PluginSourceType,
-  PluginTakeoverView,
-  PluginToolMode,
-  PluginToolView,
-  PluginUIClaimView,
-  PluginUpdateAvailableView,
-  PluginUpdateDiffChange,
-  PluginView,
-  PluginsPort,
+import {
+  decodeProgramAppId,
+  type AddPluginInput,
+  type AppView,
+  type MarketCatalogItemView,
+  type MarketCatalogResult,
+  type MarketItemKind,
+  type MarketSourceView,
+  type PluginAgentOption,
+  type PluginBindStartResult,
+  type PluginBindState,
+  type PluginBindStatusResult,
+  type PluginCallbackCapability,
+  type PluginConfigFieldSpec,
+  type PluginConfigFieldType,
+  type PluginDeviceOption,
+  type PluginDeviceStateView,
+  type PluginDeviceStatus,
+  type PluginEventKind,
+  type PluginInspectPreview,
+  type PluginInstallMarketInput,
+  type PluginLinkView,
+  type PluginManifestUIView,
+  type PluginManifestView,
+  type PluginOAuthStartResult,
+  type PluginOriginView,
+  type PluginPatchInput,
+  type PluginPlacementMode,
+  type PluginPlacementView,
+  type PluginServerSummary,
+  type PluginSourceType,
+  type PluginTakeoverView,
+  type PluginToolMode,
+  type PluginToolView,
+  type PluginUIClaimView,
+  type PluginUpdateAvailableView,
+  type PluginUpdateDiffChange,
+  type PluginView,
+  type PluginsPort,
 } from "@agentre-hub/agentre-ui";
 import { toast } from "sonner";
 
 import i18n from "@/i18n";
+import {
+  mapAppReasonToErrorCode,
+  parseAppErrorReason,
+} from "@/lib/app-page-errors";
 import {
   DesktopPluginPortError,
   mapPluginReasonToErrorCode,
@@ -88,6 +94,8 @@ import { plugin_svc } from "../../../../wailsjs/go/models";
 import { BrowserOpenURL } from "../../../../wailsjs/runtime/runtime";
 
 export interface DesktopPluginsPortOptions {
+  /** 全部应用（`createDesktopAppsPort().listApps`）；市场据此认出装过的应用。 */
+  listApps?: () => Promise<AppView[]>;
   /** 从市场安装或打开应用后的导航回调。 */
   onOpenApp?: (appId: string) => void;
   /** 可覆盖桌面外部浏览器打开器（单测注入用，默认 Wails `BrowserOpenURL`）。 */
@@ -626,6 +634,19 @@ export function mapInspectPreviewDto(
   };
 }
 
+/** 应用安装的错误走应用那套原因码；原文去掉桥接前缀后留给「查看详情」。 */
+function toAppInstallError(error: unknown): DesktopPluginPortError {
+  const reason = parseAppErrorReason(error);
+  const raw = error instanceof Error ? error.message : String(error ?? "");
+  const message = reason
+    ? raw.slice(raw.indexOf(reason) + reason.length).trim()
+    : raw;
+  return new DesktopPluginPortError(mapAppReasonToErrorCode(reason), message, {
+    cause: error,
+    reason: reason || undefined,
+  });
+}
+
 /**
  * 创建桌面端 `PluginsPort` 实例，封装 Wails 绑定调用、DTO 规范化与错误映射。
  */
@@ -659,6 +680,22 @@ export function createDesktopPluginsPort(
         raw.updateAvailable.confirmToken,
       );
     }
+  };
+
+  /** 后端交回的是设备上的原始 id；其他设备上的应用要换成列表里那个带设备的 id。 */
+  const openableAppId = async (
+    appId: string,
+    deviceFingerprint?: string,
+  ): Promise<string> => {
+    if (!deviceFingerprint || !options.listApps) return appId;
+    const apps = await options.listApps().catch(() => [] as AppView[]);
+    return (
+      apps.find(
+        (app) =>
+          app.deviceFingerprint === deviceFingerprint &&
+          (decodeProgramAppId(app.id)?.rawAppId ?? app.id) === appId,
+      )?.id ?? appId
+    );
   };
 
   const openExternal = (url: string) => {
@@ -786,12 +823,30 @@ export function createDesktopPluginsPort(
         const res = await InstallFromMarket(req);
         return {
           syncId: res?.syncId || undefined,
-          appId: res?.appId || undefined,
+          appId: res?.appId
+            ? await openableAppId(res.appId, input.deviceFingerprint)
+            : undefined,
         };
       } catch (err) {
+        if (input.item.kind === "app") throw toAppInstallError(err);
         throw toDesktopPluginPortError(err);
       }
     },
+
+    listInstalledApps: options.listApps
+      ? async (deviceFingerprint?: string): Promise<AppView[]> => {
+          const apps = await options.listApps!();
+          if (!deviceFingerprint) return apps;
+          const there = apps.filter(
+            (app) => app.deviceFingerprint === deviceFingerprint,
+          );
+          // 离线设备的应用来自它上次的上报，说明不了此刻装没装好。
+          if (there.some((app) => app.deviceOnline === false)) {
+            throw new DesktopPluginPortError("device_offline");
+          }
+          return there;
+        }
+      : undefined,
 
     async updatePlugin(syncId: string): Promise<PluginView> {
       try {

@@ -66,6 +66,7 @@ import { desktopTerminalTransport } from "@/components/agentre/terminal/terminal
 import { ChatPanelHost } from "@/components/agentre/chat-tabs/chat-panel-host";
 import { EngineAutoAddHost } from "@/components/agentre/engine-auto-add/engine-auto-add-host";
 import { AppAgentAccessHost } from "@/components/agentre/apps-page/app-agent-access-host";
+import { InstallNoticesHost } from "@/components/agentre/plugins-page/install-notices-host";
 import { SessionLocateShortcuts } from "@/components/agentre/session-index/session-locate-shortcuts";
 import { SessionNextPendingShortcuts } from "@/components/agentre/session-index/session-next-pending-shortcuts";
 import { useChatRailClick } from "@/components/agentre/session-index/use-chat-rail-click";
@@ -458,6 +459,7 @@ function App() {
           <ExternalApprovalDialog />
           {/* 应用首次请求使用 agent 的全局授权弹窗：不论当前在哪个页面都要能弹出。 */}
           <AppAgentAccessHost />
+          <InstallNoticesHost />
           <Routes>
             <Route element={<AppLayout />}>
               <Route path="/chat" element={<SessionIndexPage />} />

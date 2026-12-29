@@ -15,6 +15,7 @@ import (
 
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
+	"golang.org/x/sync/singleflight"
 
 	"github.com/agentre-hub/agentre/internal/pkg/apphost"
 	"github.com/agentre-hub/agentre/internal/pkg/extidentity"
@@ -53,7 +54,12 @@ type Handlers struct {
 	Now func() time.Time
 
 	callServer callServer
+	// installs 合并同一来源的在飞安装，见 AppInstall。
+	installs singleflight.Group
 }
+
+// appInstallLimit 是一次安装（下载加首次启动）最多做多久。
+const appInstallLimit = 15 * time.Minute
 
 // PluginPort 返回满足 wireinbound.PluginPort 的视图。
 func (h *Handlers) PluginPort() wireinbound.PluginPort { return &pluginPortAdapter{h: h} }
@@ -540,6 +546,28 @@ func (h *Handlers) AppInstall(ctx context.Context, req *agentrewire.AppInstallRe
 		return nil, rpcerror.ErrMethodNotFound
 	}
 
+	// 请求的 ctx 随连接一起取消，而手机锁屏、页面刷新都会断开连接：安装脱离它做完。
+	install := func() (*agentrewire.AppInstallResponse, error) {
+		installCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), appInstallLimit)
+		defer cancel()
+		return h.installApp(installCtx, req)
+	}
+	if len(req.Config) > 0 || len(req.Secrets) > 0 {
+		return install()
+	}
+	// 断线重连后再发来的同一次安装并入还在做的那一次，等同一个结果，不重复下载。带配置或
+	// 密钥的不并：两次给的值可能不同。
+	src := req.Source
+	key := strings.Join([]string{src.Type, src.Url, src.Ref, src.Commit, src.Path, src.Archive, src.Sha256}, "\x00")
+	resp, err, _ := h.installs.Do(key, func() (any, error) { return install() })
+	if err != nil {
+		return nil, err
+	}
+	return resp.(*agentrewire.AppInstallResponse), nil
+}
+
+// installApp 取回来源并安装（已装的受管应用原地升级），参数已由 AppInstall 校验。
+func (h *Handlers) installApp(ctx context.Context, req *agentrewire.AppInstallRequest) (*agentrewire.AppInstallResponse, error) {
 	secretVals := mapValues(req.Secrets)
 	fetched, err := h.Store.Fetch(ctx, AppInstallSourceToStore(req.Source))
 	if err != nil {

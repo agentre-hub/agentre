@@ -28,6 +28,7 @@ import {
 
 import { EventsOn } from "../../../../wailsjs/runtime/runtime";
 
+import { createDesktopAppsPort } from "../apps-page/apps-port-desktop";
 import { createDesktopPluginsPort } from "./plugins-port-desktop";
 
 const PLUGINS_CHANGED_EVENT = "plugins:changed";
@@ -74,8 +75,12 @@ export function PluginsPage() {
   );
 
   const basePort = React.useMemo(
-    () => createDesktopPluginsPort({ onOpenApp: handleOpenApp }),
-    [handleOpenApp],
+    () =>
+      createDesktopPluginsPort({
+        onOpenApp: handleOpenApp,
+        listApps: createDesktopAppsPort({ navigate }).listApps,
+      }),
+    [handleOpenApp, navigate],
   );
 
   // 合并高频后台刷新：同时最多 1 个在途 + 1 个排队；并用递增序号拦截晚到的旧响应。

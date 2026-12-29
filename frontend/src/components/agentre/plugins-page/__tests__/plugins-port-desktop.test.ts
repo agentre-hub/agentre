@@ -43,6 +43,8 @@ vi.mock("../../../../../wailsjs/go/app/App", () => appMocks);
 vi.mock("../../../../../wailsjs/runtime/runtime", () => runtimeMocks);
 vi.mock("sonner", () => ({ toast: toastMocks }));
 
+import type { AppView, MarketCatalogItemView } from "@agentre-hub/agentre-ui";
+
 import { DesktopPluginPortError } from "@/lib/plugin-page-errors";
 import { createDesktopPluginsPort } from "../plugins-port-desktop";
 
@@ -50,6 +52,62 @@ beforeEach(() => {
   for (const fn of Object.values(appMocks)) fn.mockReset();
   runtimeMocks.BrowserOpenURL.mockReset();
   for (const fn of Object.values(toastMocks)) fn.mockReset();
+});
+
+describe("createDesktopPluginsPort · 市场应用", () => {
+  const programItem = {
+    id: "official:app:status-panel",
+    kind: "app",
+    appKind: "program",
+    key: "status-panel",
+    name: "Status Panel",
+  } as unknown as MarketCatalogItemView;
+  const app = (fp: string, online = true): AppView => ({
+    id: fp === "fp-local" ? "status-panel" : `${fp}::status-panel`,
+    name: "Status Panel",
+    kind: "program",
+    state: "running",
+    deviceFingerprint: fp,
+    deviceOnline: online,
+    source: { type: "market", managed: true },
+  });
+
+  it("装到另一台设备后交回能直接打开的应用 id", async () => {
+    appMocks.InstallFromMarket.mockResolvedValue({ appId: "status-panel" });
+    const port = createDesktopPluginsPort({
+      listApps: async () => [app("fp-local"), app("fp-remote")],
+    });
+    await expect(
+      port.installFromMarket({
+        item: programItem,
+        deviceFingerprint: "fp-remote",
+      }),
+    ).resolves.toEqual({ appId: "fp-remote::status-panel" });
+  });
+
+  it("应用侧的错误按应用的原因码翻译，不落成笼统的插件失败", async () => {
+    appMocks.InstallFromMarket.mockRejectedValue(
+      new Error("agentre-app:app_invalid_manifest app.json is broken"),
+    );
+    const port = createDesktopPluginsPort();
+    await expect(
+      port.installFromMarket({ item: programItem, deviceFingerprint: "x" }),
+    ).rejects.toMatchObject({
+      code: "manifest_invalid",
+      message: "app.json is broken",
+    });
+  });
+
+  it("只问一台设备时只给它的应用；它离线就说离线，不拿旧上报当实情", async () => {
+    const port = createDesktopPluginsPort({
+      listApps: async () => [app("fp-local"), app("fp-off", false)],
+    });
+    await expect(port.listInstalledApps!("fp-local")).resolves.toHaveLength(1);
+    await expect(port.listInstalledApps!()).resolves.toHaveLength(2);
+    await expect(port.listInstalledApps!("fp-off")).rejects.toMatchObject({
+      code: "device_offline",
+    });
+  });
 });
 
 describe("createDesktopPluginsPort", () => {

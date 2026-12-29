@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 
 import { useUiTranslation } from "../i18n";
+import type { AppView } from "../apps/types";
 import { cn } from "../lib/utils";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -43,6 +44,18 @@ import type {
   PluginsPort,
 } from "../plugins/types";
 import { UpdatePluginDiffDialog } from "../plugins/update-plugin-diff-dialog";
+import {
+  installJobs,
+  isActiveInstall,
+  useInstallJobs,
+  type InstallJob,
+  type InstallResult,
+} from "./install-jobs";
+import {
+  InstallJobSections,
+  InstalledDevicesSection,
+} from "./install-progress";
+import { appUpdateAvailable, installedAppsOf } from "./installed-apps";
 import { MarketInstallConfirmDialog } from "./market-install-confirm-dialog";
 import { MarketSourcesDialog } from "./market-sources-dialog";
 
@@ -132,8 +145,29 @@ export function MarketView({
   const [updateItem, setUpdateItem] =
     React.useState<MarketCatalogItemView | null>(null);
 
+  const jobs = useInstallJobs();
+  // null 是还没问到：这时不知道装没装过，不能先画「安装」。
+  const [installedApps, setInstalledApps] = React.useState<
+    readonly AppView[] | null
+  >(null);
+  // 刚装完、名单还没重取回来的条目：期间仍按「安装中」画，不闪回「安装」。
+  const [settling, setSettling] = React.useState<ReadonlySet<string>>(
+    new Set(),
+  );
+
   const hasLoadedRef = React.useRef(false);
   const loadSeqRef = React.useRef(0);
+  const appsSeqRef = React.useRef(0);
+
+  const loadInstalledApps = React.useCallback(async () => {
+    const seq = ++appsSeqRef.current;
+    try {
+      const apps = (await port.listInstalledApps?.()) ?? [];
+      if (seq === appsSeqRef.current) setInstalledApps(apps);
+    } catch {
+      if (seq === appsSeqRef.current) setInstalledApps((prev) => prev ?? []);
+    }
+  }, [port]);
 
   const load = React.useCallback(
     async (options?: { refresh?: boolean; silent?: boolean }) => {
@@ -172,7 +206,26 @@ export function MarketView({
 
   React.useEffect(() => {
     void load({ silent: hasLoadedRef.current });
-  }, [load, refreshKey]);
+    void loadInstalledApps();
+  }, [load, loadInstalledApps, refreshKey]);
+
+  React.useEffect(
+    () =>
+      installJobs.onSettled((job) => {
+        if (job.phase !== "done") return;
+        const id = job.item.id;
+        setSettling((prev) => new Set(prev).add(id));
+        void Promise.all([load({ silent: true }), loadInstalledApps()]).then(
+          () =>
+            setSettling((prev) => {
+              const next = new Set(prev);
+              next.delete(id);
+              return next;
+            }),
+        );
+      }),
+    [load, loadInstalledApps],
+  );
 
   const items = React.useMemo(() => catalog?.items ?? [], [catalog]);
 
@@ -237,10 +290,104 @@ export function MarketView({
     window.open(url, "_blank", "noopener,noreferrer");
   };
 
+  const openInstalled = (result: InstallResult) => {
+    if (result.appId) {
+      if (onOpenApp) onOpenApp(result.appId);
+      else port.openApp?.(result.appId);
+    } else if (result.syncId) {
+      onOpenPlugin?.(result.syncId);
+    }
+  };
+
+  const updateApp = (item: MarketCatalogItemView, app: AppView) => {
+    installJobs.start({
+      item,
+      deviceFingerprint: app.deviceFingerprint,
+      deviceName: app.deviceName,
+      updating: true,
+      port,
+    });
+  };
+
+  const installingItem = (
+    item: MarketCatalogItemView,
+  ): InstallJob | true | null =>
+    jobs.find((job) => job.item.id === item.id && isActiveInstall(job)) ??
+    (settling.has(item.id) ? true : null);
+
   if (activeItem) {
-    const isInstalled = Boolean(activeItem.installedSyncId);
-    const hasUpdate = Boolean(
-      activeItem.installedSyncId && activeItem.updateAvailable,
+    const isApp = activeItem.kind === "app";
+    const itemApps = installedAppsOf(activeItem, installedApps ?? []);
+    const onlyApp = itemApps.length === 1 ? itemApps[0] : null;
+    const isInstalled = isApp
+      ? itemApps.length > 0
+      : Boolean(activeItem.installedSyncId);
+    const hasUpdate = isApp
+      ? onlyApp !== null && appUpdateAvailable(activeItem, onlyApp)
+      : Boolean(activeItem.installedSyncId && activeItem.updateAvailable);
+    const itemJobs = jobs.filter((job) => job.item.id === activeItem.id);
+    const installing = installingItem(activeItem);
+    const showDevices = isApp && activeItem.appKind !== "web";
+    // 还在启动的那台由「正在安装到」说，不同时算作装好了。
+    const settledApps = itemApps.filter(
+      (app) =>
+        !itemJobs.some(
+          (job) =>
+            isActiveInstall(job) &&
+            !job.updating &&
+            job.deviceFingerprint === app.deviceFingerprint,
+        ),
+    );
+    const installedOn = itemApps.flatMap((app) => app.deviceFingerprint ?? []);
+
+    const headerAction = installing ? (
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        disabled={installing === true || installing.updating}
+        onClick={() => setInstallItem(activeItem)}
+      >
+        {installing !== true && installing.updating
+          ? t("market.install.buttonUpdating")
+          : t("market.install.buttonInstalling")}
+      </Button>
+    ) : isApp && installedApps === null ? (
+      <Skeleton className="h-8 w-14 rounded-md" />
+    ) : itemApps.length > 1 ? null : hasUpdate ? (
+      <Button
+        type="button"
+        size="sm"
+        disabled={onlyApp?.deviceOnline === false}
+        onClick={() =>
+          onlyApp ? updateApp(activeItem, onlyApp) : setUpdateItem(activeItem)
+        }
+      >
+        {t("market.actions.update")}
+      </Button>
+    ) : isInstalled ? (
+      <Button
+        type="button"
+        size="sm"
+        variant={isApp ? "default" : "outline"}
+        onClick={() =>
+          openInstalled(
+            onlyApp
+              ? { appId: onlyApp.id }
+              : { syncId: activeItem.installedSyncId },
+          )
+        }
+      >
+        {t("market.actions.open")}
+      </Button>
+    ) : (
+      <Button
+        type="button"
+        size="sm"
+        onClick={() => setInstallItem(activeItem)}
+      >
+        {t("plugins.actions.install")}
+      </Button>
     );
 
     const detail = (
@@ -325,42 +472,33 @@ export function MarketView({
             </div>
 
             <div className="flex shrink-0 items-center gap-2">
-              {hasUpdate ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => setUpdateItem(activeItem)}
-                >
-                  {t("market.actions.update")}
-                </Button>
-              ) : isInstalled ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    if (activeItem.kind === "app") {
-                      const appId = activeItem.installedSyncId!;
-                      if (onOpenApp) onOpenApp(appId);
-                      else port.openApp?.(appId);
-                    } else if (activeItem.installedSyncId) {
-                      onOpenPlugin?.(activeItem.installedSyncId);
-                    }
-                  }}
-                >
-                  {t("market.actions.open")}
-                </Button>
-              ) : (
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => setInstallItem(activeItem)}
-                >
-                  {t("plugins.actions.install")}
-                </Button>
-              )}
+              {headerAction}
             </div>
           </div>
+
+          <InstallJobSections
+            jobs={itemJobs}
+            onRetry={(job) =>
+              job.item.kind === "plugin"
+                ? setInstallItem(activeItem)
+                : installJobs.retry(job.id)
+            }
+          />
+
+          {showDevices && settledApps.length > 0 ? (
+            <InstalledDevicesSection
+              item={activeItem}
+              apps={settledApps}
+              busy={installing !== null}
+              onOpen={(app) => openInstalled({ appId: app.id })}
+              onUpdate={(app) => updateApp(activeItem, app)}
+              onAddDevice={
+                devices.some((d) => !installedOn.includes(d.fingerprint))
+                  ? () => setInstallItem(activeItem)
+                  : undefined
+              }
+            />
+          ) : null}
 
           <section className="flex flex-col gap-2">
             <h2 className="text-xs font-semibold text-foreground">
@@ -461,15 +599,8 @@ export function MarketView({
           item={installItem}
           devices={devices}
           port={port}
-          onInstalled={(res) => {
-            if (res.appId) {
-              if (onOpenApp) onOpenApp(res.appId);
-              else port.openApp?.(res.appId);
-            } else if (res.syncId) {
-              onOpenPlugin?.(res.syncId);
-            }
-            void load();
-          }}
+          installedOn={installedOn}
+          onOpenInstalled={openInstalled}
         />
 
         {updateItem?.installedSyncId && updateItem.updateAvailable ? (
@@ -738,10 +869,13 @@ export function MarketView({
         ) : (
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {filteredItems.map((item) => {
-              const hasUpdate = Boolean(
-                item.installedSyncId && item.updateAvailable,
-              );
-              const isInstalled = Boolean(item.installedSyncId);
+              const itemApps = installedAppsOf(item, installedApps ?? []);
+              const hasUpdate =
+                item.kind === "app"
+                  ? itemApps.some((app) => appUpdateAvailable(item, app))
+                  : Boolean(item.installedSyncId && item.updateAvailable);
+              const isInstalled =
+                itemApps.length > 0 || Boolean(item.installedSyncId);
               return (
                 <button
                   key={item.id}
@@ -778,7 +912,12 @@ export function MarketView({
                       {item.description}
                     </span>
                   </span>
-                  {hasUpdate ? (
+                  {installingItem(item) ? (
+                    <span className="inline-flex shrink-0 items-center gap-1.5 text-2xs text-muted-foreground">
+                      <StatusMark state="running" />
+                      {t("market.install.buttonInstalling")}
+                    </span>
+                  ) : hasUpdate ? (
                     <span className="shrink-0 text-2xs font-medium text-primary-text">
                       {t("market.updateAvailable")}
                     </span>

@@ -11,6 +11,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/supervise"
 	"github.com/agentre-hub/agentre/internal/service/server_svc"
 	"github.com/agentre-hub/agentre/pkg/pluginspec"
+	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
 )
 
 // 应用服务层稳定机器可读错误原因码，供 Wails 桥与前端本地化文案映射使用。
@@ -65,6 +66,8 @@ func ReasonCodeOf(err error) string {
 	var missingRT pluginstore.ErrMissingRuntime
 	var specErr *pluginspec.SpecError
 	switch {
+	case errors.Is(err, protorpc.ErrConnClosed):
+		return ReasonDeviceOffline
 	case errors.Is(err, apphost.ErrNotFound):
 		return ReasonAppNotFound
 	case errors.Is(err, apphost.ErrAlreadyExists):

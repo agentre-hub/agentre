@@ -1,7 +1,10 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { AppView } from "../apps/types";
+import type { PluginsPort } from "../plugins/types";
+import { installJobs } from "./install-jobs";
 import { MarketSourcesDialog } from "./market-sources-dialog";
 import { MarketView } from "./market-view";
 import {
@@ -10,6 +13,10 @@ import {
   sampleDevices,
   sampleSources,
 } from "../plugins/__testing__/fixtures";
+
+beforeEach(() => {
+  for (const job of installJobs.getSnapshot()) installJobs.dismiss(job.id);
+});
 
 describe("MarketView", () => {
   it("Given loading catalog, Then skeleton cards render", () => {
@@ -119,7 +126,154 @@ describe("MarketView", () => {
         deviceFingerprint: "dev-mac",
       });
     });
+    // 装好停在弹窗里，点「Open」才走。
+    expect(onOpenApp).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Open" }));
     expect(onOpenApp).toHaveBeenCalledWith("app-status-board");
+  });
+
+  describe("installing apps", () => {
+    const appOn = (over: Partial<AppView>): AppView => ({
+      id: "dev-build::status-board",
+      name: "Status Board",
+      kind: "program",
+      state: "running",
+      version: "1.0.0",
+      deviceFingerprint: "dev-build",
+      deviceName: "build-server",
+      deviceOnline: true,
+      source: { type: "market", managed: true },
+      ...over,
+    });
+    const openItem = async (port: PluginsPort, onOpenApp = vi.fn()) => {
+      render(<MarketView port={port} onOpenApp={onOpenApp} />);
+      await userEvent.click(await screen.findByText("Status Board"));
+      return onOpenApp;
+    };
+
+    it("Given an install is running, When the dialog is closed, Then the page keeps showing progress and the install goes on", async () => {
+      let finish: (v: { appId: string }) => void = () => {};
+      let installed: AppView[] = [];
+      const port = createMockPluginsPort({
+        installFromMarket: vi.fn(
+          () => new Promise<{ appId: string }>((r) => (finish = r)),
+        ),
+        listInstalledApps: vi.fn(async () => installed),
+      });
+      await openItem(port);
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Install" }),
+      );
+      const dialog = await screen.findByRole("dialog");
+      await userEvent.click(
+        within(dialog).getByRole("button", { name: "Install" }),
+      );
+      expect(within(dialog).getByText("Downloading")).toBeInTheDocument();
+      await userEvent.click(
+        within(dialog).getAllByRole("button", { name: "Close" })[0],
+      );
+
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+      );
+      expect(
+        screen.getByRole("button", { name: "Installing" }),
+      ).toBeInTheDocument();
+      expect(screen.getByText("Installing on MacBook Pro")).toBeInTheDocument();
+
+      installed = [
+        appOn({
+          id: "status-board",
+          deviceFingerprint: "dev-mac",
+          deviceName: "MacBook Pro",
+        }),
+      ];
+      finish({ appId: "status-board" });
+      expect(
+        await screen.findByRole("button", { name: "Open" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "Install" }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("Given the app is installed on one device, Then it offers Open, names the device, and installs elsewhere", async () => {
+      const port = createMockPluginsPort({
+        listInstalledApps: vi.fn(async () => [appOn({})]),
+      });
+      const onOpenApp = await openItem(port);
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Open" }),
+      );
+      expect(onOpenApp).toHaveBeenCalledWith("dev-build::status-board");
+      expect(screen.getByText("build-server")).toBeInTheDocument();
+
+      await userEvent.click(
+        screen.getByRole("button", { name: "Install on another device" }),
+      );
+      const dialog = await screen.findByRole("dialog");
+      expect(within(dialog).getByRole("combobox")).toHaveTextContent(
+        "MacBook Pro",
+      );
+    });
+
+    it("Given an older version, Then Update installs onto that same device without asking again", async () => {
+      const port = createMockPluginsPort({
+        installFromMarket: vi.fn(() => new Promise<never>(() => {})),
+        listInstalledApps: vi.fn(async () => [appOn({ version: "0.9.0" })]),
+      });
+      await openItem(port);
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Update" }),
+      );
+      expect(port.installFromMarket).toHaveBeenCalledWith({
+        item: expect.objectContaining({ key: "status-board" }),
+        deviceFingerprint: "dev-build",
+      });
+      expect(screen.getByText("Updating on build-server")).toBeInTheDocument();
+    });
+
+    it("Given a same-named app registered from a local directory, Then the market still offers Install", async () => {
+      const port = createMockPluginsPort({
+        listInstalledApps: vi.fn(async () => [
+          appOn({ source: { type: "directory", managed: false } }),
+        ]),
+      });
+      await openItem(port);
+      expect(
+        await screen.findByRole("button", { name: "Install" }),
+      ).toBeInTheDocument();
+    });
+
+    it("Given it is not known yet what is installed, Then no Install button shows", async () => {
+      const port = createMockPluginsPort({
+        listInstalledApps: vi.fn(() => new Promise<never>(() => {})),
+      });
+      await openItem(port);
+      expect(
+        screen.queryByRole("button", { name: "Install" }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("Given a plugin install fails, Then the dialog returns to the confirmation with the reason", async () => {
+      const port = createMockPluginsPort({
+        installFromMarket: vi.fn(async () => {
+          throw Object.assign(new Error("boom"), { code: "download_failed" });
+        }),
+      });
+      render(<MarketView port={port} />);
+      await userEvent.click(await screen.findByText("Postgres Query"));
+      await userEvent.click(screen.getByRole("button", { name: "Install" }));
+      const dialog = await screen.findByRole("dialog");
+      await userEvent.click(
+        within(dialog).getByRole("button", { name: "Install" }),
+      );
+      expect(await within(dialog).findByRole("alert")).toBeInTheDocument();
+      expect(
+        within(dialog).getByRole("button", { name: "Install" }),
+      ).toBeEnabled();
+    });
   });
 
   it("Given an app install with all devices offline, Then Install button is disabled and explains an online device is needed", async () => {

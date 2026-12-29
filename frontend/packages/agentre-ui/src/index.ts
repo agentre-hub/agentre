@@ -1337,6 +1337,9 @@ export { MarketSourcesDialog } from "./market/market-sources-dialog";
 export type { MarketSourcesDialogProps } from "./market/market-sources-dialog";
 export { MarketInstallConfirmDialog } from "./market/market-install-confirm-dialog";
 export type { MarketInstallConfirmDialogProps } from "./market/market-install-confirm-dialog";
+export { InstallNotices } from "./market/install-progress";
+export type { InstallNoticesProps } from "./market/install-progress";
+export type { InstallResult } from "./market/install-jobs";
 
 // ── 界面插件：宿主实现 TranscriptPorts 的 surfaces 与 surfaceReplies，并在自己的虚拟列表里用
 // useKeepMountedRows ──

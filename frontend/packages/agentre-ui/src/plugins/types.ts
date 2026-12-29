@@ -5,6 +5,8 @@
  * 本包零宿主耦合，所有读写均经 `PluginsPort` 异步注入。
  */
 
+import type { AppView } from "../apps/types";
+
 export type PluginToolMode = "allow" | "ask" | "off";
 
 export type PluginDeviceStatus =
@@ -392,6 +394,11 @@ export interface PluginsPort {
   installFromMarket(
     input: PluginInstallMarketInput,
   ): Promise<{ syncId?: string; appId?: string }>;
+  /**
+   * 已经装着的应用，市场据此认出装过的条目。给了设备就只问那一台，要它此刻的实情，
+   * 联系不上时抛 `device_offline`。
+   */
+  listInstalledApps?(deviceFingerprint?: string): Promise<AppView[]>;
   updatePlugin(syncId: string): Promise<PluginView>;
   uninstallPlugin(syncId: string): Promise<void>;
   /** 再请账号服务器安装一次只在这台设备上的插件；缺省时不提供重试。返回的 syncId 可能是账号里那一份的。 */
