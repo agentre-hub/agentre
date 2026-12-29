@@ -144,6 +144,8 @@ const THEME_INVARIANT = new Set([
   "--traffic-zoom",
   // 实心琥珀 Badge 上的深棕字。深浅两色都是亮琥珀，同一个值都可读。
   "--status-waiting-foreground",
+  // 计数角标的底。浅色的 --status-waiting 为小圆点压深过，铺成一块就发褐。
+  "--status-waiting-badge",
   // 身份色块上的字形。两主题都是白字，深色靠压暗底色读得出（见下方守卫）。
   "--agent-foreground",
   // 图片查看器遮罩上的字。遮罩两主题都是深色（见文件末的守卫）。
@@ -515,6 +517,18 @@ describe("状态填充色上的前景读得出", () => {
       ).toBeGreaterThanOrEqual(TEXT_MIN);
     },
   );
+
+  it("计数角标两主题都用深色那档亮琥珀，数字压在上面读得出", () => {
+    const badge = root["--status-waiting-badge"];
+    expect(badge).toBe(dark["--status-waiting"]);
+    expect(
+      contrast(root["--status-waiting-foreground"], badge),
+    ).toBeGreaterThanOrEqual(TEXT_MIN);
+    // 少了这行映射，bg-status-waiting-badge 一条样式都不会生成。
+    expect(block("@theme inline")).toContain(
+      "--color-status-waiting-badge: var(--status-waiting-badge);",
+    );
+  });
 });
 
 describe("状态色的『文字』角色与『填充』角色分开", () => {

@@ -179,6 +179,11 @@
      the darker light fill #b07513 and 11.33 on the dark fill #fbbf24, so one value
      serves both without a .dark override. */
   --status-waiting-foreground: #04140c;
+  /* The fill of a count badge ("3 things need you"). --status-waiting is darkened in
+     light so an 8px dot clears 3:1, and spread over a badge that reads as brown. Here
+     the digit carries the meaning (11.33 on this fill), so the badge keeps the bright
+     amber in both themes. Dots and progress stay on --status-waiting. */
+  --status-waiting-badge: #fbbf24;
   --status-waiting-bg: #fdfaed;
   --status-waiting-text: #aa5413;
   /* 状态记号（圆点 / 状态图标）。最坏表面是外框 --chrome #ececee——会话列表
@@ -662,6 +667,7 @@
   --color-status-running-text: var(--status-running-text);
   --color-status-waiting: var(--status-waiting);
   --color-status-waiting-foreground: var(--status-waiting-foreground);
+  --color-status-waiting-badge: var(--status-waiting-badge);
   --color-status-waiting-bg: var(--status-waiting-bg);
   --color-status-waiting-text: var(--status-waiting-text);
   --color-status-idle: var(--status-idle);

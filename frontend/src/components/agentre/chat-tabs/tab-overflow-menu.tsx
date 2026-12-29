@@ -59,7 +59,7 @@ export function TabOverflowMenu({
                 "absolute -right-0.5 -top-0.5 inline-flex min-w-3.5 items-center justify-center rounded-full px-1 text-[9px] font-semibold shadow-[0_0_0_2px_var(--chrome)]",
                 unseenHasError
                   ? "bg-status-error text-destructive-foreground"
-                  : "bg-status-waiting text-status-waiting-foreground",
+                  : "bg-status-waiting-badge text-status-waiting-foreground",
               )}
             >
               {unseen.length}

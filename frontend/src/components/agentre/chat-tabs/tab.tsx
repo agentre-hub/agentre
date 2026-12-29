@@ -164,7 +164,7 @@ export const Tab = React.forwardRef<
         )}
         {badge ? (
           // 窄于 140px 胶囊收起后，需要你的理由画在方块右上角：审批是带「!」的徽记，
-          // 未读是实心点（与审批同色，靠形状区分），出错是红点。描边取所在底色，把它从
+          // 未读是实心点（小圆点用压深的那档琥珀，才看得清），出错是红点。描边取所在底色，把它从
           // 方块上抠出来。够宽时 display:none，可及名不会和胶囊读两遍。
           <span
             data-testid="tab-attention-badge"
@@ -177,7 +177,7 @@ export const Tab = React.forwardRef<
                 ? "shadow-[0_0_0_2px_var(--sheet-header)]"
                 : "shadow-[0_0_0_2px_var(--chrome)] group-hover/tab:shadow-[0_0_0_2px_var(--tab-hover)]",
               badge === "approval"
-                ? "-top-1.5 -right-1.5 size-3 bg-status-waiting text-[9px] leading-none font-bold text-status-waiting-foreground"
+                ? "-top-1.5 -right-1.5 size-3 bg-status-waiting-badge text-[9px] leading-none font-bold text-status-waiting-foreground"
                 : "-top-1 -right-1 size-2",
               badge === "unread" && "bg-status-waiting",
               badge === "error" && "bg-status-error",

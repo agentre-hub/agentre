@@ -191,7 +191,7 @@ describe("TabOverflowMenu · 状态点来自共享 statusConfig", () => {
       useSessionStatusStore.getState().__reset();
     });
 
-    it("Given 两个需要关注的 tab 只有一个不可见, Then 计数为 1 并用 status-waiting 色", () => {
+    it("Given 两个需要关注的 tab 只有一个不可见, Then 计数为 1 并用计数角标的亮琥珀色", () => {
       seedAttention(1);
       seedAttention(2);
       seedAttention(3);
@@ -200,7 +200,7 @@ describe("TabOverflowMenu · 状态点来自共享 statusConfig", () => {
       render(<TabOverflowMenu hiddenTabIds={hidden} />);
       const badge = screen.getByTestId("tab-overflow-attention-count");
       expect(badge).toHaveTextContent("1");
-      expect(badge.className).toContain("status-waiting");
+      expect(badge).toHaveClass("bg-status-waiting-badge");
     });
 
     it("Given 需要关注的 tab 都可见, Then 不显示计数", () => {

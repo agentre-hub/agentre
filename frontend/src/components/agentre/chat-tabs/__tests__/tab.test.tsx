@@ -399,7 +399,7 @@ describe("Tab · 窄到放不下胶囊时，需要你的理由画在身份方块
   };
   const badge = () => screen.queryByTestId("tab-attention-badge");
 
-  it("Given 待审批, When 渲染, Then 角标是带「!」的状态等待色徽记，可及名就是胶囊那句话", () => {
+  it("Given 待审批, When 渲染, Then 角标是带「!」的亮琥珀徽记，可及名就是胶囊那句话", () => {
     render(
       <Tab
         {...baseProps}
@@ -411,13 +411,13 @@ describe("Tab · 窄到放不下胶囊时，需要你的理由画在身份方块
 
     const b = badge()!;
     expect(b).toHaveAttribute("data-badge", "approval");
-    expect(b).toHaveClass("bg-status-waiting");
+    expect(b).toHaveClass("bg-status-waiting-badge");
     expect(b).toHaveTextContent("!");
     // 胶囊收起的那一档只剩它，读屏得能读到；够宽时它 display:none，不会读两遍。
     expect(b).toHaveAccessibleName("Approval");
   });
 
-  it("Given 未读, When 渲染, Then 角标是不带字的实心点（与审批同色，靠形状区分）", () => {
+  it("Given 未读, When 渲染, Then 角标是不带字的实心点（小圆点用状态等待色，够深才看得清）", () => {
     render(<Tab {...baseProps} pillText="Unread" reason="unread" />);
 
     const b = badge()!;
