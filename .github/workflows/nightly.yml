@@ -261,7 +261,9 @@ jobs:
           DMG_SRC=$(mktemp -d)
           cp -R "build/bin/$CHANNEL_DISPLAY_NAME.app" "$DMG_SRC/"
           ln -s /Applications "$DMG_SRC/Applications"
-          hdiutil create -volname "$CHANNEL_DISPLAY_NAME" -srcfolder "$DMG_SRC" -ov -format UDZO "${CHANNEL_ASSET_PREFIX}${VERSION}-${{ matrix.platform }}.dmg"
+          # 不指定大小时 hdiutil 会把镜像容量估小，报 No space left on device；UDZO 会压掉空白，余量不占体积
+          SIZE_MB=$(( $(du -sm "$DMG_SRC" | cut -f1) + 200 ))
+          hdiutil create -volname "$CHANNEL_DISPLAY_NAME" -srcfolder "$DMG_SRC" -size "${SIZE_MB}m" -ov -format UDZO "${CHANNEL_ASSET_PREFIX}${VERSION}-${{ matrix.platform }}.dmg"
           rm -rf "$DMG_SRC"
 
       - name: Notarize macOS DMG
@@ -379,7 +381,11 @@ jobs:
   release:
     name: Update Nightly Release
     needs: [prepare, build-desktop, build-agentred]
-    if: ${{ always() && !failure() && !cancelled() && needs.prepare.outputs.skip != 'true' }}
+    # 等不到 macOS 构建机的任务结果是 cancelled，failure() 与 cancelled() 都拦不住；
+    # 发布会先删旧版，缺包时必须保留上一版，所以逐个要求 success
+    if: >-
+      ${{ always() && !failure() && !cancelled() && needs.prepare.outputs.skip != 'true' &&
+      needs.build-desktop.result == 'success' && needs.build-agentred.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

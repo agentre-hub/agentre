@@ -205,7 +205,9 @@ jobs:
           DMG_SRC=$(mktemp -d)
           cp -R "build/bin/$CHANNEL_DISPLAY_NAME.app" "$DMG_SRC/"
           ln -s /Applications "$DMG_SRC/Applications"
-          hdiutil create -volname "$CHANNEL_DISPLAY_NAME" -srcfolder "$DMG_SRC" -ov -format UDZO "${CHANNEL_ASSET_PREFIX}${VERSION}-${{ matrix.platform }}.dmg"
+          # 不指定大小时 hdiutil 会把镜像容量估小，报 No space left on device；UDZO 会压掉空白，余量不占体积
+          SIZE_MB=$(( $(du -sm "$DMG_SRC" | cut -f1) + 200 ))
+          hdiutil create -volname "$CHANNEL_DISPLAY_NAME" -srcfolder "$DMG_SRC" -size "${SIZE_MB}m" -ov -format UDZO "${CHANNEL_ASSET_PREFIX}${VERSION}-${{ matrix.platform }}.dmg"
           rm -rf "$DMG_SRC"
 
       - name: Notarize macOS DMG

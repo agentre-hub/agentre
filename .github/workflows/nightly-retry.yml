@@ -1,0 +1,33 @@
+# macOS 托管构建机紧张时，任务等不到机器会被 GitHub 取消，nightly 因此缺包、不发布。
+# 这里隔一会儿重跑没成功的任务，每次 nightly 最多自动重跑两次。
+name: Nightly Retry
+
+on:
+  workflow_run:
+    workflows: [Nightly]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  retry:
+    name: Rerun unfinished jobs
+    # 被新一轮 nightly 顶掉的运行结论是 cancelled，不重跑
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wait and rerun
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          sleep 600
+          # nightly 同组互相取消：已经有更新的一轮时，重跑旧的会把新的顶掉
+          LATEST=$(gh run list --workflow nightly.yml --limit 1 --json databaseId --jq '.[0].databaseId')
+          if [ "$LATEST" != "$RUN_ID" ]; then
+            echo "Run $LATEST is newer than $RUN_ID, not retrying."
+            exit 0
+          fi
+          gh run rerun "$RUN_ID" --failed
