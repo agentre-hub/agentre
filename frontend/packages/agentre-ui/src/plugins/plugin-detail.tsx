@@ -2,6 +2,7 @@ import * as React from "react";
 import { ArrowLeft, MoreHorizontal, Terminal, Trash2 } from "lucide-react";
 
 import { useUiTranslation } from "../i18n";
+import { cn } from "../lib/utils";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
@@ -15,7 +16,11 @@ import {
   SegmentedControlItem,
 } from "../ui/segmented-control";
 import { Switch } from "../ui/switch";
-import { PageHeaderFrame, usePageHeaderSlot } from "../ui/page-header-slot";
+import {
+  PageHeaderAction,
+  PageHeaderFrame,
+  usePageHeaderSlot,
+} from "../ui/page-header-slot";
 import {
   PluginErrorText,
   extractErrorInfo,
@@ -148,15 +153,21 @@ export function PluginDetail({
   const moreMenu = (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button
-          type="button"
-          size="icon"
-          variant="ghost"
-          className="size-7"
-          aria-label={t("plugins.actions.more")}
-        >
-          <MoreHorizontal className="size-4" aria-hidden="true" />
-        </Button>
+        {headerSlot ? (
+          <PageHeaderAction aria-label={t("plugins.actions.more")}>
+            <MoreHorizontal aria-hidden="true" />
+          </PageHeaderAction>
+        ) : (
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            className="size-7"
+            aria-label={t("plugins.actions.more")}
+          >
+            <MoreHorizontal className="size-4" aria-hidden="true" />
+          </Button>
+        )}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         {!uiOnly && firstOnlineDevice ? (
@@ -186,7 +197,15 @@ export function PluginDetail({
   const page = (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-sheet">
       <div className="mx-auto flex w-full max-w-[780px] flex-col gap-5 px-4 py-5 sm:px-6">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div
+          className={cn(
+            "flex gap-3 sm:flex-row sm:items-start sm:justify-between",
+            // 手机上开关跟在名字后面；多一颗「更新到」时放不下，才另起一行。
+            headerSlot && !plugin.updateAvailable
+              ? "flex-row items-center"
+              : "flex-col",
+          )}
+        >
           <div className="flex min-w-0 flex-1 items-start gap-3">
             {headerSlot ? null : (
               <Button

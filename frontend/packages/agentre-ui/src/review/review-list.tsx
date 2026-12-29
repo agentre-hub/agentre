@@ -14,7 +14,7 @@ import { formatRelativeTime } from "../lib/relative-time";
 import { cn } from "../lib/utils";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
-import { usePageHeaderSlot } from "../ui/page-header-slot";
+import { PageHeaderAction, usePageHeaderSlot } from "../ui/page-header-slot";
 import {
   SegmentedControl,
   SegmentedControlItem,
@@ -146,17 +146,13 @@ export function ReviewListPage({
         headerSlot({
           title: t("review.title"),
           actions: (
-            <Button
-              type="button"
-              size="icon"
-              variant="ghost"
-              className="size-8"
+            <PageHeaderAction
               data-testid="review-new"
               aria-label={t("review.newReview")}
               onClick={() => setCreating(true)}
             >
-              <Plus className="size-5" aria-hidden="true" />
-            </Button>
+              <Plus aria-hidden="true" />
+            </PageHeaderAction>
           ),
         })
       ) : (
@@ -184,12 +180,21 @@ export function ReviewListPage({
       {/* 状态筛选与项目筛选同一行 */}
       <div
         className={cn(
-          "flex shrink-0 flex-wrap items-center gap-2 px-5 pb-2",
-          headerSlot && "pt-2",
+          "flex shrink-0 items-center gap-2",
+          // 手机上一行放下：项目在前，状态胶囊横着滑到屏幕边。
+          headerSlot
+            ? "flex-row-reverse justify-end pb-1 pl-4"
+            : "flex-wrap px-5 pb-2",
         )}
       >
-        <div className="max-w-full overflow-x-auto">
+        <div
+          className={cn(
+            "max-w-full overflow-x-auto",
+            headerSlot && "scrollbar-none min-w-0 flex-1 pr-4",
+          )}
+        >
           <SegmentedControl
+            className={headerSlot ? "gap-1.5" : undefined}
             value={filter}
             onValueChange={(v) =>
               setFilters({ ...filters, status: v as Filter })
@@ -201,21 +206,42 @@ export function ReviewListPage({
                 key={f}
                 value={f}
                 data-testid={`review-filter-${f}`}
-                className="h-7 cursor-pointer gap-1.5 px-2.5 text-xs"
+                className={cn(
+                  "h-7 cursor-pointer gap-1.5 px-2.5 text-xs",
+                  headerSlot &&
+                    "group/chip px-0 data-[state=active]:bg-transparent data-[state=inactive]:hover:bg-transparent",
+                )}
               >
-                {t(`review.status.${f}`)}
-                <span className="font-mono text-2xs font-normal text-muted-foreground tabular-nums">
-                  {count(f)}
-                </span>
+                <FilterFace chip={Boolean(headerSlot)}>
+                  {t(`review.status.${f}`)}
+                  <span
+                    className={cn(
+                      "font-normal tabular-nums",
+                      headerSlot
+                        ? "text-xs"
+                        : "font-mono text-2xs text-muted-foreground",
+                    )}
+                  >
+                    {count(f)}
+                  </span>
+                </FilterFace>
               </SegmentedControlItem>
             ))}
           </SegmentedControl>
         </div>
-        <div className="min-w-2 flex-1 max-[720px]:hidden" />
+        {headerSlot ? null : (
+          <div className="min-w-2 flex-1 max-[720px]:hidden" />
+        )}
         <ProjectScopePicker
           scope={scope}
           projects={scopeProjects}
           sheet={isTouch}
+          // 胶囊前面的项目名不再上底色：一排里只有可切换的状态是块。
+          className={
+            headerSlot
+              ? "max-w-[42%] shrink-0 bg-transparent px-0 hover:bg-transparent"
+              : undefined
+          }
           onScopeChange={(next) => {
             const picked =
               next.kind === "project" ? projectList[next.projectId - 1] : null;
@@ -225,7 +251,13 @@ export function ReviewListPage({
       </div>
 
       {/* 列表内容 */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-6">
+      <div
+        className={cn(
+          "min-h-0 flex-1 overflow-y-auto pb-6",
+          // 行自带 12px 内边距，手机上合起来正文落在 16px。
+          headerSlot ? "px-1 pt-2" : "px-3",
+        )}
+      >
         {list.error ? (
           <div className="px-2 py-4">
             <Alert variant="destructive" data-testid="review-list-error">
@@ -350,6 +382,22 @@ export function ReviewListPage({
         onCreated={(id) => nav.toDetail(id)}
       />
     </div>
+  );
+}
+
+/** 手机上筛选项的样子：看得见的是 32px 胶囊，按钮本身留足 44px。 */
+function FilterFace({
+  chip,
+  children,
+}: {
+  chip: boolean;
+  children: React.ReactNode;
+}) {
+  if (!chip) return <>{children}</>;
+  return (
+    <span className="inline-flex h-8 items-center gap-1 rounded-full bg-field-fill px-3 text-sm font-normal text-muted-foreground group-data-[state=active]/chip:bg-primary-soft group-data-[state=active]/chip:font-medium group-data-[state=active]/chip:text-primary-text">
+      {children}
+    </span>
   );
 }
 
@@ -485,7 +533,13 @@ function ReviewRow({
             ))}
           </span>
         ) : null}
-        <span className="w-20 shrink-0 text-right text-xs text-muted-foreground">
+        <span
+          className={cn(
+            "shrink-0 text-right text-xs text-muted-foreground",
+            // 桌面给时间一列定宽；手机上省下来的宽度给第二行。
+            !isTouch && "w-20",
+          )}
+        >
           {formatRelativeTime(r.updatedAt, now, t)}
         </span>
       </button>

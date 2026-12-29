@@ -14,7 +14,8 @@ const TOKENS_CSS = path.resolve(
 );
 
 const REQUIRED_TOKENS: [string, string][] = [
-  ["--text-3xs", "0.625rem"],
+  ["--ui-text-3xs", "0.625rem"],
+  ["--text-3xs", "var\\(--ui-text-3xs\\)"],
   ["--text-3xs--line-height", "0.875rem"],
   ["--text-prose", "0.9375rem"],
   ["--text-prose--line-height", "1.7"],

@@ -13,7 +13,7 @@ import { Skeleton } from "../ui/skeleton";
 import { useTouch } from "../ui/touch";
 import { LoadFailed, LoadingRows, NothingToShow, UsageCard } from "./card";
 import { formatUsage, useDayFormat } from "./format";
-import { Heatmap, HeatmapLegend, useHeatmapWeeks } from "./heatmap";
+import { Heatmap, useHeatmapWeeks } from "./heatmap";
 import { axisTicks, heatDays, rankRows, sumDays, trendBars } from "./overview";
 import { RANK_PREVIEW, RankList } from "./rank-list";
 import { useRankNameOf } from "./rank-names";
@@ -231,8 +231,8 @@ function DailyCard({ overview, metric }: SectionProps) {
           weeks={weeks}
           days={days ?? undefined}
           formatCount={formatUsage}
+          legend
         />
-        <HeatmapLegend className="mt-2.5 justify-end" />
       </div>
     </UsageCard>
   );

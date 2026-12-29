@@ -360,6 +360,7 @@
     },
     "touch": {
       "placeholder": "Reply…",
+      "newline": "New line",
       "sendInsertTitle": "Insert into this turn",
       "sendAfterTurnTitle": "Send after it finishes",
       "stopTitle": "Stop current turn",

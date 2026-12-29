@@ -21,7 +21,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
-import { usePageHeaderSlot } from "../ui/page-header-slot";
+import { PageHeaderAction, usePageHeaderSlot } from "../ui/page-header-slot";
 import { SearchInput } from "../ui/search-input";
 import { Skeleton } from "../ui/skeleton";
 import { StatusMark } from "../ui/status-mark";
@@ -230,6 +230,43 @@ export function AppsView({
                   ? t("apps.empty.descriptionAgent")
                   : t("apps.empty.descriptionNone");
 
+  const addMenu = canAddAny ? (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        {headerSlot ? (
+          <PageHeaderAction aria-label={t("apps.add.button")}>
+            <Plus aria-hidden="true" />
+          </PageHeaderAction>
+        ) : (
+          <Button type="button" size="sm" className="h-8 shrink-0 text-xs">
+            <Plus className="size-3.5" aria-hidden="true" />
+            {t("apps.add.button")}
+          </Button>
+        )}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {port.openMarket ? (
+          <DropdownMenuItem onSelect={() => port.openMarket?.()}>
+            <Store className="size-3.5" aria-hidden="true" />
+            {t("apps.add.fromMarket")}
+          </DropdownMenuItem>
+        ) : null}
+        {canAddDirectory ? (
+          <DropdownMenuItem onSelect={() => setAddDirOpen(true)}>
+            <FolderOpen className="size-3.5" aria-hidden="true" />
+            {t("apps.add.localDirectory")}
+          </DropdownMenuItem>
+        ) : null}
+        {port.createWithAgent ? (
+          <DropdownMenuItem onSelect={() => port.createWithAgent?.()}>
+            <Sparkles className="size-3.5" aria-hidden="true" />
+            {t("apps.add.createWithAgent")}
+          </DropdownMenuItem>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  ) : null;
+
   return (
     <div
       className={cn(
@@ -246,6 +283,7 @@ export function AppsView({
         ? headerSlot({
             title: t("apps.title"),
             onBack: selected === null ? undefined : () => onSelect(null),
+            actions: selected === null ? addMenu : undefined,
           })
         : null}
 
@@ -336,7 +374,7 @@ export function AppsView({
         )
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto flex w-full max-w-[920px] flex-col gap-5 px-4 py-5 sm:px-6">
+          <div className="mx-auto flex w-full max-w-[920px] flex-col gap-3 px-4 pt-2 pb-5 sm:gap-5 sm:px-6 sm:pt-5">
             <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               {headerSlot ? null : (
                 <div className="flex items-center gap-2">
@@ -362,42 +400,7 @@ export function AppsView({
                   aria-label={t("apps.searchPlaceholder")}
                   className="min-w-0 flex-1 sm:w-56 sm:flex-initial"
                 />
-                {canAddAny ? (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button
-                        type="button"
-                        size="sm"
-                        className="h-8 shrink-0 text-xs"
-                      >
-                        <Plus className="size-3.5" aria-hidden="true" />
-                        {t("apps.add.button")}
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      {port.openMarket ? (
-                        <DropdownMenuItem onSelect={() => port.openMarket?.()}>
-                          <Store className="size-3.5" aria-hidden="true" />
-                          {t("apps.add.fromMarket")}
-                        </DropdownMenuItem>
-                      ) : null}
-                      {canAddDirectory ? (
-                        <DropdownMenuItem onSelect={() => setAddDirOpen(true)}>
-                          <FolderOpen className="size-3.5" aria-hidden="true" />
-                          {t("apps.add.localDirectory")}
-                        </DropdownMenuItem>
-                      ) : null}
-                      {port.createWithAgent ? (
-                        <DropdownMenuItem
-                          onSelect={() => port.createWithAgent?.()}
-                        >
-                          <Sparkles className="size-3.5" aria-hidden="true" />
-                          {t("apps.add.createWithAgent")}
-                        </DropdownMenuItem>
-                      ) : null}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                ) : null}
+                {headerSlot ? null : addMenu}
               </div>
             </header>
 
@@ -517,18 +520,37 @@ export function AppsView({
                   const deviceLabel = isWeb
                     ? t("apps.kind.web")
                     : (app.deviceName ?? t("apps.kind.program"));
+                  const meta = isWeb ? (
+                    <span className="truncate">{deviceLabel}</span>
+                  ) : (
+                    <>
+                      <StatusMark state={statusMarkForApp(status)} />
+                      <span className="truncate">{deviceLabel}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="shrink-0">
+                        {statusLabelForApp(app, t)}
+                      </span>
+                    </>
+                  );
 
                   return (
                     <div
                       key={app.id}
                       data-slot="app-card"
-                      className="flex flex-col gap-3 rounded-lg bg-field-fill p-3.5 transition-colors hover:bg-field-fill-hover"
+                      className={cn(
+                        "flex rounded-lg bg-field-fill transition-colors hover:bg-field-fill-hover",
+                        // 手机上一个应用占一行：名字、状态、主操作并排，授权提示另起一行。
+                        touch
+                          ? "flex-wrap items-center gap-x-3 gap-y-2.5 p-3"
+                          : "flex-col gap-3 p-3.5",
+                      )}
                     >
                       <button
                         type="button"
                         className={cn(
                           touch && TOUCH_HIT_AREA,
-                          "flex cursor-pointer items-start gap-3 rounded-md text-left focus-visible:focus-outline",
+                          "flex cursor-pointer gap-3 rounded-md text-left focus-visible:focus-outline",
+                          touch ? "min-w-0 flex-1 items-center" : "items-start",
                         )}
                         onClick={() => {
                           setPendingTab(null);
@@ -542,7 +564,12 @@ export function AppsView({
                           size="md"
                         />
                         <span className="min-w-0 flex-1">
-                          <span className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-foreground">
+                          <span
+                            className={cn(
+                              "flex items-center gap-1.5 font-semibold text-foreground",
+                              touch ? "text-sm" : "flex-wrap text-xs",
+                            )}
+                          >
                             <span className="truncate">{app.name}</span>
                             {shareActive ? (
                               <Badge
@@ -562,11 +589,21 @@ export function AppsView({
                               {app.description}
                             </span>
                           ) : null}
+                          {touch ? (
+                            <span className="mt-0.5 flex min-w-0 items-center gap-x-1.5 text-xs text-muted-foreground">
+                              {meta}
+                            </span>
+                          ) : null}
                         </span>
                       </button>
 
                       {awaitsAgentAccess(app) ? (
-                        <div className="flex items-center justify-between gap-2 rounded-md bg-status-waiting-bg px-2.5 py-1.5 text-2xs text-foreground">
+                        <div
+                          className={cn(
+                            "flex items-center justify-between gap-2 rounded-md bg-status-waiting-bg px-2.5 py-1.5 text-2xs text-foreground",
+                            touch && "order-last w-full",
+                          )}
+                        >
                           <span className="flex min-w-0 items-center gap-1.5">
                             <ShieldAlert
                               className="size-3.5 shrink-0 text-status-waiting"
@@ -585,19 +622,19 @@ export function AppsView({
                         </div>
                       ) : null}
 
-                      <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-1 text-2xs text-muted-foreground">
-                        <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                          {isWeb ? (
-                            <span className="truncate">{deviceLabel}</span>
-                          ) : (
-                            <>
-                              <StatusMark state={statusMarkForApp(status)} />
-                              <span className="truncate">{deviceLabel}</span>
-                              <span aria-hidden="true">·</span>
-                              <span>{statusLabelForApp(app, t)}</span>
-                            </>
-                          )}
-                        </div>
+                      <div
+                        className={cn(
+                          "flex items-center text-2xs text-muted-foreground",
+                          touch
+                            ? "shrink-0"
+                            : "mt-auto flex-wrap justify-between gap-2 pt-1",
+                        )}
+                      >
+                        {touch ? null : (
+                          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                            {meta}
+                          </div>
+                        )}
 
                         {status === "offline" ? null : status === "running" ? (
                           <Button

@@ -24,6 +24,14 @@ export function orgRowPaddingLeft(indent: number): number {
 }
 
 /**
+ * 两行档（手机）的左缘：名单不画树，组内的行与组头对齐，只有子部门往里退一级。
+ * 10px 加上列表容器的 6px 正好是手机页的 16px 边距。
+ */
+export function orgStackedPaddingLeft(depth: number): number {
+  return 10 + Math.max(depth, 0) * 16;
+}
+
+/**
  * 祖先层级的缩进导引线：深度 n 的组头 / 行画 n 条，第 i 条对应第 i 层祖先。
  *
  * 相邻行画在同一个 x 上的线自然接成一条竖线，中断只发生在「没有那一层祖先」的地方

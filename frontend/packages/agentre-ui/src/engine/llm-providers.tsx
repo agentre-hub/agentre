@@ -19,6 +19,8 @@ import {
   useEngineSettingsPorts,
 } from "./ports-context";
 import { cn } from "../lib/utils";
+import { PageHeaderAction } from "../ui/page-header-slot";
+import { useTouch } from "../ui/touch";
 import { modelDisplayName } from "./model-display-name";
 import {
   type DeleteTarget,
@@ -233,9 +235,19 @@ function LlmProvidersPanelBody({
     [bridge, refreshProviders, t],
   );
 
+  const touch = useTouch();
   // 空态自带「添加第一个供应商」CTA，此时页头不再出第二个——全页始终只有一个入口。
   const headerActions =
-    layer === "detail" || providersLoading || providers.length === 0 ? null : (
+    layer === "detail" ||
+    providersLoading ||
+    providers.length === 0 ? null : touch ? (
+      <PageHeaderAction
+        aria-label={t("llmProviders.page.add")}
+        onClick={() => setFormMode({ kind: "create" })}
+      >
+        <Plus aria-hidden="true" />
+      </PageHeaderAction>
+    ) : (
       <Button
         type="button"
         size="sm"
@@ -303,7 +315,13 @@ function LlmProvidersPanelBody({
             onOpenEngineProfiles={onOpenEngineProfiles}
           />
         ) : (
-          <div className="min-w-0 overflow-hidden rounded-lg bg-field-fill">
+          <div
+            className={cn(
+              "min-w-0 overflow-hidden rounded-lg bg-field-fill",
+              // 手机的列表层直接铺在页面上：搜索框、分组名和行都落在同一条 16px 边上。
+              layer === "list" && "rounded-none bg-transparent",
+            )}
+          >
             <ProviderManagement
               providers={providers}
               selectedId={selectedId}

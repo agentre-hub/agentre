@@ -167,7 +167,13 @@ export function AutomationPage({
         onCreate={onCreate}
       />
 
-      <main className="content-sheet @container/automation flex min-w-0 flex-1 flex-col">
+      <main
+        className={cn(
+          "content-sheet @container/automation flex min-w-0 flex-1 flex-col",
+          // 手机整页：没有外框可浮，铺满。
+          hideDetailTitle && "m-0 rounded-none shadow-none",
+        )}
+      >
         {!active ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
             <p>{t("automation.list.empty")}</p>
@@ -202,7 +208,10 @@ export function AutomationPage({
             </div>
 
             <div
-              className={cn("px-7 pt-3", runFillsNarrow && HIDDEN_WHEN_NARROW)}
+              className={cn(
+                "px-4 pt-3 sm:px-7",
+                runFillsNarrow && HIDDEN_WHEN_NARROW,
+              )}
             >
               <SegmentedControl
                 value={tab}
@@ -226,7 +235,7 @@ export function AutomationPage({
               </SegmentedControl>
             </div>
 
-            <div className="min-h-0 flex-1 overflow-y-auto px-7 py-5">
+            <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-7">
               {tab === "settings" ? (
                 renderSettings(active)
               ) : (

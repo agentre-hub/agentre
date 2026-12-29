@@ -29,7 +29,6 @@
       "today": "今天",
       "less": "少",
       "more": "多",
-      "tapHint": "点一格看当天",
       "tappedDay": "{{date}}（{{weekday}}）",
       "weekday": {
         "mon": "一",

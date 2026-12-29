@@ -209,7 +209,7 @@ export function ReviewOverview({
       <div
         ref={scroller}
         data-testid="review-overview"
-        className="@container min-h-0 flex-1 overflow-y-auto px-5 pt-4 pb-12"
+        className="@container min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-12 sm:px-5"
       >
         <div className="flex max-w-[84rem] flex-col gap-8 @4xl:flex-row">
           <div className="min-w-0 flex-1 @3xl:pl-14">

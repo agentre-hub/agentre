@@ -559,6 +559,49 @@ describe("阶段档（手机）：一次一个阶段", () => {
       },
     });
 
+  /** 在板上横着划一下：dx 为负是往左。 */
+  function swipe(dx: number, dy = 0, fromX = 200) {
+    const board = screen.getByTestId("issue-board");
+    const at = (x: number, y: number) => ({ clientX: x, clientY: y });
+    fireEvent.touchStart(board, { touches: [at(fromX, 300)] });
+    fireEvent.touchEnd(board, {
+      touches: [],
+      changedTouches: [at(fromX + dx, 300 + dy)],
+    });
+  }
+  const selectedStage = () =>
+    screen
+      .getAllByRole("tab")
+      .findIndex((tab) => tab.getAttribute("aria-selected") === "true");
+
+  it("Given layout=stage, When swiping sideways, Then the neighbouring stage shows and the ends stay put", () => {
+    renderStage(model());
+    swipe(90);
+    expect(selectedStage()).toBe(0);
+    swipe(-90);
+    expect(selectedStage()).toBe(1);
+    expect(screen.getByTestId("board-card-2")).toBeInTheDocument();
+    swipe(90);
+    expect(selectedStage()).toBe(0);
+  });
+
+  it("Given layout=stage, When the finger scrolls, barely moves, or starts at the screen edge, Then the stage stays", () => {
+    renderStage(model());
+    swipe(-90, 120);
+    swipe(-20);
+    // 从屏幕左缘起的那一划是系统的侧滑返回。
+    fireEvent.click(screen.getAllByRole("tab")[1]);
+    swipe(120, 0, 10);
+    expect(selectedStage()).toBe(1);
+  });
+
+  it("Given the desktop columns, When swiping, Then nothing listens", () => {
+    renderBoard(model());
+    swipe(-90);
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+    expect(screen.getByTestId("board-card-1")).toBeInTheDocument();
+  });
+
   it("Given layout=stage, When it renders, Then four stage tabs carry counts and only the selected stage's cards show", () => {
     renderStage(model());
 

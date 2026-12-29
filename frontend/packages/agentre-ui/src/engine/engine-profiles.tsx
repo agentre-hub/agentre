@@ -12,6 +12,7 @@ import {
 } from "../ui/dialog-shell";
 import { Input } from "../ui/input";
 import { cn } from "../lib/utils";
+import { PageHeaderAction } from "../ui/page-header-slot";
 import { useTouch } from "../ui/touch";
 
 import { failureNotice, messageFromError } from "./engine-profiles-utils";
@@ -474,7 +475,25 @@ function EngineProfilesPanelBody({
   // 一个新建入口。
   const headerActions = (
     <>
-      {loading || visibleBackends.length === 0 ? null : (
+      {loading || visibleBackends.length === 0 ? null : touch ? (
+        <>
+          {openScan ? (
+            <PageHeaderAction
+              aria-label={t("engineProfiles.scan.title")}
+              onClick={openScan}
+            >
+              <ScanSearch aria-hidden="true" />
+            </PageHeaderAction>
+          ) : null}
+          <PageHeaderAction
+            data-testid="agent-backend-create"
+            aria-label={t("engineProfiles.profile.add")}
+            onClick={openCreate}
+          >
+            <Plus aria-hidden="true" />
+          </PageHeaderAction>
+        </>
+      ) : (
         <>
           {openScan ? (
             <Button

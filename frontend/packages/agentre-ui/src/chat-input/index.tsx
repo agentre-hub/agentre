@@ -134,11 +134,10 @@ export interface AIChatInputProps {
   /** 写到可编辑区的 `enterkeyhint`：决定软键盘回车键上的字。省略则不写这个属性。 */
   enterKeyHint?: HTMLAttributes<HTMLElement>["enterKeyHint"];
   /**
-   * 键盘能不能发送。默认 true（回车 / Mod+回车按 `sendOnEnter` 发送）；false 时任何
-   * 回车组合都只换行，只有 `submit()`（宿主的发送按钮）发送 —— 触屏上回车键离字太近，
-   * 按错一下整条就发出去了。
+   * 发出之后焦点留不留在编辑器里。默认 true，能接着敲下一条；false 时放开焦点 ——
+   * 触屏上软键盘随之收起，让出屏幕看回复。
    */
-  keyboardSubmit?: boolean;
+  keepFocusOnSubmit?: boolean;
   /**
    * 最近一次 `appendDraft` 落下的那段之后，文档头一回被改动（用户打字、宿主载入 / 清空、
    * 发送清空）时通知一次。追加本身与 `removeLastAppend` 的还原都不算。宿主拿它判断
@@ -171,7 +170,7 @@ const AIChatInputComponent = forwardRef<AIChatInputHandle, AIChatInputProps>(
       localCommandsEnabled,
       onEscape,
       enterKeyHint,
-      keyboardSubmit = true,
+      keepFocusOnSubmit = true,
       onAppendEdited,
     },
     ref,
@@ -183,7 +182,6 @@ const AIChatInputComponent = forwardRef<AIChatInputHandle, AIChatInputProps>(
     const localCommandHistoryRef = useRef(localCommandHistory);
     const submitRef = useRef(onSubmit);
     const sendOnEnterRef = useRef(sendOnEnter);
-    const keyboardSubmitRef = useRef(keyboardSubmit);
     const onEmptyChangeRef = useRef(onEmptyChange);
     const onTextChangeRef = useRef(onTextChange);
     const onAppendEditedRef = useRef(onAppendEdited);
@@ -235,10 +233,6 @@ const AIChatInputComponent = forwardRef<AIChatInputHandle, AIChatInputProps>(
     useEffect(() => {
       sendOnEnterRef.current = sendOnEnter;
     }, [sendOnEnter]);
-
-    useEffect(() => {
-      keyboardSubmitRef.current = keyboardSubmit;
-    }, [keyboardSubmit]);
 
     useEffect(() => {
       onEmptyChangeRef.current = onEmptyChange;
@@ -372,7 +366,6 @@ const AIChatInputComponent = forwardRef<AIChatInputHandle, AIChatInputProps>(
               mentionKeyDownRef,
               slashKeyDownRef,
               sendOnEnterRef,
-              keyboardSubmitRef,
               historyRef,
               historyIndexRef,
               applyingHistoryRef,
@@ -457,9 +450,10 @@ const AIChatInputComponent = forwardRef<AIChatInputHandle, AIChatInputProps>(
         // 走 button 点击发送时，浏览器会把焦点抓到按钮上；clearContent 不会重新聚焦，
         // 这里显式 focus 回编辑器，保证用户能连续敲下一条消息而不用手再点一次输入框。
         // Enter 路径下原本就是聚焦态，再调用一次是无副作用的幂等操作。
-        editor.commands.focus();
+        if (keepFocusOnSubmit) editor.commands.focus();
+        else editor.view.dom.blur();
       };
-    }, [disabled, editor, submitBlocked]);
+    }, [disabled, editor, keepFocusOnSubmit, submitBlocked]);
 
     useEffect(() => {
       editor?.setEditable(!disabled);
@@ -494,6 +488,9 @@ const AIChatInputComponent = forwardRef<AIChatInputHandle, AIChatInputProps>(
           if (!editor) return;
           historyIndexRef.current = -1;
           applyInputHistoryMessage(editor, draft);
+        },
+        insertNewline: () => {
+          editor?.chain().focus().splitBlock().run();
         },
         insertText: (text) => {
           // 与 slash literal_text 插入同手法(slashSelectHandler):

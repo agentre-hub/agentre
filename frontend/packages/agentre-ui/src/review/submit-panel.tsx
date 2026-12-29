@@ -73,6 +73,9 @@ import type {
   UpstreamErrorCode,
 } from "./types";
 
+/** 手机上三颗提交按钮等宽排满一行，真的 44px 高。 */
+const TOUCH_SUBMIT = "h-11 min-w-0 flex-1 px-2 text-sm";
+
 const EMPTY_FORM = { text: "", attachments: [] as Attachment[], fixer: "" };
 
 export type SubmitState = ReturnType<typeof useSubmitState>;
@@ -706,15 +709,14 @@ export function SubmitForm({
             </div>
           </div>
         ) : (
-          <div
-            className={cn(
-              "flex flex-wrap items-center gap-2",
-              // 32px 高的按钮换行后，两行的点按区刚好挨着。
-              isTouch && "gap-y-3 pb-1.5",
-            )}
-          >
+          <div className={cn("flex flex-wrap items-center gap-2")}>
             {s.unbound || target ? (
-              <span className="flex min-w-0 items-center gap-1.5 text-2xs text-muted-foreground">
+              <span
+                className={cn(
+                  "flex min-w-0 items-center gap-1.5 text-2xs text-muted-foreground",
+                  isTouch && "w-full",
+                )}
+              >
                 <span className="shrink-0">{t("review.submit.fixer")}</span>
                 {s.unbound ? (
                   <Select value={s.fixer} onValueChange={s.setFixer}>
@@ -743,7 +745,7 @@ export function SubmitForm({
                 ) : null}
               </span>
             ) : null}
-            <span className="flex-1" />
+            {isTouch ? null : <span className="flex-1" />}
             <Button
               type="button"
               size="sm"
@@ -751,7 +753,7 @@ export function SubmitForm({
               disabled={s.busy || !s.canComment}
               data-testid="review-comment"
               onClick={s.comment}
-              className="cursor-pointer"
+              className={cn("cursor-pointer", isTouch && TOUCH_SUBMIT)}
             >
               <MessageSquareText data-icon="inline-start" aria-hidden="true" />
               {t("review.submit.comment")}
@@ -763,7 +765,7 @@ export function SubmitForm({
               disabled={s.busy || !s.canChange}
               data-testid="review-request-changes"
               onClick={() => s.submit("changes")}
-              className="cursor-pointer"
+              className={cn("cursor-pointer", isTouch && TOUCH_SUBMIT)}
             >
               <FilePen data-icon="inline-start" aria-hidden="true" />
               {t("review.submit.changes")}
@@ -775,7 +777,7 @@ export function SubmitForm({
                 disabled={s.busy || !s.canApprove}
                 data-testid="review-approve"
                 onClick={() => s.submit("approve")}
-                className="cursor-pointer"
+                className={cn("cursor-pointer", isTouch && TOUCH_SUBMIT)}
               >
                 <Check data-icon="inline-start" aria-hidden="true" />
                 {t("review.submit.approve")}
@@ -1257,7 +1259,7 @@ export function ActionNotice({
 
   if (items.length === 0) return null;
   return (
-    <div className={cn("flex flex-col gap-2 px-5 pb-2", className)}>
+    <div className={cn("flex flex-col gap-2 px-4 pb-2 sm:px-5", className)}>
       {items}
     </div>
   );
@@ -1374,7 +1376,7 @@ export function SubmitBottom({
           actionError={actionError}
           className="pt-2"
         />
-        <div className="flex justify-end px-5 pt-2">
+        <div className="flex justify-end px-4 pt-2 sm:px-5">
           <Outcome r={r} />
         </div>
       </div>
@@ -1397,7 +1399,7 @@ export function SubmitBottom({
       <ActionNotice r={r} m={m} ready={ready} actionError={actionError} />
       <div
         className={cn(
-          "mx-auto flex w-full max-w-[900px] items-end gap-2 px-5",
+          "mx-auto flex w-full max-w-[900px] items-end gap-2 px-4 sm:px-5",
           shrinks,
         )}
       >

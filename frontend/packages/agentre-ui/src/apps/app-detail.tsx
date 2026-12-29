@@ -21,7 +21,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
-import { usePageHeaderSlot } from "../ui/page-header-slot";
+import { PageHeaderAction, usePageHeaderSlot } from "../ui/page-header-slot";
 import {
   SegmentedControl,
   SegmentedControlItem,
@@ -228,15 +228,21 @@ export function AppDetail({
   const moreMenu = (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button
-          type="button"
-          size="icon"
-          variant="ghost"
-          className="size-8"
-          aria-label={t("apps.actions.more")}
-        >
-          <MoreHorizontal className="size-4" aria-hidden="true" />
-        </Button>
+        {headerSlot ? (
+          <PageHeaderAction aria-label={t("apps.actions.more")}>
+            <MoreHorizontal aria-hidden="true" />
+          </PageHeaderAction>
+        ) : (
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            className="size-8"
+            aria-label={t("apps.actions.more")}
+          >
+            <MoreHorizontal className="size-4" aria-hidden="true" />
+          </Button>
+        )}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         {isProgram && status === "stopped" ? (

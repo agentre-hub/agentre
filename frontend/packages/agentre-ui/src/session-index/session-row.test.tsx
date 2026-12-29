@@ -673,6 +673,40 @@ describe("SessionRow phone variant", () => {
     expect(screen.queryByRole("menuitem", { name: "Delete" })).toBeNull();
   });
 
+  it("Given a phone row with an action, When it renders, Then the action sits at the end of the second line, inside the same 16px inset as the time, and the line leaves room for it", () => {
+    render(
+      <SessionRow
+        variant="phone"
+        status="running"
+        title="t"
+        trailingLabel="5m"
+        secondaryLabel="Reviewer · ~/code/app"
+        href="/chat/1"
+        rowActions={<button type="button">Save</button>}
+      />,
+    );
+    const link = screen.getByRole("link");
+    const slot = screen.getByText("Save").parentElement!;
+    // 仍是链接的兄弟，不嵌在里面；行占满整宽，时间列因此与没有按钮的行对齐。
+    expect(link.contains(slot)).toBe(false);
+    expect(link).toHaveClass("w-full");
+    expect(slot).toHaveClass("absolute", "right-4", "w-14");
+    const secondLine = screen.getByText("Reviewer · ~/code/app").parentElement!;
+    expect(secondLine).toHaveClass("pr-16");
+  });
+
+  it("Given a phone row without an action, Then the second line keeps its full width", () => {
+    render(
+      <SessionRow
+        variant="phone"
+        status="idle"
+        title="t"
+        secondaryLabel="Reviewer"
+      />,
+    );
+    expect(screen.getByText("Reviewer").parentElement).not.toHaveClass("pr-16");
+  });
+
   it("Given a default row, Then none of the phone parts leak in", () => {
     render(<SessionRow status="idle" title="t" />);
     const row = screen.getByRole("button", { name: /t/ });

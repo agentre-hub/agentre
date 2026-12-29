@@ -632,7 +632,7 @@ export function DeliverableDocCard({
       ) : effectiveView === "preview" ? (
         <div
           data-testid={`doc-preview-${item.id}`}
-          className={cn("bg-sheet", bare ? "py-1" : "px-5 py-4")}
+          className={cn("bg-sheet", bare ? "py-1" : "px-4 py-4 sm:px-5")}
         >
           <div className={cn(!bare && "max-w-[48rem] pl-6", "space-y-3")}>
             {blocks.length > 0 ? (

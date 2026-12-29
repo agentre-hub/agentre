@@ -1,5 +1,8 @@
 import * as React from "react";
 
+import { cn } from "../lib/utils";
+import { Button } from "./button";
+
 /**
  * 页头由谁画。
  *
@@ -52,5 +55,27 @@ export function PageHeaderFrame({
       {slot(header)}
       {children}
     </div>
+  );
+}
+
+/**
+ * 手机页头右侧的一颗图标操作：44px 命中区、20px 图标。最右一颗贴到页头边，图标的笔画
+ * 就落在正文 16px 的右沿上；各页自己写尺寸，＋ 和 ⋯ 就会一大一小、与内容对不齐。
+ */
+export function PageHeaderAction({
+  className,
+  ...props
+}: React.ComponentProps<typeof Button>) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      className={cn(
+        "size-11 shrink-0 text-foreground last:-mr-4 [&_svg:not([class*='size-'])]:size-5",
+        className,
+      )}
+      {...props}
+    />
   );
 }

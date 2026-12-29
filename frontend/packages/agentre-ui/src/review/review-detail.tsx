@@ -29,7 +29,11 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
-import { PageHeaderFrame, usePageHeaderSlot } from "../ui/page-header-slot";
+import {
+  PageHeaderAction,
+  PageHeaderFrame,
+  usePageHeaderSlot,
+} from "../ui/page-header-slot";
 import {
   SegmentedControl,
   SegmentedControlItem,
@@ -492,7 +496,7 @@ export function ReviewDetailPage({
                   onShowWork={showWork}
                 />
 
-                <div className="flex shrink-0 flex-wrap items-center gap-3 px-5 py-2">
+                <div className="flex shrink-0 flex-wrap items-center gap-3 px-4 py-2 sm:px-5">
                   <SegmentedControl
                     value={tab}
                     onValueChange={(v) => setTab(v as DetailTab)}
@@ -622,7 +626,7 @@ export function ReviewDetailPage({
                 {stale ? (
                   <div
                     data-testid="review-new-round"
-                    className="mx-5 mb-2 flex items-center gap-3 rounded-lg bg-primary-soft px-3 py-2 text-sm text-primary-text"
+                    className="mx-4 mb-2 flex items-center sm:mx-5 gap-3 rounded-lg bg-primary-soft px-3 py-2 text-sm text-primary-text"
                   >
                     <span className="min-w-0 flex-1">
                       {t("review.work.newRound", { n: r.round })}
@@ -826,19 +830,25 @@ function DetailHeader({
   const moreMenu = (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-xs"
-          data-testid="review-more"
-          aria-label={t("review.actions.more")}
-          className={cn(
-            "mt-0.5 cursor-pointer text-muted-foreground hover:text-foreground",
-            headerSlot && "mt-0 size-8 [&_svg]:size-5",
-          )}
-        >
-          <MoreHorizontal aria-hidden="true" />
-        </Button>
+        {headerSlot ? (
+          <PageHeaderAction
+            data-testid="review-more"
+            aria-label={t("review.actions.more")}
+          >
+            <MoreHorizontal aria-hidden="true" />
+          </PageHeaderAction>
+        ) : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            data-testid="review-more"
+            aria-label={t("review.actions.more")}
+            className="mt-0.5 cursor-pointer text-muted-foreground hover:text-foreground"
+          >
+            <MoreHorizontal aria-hidden="true" />
+          </Button>
+        )}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         {r.code ? (
@@ -879,7 +889,7 @@ function DetailHeader({
         onBack: () => nav.toList(),
         actions: moreMenu,
       })}
-      <header className="shrink-0 px-5 pt-3 pb-2">
+      <header className="shrink-0 px-4 pt-3 pb-2 sm:px-5">
         {headerSlot ? null : (
           <Button
             type="button"
@@ -1006,7 +1016,7 @@ function HostUnavailableView({
     <div
       data-testid="review-host-unavailable"
       data-reason={reason}
-      className="min-h-0 flex-1 overflow-y-auto px-5 py-6"
+      className="min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-5"
     >
       <div className="mx-auto flex max-w-[760px] flex-col gap-4">
         <Alert>

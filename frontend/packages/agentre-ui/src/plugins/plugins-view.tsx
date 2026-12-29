@@ -9,7 +9,7 @@ import { SearchInput } from "../ui/search-input";
 import { Skeleton } from "../ui/skeleton";
 import { StatusMark, type StatusMarkState } from "../ui/status-mark";
 import { LoadFailure } from "../ui/load-failure";
-import { usePageHeaderSlot } from "../ui/page-header-slot";
+import { PageHeaderAction, usePageHeaderSlot } from "../ui/page-header-slot";
 import { useTouch } from "../ui/touch";
 import { AddPluginDialog } from "./add-plugin-dialog";
 import {
@@ -280,16 +280,23 @@ export function PluginsView({
   const loadFailure = usePluginLoadFailure(loadError);
   const headerSlot = usePageHeaderSlot();
   const touch = useTouch();
-  const addButton = (
+  const addButton = headerSlot ? (
+    <PageHeaderAction
+      aria-label={t("plugins.add.title")}
+      onClick={() => setAddOpen(true)}
+    >
+      <Plus aria-hidden="true" />
+    </PageHeaderAction>
+  ) : (
     <Button
       type="button"
       size="icon"
       variant="ghost"
-      className={headerSlot ? "size-11" : "size-6"}
+      className="size-6"
       aria-label={t("plugins.add.title")}
       onClick={() => setAddOpen(true)}
     >
-      <Plus className={headerSlot ? "size-5" : "size-3.5"} aria-hidden="true" />
+      <Plus className="size-3.5" aria-hidden="true" />
     </Button>
   );
 
@@ -304,13 +311,20 @@ export function PluginsView({
       <aside
         className={cn(
           "flex w-full shrink-0 flex-col bg-chrome md:w-64",
+          // 单栏时它就是整页：与页头、其它手机页同一张白底。
+          headerSlot && "bg-sheet",
           showingDetail && "max-md:hidden",
         )}
       >
         {headerSlot && !showingDetail
           ? headerSlot({ title: t("plugins.title"), actions: addButton })
           : null}
-        <div className="flex flex-col gap-2.5 p-3.5">
+        <div
+          className={cn(
+            "flex flex-col gap-2.5",
+            headerSlot ? "px-4 pt-2 pb-1" : "p-3.5",
+          )}
+        >
           {headerSlot ? null : (
             <div className="flex items-center gap-2">
               <span className="text-sm font-semibold text-foreground">
@@ -326,7 +340,7 @@ export function PluginsView({
           <SearchInput
             value={query}
             onChange={setQuery}
-            size="sm"
+            size={headerSlot ? "md" : "sm"}
             placeholder={t("plugins.searchPlaceholder")}
             aria-label={t("plugins.searchPlaceholder")}
           />
@@ -334,7 +348,11 @@ export function PluginsView({
 
         <nav
           aria-label={t("plugins.title")}
-          className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-2"
+          className={cn(
+            "flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto",
+            // 行自带 10px 内边距，合起来正文落在 16px。
+            headerSlot ? "px-1.5 py-1" : "p-2",
+          )}
         >
           <button
             type="button"
@@ -343,11 +361,15 @@ export function PluginsView({
             className={cn(
               touch && "min-h-11",
               "mb-2 flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left text-xs font-semibold text-foreground transition-colors focus-visible:focus-outline",
+              headerSlot && "gap-3 text-sm",
               selected === "market" ? "bg-raised" : "hover:bg-field-fill-hover",
             )}
           >
             <Store
-              className="size-4 shrink-0 text-muted-foreground"
+              className={cn(
+                "size-4 shrink-0 text-muted-foreground",
+                headerSlot && "mx-2 size-5",
+              )}
               aria-hidden="true"
             />
             <span className="truncate">{t("market.title")}</span>
@@ -396,6 +418,7 @@ export function PluginsView({
                   aria-current={isSelected ? "true" : undefined}
                   className={cn(
                     "flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors focus-visible:focus-outline",
+                    headerSlot && "min-h-14 gap-3",
                     isSelected ? "bg-raised" : "hover:bg-field-fill-hover",
                   )}
                 >
@@ -403,12 +426,13 @@ export function PluginsView({
                     name={plugin.name}
                     seed={plugin.key}
                     icon={plugin.icon}
-                    size="sm"
+                    size={headerSlot ? "md" : "sm"}
                   />
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span
                       className={cn(
-                        "truncate text-xs font-semibold",
+                        "truncate font-semibold",
+                        headerSlot ? "text-sm" : "text-xs",
                         plugin.enabled
                           ? "text-foreground"
                           : "text-muted-foreground",
@@ -416,7 +440,12 @@ export function PluginsView({
                     >
                       {plugin.name}
                     </span>
-                    <span className="truncate text-3xs text-muted-foreground">
+                    <span
+                      className={cn(
+                        "truncate text-muted-foreground",
+                        headerSlot ? "text-xs" : "text-3xs",
+                      )}
+                    >
                       {summary.subtitle}
                     </span>
                   </span>

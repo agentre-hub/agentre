@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { OrgAgentRow } from "./org-agent-row";
+import { orgStackedPaddingLeft } from "./org-indent";
 import type { OrgIndexRow } from "./org-index-model";
 
 const row = { agent: { id: 7, name: "Eva" } } as OrgIndexRow;
@@ -69,6 +70,24 @@ describe('OrgAgentRow 两行档（density="stacked"）', () => {
     );
     expect(screen.getByTestId("org-row-select-7").className).toContain(
       "min-h-11",
+    );
+  });
+
+  it("手机上读作一份名单：不画缩进导引线，组内的行与组头同一条左缘", () => {
+    const { container } = render(
+      <OrgAgentRow
+        row={engineRow}
+        indent={1}
+        selected={false}
+        onSelect={vi.fn()}
+        density="stacked"
+      />,
+    );
+    expect(
+      container.querySelector('[data-slot="org-indent-rail"]'),
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("org-row-7").style.paddingLeft).toBe(
+      `${orgStackedPaddingLeft(0)}px`,
     );
   });
 

@@ -63,7 +63,7 @@ export function ProviderNav({
       aria-label={t("llmProviders.nav.ariaLabel")}
       className={cn("flex shrink-0 flex-col", fullWidth ? "w-full" : "w-60")}
     >
-      <div className="p-2">
+      <div className={fullWidth ? "pb-2" : "p-2"}>
         <SearchInput
           value={navSearch}
           onChange={setNavSearch}
@@ -71,12 +71,18 @@ export function ProviderNav({
           aria-label={t("llmProviders.nav.searchAria")}
         />
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto p-2">
+      <div
+        className={cn(
+          "min-h-0 flex-1 overflow-y-auto",
+          fullWidth ? "pt-1" : "p-2",
+        )}
+      >
         {groups.map((group) => (
           <div key={group.type} className="mb-2">
             <div
               className={cn(
-                "px-1.5 pb-1 font-semibold text-muted-foreground",
+                "pb-1 font-semibold text-muted-foreground",
+                !fullWidth && "px-1.5",
                 // 触屏档：组头说人话（「Anthropic」），不是等宽大写的开发者标识。
                 touch
                   ? "text-xs"
@@ -100,20 +106,32 @@ export function ProviderNav({
                     aria-current={active}
                     onClick={() => onSelect(p.id)}
                     className={cn(
-                      "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left outline-none focus-visible:focus-outline",
+                      "flex w-full items-center text-left outline-none focus-visible:focus-outline",
+                      // 整页列表：行直接铺在页面上，左右沿就是页面的 16px。
+                      fullWidth
+                        ? "min-h-14 gap-3 py-2"
+                        : "gap-2 rounded-md px-2 py-1.5",
                       active
                         ? "bg-primary-soft text-primary-text"
-                        : "hover:bg-accent",
+                        : !fullWidth && "hover:bg-accent",
                     )}
                   >
                     <LlmProviderLogo
                       providerType={p.type}
                       providerName={p.name}
                       baseUrl={p.baseUrl}
-                      className="size-5 shrink-0 rounded-sm"
+                      className={cn(
+                        "shrink-0 rounded-sm",
+                        fullWidth ? "size-7" : "size-5",
+                      )}
                     />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-xs font-medium">
+                      <span
+                        className={cn(
+                          "block truncate font-medium",
+                          fullWidth ? "text-sm" : "text-xs",
+                        )}
+                      >
                         {p.name}
                       </span>
                       {/* endpoint 独占一行：截断只吃 endpoint 自己 */}

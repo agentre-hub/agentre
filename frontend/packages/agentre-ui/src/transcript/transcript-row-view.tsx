@@ -617,7 +617,7 @@ function CompactMessageMeta({
         aria-label={t("chat.meta.tokenDetails")}
         aria-haspopup="dialog"
         onClick={() => setOpen(true)}
-        className="relative flex min-w-0 flex-1 basis-0 items-center overflow-hidden whitespace-nowrap rounded py-0.5 text-left"
+        className="relative flex min-w-0 flex-1 basis-0 items-center overflow-hidden whitespace-nowrap rounded -my-2.5 py-3 text-left"
       >
         <span
           ref={segmentsRef}

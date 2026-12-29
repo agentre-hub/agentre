@@ -169,7 +169,7 @@ export function TaskFormShell({
             data-testid="task-form-close"
             aria-label={t("board.form.close")}
             onClick={onClose}
-            className="-ml-2 inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:focus-outline"
+            className="-ml-4 inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:focus-outline"
           >
             <X className="size-5" aria-hidden="true" />
           </button>

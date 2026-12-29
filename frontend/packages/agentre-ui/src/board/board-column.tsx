@@ -77,47 +77,52 @@ export function BoardColumn({
           "bg-primary-soft ring-1 ring-primary/30 ring-inset",
       )}
     >
-      <header
-        data-testid={`board-column-header-${state.stage}`}
-        className="flex shrink-0 items-center gap-2 px-2 py-2"
-      >
-        <Icon
-          className={cn("size-3.5 shrink-0", meta.accent)}
-          aria-hidden="true"
-        />
-        <h2 className="text-aux font-semibold">{label}</h2>
-        <span
-          data-testid={`board-column-count-${state.stage}`}
-          className="font-mono text-2xs font-semibold text-muted-foreground"
+      {/* 阶段档不画列头：名字和条数就在上面选中的那颗胶囊里。 */}
+      {stageLayout ? null : (
+        <header
+          data-testid={`board-column-header-${state.stage}`}
+          className="flex shrink-0 items-center gap-2 px-2 py-2"
         >
-          {filtering
-            ? t("board.hitCount", {
-                matched: state.matched,
-                total: state.total,
-              })
-            : state.total}
-        </span>
-        {/* 阶段档（手机）不摆：「新建任务」在页头的 ＋，同一件事不在两处各放一颗。 */}
-        {ports.onCreateTask && !stageLayout ? (
-          // 从这一列建出来的任务落在这一列：阶段预置成它，不必建完再拖一次。
-          <button
-            type="button"
-            data-testid={`board-column-add-${state.stage}`}
-            aria-label={t("board.addTask", { stage: label })}
-            onClick={() => ports.onCreateTask?.(state.stage)}
-            className={cn(
-              "ml-auto inline-flex size-5 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors",
-              "hover:bg-accent hover:text-foreground",
-              "focus-visible:focus-outline",
-            )}
+          <Icon
+            className={cn("size-3.5 shrink-0", meta.accent)}
+            aria-hidden="true"
+          />
+          <h2 className="text-aux font-semibold">{label}</h2>
+          <span
+            data-testid={`board-column-count-${state.stage}`}
+            className="font-mono text-2xs font-semibold text-muted-foreground"
           >
-            <Plus className="size-3.5" aria-hidden="true" />
-          </button>
-        ) : null}
-      </header>
+            {filtering
+              ? t("board.hitCount", {
+                  matched: state.matched,
+                  total: state.total,
+                })
+              : state.total}
+          </span>
+          {ports.onCreateTask ? (
+            // 从这一列建出来的任务落在这一列：阶段预置成它，不必建完再拖一次。
+            <button
+              type="button"
+              data-testid={`board-column-add-${state.stage}`}
+              aria-label={t("board.addTask", { stage: label })}
+              onClick={() => ports.onCreateTask?.(state.stage)}
+              className={cn(
+                "ml-auto inline-flex size-5 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors",
+                "hover:bg-accent hover:text-foreground",
+                "focus-visible:focus-outline",
+              )}
+            >
+              <Plus className="size-3.5" aria-hidden="true" />
+            </button>
+          ) : null}
+        </header>
+      )}
       <div
         data-testid={`board-column-scroll-${state.stage}`}
-        className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-2"
+        className={cn(
+          "flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pb-2",
+          !stageLayout && "px-2",
+        )}
       >
         {state.cards.map((card) => (
           <BoardCard

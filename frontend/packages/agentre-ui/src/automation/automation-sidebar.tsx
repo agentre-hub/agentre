@@ -35,8 +35,19 @@ export function AutomationSidebar({
   const { t } = useUiTranslation();
 
   return (
-    <aside className="flex w-64 shrink-0 flex-col bg-chrome">
-      <div className="flex flex-col gap-2.5 p-3.5">
+    <aside
+      className={cn(
+        "flex w-64 shrink-0 flex-col",
+        // 页头由宿主画时它就是整页（手机）：与其它手机页同一张白底。
+        hideHeader ? "bg-sheet" : "bg-chrome",
+      )}
+    >
+      <div
+        className={cn(
+          "flex flex-col gap-2.5",
+          hideHeader ? "px-4 pt-2 pb-1" : "p-3.5",
+        )}
+      >
         {hideHeader ? null : (
           <div className="flex items-center gap-2">
             <span className="text-sm font-semibold text-foreground">
@@ -66,7 +77,13 @@ export function AutomationSidebar({
         />
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-2">
+      <div
+        className={cn(
+          "min-h-0 flex-1 overflow-y-auto",
+          // 行自带 10px 内边距，合起来正文落在 16px。
+          hideHeader ? "px-1.5 py-1" : "p-2",
+        )}
+      >
         {automations.length === 0 ? (
           <div className="flex flex-col items-center gap-1 px-3 py-10 text-center">
             <p className="text-xs text-muted-foreground">
@@ -87,6 +104,7 @@ export function AutomationSidebar({
                 automation={item}
                 selected={item.id === selectedId}
                 dirty={dirty && item.id === selectedId}
+                phone={hideHeader}
                 onSelect={() => onSelect(item.id)}
               />
             ))}
@@ -101,11 +119,14 @@ function AutomationListRow({
   automation,
   selected,
   dirty,
+  phone,
   onSelect,
 }: {
   automation: AutomationView;
   selected: boolean;
   dirty: boolean;
+  /** 整页列表：字和头像放大到手机上看得清的一档。 */
+  phone: boolean;
   onSelect: () => void;
 }) {
   const { t } = useUiTranslation();
@@ -127,6 +148,7 @@ function AutomationListRow({
       aria-current={selected ? "true" : undefined}
       className={cn(
         "flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors outline-none focus-visible:focus-outline",
+        phone && "min-h-14 gap-3",
         selected ? "bg-raised" : "hover:bg-field-fill-hover",
       )}
     >
@@ -136,13 +158,23 @@ function AutomationListRow({
         name={automation.agent?.name ?? ""}
         iconKey={automation.agent?.iconKey}
         avatarDataUrl={automation.agent?.avatarDataUrl}
-        className="h-7 w-7 shrink-0"
+        className={cn("shrink-0", phone ? "size-9" : "h-7 w-7")}
       />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="truncate text-xs font-semibold text-foreground">
+        <span
+          className={cn(
+            "truncate font-semibold text-foreground",
+            phone ? "text-sm" : "text-xs",
+          )}
+        >
           {automation.name || t("automation.untitled")}
         </span>
-        <span className="truncate font-mono text-3xs text-muted-foreground">
+        <span
+          className={cn(
+            "truncate text-muted-foreground",
+            phone ? "text-xs" : "font-mono text-3xs",
+          )}
+        >
           {subtitle}
         </span>
       </span>

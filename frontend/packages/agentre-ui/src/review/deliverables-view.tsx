@@ -93,7 +93,7 @@ export function DeliverableNoteCard({
         onToggleViewed={onToggleViewed}
       />
       {seen ? null : (
-        <div className="bg-sheet px-5 py-4">
+        <div className="bg-sheet px-4 py-4 sm:px-5">
           <div className="max-w-[42rem] pl-6 [&_.markdown-body]:text-sm [&_.markdown-body]:leading-relaxed">
             {note ? <MentionText text={note} /> : null}
             {attachments.length > 0 ? (

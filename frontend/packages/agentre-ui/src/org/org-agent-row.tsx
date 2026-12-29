@@ -5,7 +5,11 @@ import { useUiTranslation } from "../i18n";
 import { cn } from "../lib/utils";
 import { AgentAvatar } from "../ui/agent-avatar";
 import type { OrgDragHandleBinding, OrgDropState } from "./drag-binding";
-import { OrgIndentRails, orgRowPaddingLeft } from "./org-indent";
+import {
+  OrgIndentRails,
+  orgRowPaddingLeft,
+  orgStackedPaddingLeft,
+} from "./org-indent";
 import type { OrgIndexRow } from "./org-index-model";
 import { isOrgSystemAgent, type OrgSelection } from "./types";
 
@@ -116,13 +120,18 @@ export function OrgAgentRow({
       data-agent-id={agent.id}
       // 下属与主管一律同级：缩进只由所在部门决定，从属关系写在行内。
       data-indent={indent}
-      style={{ paddingLeft: orgRowPaddingLeft(indent) }}
+      style={{
+        paddingLeft: stacked
+          ? orgStackedPaddingLeft(indent - 1)
+          : orgRowPaddingLeft(indent),
+      }}
       data-drop-kind={droppable ? "agent" : undefined}
       data-drop-state={dropState}
       aria-current={selected ? "true" : undefined}
       className={cn(
         // relative 是给缩进导引线的定位基准 —— 线在内容左边的空槽里，不压到字。
         "relative flex items-center gap-[7px] rounded-md py-[5px] pr-2 text-xs transition-colors",
+        stacked && "pr-2.5 text-sm",
         // hover 只发给未选中的行：同时挂两个底色时 `hover:` 那个级联上必胜，鼠标
         // 一停选中面就整块被顶掉（与 session-row 同一条）。
         !selected && "hover:bg-field-fill-hover",
@@ -133,7 +142,7 @@ export function OrgAgentRow({
         dropState === "invalid" && "ring-2 ring-destructive",
       )}
     >
-      <OrgIndentRails depth={indent} />
+      {stacked ? null : <OrgIndentRails depth={indent} />}
       {dragHandle ? (
         <button
           type="button"
@@ -147,7 +156,7 @@ export function OrgAgentRow({
         >
           <GripVertical className="size-3.5" aria-hidden="true" />
         </button>
-      ) : (
+      ) : stacked ? null : (
         <span className="size-3.5 shrink-0" aria-hidden="true" />
       )}
       <button
@@ -161,7 +170,7 @@ export function OrgAgentRow({
         onClick={() => onSelect({ kind: "agent", id: agent.id })}
         className={cn(
           "flex min-w-0 flex-1 items-center gap-[7px] text-left",
-          stacked && "min-h-11",
+          stacked && "min-h-11 gap-3",
         )}
       >
         {avatar ?? (
@@ -171,7 +180,11 @@ export function OrgAgentRow({
             iconKey={agent.avatarIcon}
             avatarDataUrl={agent.avatarDataUrl}
             size="xs"
-            className="size-4.5 shrink-0 rounded-[4.5px] text-2xs"
+            className={
+              stacked
+                ? "size-9 shrink-0 rounded-lg text-sm"
+                : "size-4.5 shrink-0 rounded-[4.5px] text-2xs"
+            }
           />
         )}
         {/* 名字按自己的宽度占位（flex-auto，不是基准为 0 的 flex-1）；放不下时按 shrink
@@ -189,7 +202,7 @@ export function OrgAgentRow({
             <span
               data-testid={`org-row-second-${agent.id}`}
               className={cn(
-                "truncate text-2xs",
+                "truncate text-xs",
                 secondIsProblem
                   ? "text-destructive-text"
                   : "text-muted-foreground",

@@ -360,6 +360,7 @@
     },
     "touch": {
       "placeholder": "回复…",
+      "newline": "换行",
       "sendInsertTitle": "插入当前轮",
       "sendAfterTurnTitle": "完成后发送",
       "stopTitle": "停止当前回合",

@@ -1111,7 +1111,7 @@ describe("ChatComposer · top slot", () => {
 });
 
 /**
- * 触屏档（`inputMode="touch"`）：手机上回车只换行、只有按钮发送；提交位两格常驻、
+ * 触屏档（`inputMode="touch"`）：键盘上的回车就是发送，换行有单独一颗键；提交位两格常驻、
  * 各 44px；空草稿是胶囊、有字是卡片，两种形态之间输入框不重挂载。
  */
 describe("ChatComposer · touch input mode", () => {
@@ -1158,7 +1158,7 @@ describe("ChatComposer · touch input mode", () => {
     expect(remove.className).toContain("opacity-0");
   });
 
-  it("Given touch mode and a typed draft, When Enter is pressed, Then a new line is inserted and nothing is sent", async () => {
+  it("Given touch mode and a typed draft, When Enter is pressed, Then the draft is sent like the send button does", async () => {
     const editorRef = createRef<Editor | null>();
     const inputHandle = createRef<AIChatInputHandle>();
     const onSubmit = vi.fn();
@@ -1174,11 +1174,81 @@ describe("ChatComposer · touch input mode", () => {
     act(() => inputHandle.current?.loadDraft("first line"));
     pressEnter(screen.getByRole("textbox"));
 
-    expect(onSubmit).not.toHaveBeenCalled();
-    expect(editorRef.current!.state.doc.childCount).toBe(2);
+    expect(onSubmit).toHaveBeenCalledWith({ text: "first line" });
+    expect(editorRef.current!.isEmpty).toBe(true);
   });
 
-  it("Given touch mode and an image-only draft, When Enter is pressed, Then the image is not sent", async () => {
+  it("Given touch mode, When the soft keyboard opens, Then its return key reads Send; pointer mode leaves it alone", () => {
+    const touch = render(<ChatComposer inputMode="touch" onSubmit={vi.fn()} />);
+    expect(screen.getByRole("textbox")).toHaveAttribute("enterkeyhint", "send");
+    touch.unmount();
+    render(<ChatComposer onSubmit={vi.fn()} />);
+    expect(screen.getByRole("textbox")).not.toHaveAttribute("enterkeyhint");
+  });
+
+  it("Given touch mode and a typed draft, When the new-line key is tapped, Then a line is added at the caret, nothing is sent and the editor keeps focus", async () => {
+    const editorRef = createRef<Editor | null>();
+    const inputHandle = createRef<AIChatInputHandle>();
+    const onSubmit = vi.fn();
+    render(
+      <ChatComposer
+        inputMode="touch"
+        editorRef={editorRef}
+        inputHandleRef={inputHandle}
+        onSubmit={onSubmit}
+      />,
+    );
+
+    act(() => inputHandle.current?.loadDraft("first line"));
+    act(() => {
+      editorRef.current!.commands.focus("end");
+    });
+    const newline = await screen.findByRole("button", { name: "New line" });
+    expect(newline.className).toContain("size-11");
+    // 默认动作会把焦点从编辑器挪走，软键盘跟着收起。
+    expect(fireEvent.mouseDown(newline)).toBe(false);
+    fireEvent.click(newline);
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(editorRef.current!.state.doc.childCount).toBe(2);
+    expect(editorRef.current!.isFocused).toBe(true);
+  });
+
+  it("Given an empty touch draft or pointer mode, When rendered, Then there is no new-line key", () => {
+    const inputHandle = createRef<AIChatInputHandle>();
+    const touch = render(<ChatComposer inputMode="touch" onSubmit={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "New line" })).toBeNull();
+    touch.unmount();
+    render(<ChatComposer inputHandleRef={inputHandle} onSubmit={vi.fn()} />);
+    act(() => inputHandle.current?.loadDraft("typed"));
+    expect(screen.queryByRole("button", { name: "New line" })).toBeNull();
+  });
+
+  it("Given touch mode, When a message is sent from the keyboard, Then the editor lets go of focus so the soft keyboard closes; pointer mode keeps it", async () => {
+    for (const inputMode of ["touch", undefined] as const) {
+      const editorRef = createRef<Editor | null>();
+      const inputHandle = createRef<AIChatInputHandle>();
+      const view = render(
+        <ChatComposer
+          inputMode={inputMode}
+          editorRef={editorRef}
+          inputHandleRef={inputHandle}
+          onSubmit={vi.fn()}
+        />,
+      );
+      act(() => inputHandle.current?.loadDraft("hello"));
+      act(() => {
+        editorRef.current!.view.focus();
+      });
+      const editor = screen.getByRole("textbox");
+      expect(document.activeElement).toBe(editor);
+      pressEnter(editor);
+      expect(document.activeElement === editor).toBe(inputMode === undefined);
+      view.unmount();
+    }
+  });
+
+  it("Given touch mode and an image-only draft, When Enter is pressed, Then the image is sent", async () => {
     const editorRef = createRef<Editor | null>();
     const onSubmit = vi.fn();
     render(
@@ -1196,27 +1266,28 @@ describe("ChatComposer · touch input mode", () => {
     });
     pressEnter(screen.getByRole("textbox"));
 
-    expect(onSubmit).not.toHaveBeenCalled();
-    expect(screen.getByAltText("only-image.png")).toBeInTheDocument();
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(screen.queryByAltText("only-image.png")).toBeNull();
   });
 
-  it("Given touch mode, When Mod+Enter is pressed, Then nothing is sent either", async () => {
+  it("Given touch mode with a physical keyboard, When Shift+Enter is pressed, Then a line is added and nothing is sent", async () => {
+    const editorRef = createRef<Editor | null>();
     const inputHandle = createRef<AIChatInputHandle>();
     const onSubmit = vi.fn();
     render(
       <ChatComposer
         inputMode="touch"
-        sendOnEnter={false}
+        editorRef={editorRef}
         inputHandleRef={inputHandle}
         onSubmit={onSubmit}
       />,
     );
 
     act(() => inputHandle.current?.loadDraft("hello"));
-    pressEnter(screen.getByRole("textbox"), { metaKey: true });
-    pressEnter(screen.getByRole("textbox"), { ctrlKey: true });
+    pressEnter(screen.getByRole("textbox"), { shiftKey: true });
 
     expect(onSubmit).not.toHaveBeenCalled();
+    expect(editorRef.current!.getText()).not.toBe("hello");
   });
 
   it("Given touch mode and an IME composition, When Enter confirms a candidate, Then nothing is sent and no line is added", async () => {

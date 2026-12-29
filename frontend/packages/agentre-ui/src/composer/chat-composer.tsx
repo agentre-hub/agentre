@@ -1,6 +1,7 @@
 import {
   ArrowUp,
   Check,
+  CornerDownLeft,
   EyeOff,
   ImageOff,
   ImagePlus,
@@ -102,7 +103,7 @@ export type ChatComposerProps = Omit<
   | "onEmptyChange"
   | "onCommandModeChange"
   | "onEscape"
-  | "keyboardSubmit"
+  | "keepFocusOnSubmit"
   | "submitBlocked"
 > & {
   onSubmit: (message: ChatComposerSubmit) => void;
@@ -165,8 +166,8 @@ export type ChatComposerProps = Omit<
   onPasteCapture?: (event: React.ClipboardEvent<HTMLFormElement>) => void;
   className?: string;
   /**
-   * 触屏档。`"touch"` 时：回车（含只有图片的草稿）只换行，只有按钮发送；提示文案不带
-   * 快捷键；运行中提交位恒为 ■ 与 ↑ 两格（无字时 ↑ 置灰）、各 44px 命中区；草稿为空时
+   * 触屏档。`"touch"` 时：软键盘的回车键标成「发送」，按下就发，换行用底栏那颗 ↵ 键；
+   * 发出后放开焦点，软键盘收起；提示文案不带快捷键；运行中提交位恒为 ■ 与 ↑ 两格（无字时 ↑ 置灰）、各 44px 命中区；草稿为空时
    * 外壳是胶囊、有内容时是卡片（`data-shape`），两种形态间编辑器不重挂载。物理键盘的
    * Esc 停止照旧。省略时与桌面端一致。
    */
@@ -770,9 +771,8 @@ export const ChatComposer = React.forwardRef<
   // Shift+Tab 交给宿主（桌面端拿它循环切换 permission mode）。本地命令历史的清除
   // 控件保留原生反向焦点；编辑模式也不消费。
   function handleFormKeyDown(event: React.KeyboardEvent<HTMLFormElement>) {
-    // 只有图片的草稿按回车直接发出去 —— 触屏档除外：那里回车只换行，只有按钮发送。
+    // 只有图片的草稿按回车直接发出去。
     if (
-      !touch &&
       !editing &&
       empty &&
       images.length > 0 &&
@@ -886,7 +886,8 @@ export const ChatComposer = React.forwardRef<
       autoFocus={inputProps.autoFocus || autoFocusOnMount}
       disabled={disabled}
       submitBlocked={sendBlocked}
-      keyboardSubmit={!touch}
+      enterKeyHint={inputProps.enterKeyHint ?? (touch ? "send" : undefined)}
+      keepFocusOnSubmit={!touch}
       onEmptyChange={setEmpty}
       onTextChange={handleTextChangeWithSuggestion}
       onEscape={handleEditorEscape}
@@ -1167,6 +1168,21 @@ export const ChatComposer = React.forwardRef<
               className={pill ? "hidden" : "min-w-0 flex-1"}
             />
             {showHostControls ? trailingControls : null}
+            {touch && !pill && !commandMode ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="size-11 shrink-0 text-muted-foreground"
+                aria-label={t("chatComposer.touch.newline")}
+                disabled={disabled}
+                // 按下的默认动作会把焦点从编辑器挪走，软键盘跟着收起。
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => inputRef.current?.insertNewline()}
+              >
+                <CornerDownLeft aria-hidden="true" className="size-5" />
+              </Button>
+            ) : null}
             <SubmitControl
               commandMode={commandMode}
               disabled={disabled || sendBlocked}

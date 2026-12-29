@@ -15,6 +15,7 @@ import { cn } from "../lib/utils";
 import { AgentAvatar } from "../ui/agent-avatar";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { useTouch } from "../ui/touch";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -62,6 +63,7 @@ export function AutomationHeader({
   onRequestDelete,
 }: AutomationHeaderProps) {
   const { t } = useUiTranslation();
+  const touch = useTouch();
   const triggerSummary = formatAutomationTriggerSummary(automation, t);
   const lastMeta = automation.lastRun
     ? RUN_STATUS_META[automation.lastRun.status]
@@ -104,7 +106,7 @@ export function AutomationHeader({
 
   return (
     // 标题那组有最小宽度，放不下时按钮整组换到下一行，而不是把名称压成竖排。
-    <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2.5 px-7 py-4">
+    <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2.5 px-4 py-4 sm:px-7">
       <div className="flex min-w-[min(100%,16rem)] flex-1 items-start gap-3.5">
         {hideTitle ? null : (
           <AgentAvatar
@@ -125,7 +127,14 @@ export function AutomationHeader({
               {statusBadge}
             </div>
           )}
-          <div className="flex flex-wrap items-center gap-2 font-mono text-3xs text-muted-foreground">
+          <div
+            className={cn(
+              "flex flex-wrap items-center text-muted-foreground",
+              touch
+                ? "gap-x-1.5 gap-y-0.5 text-xs"
+                : "gap-2 font-mono text-3xs",
+            )}
+          >
             {hideTitle ? statusBadge : null}
             <span>{triggerSummary}</span>
             {showNextRun ? (

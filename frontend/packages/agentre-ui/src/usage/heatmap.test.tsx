@@ -131,20 +131,28 @@ describe("Heatmap", () => {
     expect(screen.queryByTestId("heat-tooltip")).toBeNull();
   });
 
-  it("触屏：点一格在图下方固定显示当天，数据更新后仍是那一天", () => {
-    const { rerender } = render(<TouchProvider>{grid()}</TouchProvider>);
+  it("触屏：没点时图下方只有图例，不写操作说明；点一格同一行显示当天，数据更新后仍是那一天", () => {
+    const { rerender } = render(
+      <TouchProvider>{grid({ legend: true })}</TouchProvider>,
+    );
     const readout = () => screen.getByTestId("heatmap-readout").textContent;
-    expect(readout()).toBe("Tap a day to see it");
+    expect(readout()).toBe("");
+    expect(screen.getAllByTestId("heat-legend")).toHaveLength(1);
 
     fireEvent.click(cellOf("2026-08-24"));
     expect(readout()).toBe("Aug 24, 2026 (Mon) · 3 conversations");
     expect(screen.queryByTestId("heat-tooltip")).toBeNull();
 
     // 截止日往后走了一周：同一坐标已经换成别的日子。
-    rerender(<TouchProvider>{grid({ to: "2026-09-04" })}</TouchProvider>);
+    rerender(
+      <TouchProvider>{grid({ to: "2026-09-04", legend: true })}</TouchProvider>,
+    );
     expect(readout()).toContain("Aug 24, 2026");
-    rerender(<TouchProvider>{grid({ to: "2026-12-31" })}</TouchProvider>);
-    expect(readout()).toBe("Tap a day to see it");
+    rerender(
+      <TouchProvider>{grid({ to: "2026-12-31", legend: true })}</TouchProvider>,
+    );
+    expect(readout()).toBe("");
+    expect(screen.getAllByTestId("heat-legend")).toHaveLength(1);
   });
 
   it("图例五档，从少到多", () => {

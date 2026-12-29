@@ -248,8 +248,9 @@ function SessionRow({
       : twoLine
         ? "items-start"
         : "items-center",
-    // 有行尾操作时行成为 flex 子项，宽度交给容器；否则照旧独占一行。
-    rowActions ? "min-w-0 flex-1" : "w-full",
+    // 有行尾操作时行成为 flex 子项，宽度交给容器；否则照旧独占一行。手机行的操作叠在
+    // 第二行右端，行仍占满整宽。
+    rowActions && !phone ? "min-w-0 flex-1" : "w-full",
     // hover 只发给**未选中**的行。同时挂两个类时 `hover:` 那个在编译产物里排在后面
     // 且多一个伪类，级联上必胜 —— 鼠标一停，选中底色就整块被顶掉。已经落在的那一行
     // 不需要再用底色告诉你「可以点」，所以是不发，而不是调色去压它。
@@ -324,7 +325,7 @@ function SessionRow({
             </span>
           )}
         </span>
-        <span className="flex items-center gap-2">
+        <span className={cn("flex items-center gap-2", rowActions && "pr-16")}>
           <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
             {secondaryLabel}
           </span>
@@ -499,6 +500,19 @@ function SessionRow({
   );
 
   if (!rowActions) return withMenu;
+
+  // 手机行：操作放在第二行右端、与时间同一条右沿（行自己的 16px 内边距），时间列因此与
+  // 没有操作的行对齐。它仍是链接的兄弟，叠在行上面；第二行的 pr-16 给这 56px 让位。
+  if (phone) {
+    return (
+      <div className="relative w-full">
+        {withMenu}
+        <div className="absolute right-4 bottom-2 flex h-6 w-14 items-center justify-end">
+          {rowActions}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex w-full items-center gap-1">

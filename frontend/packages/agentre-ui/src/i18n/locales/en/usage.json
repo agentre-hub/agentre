@@ -29,7 +29,6 @@
       "today": "Today",
       "less": "Less",
       "more": "More",
-      "tapHint": "Tap a day to see it",
       "tappedDay": "{{date}} ({{weekday}})",
       "weekday": {
         "mon": "Mon",

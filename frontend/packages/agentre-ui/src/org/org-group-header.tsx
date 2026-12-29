@@ -5,7 +5,11 @@ import { useUiTranslation } from "../i18n";
 import { cn } from "../lib/utils";
 import type { OrgDragHandleBinding, OrgDropState } from "./drag-binding";
 import { LeaderMark } from "./leader-mark";
-import { OrgIndentRails, orgHeaderPaddingLeft } from "./org-indent";
+import {
+  OrgIndentRails,
+  orgHeaderPaddingLeft,
+  orgStackedPaddingLeft,
+} from "./org-indent";
 import type { OrgIndexGroup } from "./org-index-model";
 import type { OrgSelection } from "./types";
 
@@ -85,13 +89,18 @@ export function OrgGroupHeader({
       data-drop-kind={droppable ? "department" : undefined}
       data-drop-state={dropState}
       aria-current={selected ? "true" : undefined}
-      style={{ paddingLeft: orgHeaderPaddingLeft(group.depth) }}
+      style={{
+        paddingLeft: summary
+          ? orgStackedPaddingLeft(group.depth)
+          : orgHeaderPaddingLeft(group.depth),
+      }}
       className={cn(
         // relative 是给缩进导引线的定位基准（见 org-indent.tsx）。
         "relative flex items-center gap-1.5 rounded-md py-[5px] pr-1.5 text-xs font-semibold transition-colors",
         // 顶层部门之间留一口气：分的是「一个部门一块」，所以只给 depth 0；子部门
         // 头留白会把它从父部门那块里推出去，读成又一个顶层部门。
         group.depth === 0 && "mt-[7px]",
+        summary && "py-0 pr-2.5 text-sm",
         !selected && "hover:bg-field-fill-hover",
         // 外框上的选中项一律是 raised（与会话行、组织索引的 Agent 行同一套）。
         selected && "bg-raised text-primary-text",
@@ -99,7 +108,7 @@ export function OrgGroupHeader({
         dropState === "invalid" && "ring-2 ring-destructive",
       )}
     >
-      <OrgIndentRails depth={group.depth} />
+      {summary ? null : <OrgIndentRails depth={group.depth} />}
       {dragHandle ? (
         <button
           type="button"
@@ -115,7 +124,7 @@ export function OrgGroupHeader({
         >
           <GripVertical className="size-3.5" aria-hidden="true" />
         </button>
-      ) : (
+      ) : summary ? null : (
         <span className="size-3.5 shrink-0" aria-hidden="true" />
       )}
       {onToggleExpanded && (
@@ -160,7 +169,12 @@ export function OrgGroupHeader({
             <span className="truncate">{department.leadAgentName}</span>
           </span>
         )}
-        <span className="ml-auto shrink-0 font-mono text-2xs font-normal text-muted-foreground">
+        <span
+          className={cn(
+            "ml-auto shrink-0 font-normal text-muted-foreground",
+            summary ? "text-xs" : "font-mono text-2xs",
+          )}
+        >
           {summary
             ? t("org.index.memberSummary", {
                 count: department.memberCount ?? 0,

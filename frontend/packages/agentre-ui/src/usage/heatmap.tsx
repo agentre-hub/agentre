@@ -157,6 +157,8 @@ export type HeatmapProps = {
   formatCount: (count: number) => string;
   /** 省略时随 `TouchProvider`。 */
   touch?: boolean;
+  /** 带上图例：触屏时与当天读数同一行，桌面在图下方靠右。 */
+  legend?: boolean;
   className?: string;
 };
 
@@ -171,6 +173,7 @@ export function Heatmap({
   days,
   formatCount,
   touch,
+  legend = false,
   className,
 }: HeatmapProps) {
   const { t } = useUiTranslation();
@@ -323,22 +326,28 @@ export function Heatmap({
         ) : null}
       </div>
       {isTouch ? (
-        <p
-          data-testid="heatmap-readout"
-          aria-live="polite"
-          className="text-2xs text-muted-foreground"
-        >
-          {active?.cell.day
-            ? `${t("usage.heatmap.tappedDay", {
-                date: dayFormat.medium(active.cell.day),
-                weekday: dayFormat.weekday(active.cell.day),
-              })} · ${formatCount(active.cell.count)}`
-            : t("usage.heatmap.tapHint")}
-        </p>
+        <div className="flex min-h-5 items-center justify-between gap-3">
+          <p
+            data-testid="heatmap-readout"
+            aria-live="polite"
+            className="min-w-0 truncate text-2xs text-muted-foreground"
+          >
+            {active?.cell.day
+              ? `${t("usage.heatmap.tappedDay", {
+                  date: dayFormat.medium(active.cell.day),
+                  weekday: dayFormat.weekday(active.cell.day),
+                })} · ${formatCount(active.cell.count)}`
+              : null}
+          </p>
+          {legend ? <HeatmapLegend className="shrink-0" /> : null}
+        </div>
       ) : (
-        <span role="status" className="sr-only">
-          {byKeyboard && active ? describe(active.cell) : ""}
-        </span>
+        <>
+          <span role="status" className="sr-only">
+            {byKeyboard && active ? describe(active.cell) : ""}
+          </span>
+          {legend ? <HeatmapLegend className="mt-1 justify-end" /> : null}
+        </>
       )}
     </div>
   );
