@@ -23,14 +23,8 @@ extend google.protobuf.FieldOptions {
 
 // protocol_version 是「这份协议是第几版」这件事的**主人**。
 //
-// 它从前住在一个消费方的 npm 包(frontend/packages/agentre-wire/package.json 的
-// version)里:schema 在这边、版本号在那边,两个仓库的 Go 都只能各自复述一份,再各自
-// 拿一条守卫钉住自己看得见的那个来源 —— 桌面仓解析 package.json,agentre-server 解析
-// pnpm-lock.yaml 里那条 npm pin。三份值、两条解析文件的守卫,依赖方向还是反的。
-//
-// 写在 schema 自己身上之后,两侧都从 descriptor 读同一格:Go 走
-// pkg/wire/protocolversion,TS 走 src/protocol-version.ts。谁 import 这个 module 就
-// 拿到了版本号,不必再解析任何文件。
+// 写在 schema 自己身上,两侧都从 descriptor 读同一格:Go 走 pkg/wire/protocolversion,
+// TS 走 src/protocol-version.ts。谁 import 这个 module 就拿到了版本号,不必解析任何文件。
 //
 // 它与 event_kind 一样是**纯 schema 注解**:不占字段号、不进任何一条 wire 上的字节。
 // 版本号真正上线的路径是握手消息里的 protocol_version 字段,那一格由宿主填上本 build 的号。
@@ -293,30 +287,26 @@ message AuthAccountResponse {
   // The daemon's currently reachable wss:// addresses — the same address set
   // AdvertiseURLs computes for the LAN listener, filtered to routable
   // interfaces, and only ever wss (never ws): auto direct is TLS-pinned or
-  // nothing. Empty
-  // means the daemon found no address another machine could reach (e.g. it
+  // nothing. Empty means the daemon found no address another machine could reach (e.g. it
   // only listens on loopback) — the caller then keeps relaying and must not
   // request or expect direct_credential.
   //
   // Present only when the caller authenticated as an account device of kind
   // "desktop"; a browser relay ticket, a server-issued credential, or any
-  // other device kind never receives it, per D3.
+  // other device kind never receives it.
   repeated string direct_urls = 7;
   // The PEM-encoded certificate the daemon's LAN listener presents on the
   // addresses above. The caller pins against this exact value during the TLS
-  // handshake before it ever sends direct_credential — it is the
-  // "already-verified account connection" delivery path D13 in the spec's
-  // safety section relies on instead of the daemon ever publishing this
-  // through server storage or an API.
+  // handshake before it ever sends direct_credential — it arrives
+  // over the already verified account connection, and the daemon never
+  // publishes it through server storage or an API.
   string tls_cert_pem = 8;
   // The local direct credential the daemon issued (or, on a repeat handshake
-  // from the same desktop, already holds — D4 never reissues one while the
+  // from the same desktop, already holds — one is never reissued while the
   // existing one is still on file) for this caller. The caller presents it
   // verbatim in AuthDirectRequest.credential once TLS pinning against
   // tls_cert_pem has passed; the daemon never asks the account server about
-  // it. Opaque to the caller — it carries no parseable claims, matching
-  // the opaque-token posture the rest of this round applies to every
-  // credential.
+  // it. Opaque to the caller — it carries no parseable claims.
   string direct_credential = 9;
   // host_run_id names the responder's running process: it changes every time the
   // process starts. Same value as MessageQueueNotification.host_run_id. Message
@@ -1090,8 +1080,8 @@ message RuntimeSteerRequest {
 // 自己认的那个号(agentred 回显调用方传来的;桌面端回 chat_svc 入队时造的那个),
 // 其余几格是引擎对这一条的回执,改送达方式时交回的是它的新回执。
 //
-// 调用方据此管理自己那份排队清单:此前这个应答是 Empty,浏览器只能拿自己造的号去
-// 对 SteerConsumed.queued_id —— 桌面端托管的会话上那两个号根本不是同一个。
+// 调用方据此管理自己那份排队清单。不能拿自己造的号去对 SteerConsumed.queued_id ——
+// 桌面端托管的会话上那两个号不是同一个。
 // queued_id 为空 = 应答里没有这个号,不按版本号猜。
 message RuntimeSteerResponse {
   string queued_id = 1;
@@ -1281,7 +1271,7 @@ message MCPServer {
 // the running turn with runtime.steer instead. Steers the turn did not deliver
 // before it ended are replayed by the executing daemon itself, in order, as the
 // next turn (announced with autonomousTurn.started, trigger "steer"); callers
-// no longer drain and resend them.
+// do not resend them.
 message RuntimeRunRequest {
   int64 agent_id = 1;
   string conversation_id = 2;
@@ -2417,7 +2407,7 @@ message PortForwardClosedNotification {
 // 它与 PortForwardClosedNotification 是两件事,不能合成一条:closed 说的是**某一条
 // 流**没了(它按 stream_id 认人,且只发给正开着流的那一方),而这一条说的是**这条
 // 声明**没了,连一条流都没开着的宿主同样要听见 —— 桌面端那条专属监听多半正闲着,
-// 而规格「断开与失败」要它一并关掉。
+// 它也要一并关掉。
 //
 // 它按**映射 id** 认人:open 按 id 定位,设备侧的撤销面与宿主那条监听认的也都是
 // id。端口不再是一条映射的身份(两条映射可以指向不同主机的同一个端口),按端口认

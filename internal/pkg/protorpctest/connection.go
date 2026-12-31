@@ -51,13 +51,13 @@ func (p *testPipe) WriteFrame(b []byte) error {
 func (p *testPipe) Close() error          { p.once.Do(func() { close(p.done) }); return nil }
 func (p *testPipe) Done() <-chan struct{} { return p.done }
 
-type legacyTestPort interface{ agentruntime.DaemonClientPort }
+type daemonTestPort interface{ agentruntime.DaemonClientPort }
 
 const barrierMethodID uint32 = 0xffff_ff00
 
 type protobufTestConnection struct {
-	conn   *protorpc.Conn
-	legacy legacyTestPort
+	conn *protorpc.Conn
+	port daemonTestPort
 }
 
 func testRPCError(err error) error {
@@ -69,19 +69,19 @@ func testRPCError(err error) error {
 }
 
 func (c *protobufTestConnection) Conn() *protorpc.Conn    { return c.conn }
-func (c *protobufTestConnection) Closed() <-chan struct{} { return c.legacy.Closed() }
-func (c *protobufTestConnection) Close() error            { _ = c.conn.Close(); return c.legacy.Close() }
+func (c *protobufTestConnection) Closed() <-chan struct{} { return c.port.Closed() }
+func (c *protobufTestConnection) Close() error            { _ = c.conn.Close(); return c.port.Close() }
 
 // SelfFingerprint 满足 client.ProtobufConnection。这条进程内假连接没有握手过程,
 // 所以本端指纹是空 —— 与生产里未鉴权的直连一致。
 func (c *protobufTestConnection) SelfFingerprint() string { return "" }
 
-// WrapConnection exposes a legacy test port through the canonical typed
+// WrapConnection exposes a daemon test port through the canonical typed
 // Protobuf connection, so service tests exercise the real encoding boundary.
-func WrapConnection(legacy legacyTestPort) *protobufTestConnection {
+func WrapConnection(port daemonTestPort) *protobufTestConnection {
 	clientPipe, serverPipe := testPipePair()
 	registry := protorpc.NewRegistry()
-	registerLegacyTestMethods(registry, legacy)
+	registerTestMethods(registry, port)
 	protorpc.RegisterMethod(registry, barrierMethodID, func() *agentrewire.Empty { return &agentrewire.Empty{} }, func(context.Context, *agentrewire.Empty) (*agentrewire.Empty, error) {
 		return &agentrewire.Empty{}, nil
 	})
@@ -89,7 +89,7 @@ func WrapConnection(legacy legacyTestPort) *protobufTestConnection {
 	serverConn := protorpc.NewConn(serverPipe, registry)
 	for _, method := range []string{wire.NotifyEvent, wire.NotifyRunResultDone, wire.NotifyAutonomousTurnStarted, wire.NotifyAutonomousTurnEvent, wire.NotifyAutonomousTurnDone, wire.NotifyTurnStarted, wire.NotifyBackgroundWork, wire.NotifySessionHint, wire.NotifyMessageQueue} {
 		name := method
-		legacy.Handle(name, func(_ context.Context, raw json.RawMessage) (any, error) {
+		port.Handle(name, func(_ context.Context, raw json.RawMessage) (any, error) {
 			value, err := wire.DecodeNotificationParams(name, raw)
 			if err != nil {
 				return nil, err
@@ -106,7 +106,7 @@ func WrapConnection(legacy legacyTestPort) *protobufTestConnection {
 	}
 	go clientConn.Serve(context.Background())
 	go serverConn.Serve(context.Background())
-	return &protobufTestConnection{conn: clientConn, legacy: legacy}
+	return &protobufTestConnection{conn: clientConn, port: port}
 }
 
 // Barrier waits until the client has consumed every frame written before this
@@ -117,11 +117,11 @@ func Barrier(ctx context.Context, conn interface{ Conn() *protorpc.Conn }) error
 	return err
 }
 
-func registerLegacyTestMethods(reg *protorpc.Registry, legacy legacyTestPort) {
+func registerTestMethods(reg *protorpc.Registry, port daemonTestPort) {
 	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_SESSION_LIST), func() *agentrewire.SessionListRequest { return &agentrewire.SessionListRequest{} }, func(ctx context.Context, req *agentrewire.SessionListRequest) (*agentrewire.SessionListResponse, error) {
 		var out wire.SessionListResult
 		params := wire.SessionListParams{Keyword: req.GetKeyword(), Cursor: req.GetCursor(), Limit: int(req.GetLimit()), ConversationIDs: req.GetConversationIds()}
-		if err := legacy.Call(ctx, wire.MethodSessionList, params, &out); err != nil {
+		if err := port.Call(ctx, wire.MethodSessionList, params, &out); err != nil {
 			return nil, testRPCError(err)
 		}
 		response := &agentrewire.SessionListResponse{}
@@ -134,14 +134,14 @@ func registerLegacyTestMethods(reg *protorpc.Registry, legacy legacyTestPort) {
 	})
 	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_SESSION_ATTACH), func() *agentrewire.SessionAttachRequest { return &agentrewire.SessionAttachRequest{} }, func(ctx context.Context, req *agentrewire.SessionAttachRequest) (*agentrewire.SessionAttachResponse, error) {
 		var out wire.SessionAttachResult
-		if err := legacy.Call(ctx, wire.MethodSessionAttach, wire.SessionAttachParams{ConversationID: req.GetConversationId(), PeerFingerprint: devicefp.Initiator(req.GetPeerFingerprint())}, &out); err != nil {
+		if err := port.Call(ctx, wire.MethodSessionAttach, wire.SessionAttachParams{ConversationID: req.GetConversationId(), PeerFingerprint: devicefp.Initiator(req.GetPeerFingerprint())}, &out); err != nil {
 			return nil, err
 		}
 		return &agentrewire.SessionAttachResponse{ConversationId: out.ConversationID, BackendType: out.BackendType, LifecycleState: out.LifecycleState, LatestSeq: out.LatestSeq}, nil
 	})
 	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_SESSION_PULL), func() *agentrewire.SessionPullRequest { return &agentrewire.SessionPullRequest{} }, func(ctx context.Context, req *agentrewire.SessionPullRequest) (*agentrewire.SessionPullResponse, error) {
 		var out wire.SessionPullResult
-		if err := legacy.Call(ctx, wire.MethodSessionPull, wire.SessionPullParams{ConversationID: req.GetConversationId(), PeerFingerprint: devicefp.Initiator(req.GetPeerFingerprint()), Cursor: req.GetCursor(), Limit: int(req.GetLimit())}, &out); err != nil {
+		if err := port.Call(ctx, wire.MethodSessionPull, wire.SessionPullParams{ConversationID: req.GetConversationId(), PeerFingerprint: devicefp.Initiator(req.GetPeerFingerprint()), Cursor: req.GetCursor(), Limit: int(req.GetLimit())}, &out); err != nil {
 			return nil, err
 		}
 		response := &agentrewire.SessionPullResponse{Cursor: out.Cursor, HasMore: out.HasMore, OldestSeq: out.OldestSeq}
@@ -163,7 +163,7 @@ func registerLegacyTestMethods(reg *protorpc.Registry, legacy legacyTestPort) {
 	})
 	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_SESSION_PENDING_WAITERS), func() *agentrewire.SessionPendingWaitersRequest { return &agentrewire.SessionPendingWaitersRequest{} }, func(ctx context.Context, req *agentrewire.SessionPendingWaitersRequest) (*agentrewire.SessionPendingWaitersResponse, error) {
 		var out wire.SessionPendingWaitersResult
-		if err := legacy.Call(ctx, wire.MethodSessionPendingWaiters, wire.SessionPendingWaitersParams{ConversationID: req.GetConversationId(), PeerFingerprint: devicefp.Initiator(req.GetPeerFingerprint())}, &out); err != nil {
+		if err := port.Call(ctx, wire.MethodSessionPendingWaiters, wire.SessionPendingWaitersParams{ConversationID: req.GetConversationId(), PeerFingerprint: devicefp.Initiator(req.GetPeerFingerprint())}, &out); err != nil {
 			return nil, err
 		}
 		return protowire.PendingWaitersResponseToProto(out), nil
@@ -174,14 +174,14 @@ func registerLegacyTestMethods(reg *protorpc.Registry, legacy legacyTestPort) {
 			return nil, e
 		}
 		var out wire.RunAck
-		if e = legacy.Call(ctx, wire.MethodRun, p, &out); e != nil {
+		if e = port.Call(ctx, wire.MethodRun, p, &out); e != nil {
 			return nil, e
 		}
 		return &agentrewire.RuntimeRunResponse{ConversationId: out.ConversationID, ProviderSessionId: out.ProviderSessionID, LaunchPermissionMode: out.LaunchPermissionMode, ProviderFallbackKey: out.ProviderFallbackKey, UserMessageSeq: out.UserMessageSeq, UserMessageMinSeq: out.UserMessageMinSeq}, nil
 	})
 	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_CAPABILITIES), func() *agentrewire.RuntimeCapabilitiesRequest { return &agentrewire.RuntimeCapabilitiesRequest{} }, func(ctx context.Context, req *agentrewire.RuntimeCapabilitiesRequest) (*agentrewire.RuntimeCapabilitiesResponse, error) {
 		var out wire.CapabilitiesResult
-		if e := legacy.Call(ctx, wire.MethodCapabilities, wire.CapabilitiesParams{BackendType: req.GetBackendType(), ConversationID: req.GetConversationId()}, &out); e != nil {
+		if e := port.Call(ctx, wire.MethodCapabilities, wire.CapabilitiesParams{BackendType: req.GetBackendType(), ConversationID: req.GetConversationId()}, &out); e != nil {
 			return nil, e
 		}
 		response := &agentrewire.RuntimeCapabilitiesResponse{Delivery: protowire.DeliveryProfileToProto(out.Delivery)}
@@ -194,21 +194,21 @@ func registerLegacyTestMethods(reg *protorpc.Registry, legacy legacyTestPort) {
 	})
 	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_STEER), func() *agentrewire.RuntimeSteerRequest { return &agentrewire.RuntimeSteerRequest{} }, func(ctx context.Context, req *agentrewire.RuntimeSteerRequest) (*agentrewire.RuntimeSteerResponse, error) {
 		var out wire.SteerResult
-		if err := legacy.Call(ctx, wire.MethodSteer, protowire.SteerParamsFromProto(req), &out); err != nil {
+		if err := port.Call(ctx, wire.MethodSteer, protowire.SteerParamsFromProto(req), &out); err != nil {
 			return nil, testRPCError(err)
 		}
 		return protowire.SteerResultToProto(out), nil
 	})
 	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_CANCEL_STEER), func() *agentrewire.RuntimeCancelSteerRequest { return &agentrewire.RuntimeCancelSteerRequest{} }, func(ctx context.Context, req *agentrewire.RuntimeCancelSteerRequest) (*agentrewire.RuntimeCancelSteerResponse, error) {
 		var out wire.CancelSteerResult
-		if err := legacy.Call(ctx, wire.MethodCancelSteer, wire.CancelSteerParams{ConversationID: req.GetConversationId(), PeerFingerprint: devicefp.Initiator(req.GetPeerFingerprint()), QueuedID: req.GetQueuedId()}, &out); err != nil {
+		if err := port.Call(ctx, wire.MethodCancelSteer, wire.CancelSteerParams{ConversationID: req.GetConversationId(), PeerFingerprint: devicefp.Initiator(req.GetPeerFingerprint()), QueuedID: req.GetQueuedId()}, &out); err != nil {
 			return nil, testRPCError(err)
 		}
 		return &agentrewire.RuntimeCancelSteerResponse{Removed: out.Removed}, nil
 	})
 	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_ABORT), func() *agentrewire.RuntimeAbortRequest { return &agentrewire.RuntimeAbortRequest{} }, func(ctx context.Context, req *agentrewire.RuntimeAbortRequest) (*agentrewire.RuntimeAbortResponse, error) {
 		var out wire.AbortResult
-		if err := legacy.Call(ctx, wire.MethodAbort, wire.AbortParams{ConversationID: req.GetConversationId(), PeerFingerprint: devicefp.Initiator(req.GetPeerFingerprint()), TurnToken: req.GetTurnToken()}, &out); err != nil {
+		if err := port.Call(ctx, wire.MethodAbort, wire.AbortParams{ConversationID: req.GetConversationId(), PeerFingerprint: devicefp.Initiator(req.GetPeerFingerprint()), TurnToken: req.GetTurnToken()}, &out); err != nil {
 			return nil, testRPCError(err)
 		}
 		return &agentrewire.RuntimeAbortResponse{TurnKind: string(out.TurnKind)}, nil
@@ -216,26 +216,26 @@ func registerLegacyTestMethods(reg *protorpc.Registry, legacy legacyTestPort) {
 	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_STOP_BACKGROUND_TASK), func() *agentrewire.RuntimeStopBackgroundTaskRequest {
 		return &agentrewire.RuntimeStopBackgroundTaskRequest{}
 	}, func(ctx context.Context, req *agentrewire.RuntimeStopBackgroundTaskRequest) (*agentrewire.Empty, error) {
-		err := legacy.Call(ctx, wire.MethodStopBackgroundTask, wire.StopBackgroundTaskParams{ConversationID: req.GetConversationId(), PeerFingerprint: devicefp.Initiator(req.GetPeerFingerprint()), TaskID: req.GetTaskId()}, &wire.OK{})
+		err := port.Call(ctx, wire.MethodStopBackgroundTask, wire.StopBackgroundTaskParams{ConversationID: req.GetConversationId(), PeerFingerprint: devicefp.Initiator(req.GetPeerFingerprint()), TaskID: req.GetTaskId()}, &wire.OK{})
 		return &agentrewire.Empty{}, testRPCError(err)
 	})
 	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_SET_PERMISSION_MODE), func() *agentrewire.RuntimeSetPermissionModeRequest {
 		return &agentrewire.RuntimeSetPermissionModeRequest{}
 	}, func(ctx context.Context, req *agentrewire.RuntimeSetPermissionModeRequest) (*agentrewire.Empty, error) {
-		err := legacy.Call(ctx, wire.MethodSetPermissionMode, wire.SetPermissionModeParams{ConversationID: req.GetConversationId(), PeerFingerprint: devicefp.Initiator(req.GetPeerFingerprint()), Mode: req.GetMode()}, &wire.OK{})
+		err := port.Call(ctx, wire.MethodSetPermissionMode, wire.SetPermissionModeParams{ConversationID: req.GetConversationId(), PeerFingerprint: devicefp.Initiator(req.GetPeerFingerprint()), Mode: req.GetMode()}, &wire.OK{})
 		return &agentrewire.Empty{}, testRPCError(err)
 	})
 	// 这两条没有手写的 JSON 参数结构:脚本直接看到 Protobuf 请求。
 	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_RENAME_SESSION), func() *agentrewire.RuntimeRenameSessionRequest {
 		return &agentrewire.RuntimeRenameSessionRequest{}
 	}, func(ctx context.Context, req *agentrewire.RuntimeRenameSessionRequest) (*agentrewire.Empty, error) {
-		return &agentrewire.Empty{}, testRPCError(legacy.Call(ctx, wire.MethodRenameSession, req, &wire.OK{}))
+		return &agentrewire.Empty{}, testRPCError(port.Call(ctx, wire.MethodRenameSession, req, &wire.OK{}))
 	})
 	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_GENERATE_SESSION_TITLE), func() *agentrewire.RuntimeGenerateSessionTitleRequest {
 		return &agentrewire.RuntimeGenerateSessionTitleRequest{}
 	}, func(ctx context.Context, req *agentrewire.RuntimeGenerateSessionTitleRequest) (*agentrewire.RuntimeGenerateSessionTitleResponse, error) {
 		out := &agentrewire.RuntimeGenerateSessionTitleResponse{}
-		if err := legacy.Call(ctx, wire.MethodGenerateSessionTitle, req, out); err != nil {
+		if err := port.Call(ctx, wire.MethodGenerateSessionTitle, req, out); err != nil {
 			return nil, testRPCError(err)
 		}
 		return out, nil
@@ -249,7 +249,7 @@ func registerLegacyTestMethods(reg *protorpc.Registry, legacy legacyTestPort) {
 		if len(req.GetAnswers()) > 0 {
 			params.Answers = protowire.AskAnswersFromProto(req.GetAnswers())
 		}
-		if err := legacy.Call(ctx, wire.MethodSubmitAnswer, params, &out); err != nil {
+		if err := port.Call(ctx, wire.MethodSubmitAnswer, params, &out); err != nil {
 			return nil, testRPCError(err)
 		}
 		return &agentrewire.PeerSessionControlResponse{AlreadyHandled: out.AlreadyHandled}, nil
@@ -258,7 +258,7 @@ func registerLegacyTestMethods(reg *protorpc.Registry, legacy legacyTestPort) {
 		return &agentrewire.RuntimeSubmitToolPermissionRequest{}
 	}, func(ctx context.Context, req *agentrewire.RuntimeSubmitToolPermissionRequest) (*agentrewire.PeerSessionControlResponse, error) {
 		var out wire.PeerSessionControlResult
-		err := legacy.Call(ctx, wire.MethodSubmitToolPermission, wire.SubmitToolPermissionParams{ConversationID: req.GetConversationId(), PeerFingerprint: devicefp.Initiator(req.GetPeerFingerprint()), RequestID: req.GetRequestId(), Allow: req.GetAllow(), AlwaysAllowSession: req.GetAlwaysAllowSession(), DenyReason: req.GetDenyReason()}, &out)
+		err := port.Call(ctx, wire.MethodSubmitToolPermission, wire.SubmitToolPermissionParams{ConversationID: req.GetConversationId(), PeerFingerprint: devicefp.Initiator(req.GetPeerFingerprint()), RequestID: req.GetRequestId(), Allow: req.GetAllow(), AlwaysAllowSession: req.GetAlwaysAllowSession(), DenyReason: req.GetDenyReason()}, &out)
 		if err != nil {
 			return nil, testRPCError(err)
 		}
@@ -271,7 +271,7 @@ func registerLegacyTestMethods(reg *protorpc.Registry, legacy legacyTestPort) {
 				return nil, err
 			}
 			var out wire.GoalResult
-			if err = legacy.Call(ctx, method, params, &out); err != nil {
+			if err = port.Call(ctx, method, params, &out); err != nil {
 				return nil, testRPCError(err)
 			}
 			return &agentrewire.RuntimeGoalResponse{Goal: testGoalToProto(out.Goal)}, nil
@@ -285,7 +285,7 @@ func registerLegacyTestMethods(reg *protorpc.Registry, legacy legacyTestPort) {
 			return nil, err
 		}
 		var out wire.GoalClearResult
-		if err = legacy.Call(ctx, wire.MethodClearGoal, params, &out); err != nil {
+		if err = port.Call(ctx, wire.MethodClearGoal, params, &out); err != nil {
 			return nil, testRPCError(err)
 		}
 		return &agentrewire.RuntimeGoalClearResponse{Cleared: out.Cleared}, nil

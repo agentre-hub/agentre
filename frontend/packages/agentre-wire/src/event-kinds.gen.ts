@@ -59,11 +59,11 @@ export const EventSubagentProgress = "subagent_progress";
 export const EventSubagentDone = "subagent_done";
 
 /**
- * EventSubagentModel claudecode 从 subagent 内部帧解析出的实际模型（R2：实际执行
+ * EventSubagentModel claudecode 从 subagent 内部帧解析出的实际模型（实际执行
  * 覆盖调用意图）。独立事件类型，刻意不复用 EventSubagentProgress ——
  * SubagentProgressHandler 对 ToolUses/TotalTokens/LastToolName 是无条件赋值，混进
- * 一个只带模型的 SubagentInfo 会把已累计的进度清零（R4）。chat_svc 把它并入对应
- * 派遣的 subagent 累计态，只更新模型字段。first-wins（R3，同一子代理只认第一次）
+ * 一个只带模型的 SubagentInfo 会把已累计的进度清零。chat_svc 把它并入对应
+ * 派遣的 subagent 累计态，只更新模型字段。first-wins（同一子代理只认第一次）
  * 由 chat_svc 累计态负责；claudecode 侧每次遇到都如实产出，不做去重。
  */
 export const EventSubagentModel = "subagent_model";
@@ -160,7 +160,7 @@ export const EventError = "error";
 export const EventDone = "done";
 
 /**
- * EventUserMessage (R18):一轮的用户消息(见 event.go 的 UserMessageEvent)。宿主
+ * EventUserMessage:一轮的用户消息(见 event.go 的 UserMessageEvent)。宿主
  * 把用户那一行落库后当场作为**持久帧**投影发布,它因此走既有的 runtime.event 通知
  * 与补齐,不需要额外的通知通道。它只有这一个来源 —— 同一句话发两遍,拿帧重建转录
  * 的消费方就画出两条。
@@ -172,7 +172,7 @@ export const EventUserMessage = "user_message";
  *
  * 它存在是为了让「我投射不出这一块」本身过得了 wire,而不是被悄悄丢掉:
  * 历史合成的投影器只覆盖它认得的那几种块,而落库的块类型比它多(nested_tool_use /
- * nested_tool_result 今天就走这条路),摆一块不透明的内容好过转录里凭空少一段(R8)。
+ * nested_tool_result 走的就是这条路),摆一块不透明的内容好过转录里凭空少一段。
  *
  * 只有历史合成会产出它 —— 实时事件流里的一切本来就是密封事件。
  */
@@ -201,8 +201,7 @@ export const EventContextWindowUpdated = "context_window_updated";
  * EventUnsupportedRequestNotice backend 自己无卡承接的反向请求已在传输层立即
  * 答复(如 Hermes sudo/secret/vault.* — 见 hermes/frame.go 的
  * unsupportedServerRequests)后 emit,只携带一个只读用途分类(event.go 的
- * UnsupportedRequestPurpose),从不携带协议方法名或原始参数(spec 2026-09-17
- * "Unsupported Hermes requests")。chat_svc 据此在转录里插入一条提示。
+ * UnsupportedRequestPurpose),从不携带协议方法名或原始参数。chat_svc 据此在转录里插入一条提示。
  */
 export const EventUnsupportedRequestNotice = "unsupported_request_notice";
 

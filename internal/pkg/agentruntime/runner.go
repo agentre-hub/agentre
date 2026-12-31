@@ -425,7 +425,7 @@ type RunRequest struct {
 	// true;本地 runner 忽略它,只有远端 daemon 的续话逻辑读它。
 	FreshSession   bool
 	UserText       string
-	UserBlocks     []blocks.ContentBlock // 非空时为本轮用户输入权威 blocks；UserText 仅保留文本索引/兼容
+	UserBlocks     []blocks.ContentBlock // 非空时为本轮用户输入权威 blocks；UserText 仅用于文本索引
 	SurfaceReplies []SurfaceReply        // 这条消息回答的是哪几段由界面插件显示的内容，随用户消息落转录
 	History        []HistoryMessage      // 仅 builtin
 	GatewayURL     string                // 关联 provider 的 CLI 后端要；builtin 不用

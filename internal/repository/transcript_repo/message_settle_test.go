@@ -16,7 +16,7 @@ import (
 )
 
 // 启动清理只找本机会话里、这次启动前
-// 创建的、没有结果(或旧状态 stopped)的原生卡;改卡时只动状态与消息版本,未知字段原样
+// 创建的、没有结果的原生卡;改卡时只动状态与消息版本,未知字段原样
 // 保留,压缩过的记录照样能改。
 
 // decodedBlockData 是 sqlmock 参数匹配器:按 codec 解出写回的块正文,再要求它包含全部子串
@@ -142,15 +142,15 @@ func TestMessageRepo_ListUnfinishedNativeCards_QueriesLocalCardsCreatedBeforeSta
 		"`chat_sessions`.`exec_device_id` <= \\? OR `chat_sessions`.`exec_device_fingerprint` = \\?.*"+
 		"`chat_messages`.`createtime` < \\?.*"+
 		"CASE WHEN json_valid\\(CAST\\(`chat_message_blocks`.`data` AS TEXT\\)\\) THEN .*"+
-		"json_extract\\(CAST\\(`chat_message_blocks`.`data` AS TEXT\\), '\\$.status'\\) IN \\(\\?,\\?,\\?\\).*"+
+		"json_extract\\(CAST\\(`chat_message_blocks`.`data` AS TEXT\\), '\\$.status'\\) IN \\(\\?,\\?\\).*"+
 		"COALESCE\\(json_extract\\(CAST\\(`chat_message_blocks`.`data` AS TEXT\\), '\\$.origin'\\), ''\\) <> \\?").
 		WithArgs("subagent_state", 1, int64(0), "", settleStartup.UnixMilli(), transcript_entity.BlockCodecRaw,
-			"running", "waiting", "stopped", "agrctl").
+			"running", "waiting", "agrctl").
 		WillReturnRows(unfinishedCardRows().
 			AddRow(7, 70, 2, "tu1", transcript_entity.BlockCodecRaw,
 				[]byte(`{"parent_tool_call_id":"tu1","task_id":"t1","kind":"local_bash","status":"running"}`)).
 			AddRow(8, 80, 0, "tu2", transcript_entity.BlockCodecRaw,
-				[]byte(`{"parent_tool_call_id":"tu2","status":"stopped"}`)))
+				[]byte(`{"parent_tool_call_id":"tu2","status":"waiting"}`)))
 
 	got, err := transcript_repo.NewMessage().ListUnfinishedNativeCards(ctx, settleStartup)
 	require.NoError(t, err)
@@ -170,7 +170,6 @@ func TestMessageRepo_ListUnfinishedNativeCards_ChecksCompressedBlocksInGo(t *tes
 		{"tu-open", `{"parent_tool_call_id":"tu-open","task_id":"t-open","kind":"local_agent","status":"waiting"` + pad},
 		{"tu-done", `{"parent_tool_call_id":"tu-done","kind":"local_agent","status":"completed"` + pad},
 		{"tu-agrctl", `{"parent_tool_call_id":"tu-agrctl","status":"running","origin":"agrctl"` + pad},
-		{"tu-stopped", `{"parent_tool_call_id":"tu-stopped","kind":"local_bash","status":"stopped"` + pad},
 	} {
 		codec, enc := transcript_entity.EncodeBlockData([]byte(raw.data))
 		require.NotEqual(t, transcript_entity.BlockCodecRaw, codec)
@@ -182,8 +181,7 @@ func TestMessageRepo_ListUnfinishedNativeCards_ChecksCompressedBlocksInGo(t *tes
 	require.NoError(t, err)
 	assert.Equal(t, []transcript_repo.UnfinishedCard{
 		{SessionID: 10, MessageID: 100, ToolCallID: "tu-open", TaskID: "t-open"},
-		{SessionID: 13, MessageID: 103, ToolCallID: "tu-stopped"},
-	}, got, "压缩块 SQL 判不了,Go 里解码后只留原生卡里没有结果或旧状态 stopped 的")
+	}, got, "压缩块 SQL 判不了,Go 里解码后只留原生卡里没有结果的")
 }
 
 func TestMessageRepo_ListUnfinishedNativeCards_SkipsABlockThatCannotBeDecoded(t *testing.T) {
@@ -215,12 +213,12 @@ func TestMessageRepo_ListAllUnfinishedNativeCards_QueriesWithoutSessionTable(t *
 	// agentred 的库没有 chat_sessions:不 JOIN 它、也没有「本机」与启动时间的界限,
 	// 状态与来源判据与桌面端清单一致。
 	mock.ExpectQuery("SELECT .* FROM `chat_message_blocks` JOIN `chat_messages` ON .*").
-		WithArgs("subagent_state", transcript_entity.BlockCodecRaw, "running", "waiting", "stopped", "agrctl").
+		WithArgs("subagent_state", transcript_entity.BlockCodecRaw, "running", "waiting", "agrctl").
 		WillReturnRows(unfinishedCardRows().
 			AddRow(7, 70, 0, "tu1", transcript_entity.BlockCodecRaw,
 				[]byte(`{"parent_tool_call_id":"tu1","task_id":"t1","kind":"local_bash","status":"running"}`)).
 			AddRow(8, 80, 0, "tu2", transcript_entity.BlockCodecRaw,
-				[]byte(`{"parent_tool_call_id":"tu2","status":"stopped"}`)).
+				[]byte(`{"parent_tool_call_id":"tu2","status":"waiting"}`)).
 			AddRow(9, 90, 0, "tu3", transcript_entity.BlockCodecRaw,
 				[]byte(`{"parent_tool_call_id":"tu3","status":"running","origin":"agrctl"}`)))
 
@@ -255,7 +253,7 @@ func TestMessageRepo_ListSessionUnfinishedNativeCards_QueriesOneSessionOnly(t *t
 	// (agentred 的库没有它),状态与来源判据与启动清单一致。
 	mock.ExpectQuery("SELECT .* FROM `chat_message_blocks` JOIN `chat_messages` ON .*"+
 		"`chat_messages`.`session_id` = \\?.*").
-		WithArgs("subagent_state", int64(7), transcript_entity.BlockCodecRaw, "running", "waiting", "stopped", "agrctl").
+		WithArgs("subagent_state", int64(7), transcript_entity.BlockCodecRaw, "running", "waiting", "agrctl").
 		WillReturnRows(unfinishedCardRows().
 			AddRow(7, 70, 0, "tu1", transcript_entity.BlockCodecRaw,
 				[]byte(`{"parent_tool_call_id":"tu1","task_id":"t1","kind":"local_bash","status":"running"}`)).

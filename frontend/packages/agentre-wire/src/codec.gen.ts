@@ -153,7 +153,7 @@ export interface GoalParams extends WireObject {
   tokenBudget?: number;
 
   /**
-   * LLMProviderKey / LLMModelKey 与 RunParams 同形（决策 11）：goal 与 turn 共用
+   * LLMProviderKey / LLMModelKey 与 RunParams 同形：goal 与 turn 共用
    * 同一个 CLI 会话池，两边解析不一致会让启动期比对键反复翻转。daemon 按这组
    * key 从自家目录解析，wire 永不携带 APIKey / BaseURL / Provider 行正文。
    */
@@ -288,26 +288,26 @@ export interface RunParams extends WireObject {
   conversationId: string;
 
   /**
-   * PeerFingerprint 点名这一轮要落在**哪个对端**名下的那条会话上(R9)。会话键是
+   * PeerFingerprint 点名这一轮要落在**哪个对端**名下的那条会话上。会话键是
    * (发起端指纹, 会话 id),而清单(SessionSummary.PeerFingerprint)是客户端学 origin
    * 的唯一来源;省略 = 调用方自己的对端,与控制族(attach / pull / abort / submit)
    * 同一条 ResolveSessionPeer 约定 —— 点名别人的 origin 是账号级能力,配对身份点名
    * 一律被拒。不点名地给别人的会话开新一轮,会在调用方名下另建一条同号会话:上下文
-   * (决策 8 的 provider_session_id)续不上,事件也落到另一条会话的转录里,发起端与
-   * 它的其余订阅者一条都收不到(R6 / R18 的前提)。
+   * (provider_session_id)续不上,事件也落到另一条会话的转录里,发起端与
+   * 它的其余订阅者一条都收不到。
    */
   peerFingerprint?: string;
   cwd?: string;
 
   /**
-   * Title 是该会话此刻的标题(R7)。桌面端每轮携带当前值,daemon 幂等覆盖;调用方
+   * Title 是该会话此刻的标题。桌面端每轮携带当前值,daemon 幂等覆盖;调用方
    * 不带这一格时保持空串。改名后最多滞后一轮生效。
    */
   title?: string;
 
   /**
-   * AgentSyncID 是该会话所属 Agent 的账号级同步标识(块 1,决策 3 的 ULID,不是本地
-   * 自增 agent_id)。会话列表按它解析 Agent 名与头像(R5)。
+   * AgentSyncID 是该会话所属 Agent 的账号级同步标识(ULID,不是本地
+   * 自增 agent_id)。会话列表按它解析 Agent 名与头像。
    */
   agentSyncId?: string;
 
@@ -325,12 +325,12 @@ export interface RunParams extends WireObject {
 
   /**
    * FreshSession 声明这一轮**必须起全新会话**:即使 daemon 在自家落库里存了这条会话
-   * 的 provider_session_id,也不许续(挂账修复,2026-08-11)。决策 8 之后「空
-   * ProviderSessionID」的语义被重载成「用落库那份续话」,而 regenerate 与 provider 会话
+   * 的 provider_session_id,也不许续。「空
+   * ProviderSessionID」表示「用落库那份续话」,而 regenerate 与 provider 会话
    * 失效恢复这两条路径的空字段本意是「全新」—— 两者在 wire 上不可区分,daemon 拿旧 id
    * 顶掉:regenerate 退化成续旧上下文、gone 恢复永远撞同一个失效 id。本字段是那个
    * 「全新」意图的显式出口。三种取值:ProviderSessionID 非空 = resume;空 +
-   * FreshSession=false(缺省)= 决策 8 续话(daemon 续落库那份);空 + FreshSession=true
+   * FreshSession=false(缺省)= 续话(daemon 续落库那份);空 + FreshSession=true
    * = 全新,忽略落库。浏览器续话不置它;桌面端在本地 sess.ProviderSessionID 为空时置它。
    */
   freshSession?: boolean;
@@ -365,12 +365,12 @@ export interface RunParams extends WireObject {
   /**
    * LLMProviderKey 是 desktop 端关联的 provider stable key（UUID）。
    * daemon 用它做 ProviderLookup（FindByKey），不需要 desktop 越线传 APIKey。
-   * 决策 9 后它携带 effectiveProviderKey（会话 provider_key 优先），daemon 自解。
+   * 它携带 effectiveProviderKey（会话 provider_key 优先），daemon 自解。
    */
   llmProviderKey?: string;
 
   /**
-   * LLMModelKey 是执行侧目标的稳定 ModelKey（决策 11）：空 = provider-default
+   * LLMModelKey 是执行侧目标的稳定 ModelKey：空 = provider-default
    * （daemon 解析该 Provider 当前默认模型），非空 = fixed-model（daemon 精确解析
    * 该模型，缺失或停用一律严格拒绝，绝不静默降级为默认模型）。
    */
@@ -388,10 +388,10 @@ export interface RunParams extends WireObject {
    * 边界函数合成),与 LLMProviderKey / LLMModelKey 同形单列过线。
    *
    * 它不塞进 Backend 负载:浏览器端派发时送出的负载只有一个 {type} 空壳,力度在那条
-   * 路径上恒为空(spec 2026-09-01 决策 4)。
+   * 路径上恒为空。
    *
    * 空串在这里是「调用方什么都没说」,**不是**「用户选了默认档」:执行侧取值时
-   * run 参数非空优先、为空回落 backend 负载里的力度(硬不变量 6)。留空的是没有会话级
+   * run 参数非空优先、为空回落 backend 负载里的力度。留空的是没有会话级
    * 覆盖的轮次,以及尚未接线该字段的浏览器派发。会话真的改回「跟随后端配置」时,
    * 发起端合成出来的仍是后端配置那个值,两者不冲突。
    */
@@ -402,13 +402,12 @@ export interface RunParams extends WireObject {
   cliModel?: string;
 
   /**
-   * SourceDevice / SourceDeviceName 是「开新一轮」发起方的设备身份（R18/R19）。
+   * SourceDevice / SourceDeviceName 是「开新一轮」发起方的设备身份。
    * 浏览器**每轮**随 runtime.run 声明自己的设备指纹与显示名（如「Chrome · macOS」）：
-   * 握手（auth.account）只带指纹、不带显示名，而 R19 要的是「人能认出的名字」，所以
+   * 握手（auth.account）只带指纹、不带显示名，而转录要的是「人能认出的名字」，所以
    * 名字走这里而不是握手。宿主据此把来源盖进**用户那一行**（transcript.StampUserMessageSource），
    * 它随该行的持久帧投影给同一条会话的其余订阅者，转录里因此看得出「这句话是谁发的」，
-   * 补齐重放出来的那一份也一样。桌面端自己发消息不传这两个字段 → 不盖来源，单端界面
-   * 零变化（R17 既有承诺不变）。
+   * 补齐重放出来的那一份也一样。桌面端自己发消息不传这两个字段 → 不盖来源。
    */
   sourceDevice?: string;
   sourceDeviceName?: string;
@@ -424,7 +423,7 @@ export interface RunParams extends WireObject {
   /**
    * DesktopCtlToken / DesktopSessionID 是发起这一轮的桌面端签给本会话的 agrctl
    * 会话级 token(绑定 (agent, 桌面会话),用桌面进程级密钥签)与它绑定的桌面本地
-   * 会话 id(spec 2026-09-22「Routing and approval」会话级 token)。两者成对:
+   * 会话 id。两者成对:
    * token 为空时 id 为 0。agentred 不验它,只在它的 ctl 代理把 agrctl 调用经同一条
    * 连接转回拥有会话的桌面端时带上,由桌面端校验;空 = 这一轮不是会签 ctl token
    * 的桌面端发的(浏览器/控制台派发),会话在 agrctl 路由上不归桌面端。
@@ -434,7 +433,7 @@ export interface RunParams extends WireObject {
   desktopSessionId?: number;
 
   /**
-   * EngineProfileID 点名这一轮跑在哪份引擎配置上（spec 2026-11-25 决策 10：会话钉住的那份）。
+   * EngineProfileID 点名这一轮跑在哪份引擎配置上（会话钉住的那份）。
    * 非零时 Backend 就是这份配置摊成的后端视图（设置是本轮的有效值，带着目标设备上这种运行时
    * 的 CLI 路径），线上据此另带一份不含设备的引擎配置与单列的 CLI 路径；0 = 这一轮只有
    * Backend（浏览器派发、钉在旧后端行上的会话）。
@@ -588,10 +587,10 @@ export function encodeMCPProxyResponse(v: MCPProxyResponse): string {
  * session.PermissionModeAtLaunch。空串 = runtime 未指定(其它 backend / 复
  * 用现有 CLI 进程)。
  *
- * ProviderFallbackKey 是决策 9 的回退信号:wire 带 effectiveProviderKey(会话
+ * ProviderFallbackKey 是回退信号:wire 带 effectiveProviderKey(会话
  * provider_key 优先),daemon 自解时该 key 缺失/非 active → 回退 agent 绑定(或 CLI
  * 登录态)执行,并把被回退的 key 放进此字段回传。非空时桌面端据此追加一条持久
- * notice(与本地 Q3 一致);空串 = 未回退。
+ * notice;空串 = 未回退。
  */
 export interface RunAck extends WireObject {
   conversationId: string;
@@ -601,11 +600,11 @@ export interface RunAck extends WireObject {
 
   /**
    * UserMessageSeq 是本轮用户消息的**最高持久帧号**。发起方据它把游标推进到
-   * 「我已经持有的内容」,补齐于是不再把这条它自己写下的用户消息交回来
-   * (spec 2026-09-07 决策 1)。一条用户消息可能不止一个块,所以是最高的那个号。
+   * 「我已经持有的内容」,补齐于是不再把这条它自己写下的用户消息交回来。一条用户消息可能不止一个块
+   * ,所以是最高的那个号。
    *
-   * 0 = 宿主没给:拒绝该轮、落库前失败,或对端是不认这一格的旧构建。发起方此时
-   * 不推进游标 —— 行为退回本轮之前,而不是推进到一个它并不持有的位置。
+   * 0 = 宿主没给:拒绝该轮或落库前失败。发起方此时
+   * 不推进游标,而不是推进到一个它并不持有的位置。
    */
   userMessageSeq?: number;
 
@@ -613,7 +612,7 @@ export interface RunAck extends WireObject {
    * UserMessageMinSeq 是同一条用户消息的**最低持久帧号**。带附件的一条用户消息占
    * 不止一帧,只有最高号时闸门(「号正好接在游标之后才推进」)再也不成立 —— 带附件
    * 的那一轮于是退回补齐重放自己提问的老毛病。发起方拿这一格比闸门、拿
-   * UserMessageSeq 定落点(spec 2026-09-07-host-transcript-user-input 决策 4)。
+   * UserMessageSeq 定落点。
    *
    * 只占一帧时它等于 UserMessageSeq。0 与 UserMessageSeq 的 0 同一条处置:不推进。
    */
@@ -1138,7 +1137,7 @@ export interface SessionSummary extends WireObject {
   agentId?: number;
 
   /**
-   * Title / AgentSyncID / ProviderSessionID 是 R7 + 决策 8 的新列:会话标题、所属
+   * Title / AgentSyncID / ProviderSessionID 是会话标题、所属
    * Agent 的账号级同步标识、以及续话要用的 provider 原生会话身份。三者每轮由调用
    * 方携带、幂等覆盖,所以还没跑过第一轮的会话这几格就是空的(标题由首条消息派生)。
    * 缺这些字段时如实留空(空串,不猜、不填占位名)。
@@ -1162,7 +1161,7 @@ export interface SessionSummary extends WireObject {
    * 对话」。真正流动的事实是项目同步标识本身,所以它自己说出来。
    *
    * 交出的是同步标识而不是本地自增主键:那是账号里跨机通用的那个名字。项目还没
-   * 认领同步标识时(未登录期间建的行,R12a 之前)如实留空 —— 拿本地主键凑一个,
+   * 认领同步标识时(未登录期间建的行)如实留空 —— 拿本地主键凑一个,
    * 账号那边会照它建出一个永远配不上真项目的组。自由会话同样留空。
    */
   projectSyncId?: string;
@@ -1173,8 +1172,8 @@ export interface SessionSummary extends WireObject {
 
   /**
    * LastMessageAt 是这条会话最后一次活动的时刻(Unix 毫秒),取自 daemon_sessions 的
-   * last_message_at —— 每轮起手幂等覆盖时一并推进。会话清单要显示「最后活动时间」
-   * (R5),而它的唯一真相源在执行端这台机器上。还没记过活动时间的会话报 0,由
+   * last_message_at —— 每轮起手幂等覆盖时一并推进。会话清单要显示「最后活动时间」,而它的唯一真相
+   * 源在执行端这台机器上。还没记过活动时间的会话报 0,由
    * 客户端如实表达为「未知」而不是猜一个时刻。
    */
   lastMessageAt?: number;
@@ -1421,7 +1420,7 @@ export function encodeSessionPullParams(v: SessionPullParams): string {
  *
  * Params **不含 seq** —— seq 是这一条上另记的一格,发送时才盖上去。补齐的客户端必须
  * 按 method 把 Params 解成对应的帧、把这里的 Seq 盖上去、再喂进与实时同一套 handler,
- * 否则每一帧都解出 seq=0,会被「不大于游标就丢弃」的规则整段吞掉(R6)。
+ * 否则每一帧都解出 seq=0,会被「不大于游标就丢弃」的规则整段吞掉。
  * Params 装的是**帧本身**(EventFrame / RunResultDoneFrame /
  * AutonomousTurnStartedFrame 之一),不是它的 JSON 字节。这一页补齐从头到尾在
  * Protobuf 与密封值之间走,中间摆一个 json.RawMessage 只会让每一行在服务端与
@@ -1465,11 +1464,10 @@ export function encodeDurableNotification(v: DurableNotification): string {
  * Cursor 在空页上**保持不变**(不回退到 0),否则客户端会把整段转录重放一遍。
  *
  * OldestSeq 是该会话此刻**现存最老的那一行**的 seq(一帧都没有时为 0)。它存在的
- * 唯一理由是转录的老前缀可能不在了 —— agentred 自己不回收(规格 2026-08-18
- * 决策 8),但库可能被从外部恢复或截断:
+ * 唯一理由是转录的老前缀可能不在了 —— agentred 自己不回收,但库可能被从外部恢复或截断:
  * 客户端的游标会落在那段已经不存在的区间里,补洞拉取因此
  * 永远拉不到 游标+1 那一条 —— 每一页的第一条都被判成跳号丢弃,游标原地不动,此后连
- * 实时通知也全被当成跳号,会话没有错误、没有跳号地冻住(与 8496c291 修的越界冻结同类)。
+ * 实时通知也全被当成跳号,会话没有错误、没有跳号地冻住。
  * 客户端据它把游标复位到 OldestSeq-1(那截尾巴是真的没有了),照 dropCursorAboveHighWater
  * 的样子留一条 Warn,然后从现存最老的一行接着补。
  */
@@ -1531,7 +1529,7 @@ export function encodeSessionPendingWaitersParams(
 /**
  * SessionPendingWaitersResult 是某会话此刻仍在阻塞的全部待决策,载荷足以重建审批 /
  * 提问卡片。两个列表都可能为空:未实现审批协议的 backend、以及不属于调用方的会话,
- * 都回空列表而不是报错(R7)。
+ * 都回空列表而不是报错。
  */
 export interface SessionPendingWaitersResult extends WireObject {
   toolPermissions?: unknown[];
@@ -1733,7 +1731,7 @@ export function encodeSkillCatalogParams(v: SkillCatalogParams): string {
  * skillPacksToCatalog → CapabilityPicker 的 CatalogItem)。
  *
  * 它刻意**不是** skill_svc.SkillPackDTO 的照搬:source / recommended /
- * effectiveEnabled 都是桌面端内部口径,浏览器一格也没读,搬过来只会变成两份要同步
+ * effectiveEnabled 都是桌面端内部口径,浏览器一格也没读,放进来只会变成两份要同步
  * 的真相。
  */
 export interface SkillPackSummary extends WireObject {

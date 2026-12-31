@@ -179,7 +179,7 @@ type MessageRepo interface {
 	// (记 warn),不挡住其余的卡。
 	ListOpenAgrctlCards(ctx context.Context) ([]OpenAgrctlCard, error)
 	// ListUnfinishedNativeCards 列出**本机执行**的会话里、宿主消息建于 createdBefore 之前、
-	// 状态为 running / waiting 或旧值 stopped 的原生卡(origin 不是 agrctl)的定位键。桌面
+	// 状态为 running / waiting 的原生卡(origin 不是 agrctl)的定位键。桌面
 	// 启动清理用它找上一个进程留下、再没有人会给它写终态的卡。界限看宿主消息的 createtime:
 	// 改卡会推宿主消息的版本(updatetime),那一列说明不了卡是什么时候建的。本机判据与
 	// ListOpenAgrctlCards 相同;压缩过的块在 Go 里解码再判,解不开的块跳过(记 warn)。

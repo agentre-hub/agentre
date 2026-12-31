@@ -33,7 +33,7 @@ func (t transcriptStore) SettleSubagentCard(ctx context.Context, conversationID,
 
 var _ handlers.SubagentOpenCardPort = transcriptStore{}
 
-// ListUnfinishedSubagentCards 列出这条对话里没有结果(或旧值 stopped)的原生卡(agrctl 卡不在其中),
+// ListUnfinishedSubagentCards 列出这条对话里没有结果的原生卡(agrctl 卡不在其中),
 // agent 进程退出时据它按归属收尾。对话不在本机时空清单。
 func (t transcriptStore) ListUnfinishedSubagentCards(ctx context.Context, conversationID string) ([]handlers.UnfinishedSubagentCard, error) {
 	ctx = dbpkg.WithContextDB(ctx, t.db)
@@ -97,7 +97,7 @@ func listedCard(c transcript_repo.UnfinishedCard) handlers.UnfinishedSubagentCar
 //
 // 它在 New 里、接受连接之前跑:此刻没有任何新进程,库里没有结果的原生卡都属于上一个 agentred
 // 进程(连同它的 agent 进程),再没有谁会给它们写终态。按共用规则收尾(子代理已停止,命令与认不出
-// 的任务结果未知,旧状态 stopped 改为已停止);agrctl 卡不动。改动经 handlers.CardSettler 取新的
+// 的任务结果未知);agrctl 卡不动。改动经 handlers.CardSettler 取新的
 // 持久序号 —— 没有对端在线也取,重连的桌面端从台账里按游标补得到。
 //
 // 单张卡失败(找不到所属对话、读写出错)只记 warn、继续处理其余,下次启动再试;整份清单读不出来

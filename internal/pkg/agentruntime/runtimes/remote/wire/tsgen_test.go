@@ -2053,7 +2053,7 @@ func tsChatBlockTypeBoundary() []string {
 		" * (text / thinking / plan …)是投影恰好没改名,不是同一个真理。",
 		" *",
 		" * 真理边界画在「Go 发得出什么」:本词表 = chat_svc 的投影能写进 ChatBlock.type",
-		" * 的全部取值,一格不多、一格不少。前端的 TranscriptBlock.type 今天比它多一格",
+		" * 的全部取值,一格不多、一格不少。前端的 TranscriptBlock.type 比它多一格",
 		" * \"raw\" —— 那是 peer-transcript.ts 自产的降级形态(认不出的 peer 事件帧原样",
 		" * JSON 塞进去),Go 从不发它,它的真理本来就该留在产它的那一侧。所以消费方收窄时",
 		" * **不要**直接拿 ChatBlockType 当 TranscriptBlock.type 的类型,而应写成",

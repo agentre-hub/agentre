@@ -18,9 +18,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/handlers"
 )
 
-// unfinishedCardStatuses 是启动清理要收尾的卡状态:没有结果的 running / waiting,以及旧值
-// stopped(一律改为 canceled,见 handlers.SettleUnfinishedSubagent)。
-var unfinishedCardStatuses = []string{"running", "waiting", "stopped"}
+// unfinishedCardStatuses 是启动清理要收尾的卡状态:没有结果的 running / waiting。
+var unfinishedCardStatuses = []string{"running", "waiting"}
 
 func (r *messageRepo) ListUnfinishedNativeCards(ctx context.Context, createdBefore time.Time) ([]UnfinishedCard, error) {
 	// 与 ListOpenAgrctlCards 同一形态:判据都在 SQL 里收窄,压缩过的块(codec≠0)与正文不是合法
@@ -57,7 +56,7 @@ type unfinishedCardRow struct {
 	Data       []byte `gorm:"column:data"`
 }
 
-// scanUnfinishedNativeCards 取没有结果(或旧值 stopped)的原生卡;scope 补上各宿主自己的会话范围。
+// scanUnfinishedNativeCards 取没有结果的原生卡;scope 补上各宿主自己的会话范围。
 func scanUnfinishedNativeCards(ctx context.Context, scope func(*gorm.DB) *gorm.DB) ([]UnfinishedCard, error) {
 	var rows []unfinishedCardRow
 	q := db.Ctx(ctx).

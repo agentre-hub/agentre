@@ -75,7 +75,7 @@ export const MethodToolApprovalAnswer = "toolApproval.answer";
 
 /**
  * 断连重连的补齐族。客户端重连后的三步是 list → attach → pull(→ pendingWaiters),
- * 每一步都限定在调用方自己的对端范围内(R16),对端身份取自那条连接的鉴权状态,
+ * 每一步都限定在调用方自己的对端范围内,对端身份取自那条连接的鉴权状态,
  * 不由参数携带 —— 参数里的对端标识等于让任何已配对设备点名读别人的会话。
  */
 export const MethodSessionList = "runtime.session.list";
@@ -113,7 +113,7 @@ export const MethodSessionPendingWaiters = "runtime.session.pendingWaiters";
  *
  * 它必须独立存在,不能并进 list / pull:list 只是看一眼有哪些会话(看一眼不该改变
  * 任何东西),pull 是只读补齐(它在补齐**完成前**就改推送目标才对,不然补齐期间的
- * 实时通知会只落库不推送)。今天 daemon 侧的认领是隐式的 —— 任何被受理的 runtime.*
+ * 实时通知会只落库不推送)。daemon 侧其余的认领是隐式的 —— 任何被受理的 runtime.*
  * 都会把流指向发起它的那条连接,哪怕那条连接根本不打算消费它。补齐族不走这条隐式
  * 路径,所以重连的客户端需要一个不含副作用的入口明说这件事。
  */
@@ -128,8 +128,8 @@ export const MethodSessionDelete = "runtime.session.delete";
 
 /**
  * MethodSkillsCatalog 列出**这台机器上**某一类运行时的技能目录:已装包(含全局
- * 启用态)并上 agentre 的推荐包,逐行标注这个成员授权了没有。它替掉浏览器控制台里
- * 「手打 skill id」——浏览器此前没有任何办法知道那台机器上到底装了什么。
+ * 启用态)并上 agentre 的推荐包,逐行标注这个成员授权了没有。浏览器只能经它知道
+ * 那台机器上到底装了什么。
  *
  * 它**不在** runtime.* 下:技能装在机器上,与任何一轮执行无关,问它不需要、也不该
  * 需要一条会话。
@@ -160,7 +160,7 @@ export const MethodSkillsCommands = "skills.commands";
 
 /**
  * MethodProjectSetLocalPath / MethodProjectClearLocalPath 配置**这台机器上**某个
- * 项目的本机路径（规格 agentre-server 2026-08-21「桌面端的项目路径也能从 web 配」）。
+ * 项目的本机路径。
  *
  * 它们同样**不在** runtime.* 下,理由与 skills.catalog 同一条:项目落在机器上,
  * 与任何一轮执行无关。
@@ -202,9 +202,8 @@ export const NotifyAutonomousTurnStarted = "runtime.autonomousTurn.started";
 /**
  * NotifyTurnStarted 是「客户端要的这一轮开始了」。
  *
- * 自主续轮那一路一直有开始通知,客户端发起的这一路此前没有,而缺的这一半是看得
- * 见的:不是自己发起这一轮的订阅者 —— 账号镜像、第二台桌面端、手机 —— 无从知道
- * 这条会话回到了 running。它只看得到轮次**结束**(NotifyRunResultDone),于是整轮
+ * 不是自己发起这一轮的订阅者 —— 账号镜像、第二台桌面端、手机 —— 靠它知道
+ * 这条会话回到了 running。没有它只看得到轮次**结束**(NotifyRunResultDone),整轮
  * 里都把这条对话显示成闲着,等它跑完了才承认它刚才忙过。
  */
 export const NotifyTurnStarted = "runtime.turnStarted";
@@ -387,8 +386,8 @@ export const ErrCodePortForwardDisabled = -32071;
  *
  * 它与下面的 CodePortForwardNameResolution、CodePortForwardTLSVerification 这三个
  * 码的 Details 是一条 PortForwardMapping(只填 id 与 target):那条被拒的声明与它
- * 规范化后的目标。宿主手上只有映射 id,失败页却要把话说到具体的目标上
- * (spec 2026-09-21「失败的呈现」)。Details 可以缺席,宿主此时不点名目标。
+ * 规范化后的目标。宿主手上只有映射 id,失败页却要把话说到具体的目标上。Details 可以缺席,宿主此时
+ * 不点名目标。
  */
 export const ErrCodePortForwardNoListener = -32072;
 
@@ -418,7 +417,7 @@ export const ErrCodePortForwardInvalidPort = -32075;
 /**
  * CodePortForwardInvalidTarget:新增声明时目标写法不合法——路径、查询串、
  * 用户信息、http(s) 以外的协议、端口越界、主机为空,六种理由报同一个码。目标
- * 现在是一整条字符串而不是一个数字,拒绝的理由不再只有「端口越界」这一种,
+ * 是一整条字符串而不是一个数字,拒绝的理由不止「端口越界」这一种,
  * 折成一个码好过让调用方对六种输入错误分别猜。
  */
 export const ErrCodePortForwardInvalidTarget = -32076;
@@ -483,8 +482,7 @@ export const ErrCodeProtocolVersion = -32006;
  * that sees -32001 refreshes its own credential and retries, which is
  * pointless when the credential was never actually rejected — the
  * account server was simply unreachable. Callers must treat this code as
- * retryable, not as "this device will never work" (spec
- * 2026-09-11-opaque-credentials-auto-direct H3).
+ * retryable, not as "this device will never work".
  */
 export const ErrCodeAccountServerUnreachable = -32007;
 

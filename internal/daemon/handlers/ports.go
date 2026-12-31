@@ -169,7 +169,7 @@ type SubagentTaskCardPort interface {
 	FindSubagentCardByTaskID(ctx context.Context, conversationID, taskID string) (string, error)
 }
 
-// UnfinishedSubagentCard 是一张没有结果(或旧值 stopped)的原生派遣卡的定位键。块自己的身份是
+// UnfinishedSubagentCard 是一张没有结果的原生派遣卡的定位键。块自己的身份是
 // MessageID + BlockIdx:同一条对话里几张卡可能共用一个 tool_call_id,只凭它分不出来。
 type UnfinishedSubagentCard struct {
 	MessageID  int64
