@@ -1531,7 +1531,7 @@ export type {
 
 export {
   AgentPickerChip,
-  ComposerOptionsButton,
+  NewConversationPlaceButton,
   NewSessionDeviceChip,
   NewSessionDeviceProblem,
   ProjectPickerChip,

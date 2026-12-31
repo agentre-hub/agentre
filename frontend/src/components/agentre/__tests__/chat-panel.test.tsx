@@ -656,17 +656,6 @@ const TestLocalCommandCard = LocalCommandCard as React.ComponentType<
   }
 >;
 
-/** 新建对话页把模型、思考力度与权限收进「模型与权限」：先点开再找。 */
-async function findInOptions(testId: string) {
-  const options = await screen.findByRole("button", {
-    name: /^Model and permissions/,
-  });
-  if (options.getAttribute("aria-expanded") !== "true") {
-    fireEvent.click(options);
-  }
-  return screen.findByTestId(testId);
-}
-
 function renderLocalCommandCardFromTranscript(terminalId: string) {
   const onStop = componentMocks.chatTranscriptProps.at(-1)
     ?.onStopLocalCommand as StopLocalCommand | undefined;
@@ -3750,7 +3739,7 @@ describe("ChatPanel · Claude 配额只跟随 Claude 账号登录", () => {
       engineProfileId: 1,
       memberEngineProfileId: 1,
     });
-    await findInOptions("provider-pill");
+    await screen.findByTestId("provider-pill");
     await waitFor(() =>
       expect(screen.getByTestId("provider-pill")).toHaveTextContent(
         "Acme Claude",
@@ -3775,7 +3764,7 @@ describe("ChatPanel · Claude 配额只跟随 Claude 账号登录", () => {
 
   it("Given 新会话的设备还没算出来, When 面板渲染, Then 不显示也不取配额", async () => {
     renderNew(null);
-    await findInOptions("provider-pill");
+    await screen.findByTestId("provider-pill");
     expect(ccUsageMock.calls).not.toContain("local");
     expect(screen.queryByTestId("quota-meter")).not.toBeInTheDocument();
     expect(ccUsageMock.calls.every((key) => key === "")).toBe(true);
@@ -3793,7 +3782,7 @@ describe("ChatPanel · Claude 配额只跟随 Claude 账号登录", () => {
         }
       />,
     );
-    await findInOptions("provider-pill");
+    await screen.findByTestId("provider-pill");
     expect(ccUsageMock.calls).not.toContain("local");
     expect(screen.queryByTestId("quota-meter")).not.toBeInTheDocument();
   });
@@ -3832,7 +3821,7 @@ describe("ChatPanel · Claude 配额只跟随 Claude 账号登录", () => {
         }
       />,
     );
-    await findInOptions("provider-pill");
+    await screen.findByTestId("provider-pill");
     await waitFor(() =>
       expect(screen.getByTestId("provider-pill")).not.toHaveTextContent(
         "CLI login state",
@@ -3967,7 +3956,9 @@ describe("ChatPanel · 新对话 PermissionModePill", () => {
         }
       />,
     );
-    expect(await findInOptions("permission-mode-pill")).toBeInTheDocument();
+    expect(
+      await screen.findByTestId("permission-mode-pill"),
+    ).toBeInTheDocument();
   });
 
   it("sessionId=0 且无 newSessionAgent 时不渲染 pill (空态)", () => {
@@ -4018,7 +4009,7 @@ describe("ChatPanel · 新对话 PermissionModePill", () => {
       />,
     );
 
-    const pill = await findInOptions("provider-pill");
+    const pill = await screen.findByTestId("provider-pill");
     await waitFor(() => expect(pill).not.toBeDisabled());
 
     const user = userEvent.setup();
@@ -4079,7 +4070,7 @@ describe("ChatPanel · 新对话 PermissionModePill", () => {
   }
 
   async function pickProviderDefault() {
-    const pill = await findInOptions("provider-pill");
+    const pill = await screen.findByTestId("provider-pill");
     await waitFor(() => expect(pill).not.toBeDisabled());
     const user = userEvent.setup();
     await user.click(pill);
@@ -4215,7 +4206,7 @@ describe("ChatPanel · 新对话 PermissionModePill", () => {
       />,
     );
 
-    const pill = await findInOptions("provider-pill");
+    const pill = await screen.findByTestId("provider-pill");
     await waitFor(() => expect(pill).not.toBeDisabled());
     const user = userEvent.setup();
     await user.click(pill);
@@ -4288,13 +4279,13 @@ describe("ChatPanel · 新对话 PermissionModePill", () => {
       />,
     );
 
-    const pill = await findInOptions("provider-pill");
+    const pill = await screen.findByTestId("provider-pill");
     await waitFor(() => expect(pill).not.toBeDisabled());
     // 未选时 pill 显示 agent 绑定供应商名（决策 5：已绑 → 绑定供应商名）。
     expect(pill).toHaveTextContent("Acme Claude");
   });
 
-  it("openclaw 新建会话不消费 agentre provider，「模型与权限」里不列模型这一项", async () => {
+  it("openclaw 新建会话不消费 agentre provider，不列模型这一项", async () => {
     resetStore();
     mockSessionStore.session = null;
     // 本文件无 beforeEach 清 mock，先前测试的调用会累计 —— 这里先清掉只看本测试。
@@ -4314,7 +4305,7 @@ describe("ChatPanel · 新对话 PermissionModePill", () => {
       />,
     );
 
-    await findInOptions("permission-mode-pill");
+    await screen.findByTestId("permission-mode-pill");
     expect(screen.queryByTestId("provider-pill")).toBeNull();
     expect(appMocks.ListLLMProviders).not.toHaveBeenCalled();
   });
@@ -5083,7 +5074,7 @@ describe("ChatPanel · Codex collaboration mode", () => {
         }
       />,
     );
-    const pill = await findInOptions("provider-pill");
+    const pill = await screen.findByTestId("provider-pill");
     await waitFor(() => expect(pill).not.toBeDisabled());
     const user = userEvent.setup();
     await user.click(pill);
@@ -6578,7 +6569,7 @@ describe("ChatPanel · 远端 ModelTarget Picker（ProviderPill 不按设备目�
       />,
     );
 
-    expect(await findInOptions("provider-pill")).toHaveTextContent(
+    expect(await screen.findByTestId("provider-pill")).toHaveTextContent(
       "Target Provider",
     );
   });
@@ -6616,7 +6607,7 @@ describe("ChatPanel · 远端 ModelTarget Picker（ProviderPill 不按设备目�
       />,
     );
 
-    const pill = await findInOptions("provider-pill");
+    const pill = await screen.findByTestId("provider-pill");
     await waitFor(() =>
       expect(componentMocks.chatComposerProps.at(-1)?.disabled).toBeFalsy(),
     );
@@ -7600,7 +7591,7 @@ describe("ChatPanel · 会话级思考力度控件（trailing 侧，决策 6/9�
       />,
     );
 
-    const pill = await findInOptions("reasoning-effort-pill");
+    const pill = await screen.findByTestId("reasoning-effort-pill");
     const user = userEvent.setup();
     await user.click(pill);
     await user.click(await screen.findByRole("option", { name: "high" }));
@@ -7650,7 +7641,7 @@ describe("ChatPanel · 会话级思考力度控件（trailing 侧，决策 6/9�
       />,
     );
 
-    const pill = await findInOptions("reasoning-effort-pill");
+    const pill = await screen.findByTestId("reasoning-effort-pill");
     const user = userEvent.setup();
     await user.click(pill);
     await user.click(await screen.findByRole("option", { name: "xhigh" }));
@@ -8253,7 +8244,7 @@ describe("ChatPanel · 新会话的设备与引擎配置", () => {
       memberEngineProfileId: 1,
     };
     renderNew();
-    const pill = await findInOptions("provider-pill");
+    const pill = await screen.findByTestId("provider-pill");
     await waitFor(() => expect(pill).not.toBeDisabled());
 
     submit("hello peer");
@@ -8344,7 +8335,7 @@ describe("ChatPanel · 新会话的设备与引擎配置", () => {
     };
     renderNew();
 
-    const pill = await findInOptions("provider-pill");
+    const pill = await screen.findByTestId("provider-pill");
     await waitFor(() => expect(pill).not.toBeDisabled());
     const user = userEvent.setup();
     await user.click(pill);
@@ -8528,7 +8519,7 @@ describe("新建会话种子（看板「开始会话」）", () => {
 
   it("Given no seed, When the panel opens, Then the composer is untouched", async () => {
     renderSeeded();
-    await findInOptions("provider-pill");
+    await screen.findByTestId("provider-pill");
     expect(componentMocks.composerHandle.appendDraft).not.toHaveBeenCalled();
   });
 });

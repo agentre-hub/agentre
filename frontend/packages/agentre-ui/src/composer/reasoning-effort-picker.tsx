@@ -19,6 +19,8 @@ import {
   ICON_CONTROL_DROP,
 } from "../lib/composer-icon-controls";
 import { cn } from "../lib/utils";
+import { stripChipClass } from "../new-conversation/chip";
+import { BottomSheet } from "../ui/bottom-sheet";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 
 /**
@@ -58,6 +60,10 @@ export type ReasoningEffortPickerProps = {
   errorText?: string;
   /** 宿主的测试抓手。包不预设任何一端的测试约定，要用就自己传。 */
   dataTestId?: string;
+  /** 不能改（正在发出）：按钮照常显示当前值，点不开。 */
+  disabled?: boolean;
+  /** `"chip"` = 新建对话页手机按钮行里的一颗，列表从屏幕底部弹出。 */
+  appearance?: "chip";
 };
 
 /**
@@ -70,6 +76,8 @@ export function ReasoningEffortPicker({
   onChange,
   errorText,
   dataTestId,
+  disabled = false,
+  appearance,
 }: ReasoningEffortPickerProps) {
   const { t } = useUiTranslation();
   const [open, setOpen] = React.useState(false);
@@ -84,50 +92,142 @@ export function ReasoningEffortPicker({
     onChange(next);
   };
 
+  const chip = appearance === "chip";
+  const trigger = (
+    <button
+      type="button"
+      data-testid={dataTestId}
+      disabled={disabled}
+      aria-haspopup="listbox"
+      aria-expanded={open}
+      // 念出的是当前有效档位，不是一串枚举值。
+      aria-label={t("reasoningEffortPicker.aria", {
+        level: effectiveLabel,
+      })}
+      className={
+        chip
+          ? stripChipClass()
+          : cn(
+              // 与 ContextMeter 同一身读数外壳，只把 cursor-default 换成手形：
+              // 那两个是只读读数，这颗可点。
+              // 取的是**观感**不是收缩语义：底栏的溢出优先级里两个计量器是唯一带
+              // min-w-0 的让位者（chat-composer.tsx 的两条硬约束），控件与提交键
+              // 一律 shrink-0——所以这里不抄 ContextMeter 的 min-w-0/overflow-hidden。
+              "flex shrink-0 cursor-pointer items-center gap-1.5 rounded-sm px-1 py-0.5 whitespace-nowrap",
+              "font-mono text-meta transition-colors motion-reduce:transition-none",
+              "hover:bg-accent",
+              "focus-visible:bg-accent focus-visible:focus-outline",
+              "disabled:cursor-not-allowed disabled:opacity-60",
+              ICON_CONTROL_CELL,
+            )
+      }
+    >
+      <Brain
+        className={cn(
+          "size-3.5 shrink-0",
+          chip ? "text-muted-foreground" : "text-primary-text",
+        )}
+        aria-hidden="true"
+      />
+      {/* 窄档退成纯图标（与 PermissionModePill 同一档）：控件自身不收缩，
+              让位靠整条标签隐藏而不是把字截半——档位由图标、aria-label 与弹层承载。 */}
+      <span
+        className={
+          chip
+            ? undefined
+            : "font-medium text-primary-text @max-[620px]/composer:hidden"
+        }
+      >
+        {effectiveLabel}
+      </span>
+      {chip ? null : (
+        <ChevronDown
+          data-testid="effort-chevron"
+          className={cn(
+            "size-3 shrink-0 text-muted-foreground",
+            ICON_CONTROL_DROP,
+          )}
+          aria-hidden="true"
+        />
+      )}
+    </button>
+  );
+  const list = (
+    <>
+      <div role="listbox" aria-label={t("reasoningEffortPicker.title")}>
+        {/* 「默认」是独立顶区而不是第六档（决策 11）：它表达的是「不设定」，
+              与五个档位不同类。 */}
+        <div className="p-1.5 pb-0">
+          <EffortRow
+            effort=""
+            current={effective === ""}
+            onSelect={select}
+            touch={chip}
+            label={t("reasoningEffortPicker.defaultLabel")}
+            sub={
+              <span className="flex min-w-0 items-center gap-1">
+                <span aria-hidden="true">→</span>
+                {backendValue ? (
+                  <span className="min-w-0 truncate">
+                    {t("reasoningEffortPicker.followBackend")}
+                    {" · "}
+                    <span className="font-mono">{backendValue}</span>
+                  </span>
+                ) : (
+                  <span className="min-w-0 truncate">
+                    {t("reasoningEffortPicker.followBackendUnset")}
+                  </span>
+                )}
+              </span>
+            }
+          />
+        </div>
+        <div className="flex flex-col gap-0.5 p-1.5">
+          {EFFORT_LEVELS.map((level) => (
+            <EffortRow
+              key={level}
+              effort={level}
+              current={effective === level}
+              onSelect={select}
+              touch={chip}
+              label={level}
+              mono
+            />
+          ))}
+        </div>
+      </div>
+      {chip ? null : (
+        <div className="px-3.5 pt-1 pb-2.5 text-2xs text-muted-foreground">
+          {t("reasoningEffortPicker.note")}
+        </div>
+      )}
+      {errorText ? (
+        <div
+          role="alert"
+          className="bg-destructive-soft px-3.5 py-2 text-2xs text-destructive-text"
+        >
+          {errorText}
+        </div>
+      ) : null}
+    </>
+  );
+
+  if (chip) {
+    return (
+      <BottomSheet
+        open={open}
+        onOpenChange={setOpen}
+        trigger={trigger}
+        title={t("reasoningEffortPicker.title")}
+      >
+        <div className="min-h-0 overflow-y-auto">{list}</div>
+      </BottomSheet>
+    );
+  }
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          data-testid={dataTestId}
-          aria-haspopup="listbox"
-          aria-expanded={open}
-          // 念出的是当前有效档位，不是一串枚举值。
-          aria-label={t("reasoningEffortPicker.aria", {
-            level: effectiveLabel,
-          })}
-          className={cn(
-            // 与 ContextMeter 同一身读数外壳，只把 cursor-default 换成手形：
-            // 那两个是只读读数，这颗可点。
-            // 取的是**观感**不是收缩语义：底栏的溢出优先级里两个计量器是唯一带
-            // min-w-0 的让位者（chat-composer.tsx 的两条硬约束），控件与提交键
-            // 一律 shrink-0——所以这里不抄 ContextMeter 的 min-w-0/overflow-hidden。
-            "flex shrink-0 cursor-pointer items-center gap-1.5 rounded-sm px-1 py-0.5 whitespace-nowrap",
-            "font-mono text-meta transition-colors motion-reduce:transition-none",
-            "hover:bg-accent",
-            "focus-visible:bg-accent focus-visible:focus-outline",
-            ICON_CONTROL_CELL,
-          )}
-        >
-          <Brain
-            className="size-3.5 shrink-0 text-primary-text"
-            aria-hidden="true"
-          />
-          {/* 窄档退成纯图标（与 PermissionModePill 同一档）：控件自身不收缩，
-              让位靠整条标签隐藏而不是把字截半——档位由图标、aria-label 与弹层承载。 */}
-          <span className="font-medium text-primary-text @max-[620px]/composer:hidden">
-            {effectiveLabel}
-          </span>
-          <ChevronDown
-            data-testid="effort-chevron"
-            className={cn(
-              "size-3 shrink-0 text-muted-foreground",
-              ICON_CONTROL_DROP,
-            )}
-            aria-hidden="true"
-          />
-        </button>
-      </PopoverTrigger>
+      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
       <PopoverContent align="end" side="top" className="w-80 p-0">
         <div className="flex items-center gap-1.5 px-3.5 pt-2.5 pb-1">
           <Brain
@@ -138,57 +238,7 @@ export function ReasoningEffortPicker({
             {t("reasoningEffortPicker.title")}
           </span>
         </div>
-        <div role="listbox" aria-label={t("reasoningEffortPicker.title")}>
-          {/* 「默认」是独立顶区而不是第六档（决策 11）：它表达的是「不设定」，
-              与五个档位不同类。 */}
-          <div className="p-1.5 pb-0">
-            <EffortRow
-              effort=""
-              current={effective === ""}
-              onSelect={select}
-              label={t("reasoningEffortPicker.defaultLabel")}
-              sub={
-                <span className="flex min-w-0 items-center gap-1">
-                  <span aria-hidden="true">→</span>
-                  {backendValue ? (
-                    <span className="min-w-0 truncate">
-                      {t("reasoningEffortPicker.followBackend")}
-                      {" · "}
-                      <span className="font-mono">{backendValue}</span>
-                    </span>
-                  ) : (
-                    <span className="min-w-0 truncate">
-                      {t("reasoningEffortPicker.followBackendUnset")}
-                    </span>
-                  )}
-                </span>
-              }
-            />
-          </div>
-          <div className="flex flex-col gap-0.5 p-1.5">
-            {EFFORT_LEVELS.map((level) => (
-              <EffortRow
-                key={level}
-                effort={level}
-                current={effective === level}
-                onSelect={select}
-                label={level}
-                mono
-              />
-            ))}
-          </div>
-        </div>
-        <div className="px-3.5 pt-1 pb-2.5 text-2xs text-muted-foreground">
-          {t("reasoningEffortPicker.note")}
-        </div>
-        {errorText ? (
-          <div
-            role="alert"
-            className="bg-destructive-soft px-3.5 py-2 text-2xs text-destructive-text"
-          >
-            {errorText}
-          </div>
-        ) : null}
+        {list}
       </PopoverContent>
     </Popover>
   );
@@ -206,6 +256,7 @@ function EffortRow({
   mono,
   sub,
   onSelect,
+  touch,
 }: {
   effort: ReasoningEffortValue;
   current: boolean;
@@ -213,6 +264,8 @@ function EffortRow({
   mono?: boolean;
   sub?: React.ReactNode;
   onSelect: (value: ReasoningEffortValue) => void;
+  /** 触屏：每行不小于 44px，字大一档。 */
+  touch?: boolean;
 }) {
   const { t } = useUiTranslation();
   return (
@@ -226,6 +279,7 @@ function EffortRow({
       className={cn(
         "flex w-full cursor-pointer items-start gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors",
         "focus-visible:focus-outline",
+        touch && "min-h-11 px-3",
         current ? "bg-accent" : "hover:bg-accent",
       )}
     >
@@ -253,7 +307,8 @@ function EffortRow({
         <span className="flex items-center gap-2">
           <span
             className={cn(
-              "truncate text-xs font-medium text-foreground",
+              "truncate font-medium text-foreground",
+              touch ? "text-sm" : "text-xs",
               mono && "font-mono",
             )}
           >

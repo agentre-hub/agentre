@@ -2181,3 +2181,26 @@ describe("ChatComposer · 仅文本模型挂图提示", () => {
     expect(screen.queryByText(/does not support image input/i)).toBeNull();
   });
 });
+
+describe("ChatComposer · context controls", () => {
+  const context = <button type="button">Agent chip</button>;
+
+  it("Given context controls, When rendered, Then they sit above the editor inside the card", () => {
+    const { container } = render(
+      <ChatComposer onSubmit={vi.fn()} contextControls={context} />,
+    );
+    const chip = screen.getByRole("button", { name: "Agent chip" });
+    const editor = container.querySelector(".ProseMirror")!;
+    expect(chip.closest("form")).not.toBeNull();
+    expect(
+      chip.compareDocumentPosition(editor) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("Given an existing message is being edited, When rendered, Then they are put away like the other host controls", () => {
+    render(
+      <ChatComposer onSubmit={vi.fn()} contextControls={context} editing />,
+    );
+    expect(screen.queryByRole("button", { name: "Agent chip" })).toBeNull();
+  });
+});

@@ -20,7 +20,11 @@ import type {
 } from "../engine/ports";
 import { useUiTranslation } from "../i18n";
 import { cn } from "../lib/utils";
-import { newConversationChipClass } from "../new-conversation/chip";
+import {
+  newConversationChipClass,
+  stripChipClass,
+} from "../new-conversation/chip";
+import { BottomSheet } from "../ui/bottom-sheet";
 import { Button } from "../ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { Skeleton } from "../ui/skeleton";
@@ -209,6 +213,7 @@ function DevicePickerContent({
   onPickDevice,
   onSetProjectDefault,
   isTouch,
+  hideTitle,
   onClose,
 }: {
   plan: NewSessionPlanView;
@@ -218,6 +223,7 @@ function DevicePickerContent({
   onPickDevice: (fingerprint: string) => void;
   onSetProjectDefault?: (fingerprint: string) => void;
   isTouch?: boolean;
+  hideTitle?: boolean;
   onClose: () => void;
 }) {
   const { t } = useUiTranslation();
@@ -237,7 +243,10 @@ function DevicePickerContent({
   return (
     <div data-testid="new-session-device-picker">
       <div className="flex items-baseline justify-between gap-2 px-3 py-2">
-        <span id={titleId} className="text-2xs font-semibold">
+        <span
+          id={titleId}
+          className={hideTitle ? "sr-only" : "text-2xs font-semibold"}
+        >
           {t("newSessionDevice.pickerTitle")}
         </span>
         <span className="text-2xs text-muted-foreground">
@@ -503,180 +512,205 @@ function NoDevicePanel({
   );
 }
 
-/** 新建对话页的设备 chip：与 Agent / 项目 chip 同形，不夹在句子里。 */
-export function NewSessionDeviceChip(
-  props: NewSessionDeviceLineProps & { touch?: boolean },
-) {
-  const { t } = useUiTranslation();
-  const isTouch = useTouch(props.touch);
-  const [open, setOpen] = React.useState(false);
-  const readyPlan = props.state.kind === "ready" ? props.state.plan : null;
-  const { partsOf, fullNameOf } = useDeviceLabels(
-    readyPlan ? readyPlan.devices : [],
-  );
+/** 选中的那台设备在按钮上怎么写。 */
+export type NewSessionDeviceSummary =
+  | { kind: "loading" }
+  | { kind: "failed" }
+  | { kind: "none"; label: string }
+  | { kind: "chosen"; label: string };
 
-  if (props.state.kind === "loading") {
-    return (
-      <button
-        type="button"
-        disabled
-        data-testid="new-session-device-chip"
-        aria-label={t("newConversation.device.label")}
-        className={newConversationChipClass(isTouch)}
-      >
-        <Monitor
-          className="size-3.5 shrink-0 text-muted-foreground"
-          aria-hidden="true"
-        />
-        <Skeleton className="h-3 w-14" />
-        <ChevronDown
-          className="size-3.5 shrink-0 text-muted-foreground"
-          aria-hidden="true"
-        />
-      </button>
-    );
-  }
-
-  if (props.state.kind === "failed") {
-    return (
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
-          <button
-            type="button"
-            data-testid="new-session-device-chip"
-            aria-label={t("newConversation.device.label")}
-            aria-expanded={open}
-            className={newConversationChipClass(isTouch)}
-          >
-            <Monitor
-              className="size-3.5 shrink-0 text-muted-foreground"
-              aria-hidden="true"
-            />
-            <span className="truncate">
-              {t("newConversation.device.label")}
-            </span>
-            <ChevronDown
-              className="size-3.5 shrink-0 text-muted-foreground"
-              aria-hidden="true"
-            />
-          </button>
-        </PopoverTrigger>
-        <PopoverContent align="start" className="w-72 p-2">
-          <div
-            data-testid="new-session-device-failed"
-            className="flex items-center gap-2 text-2xs text-muted-foreground"
-          >
-            <span>{t("newSessionDevice.loadFailed")}</span>
-            {props.onRetry ? (
-              <Button
-                variant="outline"
-                size="xs"
-                touch={isTouch}
-                onClick={() => {
-                  props.onRetry?.();
-                  setOpen(false);
-                }}
-              >
-                {t("common.retry")}
-              </Button>
-            ) : null}
-          </div>
-        </PopoverContent>
-      </Popover>
-    );
-  }
-
-  const { plan } = props.state;
-  const chosen = plan.found
+function chosenDevice(plan: NewSessionPlanView | null) {
+  return plan?.found
     ? plan.devices.find((d) => d.fingerprint === plan.chosen)
     : undefined;
+}
 
-  if (!chosen) {
+export function useNewSessionDeviceSummary(
+  state: NewSessionPlanState,
+): NewSessionDeviceSummary {
+  const { t } = useUiTranslation();
+  const plan = state.kind === "ready" ? state.plan : null;
+  const { fullNameOf } = useDeviceLabels(plan ? plan.devices : []);
+  if (!plan) return { kind: state.kind === "failed" ? "failed" : "loading" };
+  const chosen = chosenDevice(plan);
+  return chosen
+    ? { kind: "chosen", label: fullNameOf(chosen) }
+    : { kind: "none", label: t("newConversation.device.noDevice") };
+}
+
+/** 设备列表本身：读取中、读取失败可重试、逐台列出。 */
+export function NewSessionDeviceList({
+  isTouch,
+  hideTitle,
+  onClose,
+  ...props
+}: NewSessionDeviceLineProps & {
+  isTouch?: boolean;
+  /** 外面已经写了标题（底部面板）。 */
+  hideTitle?: boolean;
+  onClose: () => void;
+}) {
+  const { t } = useUiTranslation();
+  if (props.state.kind === "loading") {
     return (
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
-          <button
-            type="button"
-            data-testid="new-session-device-chip"
-            aria-label={t("newConversation.device.noDevice")}
-            aria-expanded={open}
-            className={cn(
-              newConversationChipClass(isTouch),
-              "text-status-waiting-text",
-            )}
+      <div aria-busy="true" className="flex flex-col gap-2 px-3 py-3">
+        <Skeleton className="h-3 w-28" />
+        <Skeleton className="h-3 w-20" />
+      </div>
+    );
+  }
+  if (props.state.kind === "failed") {
+    return (
+      <div
+        data-testid="new-session-device-failed"
+        className={cn(
+          "flex items-center gap-2 text-2xs text-muted-foreground",
+          hideTitle && "px-3 py-2",
+        )}
+      >
+        <span>{t("newSessionDevice.loadFailed")}</span>
+        {props.onRetry ? (
+          <Button
+            variant="outline"
+            size="xs"
+            touch={isTouch}
+            onClick={() => {
+              props.onRetry?.();
+              onClose();
+            }}
           >
-            <TriangleAlert
-              className="size-3.5 shrink-0 text-status-waiting"
-              aria-hidden="true"
-            />
-            <span className="truncate">
-              {t("newConversation.device.noDevice")}
-            </span>
-            <ChevronDown
-              className="size-3.5 shrink-0 text-muted-foreground"
-              aria-hidden="true"
-            />
-          </button>
-        </PopoverTrigger>
-        <PopoverContent align="start" className="w-72 p-0">
-          <DevicePickerContent
-            plan={plan}
-            chosen={undefined}
-            projectName={props.projectName}
-            projectDefault={props.projectDefault}
-            onPickDevice={props.onPickDevice}
-            onSetProjectDefault={props.onSetProjectDefault}
-            isTouch={isTouch}
-            onClose={() => setOpen(false)}
-          />
-        </PopoverContent>
-      </Popover>
+            {t("common.retry")}
+          </Button>
+        ) : null}
+      </div>
+    );
+  }
+  return (
+    <DevicePickerContent
+      plan={props.state.plan}
+      chosen={chosenDevice(props.state.plan)}
+      projectName={props.projectName}
+      projectDefault={props.projectDefault}
+      onPickDevice={props.onPickDevice}
+      onSetProjectDefault={props.onSetProjectDefault}
+      isTouch={isTouch}
+      hideTitle={hideTitle}
+      onClose={onClose}
+    />
+  );
+}
+
+/** 新建对话页的设备 chip：与 Agent / 项目 chip 同形，不夹在句子里。 */
+export function NewSessionDeviceChip({
+  touch,
+  disabled,
+  presentation,
+  ...props
+}: NewSessionDeviceLineProps & {
+  touch?: boolean;
+  /** 正在发出：照常显示，点不开。 */
+  disabled?: boolean;
+  /** 省略 = 按钮旁的浮层；`"sheet"` = 从屏幕底部弹出，按钮是手机按钮行里的一颗。 */
+  presentation?: "sheet";
+}) {
+  const { t } = useUiTranslation();
+  const isTouch = useTouch(touch);
+  const [open, setOpen] = React.useState(false);
+  const sheet = presentation === "sheet";
+  const { state } = props;
+  const plan = state.kind === "ready" ? state.plan : null;
+  const summary = useNewSessionDeviceSummary(state);
+  const { partsOf } = useDeviceLabels(plan ? plan.devices : []);
+  const chosen = chosenDevice(plan);
+  const byProjectDefault =
+    Boolean(props.projectDefault) &&
+    chosen?.fingerprint === props.projectDefault;
+
+  const muted = "size-3.5 shrink-0 text-muted-foreground";
+  let face: React.ReactNode;
+  let ariaLabel = t("newConversation.device.label");
+  if (summary.kind === "chosen" && chosen) {
+    ariaLabel = t("newSessionDevice.chipAria", { device: summary.label });
+    face = (
+      <>
+        {byProjectDefault ? (
+          <FolderOpen className={muted} aria-hidden="true" />
+        ) : (
+          <DeviceIcon device={chosen} />
+        )}
+        <DeviceLabel parts={partsOf(chosen)} className="gap-0" />
+      </>
+    );
+  } else if (summary.kind === "none") {
+    ariaLabel = summary.label;
+    face = (
+      <>
+        <TriangleAlert
+          className="size-3.5 shrink-0 text-status-waiting"
+          aria-hidden="true"
+        />
+        <span className="truncate">{summary.label}</span>
+      </>
+    );
+  } else {
+    face = (
+      <>
+        <Monitor className={muted} aria-hidden="true" />
+        {summary.kind === "loading" ? (
+          <Skeleton className="h-3 w-14" />
+        ) : (
+          <span className="truncate">{t("newConversation.device.label")}</span>
+        )}
+      </>
     );
   }
 
-  const byProjectDefault =
-    Boolean(props.projectDefault) &&
-    chosen.fingerprint === props.projectDefault;
+  const trigger = (
+    <button
+      type="button"
+      disabled={disabled || summary.kind === "loading"}
+      data-testid="new-session-device-chip"
+      data-project-default={byProjectDefault ? "true" : undefined}
+      aria-label={ariaLabel}
+      aria-expanded={open}
+      className={cn(
+        sheet ? stripChipClass() : newConversationChipClass(isTouch),
+        summary.kind === "none" && "text-status-waiting-text",
+      )}
+    >
+      {face}
+      {sheet ? null : <ChevronDown className={muted} aria-hidden="true" />}
+    </button>
+  );
+  const list = (
+    <NewSessionDeviceList
+      {...props}
+      isTouch={isTouch}
+      hideTitle={sheet}
+      onClose={() => setOpen(false)}
+    />
+  );
 
+  if (sheet) {
+    return (
+      <BottomSheet
+        open={open}
+        onOpenChange={setOpen}
+        trigger={trigger}
+        title={t("newSessionDevice.pickerTitle")}
+      >
+        <div className="min-h-0 overflow-y-auto pb-2">{list}</div>
+      </BottomSheet>
+    );
+  }
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          data-testid="new-session-device-chip"
-          data-project-default={byProjectDefault ? "true" : undefined}
-          aria-label={t("newSessionDevice.chipAria", {
-            device: fullNameOf(chosen),
-          })}
-          aria-expanded={open}
-          className={newConversationChipClass(isTouch)}
-        >
-          {byProjectDefault ? (
-            <FolderOpen
-              className="size-3.5 shrink-0 text-muted-foreground"
-              aria-hidden="true"
-            />
-          ) : (
-            <DeviceIcon device={chosen} />
-          )}
-          <DeviceLabel parts={partsOf(chosen)} className="gap-0" />
-          <ChevronDown
-            className="size-3.5 shrink-0 text-muted-foreground"
-            aria-hidden="true"
-          />
-        </button>
-      </PopoverTrigger>
-      <PopoverContent align="start" className="w-72 p-0">
-        <DevicePickerContent
-          plan={plan}
-          chosen={chosen}
-          projectName={props.projectName}
-          projectDefault={props.projectDefault}
-          onPickDevice={props.onPickDevice}
-          onSetProjectDefault={props.onSetProjectDefault}
-          isTouch={isTouch}
-          onClose={() => setOpen(false)}
-        />
+      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+      <PopoverContent
+        align="start"
+        className={cn("w-72", state.kind === "failed" ? "p-2" : "p-0")}
+      >
+        {list}
       </PopoverContent>
     </Popover>
   );

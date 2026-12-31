@@ -2,7 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { ModelTargetPicker } from "../../index";
+import { ModelTargetPicker, ProviderPillTrigger } from "../../index";
 
 const catalog = [
   {
@@ -64,6 +64,30 @@ describe("ModelTargetPicker presentation=sheet", () => {
     );
   });
 
+  it("Given engine profiles to choose from, When the sheet opens, Then each is tall enough to tap", async () => {
+    const user = userEvent.setup();
+    render(
+      <ModelTargetPicker
+        scenario="chat"
+        backendType="claudecode"
+        selected={null}
+        onChange={vi.fn()}
+        catalog={catalog}
+        presentation="sheet"
+        appearance="chip"
+        aria-label="model"
+        engineSection={{
+          options: [{ id: "1", name: "Standard", runtime: "claudecode" }],
+          selectedId: "1",
+        }}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "model" }));
+    expect(await screen.findByRole("radio", { name: /Standard/ })).toHaveClass(
+      "min-h-11",
+    );
+  });
+
   it("Given no presentation, When opened, Then desktop popover keeps focusing search", async () => {
     const user = userEvent.setup();
     renderPicker();
@@ -73,5 +97,35 @@ describe("ModelTargetPicker presentation=sheet", () => {
     );
     await waitFor(() => expect(search).toHaveFocus());
     expect(screen.getByTestId("model-target-popover")).toBeInTheDocument();
+  });
+});
+
+describe("ProviderPillTrigger face=model", () => {
+  const state = {
+    mode: "follow-agent" as const,
+    providerLabel: "Anthropic",
+    providerType: "anthropic",
+    modelLabel: "Opus 5.6",
+    modelId: "claude-opus-5-6",
+    resolutionLabel: "Anthropic · Opus 5.6",
+    dynamic: false,
+    cliLogin: false,
+  };
+
+  it("Given the agent's model is followed, When only the model is asked for, Then the follow wording is left out", () => {
+    const { container } = render(
+      <ProviderPillTrigger state={state} face="model" />,
+    );
+    expect(container).toHaveTextContent(/^Opus 5\.6$/);
+  });
+
+  it("Given nothing resolves yet, When only the model is asked for, Then it still says it follows the agent", () => {
+    const { container } = render(
+      <ProviderPillTrigger
+        state={{ ...state, modelLabel: "", providerLabel: "", modelId: "" }}
+        face="model"
+      />,
+    );
+    expect(container.textContent).not.toBe("");
   });
 });

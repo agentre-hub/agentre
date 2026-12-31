@@ -13,6 +13,8 @@ import {
   ICON_CONTROL_DROP,
 } from "../lib/composer-icon-controls";
 import { cn } from "../lib/utils";
+import { stripChipClass } from "../new-conversation/chip";
+import { BottomSheet } from "../ui/bottom-sheet";
 import { StatusMark } from "../ui/status-mark";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 
@@ -66,6 +68,8 @@ export interface PermissionModePillProps {
   permissionModeAtLaunch?: PermissionMode | null;
   /** 当前会话是否已经启动(spawn 过 CLI 子进程;典型判定 messages.length > 0)。 */
   hasActiveSession?: boolean;
+  /** `"chip"` = 新建对话页手机按钮行里的一颗，列表从屏幕底部弹出。 */
+  appearance?: "chip";
 }
 
 export function PermissionModePill({
@@ -78,6 +82,7 @@ export function PermissionModePill({
   runtimeKey,
   permissionModeAtLaunch,
   hasActiveSession,
+  appearance,
 }: PermissionModePillProps) {
   const { t } = useTranslation();
   const [open, setOpen] = React.useState(false);
@@ -90,37 +95,157 @@ export function PermissionModePill({
     onSelect(next);
   }
 
+  const chip = appearance === "chip";
+  // 按钮行平时是一色的灰底：只有「先给计划」与「跳过审批」这两档要一眼看见。
+  const warned = mode === "plan" || mode === "bypassPermissions";
+  const trigger = (
+    <button
+      type="button"
+      disabled={disabled}
+      aria-label={t("permissionMode.aria", { label: meta.label })}
+      title={
+        disabled
+          ? (disabledReason ??
+            t("permissionMode.titleDisabled", { label: meta.label }))
+          : t("permissionMode.title", { label: meta.label })
+      }
+      className={
+        chip
+          ? cn(stripChipClass(), warned && meta.pillClass)
+          : cn(
+              "inline-flex h-6 cursor-pointer items-center gap-1 rounded-md px-2 text-2xs font-medium leading-none transition-colors",
+              "focus-visible:focus-outline",
+              "disabled:cursor-not-allowed disabled:opacity-60",
+              meta.pillClass,
+              ICON_CONTROL_CELL,
+            )
+      }
+    >
+      <Icon
+        className={cn(
+          "size-3",
+          chip && !warned ? "text-muted-foreground" : meta.iconClass,
+        )}
+        aria-hidden="true"
+      />
+      {/* 极窄的 composer(侧栏 + 右侧面板同开)退成纯图标:模式语义由图标配色、
+              aria-label 与 title 承载,标签是最后一档才让位的。 */}
+      <span className={chip ? undefined : "@max-[620px]/composer:hidden"}>
+        {meta.label}
+      </span>
+      {chip ? null : (
+        <ChevronDown
+          className={cn("size-2.5", meta.iconClass, ICON_CONTROL_DROP)}
+          aria-hidden="true"
+        />
+      )}
+    </button>
+  );
+  const list = (
+    <>
+      <ul className="flex flex-col gap-0.5 p-1.5" role="listbox">
+        {modes.map((m) => {
+          const itemMeta =
+            PERMISSION_MODE_META_UI[m] ?? fallbackPermissionModeMetaUI(m);
+          const ItemIcon = ICON_MAP[itemMeta.iconName];
+          const active = m === mode;
+          const ctx: PermissionModeDisableCtx = {
+            hasActiveSession,
+            permissionModeAtLaunch,
+          };
+          const isDisabled = isPermissionModeDisabled(m, runtimeKey, ctx);
+          // 原因文案在**渲染期**取:元数据表里只有 key,语言切换后跟着变。
+          const disabledReason = isDisabled
+            ? t(PERMISSION_MODE_DISABLED_REASON_KEY)
+            : undefined;
+          return (
+            <li key={m}>
+              <button
+                type="button"
+                role="option"
+                aria-selected={active}
+                aria-disabled={isDisabled || undefined}
+                disabled={isDisabled}
+                onClick={() => {
+                  if (isDisabled) return;
+                  handleSelect(m);
+                }}
+                title={disabledReason}
+                className={cn(
+                  "flex w-full items-start gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors",
+                  chip && "min-h-11",
+                  isDisabled
+                    ? "cursor-not-allowed opacity-50"
+                    : "cursor-pointer",
+                  active && !isDisabled ? "bg-accent" : "",
+                  !active && !isDisabled
+                    ? "hover:bg-accent/60 hover:on-accent"
+                    : "",
+                )}
+              >
+                <span className="mt-px inline-flex size-5 shrink-0 items-center justify-center">
+                  <ItemIcon
+                    className={cn("size-3.5", itemMeta.iconClass)}
+                    aria-hidden="true"
+                  />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-1.5">
+                    <span className="text-xs font-semibold text-foreground">
+                      {itemMeta.label}
+                    </span>
+                    <span className="font-mono text-2xs text-muted-foreground">
+                      {itemMeta.key}
+                    </span>
+                    {active ? (
+                      <StatusMark state="current" className="ml-auto" />
+                    ) : null}
+                  </span>
+                  {itemMeta.descKey ? (
+                    <span className="mt-0.5 block text-2xs leading-snug text-muted-foreground">
+                      {t(itemMeta.descKey)}
+                    </span>
+                  ) : null}
+                  {isDisabled ? (
+                    <span className="mt-1 block text-2xs leading-snug text-destructive-text">
+                      {disabledReason}
+                    </span>
+                  ) : null}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {chip ? null : (
+        <div className="px-3.5 pt-1 pb-2.5 text-2xs text-muted-foreground">
+          {t("permissionMode.footer")}
+        </div>
+      )}
+      {errorMessage ? (
+        <div className="bg-destructive-soft px-3.5 py-1.5 text-2xs text-destructive-text">
+          {errorMessage}
+        </div>
+      ) : null}
+    </>
+  );
+
+  if (chip) {
+    return (
+      <BottomSheet
+        open={open}
+        onOpenChange={setOpen}
+        trigger={trigger}
+        title={t("permissionMode.heading")}
+      >
+        <div className="min-h-0 overflow-y-auto pb-2">{list}</div>
+      </BottomSheet>
+    );
+  }
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          disabled={disabled}
-          aria-label={t("permissionMode.aria", { label: meta.label })}
-          title={
-            disabled
-              ? (disabledReason ??
-                t("permissionMode.titleDisabled", { label: meta.label }))
-              : t("permissionMode.title", { label: meta.label })
-          }
-          className={cn(
-            "inline-flex h-6 cursor-pointer items-center gap-1 rounded-md px-2 text-2xs font-medium leading-none transition-colors",
-            "focus-visible:focus-outline",
-            "disabled:cursor-not-allowed disabled:opacity-60",
-            meta.pillClass,
-            ICON_CONTROL_CELL,
-          )}
-        >
-          <Icon className={cn("size-3", meta.iconClass)} aria-hidden="true" />
-          {/* 极窄的 composer(侧栏 + 右侧面板同开)退成纯图标:模式语义由图标配色、
-              aria-label 与 title 承载,标签是最后一档才让位的。 */}
-          <span className="@max-[620px]/composer:hidden">{meta.label}</span>
-          <ChevronDown
-            className={cn("size-2.5", meta.iconClass, ICON_CONTROL_DROP)}
-            aria-hidden="true"
-          />
-        </button>
-      </PopoverTrigger>
+      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
       <PopoverContent
         align="start"
         side="top"
@@ -141,87 +266,7 @@ export function PermissionModePill({
             Shift<span className="text-decorative-foreground">+</span>Tab
           </kbd>
         </div>
-        <ul className="flex flex-col gap-0.5 p-1.5" role="listbox">
-          {modes.map((m) => {
-            const itemMeta =
-              PERMISSION_MODE_META_UI[m] ?? fallbackPermissionModeMetaUI(m);
-            const ItemIcon = ICON_MAP[itemMeta.iconName];
-            const active = m === mode;
-            const ctx: PermissionModeDisableCtx = {
-              hasActiveSession,
-              permissionModeAtLaunch,
-            };
-            const isDisabled = isPermissionModeDisabled(m, runtimeKey, ctx);
-            // 原因文案在**渲染期**取:元数据表里只有 key,语言切换后跟着变。
-            const disabledReason = isDisabled
-              ? t(PERMISSION_MODE_DISABLED_REASON_KEY)
-              : undefined;
-            return (
-              <li key={m}>
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={active}
-                  aria-disabled={isDisabled || undefined}
-                  disabled={isDisabled}
-                  onClick={() => {
-                    if (isDisabled) return;
-                    handleSelect(m);
-                  }}
-                  title={disabledReason}
-                  className={cn(
-                    "flex w-full items-start gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors",
-                    isDisabled
-                      ? "cursor-not-allowed opacity-50"
-                      : "cursor-pointer",
-                    active && !isDisabled ? "bg-accent" : "",
-                    !active && !isDisabled
-                      ? "hover:bg-accent/60 hover:on-accent"
-                      : "",
-                  )}
-                >
-                  <span className="mt-px inline-flex size-5 shrink-0 items-center justify-center">
-                    <ItemIcon
-                      className={cn("size-3.5", itemMeta.iconClass)}
-                      aria-hidden="true"
-                    />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-center gap-1.5">
-                      <span className="text-xs font-semibold text-foreground">
-                        {itemMeta.label}
-                      </span>
-                      <span className="font-mono text-2xs text-muted-foreground">
-                        {itemMeta.key}
-                      </span>
-                      {active ? (
-                        <StatusMark state="current" className="ml-auto" />
-                      ) : null}
-                    </span>
-                    {itemMeta.descKey ? (
-                      <span className="mt-0.5 block text-2xs leading-snug text-muted-foreground">
-                        {t(itemMeta.descKey)}
-                      </span>
-                    ) : null}
-                    {isDisabled ? (
-                      <span className="mt-1 block text-2xs leading-snug text-destructive-text">
-                        {disabledReason}
-                      </span>
-                    ) : null}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-        <div className="px-3.5 pt-1 pb-2.5 text-2xs text-muted-foreground">
-          {t("permissionMode.footer")}
-        </div>
-        {errorMessage ? (
-          <div className="bg-destructive-soft px-3.5 py-1.5 text-2xs text-destructive-text">
-            {errorMessage}
-          </div>
-        ) : null}
+        {list}
       </PopoverContent>
     </Popover>
   );

@@ -21,9 +21,7 @@ import * as React from "react";
 import { useUiTranslation as useTranslation } from "../../i18n";
 import { Loader2 } from "lucide-react";
 
-import { Dialog as DialogPrimitive } from "radix-ui";
-
-import { cn } from "../../lib/utils";
+import { BottomSheet } from "../../ui/bottom-sheet";
 import { Popover, PopoverContent, PopoverTrigger } from "../../ui/popover";
 
 import {
@@ -102,6 +100,8 @@ export type ModelTargetPickerProps = {
    * 贴底满宽、上圆角、拖动条，打开时**不**聚焦搜索框（键盘不自动弹起），点遮罩 / Esc 关闭。
    */
   presentation?: "sheet";
+  /** `"chip"` = 触发按钮是新建对话页手机按钮行里的一颗：不画下拉箭头，外观同那一行。 */
+  appearance?: "chip";
   className?: string;
   title?: string;
   // triggerLabel：覆盖触发按钮主行。chat 场景「未选但 agent 已绑 provider」时显示
@@ -140,6 +140,7 @@ export function ModelTargetPicker({
   compact = false,
   align = "start",
   presentation,
+  appearance,
   className,
   title,
   triggerLabel,
@@ -227,6 +228,7 @@ export function ModelTargetPicker({
       disabled={disabled}
       invalid={invalid}
       compact={compact}
+      appearance={appearance}
       className={className}
       title={title}
       testId={testId}
@@ -238,7 +240,12 @@ export function ModelTargetPicker({
   );
   const content = (
     <>
-      {engineSection ? <EngineProfileSection section={engineSection} /> : null}
+      {engineSection ? (
+        <EngineProfileSection
+          section={engineSection}
+          touch={presentation === "sheet"}
+        />
+      ) : null}
 
       {/* 成员的覆盖「不适用」不会挡下一轮（按引擎配置跑），不用「已失效、下一轮被阻止」
           这条警示；原因写在触发按钮副行。 */}
@@ -373,42 +380,17 @@ export function ModelTargetPicker({
 
   if (presentation === "sheet") {
     return (
-      <DialogPrimitive.Root
+      <BottomSheet
         open={picker.open}
         onOpenChange={picker.handleOpenChange}
+        trigger={trigger}
+        title={t("modelTargetPicker.sheet.title")}
+        testId="model-target-sheet"
+        onEscapeKeyDown={onEscapeKeyDown}
+        onKeyDown={onKeyDown}
       >
-        <DialogPrimitive.Trigger asChild>{trigger}</DialogPrimitive.Trigger>
-        <DialogPrimitive.Portal>
-          <DialogPrimitive.Overlay
-            data-slot="model-target-sheet-overlay"
-            className="fixed inset-0 z-50 bg-scrim motion-safe:data-[state=open]:animate-in motion-safe:data-[state=open]:fade-in-0 motion-safe:data-[state=closed]:animate-out motion-safe:data-[state=closed]:fade-out-0"
-          />
-          <DialogPrimitive.Content
-            data-testid="model-target-sheet"
-            aria-describedby={undefined}
-            // 不聚焦搜索框（也不聚焦任何输入）：键盘一升起就盖住列表。
-            onOpenAutoFocus={(event) => event.preventDefault()}
-            onEscapeKeyDown={onEscapeKeyDown}
-            onKeyDown={onKeyDown}
-            className={cn(
-              // 贴底 sheet：满宽、上圆角、最高 85dvh，只有列表滚。
-              "fixed inset-x-0 bottom-0 z-50 flex max-h-[85dvh] flex-col overflow-hidden rounded-t-2xl bg-popover pb-[env(safe-area-inset-bottom)] text-popover-foreground shadow-overlay outline-none",
-              "motion-safe:data-[state=open]:animate-in motion-safe:data-[state=open]:slide-in-from-bottom motion-safe:data-[state=closed]:animate-out motion-safe:data-[state=closed]:slide-out-to-bottom",
-            )}
-          >
-            <div
-              aria-hidden="true"
-              className="flex shrink-0 justify-center pt-2"
-            >
-              <span className="h-1 w-9 rounded-full bg-border-strong" />
-            </div>
-            <DialogPrimitive.Title className="shrink-0 px-4 pt-2 pb-1 text-sm font-semibold text-foreground">
-              {t("modelTargetPicker.sheet.title")}
-            </DialogPrimitive.Title>
-            {content}
-          </DialogPrimitive.Content>
-        </DialogPrimitive.Portal>
-      </DialogPrimitive.Root>
+        {content}
+      </BottomSheet>
     );
   }
 

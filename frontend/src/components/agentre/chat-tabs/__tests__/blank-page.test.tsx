@@ -200,6 +200,9 @@ describe("空白页", () => {
     expect(useChatTabsStore.getState().tabs).toEqual([]);
     expect(queueHeading()).toBeNull();
     expect(app.PendingSessionWaiters).not.toHaveBeenCalled();
+    // 底行要等派发与能力问到才画全；等它落定，别让收尾撞上还在路上的读取。
+    expect(await screen.findByTestId("provider-pill")).toBeInTheDocument();
+    await waitFor(() => expect(app.GetCCUsage).toHaveBeenCalled());
   });
 
   it("Given a message written on the blank page, When it is sent, Then a tab opens on the conversation with the same editor, still focused, and what was typed meanwhile is kept", async () => {

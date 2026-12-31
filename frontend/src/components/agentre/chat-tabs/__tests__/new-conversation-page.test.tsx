@@ -218,7 +218,7 @@ async function attachImage() {
 }
 
 describe("新建对话页", () => {
-  it("Given a seeded page, When it opens, Then the heading, the three chips, the options button and the focused writable editor are there", async () => {
+  it("Given a seeded page, When it opens, Then the heading, the three chips and the focused writable editor are there", async () => {
     useChatTabsStore.getState().openNewSession(1, 5, "", { text: "write it" });
     const { container } = renderHost();
 
@@ -233,9 +233,6 @@ describe("新建对话页", () => {
     ).toBeInTheDocument();
     expect(
       await screen.findByRole("button", { name: /This computer/ }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Model and permissions" }),
     ).toBeInTheDocument();
     const editor = editorOf(container);
     expect(editor).toHaveTextContent("write it");
@@ -392,9 +389,8 @@ describe("新建对话页", () => {
     expect(
       screen.queryByRole("heading", { name: "What needs doing?" }),
     ).toBeNull();
-    expect(
-      screen.queryByRole("button", { name: "Model and permissions" }),
-    ).toBeNull();
+    // 会话里没有 Agent / 项目 / 设备那一行。
+    expect(screen.queryByRole("button", { name: /^Agent: / })).toBeNull();
   });
 
   it("Given a failed send, When the agent is changed and Retry is pressed, Then the content is kept, nothing was recorded, and the retry goes to the agent on screen", async () => {
@@ -583,27 +579,120 @@ describe("新建对话页", () => {
     ).toBeInTheDocument();
   });
 
-  it("Given the permission mode is changed, When the options button is read, Then it says what changed", async () => {
+  it("Given a new conversation, When it opens, Then model, effort and permission show their current values without opening anything", async () => {
+    useChatTabsStore.getState().openNewSession(0, 5, "");
+    const { container } = renderHost();
+    expect(
+      await screen.findByRole("button", { name: /Permission mode.*Default/ }),
+    ).toBeInTheDocument();
+    expect(await screen.findByTestId("provider-pill")).toBeInTheDocument();
+    const effort = await screen.findByTestId("reasoning-effort-pill");
+    expect(effort).toHaveTextContent("Default");
+
+    // 顶行是谁、在哪做；底行是怎么做。
+    const editor = editorOf(container);
+    const before = (el: Element) =>
+      Boolean(
+        el.compareDocumentPosition(editor) & Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+    expect(before(screen.getByRole("button", { name: /^Agent: / }))).toBe(true);
+    expect(before(screen.getByRole("button", { name: /^Project: / }))).toBe(
+      true,
+    );
+    expect(before(effort)).toBe(false);
+  });
+
+  it("Given a written draft, When effort and permission are each changed with one open and one pick, Then the message is sent with them and the draft was kept", async () => {
+    const user = userEvent.setup();
+    useChatTabsStore.getState().openNewSession(0, 5, "", { text: "ship it" });
+    const { container } = renderHost();
+    await waitFor(() => expect(lastPlan()).toMatchObject({ agentId: 5 }));
+
+    await user.click(await screen.findByTestId("reasoning-effort-pill"));
+    await user.click(await screen.findByRole("option", { name: /^max/ }));
+    await user.click(screen.getByRole("button", { name: /Permission mode/ }));
+    await user.click(await screen.findByRole("option", { name: /^Plan/ }));
+    expect(screen.getByTestId("reasoning-effort-pill")).toHaveTextContent(
+      "max",
+    );
+    expect(
+      screen.getByRole("button", { name: /Permission mode.*Plan/ }),
+    ).toBeInTheDocument();
+    expect(editorOf(container)).toHaveTextContent("ship it");
+
+    await waitFor(() => expect(sendButton()).toBeEnabled());
+    await user.click(sendButton());
+    await waitFor(() =>
+      expect(app.SendChatMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          text: "ship it",
+          reasoningEffort: "max",
+          permissionMode: "plan",
+        }),
+      ),
+    );
+  });
+
+  it("Given changed settings, When another agent is picked, Then they go back to that agent's defaults", async () => {
     const user = userEvent.setup();
     useChatTabsStore.getState().openNewSession(0, 5, "");
     renderHost();
-    await waitFor(() => expect(lastPlan()).toMatchObject({ agentId: 5 }));
-    const options = await screen.findByRole("button", {
-      name: "Model and permissions",
-    });
-    await user.click(options);
-    const row = await screen.findByTestId("new-conversation-option-permission");
-    expect(
-      screen.getByTestId("new-conversation-option-model"),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByTestId("new-conversation-option-reasoning"),
-    ).toBeInTheDocument();
-    await user.click(within(row).getByRole("button"));
-    await user.click(await screen.findByText("Plan"));
+    await user.click(await screen.findByTestId("reasoning-effort-pill"));
+    await user.click(await screen.findByRole("option", { name: /^max/ }));
+    await user.click(screen.getByRole("button", { name: /Permission mode/ }));
+    await user.click(await screen.findByRole("option", { name: /^Plan/ }));
+    await pickAgent(user, "Reviewer");
     await waitFor(() =>
-      expect(options).toHaveAccessibleName(/changed.*Permission.*Plan/i),
+      expect(screen.getByTestId("reasoning-effort-pill")).toHaveTextContent(
+        "Default",
+      ),
     );
+    expect(
+      screen.getByRole("button", { name: /Permission mode.*Default/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("Given an engine without these settings, When it is picked, Then none of the three is shown", async () => {
+    const user = userEvent.setup();
+    app.ListNewSessionCandidates.mockImplementation(async (req: PlanRequest) =>
+      planFor(req, {
+        engine: {
+          id: req.agentId,
+          name: "Std",
+          runtime: req.agentId === 7 ? "hermes" : "claudecode",
+        },
+      }),
+    );
+    useChatTabsStore.getState().openNewSession(0, 5, "");
+    renderHost();
+    await screen.findByTestId("reasoning-effort-pill");
+    await pickAgent(user, "Hermit");
+    await waitFor(() =>
+      expect(screen.queryByTestId("reasoning-effort-pill")).toBeNull(),
+    );
+    expect(screen.queryByTestId("provider-pill")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /Permission mode/ }),
+    ).toBeNull();
+  });
+
+  it("Given a send is in flight, When the page is read, Then who, where and how can no longer be changed", async () => {
+    const user = userEvent.setup();
+    app.SendChatMessage.mockImplementation(() => new Promise(() => {}));
+    useChatTabsStore.getState().openNewSession(0, 5, "", { text: "go" });
+    renderHost();
+    await screen.findByTestId("reasoning-effort-pill");
+    await waitFor(() => expect(sendButton()).toBeEnabled());
+    await user.click(sendButton());
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /^Agent: / })).toBeDisabled(),
+    );
+    expect(screen.getByTestId("new-session-device-chip")).toBeDisabled();
+    expect(screen.getByTestId("provider-pill")).toBeDisabled();
+    expect(screen.getByTestId("reasoning-effort-pill")).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: /Permission mode/ }),
+    ).toBeDisabled();
   });
 
   it("Given New project is chosen in the project picker, When it is created, Then the page switches to it without submitting the draft", async () => {

@@ -24,15 +24,14 @@
       "heading": "最近用过",
       "item": "{{agent}} · {{project}}"
     },
-    "options": {
-      "aria": "模型与权限",
-      "ariaChanged": "模型与权限，已改：{{changed}}",
-      "changedItem": "{{label}} {{value}}",
-      "changedSeparator": "、"
-    },
     "device": {
       "label": "设备",
       "noDevice": "没有设备能跑"
+    },
+    "place": {
+      "title": "谁来做、在哪做",
+      "aria": "更改谁来做、在哪做，当前：{{place}}",
+      "separator": "，"
     }
   }
 }

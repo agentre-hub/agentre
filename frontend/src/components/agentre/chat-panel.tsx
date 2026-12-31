@@ -3,13 +3,10 @@ import { Folder } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
 import {
-  ComposerOptionsButton,
   ContextMeter,
-  fallbackPermissionModeMetaUI,
   MachineOfflineBanner,
   MachineRemovedBanner,
   normalizePermissionMode,
-  PERMISSION_MODE_META_UI,
   PermissionModePill,
   QueuedMessagesBar,
   prepareTranscriptShrink,
@@ -311,7 +308,7 @@ function ChatPanel({
       setNewSessionTarget(undefined);
     }
   }
-  // 输入框底栏里放 Agent / 项目 / 设备芯片的那一格（芯片用 portal 画进来）。
+  // 输入框文字上方放 Agent / 项目 / 设备芯片的那一格（芯片用 portal 画进来）。
   const [chipSlot, setChipSlot] = React.useState<HTMLElement | null>(null);
   // 换到不收图片的 Agent 时图片仍留在草稿里，只是先拦住发送。
   const [draftHasImages, setDraftHasImages] = React.useState(false);
@@ -1199,6 +1196,29 @@ function ChatPanel({
   const [seedModelApplied, setSeedModelApplied] =
     React.useState<NewSessionSeed | null>(null);
   const setProviderTarget = providerPill.setTarget;
+  // 新建对话页换了 Agent：模型、力度与权限都是对着上一个 Agent 选的，回到新的这一个的
+  // 默认（引擎配置在上面随 Agent 一起清）。第一次选定不算换，入口带来的预填照留。
+  const resetSettings = React.useEffectEvent(() => {
+    setProviderTarget({ providerKey: "", modelKey: "" });
+    reasoningEffortPill.onChange("");
+    permissionMode.setMode(
+      normalizePermissionMode(
+        undefined,
+        permissionModeMeta.allowedModes,
+        permissionModeMeta.defaultMode,
+        newSessionEngine?.defaultPermissionMode ??
+          newSessionAgent?.defaultPermissionMode,
+      ),
+    );
+  });
+  const settingsAgentRef = React.useRef(0);
+  const settingsAgentId = isNewConversation ? (newSessionAgent?.id ?? 0) : 0;
+  React.useEffect(() => {
+    if (settingsAgentId === 0) return;
+    const previous = settingsAgentRef.current;
+    settingsAgentRef.current = settingsAgentId;
+    if (previous > 0 && previous !== settingsAgentId) resetSettings();
+  }, [settingsAgentId]);
   React.useEffect(() => {
     if (!newSessionSeed || sessionId > 0) return;
     if (seedTextAppliedRef.current !== newSessionSeed) {
@@ -1269,15 +1289,32 @@ function ChatPanel({
   } = permissionMode;
   // 底栏：设置项（pills）靠左，计量器贴着提交键 ——
   // 「发之前看一眼还剩多少」的读序，与 agentre-server 同一套。
-  const composerLeadingControls = React.useMemo(
+  // 新建对话页也是这一排：发出第一句后按钮不换地方。
+  const composerSettingsLocked =
+    modeSwitchingDisabled || (isNewConversation && sendInFlight);
+  // 新建对话页不列当前引擎不支持的项；对话里不可切换时常显、置灰并说明原因。
+  const showProviderPill =
+    Boolean(activeBackendType) &&
+    activeBackendType !== "hermes" &&
+    !(
+      isNewConversation &&
+      stableProviderPill.disabledReason === "unsupportedBackend"
+    );
+  // Agent、项目、设备画在文字上方的这一行（只有新建对话页有）。
+  const composerContextControls = React.useMemo(
     () =>
       isNewConversation ? (
-        // 放不下时让名字截断，发送键永远留在框内。
+        // 放不下时让名字截断，不换行。
         <div
           ref={setChipSlot}
           className="flex min-w-0 items-center gap-1 [&>button]:shrink"
         />
-      ) : isModeSwitchable || activeBackendType ? (
+      ) : undefined,
+    [isNewConversation],
+  );
+  const composerLeadingControls = React.useMemo(
+    () =>
+      isModeSwitchable || showProviderPill ? (
         // 底栏放不下时先让模型名截断：这一格收缩、权限钉住，发送与停止永远留在框内
         // （与网页端 SessionComposer 同一写法）。
         <div className="flex min-w-0 shrink-[999] items-center gap-1">
@@ -1288,109 +1325,40 @@ function ChatPanel({
                 modes={permissionModeMeta.order}
                 onSelect={setPermissionMode}
                 errorMessage={permissionModeError}
-                disabled={modeSwitchingDisabled}
+                disabled={composerSettingsLocked}
                 runtimeKey={activeBackendType}
                 permissionModeAtLaunch={permissionModeAtLaunch}
                 hasActiveSession={permissionHasActiveSession}
               />
             </span>
           ) : null}
-          {activeBackendType && activeBackendType !== "hermes" ? (
-            <ProviderPill {...stableProviderPill} />
+          {showProviderPill ? (
+            <ProviderPill
+              {...stableProviderPill}
+              disabled={
+                stableProviderPill.disabled ||
+                (isNewConversation && sendInFlight)
+              }
+            />
           ) : null}
         </div>
       ) : null,
     [
       activeBackendType,
+      composerSettingsLocked,
       isModeSwitchable,
       isNewConversation,
-      modeSwitchingDisabled,
       permissionHasActiveSession,
       permissionModeAtLaunch,
       permissionModeError,
       permissionModeMeta.order,
       permissionModeValue,
+      sendInFlight,
       setPermissionMode,
+      showProviderPill,
       stableProviderPill,
     ],
   );
-  // 新建对话页把模型、思考力度与权限收进一个按钮；不支持的项不列。
-  const permissionModeDefault = normalizePermissionMode(
-    undefined,
-    permissionModeMeta.allowedModes,
-    permissionModeMeta.defaultMode,
-    newSessionEngine?.defaultPermissionMode ??
-      newSessionAgent?.defaultPermissionMode,
-  );
-  const newConversationOptions = React.useMemo(() => {
-    if (!isNewConversation) return null;
-    const engineName = engineOverride > 0 ? (newSessionEngine?.name ?? "") : "";
-    const modelName =
-      stableProviderPill.resolvedModelLabel ||
-      stableProviderPill.pillState.providerLabel;
-    const items = [];
-    if (
-      activeBackendType &&
-      stableProviderPill.disabledReason !== "unsupportedBackend"
-    ) {
-      items.push({
-        id: "model",
-        label: t("chatPanel.newConversation.options.model"),
-        value: [engineName, modelName].filter(Boolean).join(" · "),
-        changed: Boolean(
-          engineOverride > 0 ||
-          stableProviderPill.providerKey ||
-          stableProviderPill.cliModelMode,
-        ),
-        control: <ProviderPill {...stableProviderPill} />,
-      });
-    }
-    if (supportsReasoningEffort) {
-      items.push({
-        id: "reasoning",
-        label: t("chatPanel.newConversation.options.reasoning"),
-        value: stableReasoningEffortPill.value,
-        changed: stableReasoningEffortPill.value !== "",
-        control: <ReasoningEffortPill {...stableReasoningEffortPill} />,
-      });
-    }
-    if (isModeSwitchable) {
-      items.push({
-        id: "permission",
-        label: t("chatPanel.newConversation.options.permission"),
-        value: (
-          PERMISSION_MODE_META_UI[permissionModeValue] ??
-          fallbackPermissionModeMetaUI(permissionModeValue)
-        ).label,
-        changed: permissionModeValue !== permissionModeDefault,
-        control: (
-          <PermissionModePill
-            mode={permissionModeValue}
-            modes={permissionModeMeta.order}
-            onSelect={setPermissionMode}
-            errorMessage={permissionModeError}
-            runtimeKey={activeBackendType}
-          />
-        ),
-      });
-    }
-    return <ComposerOptionsButton items={items} />;
-  }, [
-    activeBackendType,
-    engineOverride,
-    isModeSwitchable,
-    isNewConversation,
-    newSessionEngine?.name,
-    permissionModeDefault,
-    permissionModeError,
-    permissionModeMeta.order,
-    permissionModeValue,
-    setPermissionMode,
-    stableProviderPill,
-    stableReasoningEffortPill,
-    supportsReasoningEffort,
-    t,
-  ]);
   const composerTrailingControls = React.useMemo(
     () => (
       <>
@@ -1406,18 +1374,21 @@ function ChatPanel({
         {/* 紧邻提交键(决策 9):trailingControls 整体排在 ChatComposer
             的提交键之前,这里放在片段末尾让它成为 trailing 侧最靠右
             的一个。 */}
-        {newConversationOptions ??
-          (supportsReasoningEffort ? (
-            <ReasoningEffortPill {...stableReasoningEffortPill} />
-          ) : null)}
+        {supportsReasoningEffort ? (
+          <ReasoningEffortPill
+            {...stableReasoningEffortPill}
+            disabled={isNewConversation && sendInFlight}
+          />
+        ) : null}
       </>
     ),
     [
       composerContextUsage,
-      newConversationOptions,
+      isNewConversation,
       quotaDeviceKey,
       quotaDeviceLabel,
       quotaUsage,
+      sendInFlight,
       stableReasoningEffortPill,
       supportsReasoningEffort,
     ],
@@ -1950,6 +1921,7 @@ function ChatPanel({
                         isNewConversation ? handleNewDraftChange : undefined
                       }
                       // 窄栏放不下底栏那排设置与计量，只留输入与发送。
+                      contextControls={composerContextControls}
                       leadingControls={
                         fileFull ? undefined : composerLeadingControls
                       }
@@ -2003,6 +1975,7 @@ function ChatPanel({
                         {newSessionAgent ? (
                           <NewSessionDeviceHost
                             chipSlot={chipSlot}
+                            disabled={sendInFlight}
                             agentId={newSessionAgent.id}
                             agentName={newSessionAgent.name}
                             projectId={newSessionProjectId}

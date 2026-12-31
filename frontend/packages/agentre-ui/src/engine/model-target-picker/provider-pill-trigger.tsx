@@ -72,6 +72,7 @@ export function ProviderPillTrigger({
   followLabel,
   followIcon,
   shortName,
+  face,
 }: {
   state: ProviderPillState;
   /**
@@ -88,6 +89,8 @@ export function ProviderPillTrigger({
    * 提炼；省略时脸不变。加载中仍画转圈。
    */
   shortName?: string;
+  /** `"model"` = 跟随态也只写实际会用的那个模型，不带「跟随 Agent 绑定」；解析不到时仍写那句。 */
+  face?: "model";
 }) {
   const { t } = useTranslation();
   const followText = followLabel ?? t("modelTargetPicker.special.chat");
@@ -160,7 +163,7 @@ export function ProviderPillTrigger({
   ) : null;
 
   const triggerText =
-    state.mode === "follow-agent" ? (
+    state.mode === "follow-agent" && !(face === "model" && resolvedTarget) ? (
       <>
         {followText}
         {resolvedTarget ? (

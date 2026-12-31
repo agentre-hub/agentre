@@ -1,5 +1,11 @@
 import "@testing-library/jest-dom/vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import i18n from "i18next";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -414,5 +420,75 @@ describe("picker keyboard details", () => {
     onKeyDown.mockClear();
     await user.keyboard("x{ArrowDown}");
     expect(onKeyDown).not.toHaveBeenCalled();
+  });
+});
+
+describe("presentation=sheet", () => {
+  it("Given the agent chip, When tapped, Then the list comes from the bottom without raising the keyboard, and a pick applies and closes it", async () => {
+    const user = userEvent.setup();
+    const onPick = vi.fn();
+    render(
+      <AgentPickerChip
+        agents={AGENTS}
+        value="a"
+        onPick={onPick}
+        presentation="sheet"
+        touch
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Agent: Alpha" }));
+    const sheet = await screen.findByRole("dialog", {
+      name: "Choose an agent",
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(within(sheet).getByRole("combobox")).not.toHaveFocus();
+    expect(
+      within(sheet).getByRole("option", { name: /Alpha/ }),
+    ).toHaveAttribute("aria-selected", "true");
+    expect(sheet).toHaveTextContent("No engine profile");
+
+    await user.click(within(sheet).getByRole("option", { name: /Bravo/ }));
+    expect(onPick).toHaveBeenCalledWith("b");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("Given the project sheet, When it is dismissed, Then nothing changes", async () => {
+    const user = userEvent.setup();
+    const onPick = vi.fn();
+    render(
+      <ProjectPickerChip
+        projects={PROJECTS}
+        value="p1"
+        onPick={onPick}
+        presentation="sheet"
+        touch
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Project: Shop" }));
+    await screen.findByRole("dialog", { name: "Choose a project" });
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(onPick).not.toHaveBeenCalled();
+  });
+
+  it("Given the list could not be read, When the sheet opens, Then it says so and offers Retry", async () => {
+    const user = userEvent.setup();
+    const onRetry = vi.fn();
+    render(
+      <AgentPickerChip
+        agents={[]}
+        value=""
+        onPick={vi.fn()}
+        state="failed"
+        onRetry={onRetry}
+        presentation="sheet"
+        touch
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Agent: Agent" }));
+    const sheet = await screen.findByRole("dialog");
+    expect(sheet).toHaveTextContent("Couldn't load agents");
+    await user.click(within(sheet).getByRole("button", { name: "Retry" }));
+    expect(onRetry).toHaveBeenCalled();
   });
 });

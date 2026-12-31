@@ -181,3 +181,47 @@ describe("PermissionModePill · 无边框", () => {
     expect(edgeClasses(panel)).toEqual([]);
   });
 });
+
+describe("PermissionModePill appearance=chip", () => {
+  it("点开是底部列表，选中即生效并关闭", async () => {
+    const onSelect = vi.fn();
+    render(
+      <PermissionModePill
+        mode="acceptEdits"
+        modes={CLAUDECODE}
+        onSelect={onSelect}
+        appearance="chip"
+      />,
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: /Permission mode/ }),
+    );
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    // 手机没有 Shift+Tab：不教这个快捷键。
+    expect(screen.queryByText("Shift")).toBeNull();
+    await userEvent.click(screen.getByRole("option", { name: /Plan/ }));
+    expect(onSelect).toHaveBeenCalledWith("plan");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("平时是灰底，只有 Plan 与 Bypass 上提醒色", () => {
+    const tone = (mode: string) => {
+      const { unmount } = render(
+        <PermissionModePill
+          mode={mode}
+          modes={CLAUDECODE}
+          onSelect={vi.fn()}
+          appearance="chip"
+        />,
+      );
+      const cls = screen.getByRole("button").className;
+      unmount();
+      return cls;
+    };
+    expect(tone("default")).toContain("bg-button-fill");
+    expect(tone("acceptEdits")).toContain("bg-button-fill");
+    expect(tone("acceptEdits")).not.toContain("bg-primary-soft");
+    expect(tone("plan")).toContain("bg-status-waiting-bg");
+    expect(tone("bypassPermissions")).toContain("bg-destructive-soft");
+  });
+});

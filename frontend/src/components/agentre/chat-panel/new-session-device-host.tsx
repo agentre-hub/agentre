@@ -1,7 +1,7 @@
 /**
  * 新会话「在哪台设备上跑」的桌面端接缝（规格 2026-11-25「会话」）。
  *
- * 呈现住在共享包：设备芯片画进输入框底栏（`chipSlot`），没有设备能跑的原因与修复就地
+ * 呈现住在共享包：设备芯片画进输入框文字上方那一行（`chipSlot`），没有设备能跑的原因与修复就地
  * 画在输入框下方（规格 2026-12-23-home-redesign）。这里只做桌面端的事：经
  * `ListNewSessionCandidates` 拿派发方案（带本会话换用的引擎配置与手动指定的设备），
  * 配置变更 / 同步落地（`useRefreshSignal`）、设备上下线推送（`remote.device.state`）或
@@ -72,8 +72,10 @@ export type HostEngineProfile = {
 };
 
 export type NewSessionDeviceHostProps = {
-  /** 输入框底栏里放设备芯片的那一格；不在时（命令模式）只是不画芯片。 */
+  /** 输入框里放设备芯片的那一格；不在时（命令模式）只是不画芯片。 */
   chipSlot: HTMLElement | null;
+  /** 发送在途：不能再改。 */
+  disabled?: boolean;
   agentId: number;
   agentName: string;
   projectId: number;
@@ -147,6 +149,7 @@ function targetOf(
 
 export function NewSessionDeviceHost({
   chipSlot,
+  disabled,
   agentId,
   agentName,
   projectId,
@@ -352,7 +355,10 @@ export function NewSessionDeviceHost({
   return (
     <>
       {chipSlot
-        ? createPortal(<NewSessionDeviceChip {...common} />, chipSlot)
+        ? createPortal(
+            <NewSessionDeviceChip {...common} disabled={disabled} />,
+            chipSlot,
+          )
         : null}
       {plan && !plan.found ? (
         <NoDeviceWithFixes

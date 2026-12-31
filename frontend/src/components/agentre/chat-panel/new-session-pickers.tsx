@@ -3,7 +3,7 @@
  * 2026-12-23-home-redesign「新建对话页」）。呈现在共享包；这里接 Agent 列表、项目树、
  * 去配置与新建项目。
  *
- * 芯片用 portal 画进输入框底栏：弹层与新建项目对话框的按键、提交因此不会冒泡进输入框的
+ * 芯片用 portal 画进输入框文字上方那一行：弹层与新建项目对话框的按键、提交因此不会冒泡进输入框的
  * 表单，输入框也不用跟着重渲染。
  */
 import * as React from "react";
@@ -60,7 +60,7 @@ export function NewSessionPickers({
   onSelect,
   onPicked,
 }: SelectionProps & {
-  /** 输入框底栏里放芯片的那一格；命令模式下它不在。 */
+  /** 输入框里放芯片的那一格；命令模式下它不在。 */
   chipSlot: HTMLElement | null;
 }) {
   const navigate = useNavigate();

@@ -24,15 +24,14 @@
       "heading": "Recently used",
       "item": "{{agent}} · {{project}}"
     },
-    "options": {
-      "aria": "Model and permissions",
-      "ariaChanged": "Model and permissions, changed: {{changed}}",
-      "changedItem": "{{label}} {{value}}",
-      "changedSeparator": ", "
-    },
     "device": {
       "label": "Device",
       "noDevice": "No device can run it"
+    },
+    "place": {
+      "title": "Who and where",
+      "aria": "Change who does it and where, currently: {{place}}",
+      "separator": ", "
     }
   }
 }

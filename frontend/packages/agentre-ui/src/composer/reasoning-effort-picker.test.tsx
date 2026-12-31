@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -326,5 +326,41 @@ describe("ReasoningEffortPicker", () => {
     expect(label.className).toContain("@max-[620px]/composer:hidden");
     // 标签让位后图标与 chevron 仍在，控件仍读得出「这里可以展开」。
     expect(within(trigger).getByTestId("effort-chevron")).toBeInTheDocument();
+  });
+});
+
+describe("ReasoningEffortPicker appearance=chip", () => {
+  it("Given the chip, When tapped and a level picked, Then the sheet from the bottom applies it and closes", async () => {
+    const user = openPicker();
+    const onChange = vi.fn();
+    render(
+      <ReasoningEffortPicker
+        value=""
+        backendValue="high"
+        onChange={onChange}
+        appearance="chip"
+      />,
+    );
+    const chip = screen.getByRole("button", { name: /high/ });
+    expect(chip).toHaveTextContent("high");
+    await user.click(chip);
+    const sheet = await screen.findByRole("dialog", {
+      name: "Reasoning effort",
+    });
+    await user.click(within(sheet).getByRole("option", { name: /^max/ }));
+    expect(onChange).toHaveBeenCalledWith("max");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("Given it is disabled, When rendered, Then the trigger cannot be used", () => {
+    render(
+      <ReasoningEffortPicker
+        value=""
+        backendValue="high"
+        onChange={vi.fn()}
+        disabled
+      />,
+    );
+    expect(screen.getByRole("button")).toBeDisabled();
   });
 });

@@ -181,12 +181,7 @@
     },
     "localDevice": "Local",
     "newConversation": {
-      "heading": "What needs doing?",
-      "options": {
-        "model": "Model",
-        "reasoning": "Reasoning effort",
-        "permission": "Permission mode"
-      }
+      "heading": "What needs doing?"
     },
     "notice": {
       "close": "Close notice"

@@ -181,12 +181,7 @@
     },
     "localDevice": "本机",
     "newConversation": {
-      "heading": "要做什么？",
-      "options": {
-        "model": "模型",
-        "reasoning": "思考力度",
-        "permission": "权限模式"
-      }
+      "heading": "要做什么？"
     },
     "notice": {
       "close": "关闭提示"

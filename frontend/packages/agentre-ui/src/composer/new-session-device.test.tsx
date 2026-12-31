@@ -1,5 +1,12 @@
 import "@testing-library/jest-dom/vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -782,5 +789,47 @@ describe("newSessionDeviceFix", () => {
     expect(newSessionDeviceFix({ code: "offline" })).toBeNull();
     expect(newSessionDeviceFix({ code: "app_not_running" })).toBeNull();
     expect(newSessionDeviceFix(undefined)).toBeNull();
+  });
+});
+
+describe("NewSessionDeviceChip presentation=sheet", () => {
+  it("Given the chip, When tapped, Then the devices come from the bottom and a pick applies and closes", async () => {
+    const user = userEvent.setup();
+    const onPick = vi.fn();
+    render(
+      <NewSessionDeviceChip
+        state={ready()}
+        agentName="Frontend"
+        projectName="demo-app"
+        onPickDevice={onPick}
+        presentation="sheet"
+        touch
+      />,
+    );
+    await user.click(screen.getByTestId("new-session-device-chip"));
+    const sheet = await screen.findByRole("dialog", {
+      name: "Run on which device",
+    });
+    await user.click(
+      within(sheet).getByRole("radio", { name: /build-server/ }),
+    );
+    expect(onPick).toHaveBeenCalledWith("fp-build");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("Given sending has started, When the chip is disabled, Then it cannot be opened", async () => {
+    const user = userEvent.setup();
+    render(
+      <NewSessionDeviceChip
+        state={ready()}
+        agentName="Frontend"
+        onPickDevice={vi.fn()}
+        disabled
+      />,
+    );
+    const chip = screen.getByTestId("new-session-device-chip");
+    expect(chip).toBeDisabled();
+    await user.click(chip);
+    expect(screen.queryByTestId("new-session-device-picker")).toBeNull();
   });
 });

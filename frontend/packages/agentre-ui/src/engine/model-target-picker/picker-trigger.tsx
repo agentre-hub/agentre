@@ -14,12 +14,14 @@ import {
   ICON_CONTROL_DROP,
 } from "../../lib/composer-icon-controls";
 import { cn } from "../../lib/utils";
+import { stripChipClass } from "../../new-conversation/chip";
 
 export interface PickerTriggerProps {
   open: boolean;
   disabled: boolean;
   invalid: boolean;
   compact: boolean;
+  appearance?: "chip";
   className?: string;
   title?: string;
   testId?: string;
@@ -39,6 +41,7 @@ export const PickerTrigger = React.forwardRef<
     disabled,
     invalid,
     compact,
+    appearance,
     className,
     title,
     testId,
@@ -66,25 +69,33 @@ export const PickerTrigger = React.forwardRef<
       aria-label={triggerAriaLabel}
       aria-expanded={open}
       aria-haspopup="listbox"
-      className={cn(
-        // 字段填充（无边）+ 8px 圆角 + 手形光标。
-        "inline-flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg bg-field-fill text-xs transition-colors",
-        "focus-visible:focus-outline",
-        "disabled:cursor-not-allowed disabled:opacity-60",
-        triggerSub
-          ? compact
-            ? "min-h-9 px-2 py-1"
-            : "min-h-11 px-2.5 py-1.5"
-          : compact
-            ? "h-7 px-2"
-            : "h-9 px-2.5",
-        invalid
-          ? "bg-status-waiting-bg ring-2 ring-status-waiting"
-          : "hover:bg-field-fill-hover",
-        className,
-        // 放在宿主 className 之后：宿主给的 h-[26px] / px-2.5 在只留图标档里要让位。
-        ICON_CONTROL_CELL,
-      )}
+      className={
+        appearance === "chip"
+          ? cn(
+              stripChipClass(),
+              invalid && "bg-status-waiting-bg text-status-waiting-text",
+              className,
+            )
+          : cn(
+              // 字段填充（无边）+ 8px 圆角 + 手形光标。
+              "inline-flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg bg-field-fill text-xs transition-colors",
+              "focus-visible:focus-outline",
+              "disabled:cursor-not-allowed disabled:opacity-60",
+              triggerSub
+                ? compact
+                  ? "min-h-9 px-2 py-1"
+                  : "min-h-11 px-2.5 py-1.5"
+                : compact
+                  ? "h-7 px-2"
+                  : "h-9 px-2.5",
+              invalid
+                ? "bg-status-waiting-bg ring-2 ring-status-waiting"
+                : "hover:bg-field-fill-hover",
+              className,
+              // 放在宿主 className 之后：宿主给的 h-[26px] / px-2.5 在只留图标档里要让位。
+              ICON_CONTROL_CELL,
+            )
+      }
     >
       <span className="flex min-w-0 items-center gap-1.5">
         {invalid ? (
@@ -117,13 +128,15 @@ export const PickerTrigger = React.forwardRef<
           ) : null}
         </span>
       </span>
-      <ChevronDown
-        className={cn(
-          "size-3.5 shrink-0 text-muted-foreground",
-          ICON_CONTROL_DROP,
-        )}
-        aria-hidden="true"
-      />
+      {appearance === "chip" ? null : (
+        <ChevronDown
+          className={cn(
+            "size-3.5 shrink-0 text-muted-foreground",
+            ICON_CONTROL_DROP,
+          )}
+          aria-hidden="true"
+        />
+      )}
     </button>
   );
 });

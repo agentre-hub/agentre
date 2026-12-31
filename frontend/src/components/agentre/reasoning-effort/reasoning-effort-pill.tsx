@@ -2,7 +2,10 @@ import { ReasoningEffortPicker } from "@agentre-hub/agentre-ui";
 
 import type { UseReasoningEffortPillReturn } from "./use-reasoning-effort-pill";
 
-export type ReasoningEffortPillProps = UseReasoningEffortPillReturn;
+export type ReasoningEffortPillProps = UseReasoningEffortPillReturn & {
+  /** 正在发出：照常显示当前值，点不开。 */
+  disabled?: boolean;
+};
 
 /**
  * ReasoningEffortPill: composer 底栏 trailing 侧的会话级思考力度控件
@@ -16,6 +19,7 @@ export function ReasoningEffortPill({
   backendValue,
   onChange,
   error,
+  disabled,
 }: ReasoningEffortPillProps) {
   return (
     <ReasoningEffortPicker
@@ -23,6 +27,7 @@ export function ReasoningEffortPill({
       backendValue={backendValue}
       onChange={onChange}
       errorText={error ?? undefined}
+      disabled={disabled}
       dataTestId="reasoning-effort-pill"
     />
   );

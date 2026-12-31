@@ -12,8 +12,11 @@ import type { PickerEngineSection } from "./types";
 
 export function EngineProfileSection({
   section,
+  touch = false,
 }: {
   section: PickerEngineSection;
+  /** 触屏的底部面板：可选的行不小于 44px。 */
+  touch?: boolean;
 }) {
   const { t } = useTranslation();
   const titleId = React.useId();
@@ -60,6 +63,7 @@ export function EngineProfileSection({
                 onClick={() => section.onSelect?.(o.id)}
                 className={cn(
                   "flex w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-accent focus-visible:focus-outline",
+                  touch && "min-h-11",
                   checked && "bg-button-fill",
                 )}
               >

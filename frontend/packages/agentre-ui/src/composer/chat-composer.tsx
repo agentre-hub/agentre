@@ -122,6 +122,11 @@ export type ChatComposerProps = Omit<
   leadingControls?: React.ReactNode;
   /** 底栏弹性空档**右侧**、紧挨提交键的宿主内容（例：用量计量器）。 */
   trailingControls?: React.ReactNode;
+  /**
+   * 卡片里、文字上方的一行宿主内容（新建对话页的 Agent / 项目 / 设备）。与底栏的宿主
+   * 内容同进退：命令模式与编辑既有消息时收起。
+   */
+  contextControls?: React.ReactNode;
   /** 输入框上方、卡片内的插槽（例：排队消息条）。 */
   topSlot?: React.ReactNode;
   /**
@@ -293,6 +298,7 @@ export const ChatComposer = React.forwardRef<
     disabled = false,
     leadingControls,
     trailingControls,
+    contextControls,
     topSlot,
     shortcutsHint,
     onSubmit,
@@ -1015,6 +1021,14 @@ export const ChatComposer = React.forwardRef<
             >
               <X className="size-3" aria-hidden="true" />
             </Button>
+          </div>
+        ) : null}
+        {showHostControls && contextControls ? (
+          <div
+            data-slot="composer-context"
+            className="flex min-w-0 items-center px-1.5 pt-1.5"
+          >
+            {contextControls}
           </div>
         ) : null}
         <div

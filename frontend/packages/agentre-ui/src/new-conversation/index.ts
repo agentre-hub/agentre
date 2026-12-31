@@ -5,7 +5,7 @@ export { resolveInitialSelection, visibleRecentCombos } from "./selection";
 export type { NewConversationAgent, NewConversationProject } from "./selection";
 export { AgentPickerChip, ProjectPickerChip } from "./pickers";
 export { RecentComboChips } from "./recent-combo-chips";
-export { ComposerOptionsButton } from "./composer-options-button";
+export { NewConversationPlaceButton } from "./place-button";
 export {
   NewSessionDeviceChip,
   NewSessionDeviceProblem,
