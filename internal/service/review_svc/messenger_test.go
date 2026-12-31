@@ -424,7 +424,7 @@ func TestChatMessenger_WatchesSessionStatusAndEmitsReviewLive(t *testing.T) {
 			case <-time.After(300 * time.Millisecond):
 			}
 
-			// 压下之后马上结束：终态立即通知，不再有补发。
+			// 压下之后马上结束：终态立即通知，没有补发。
 			evCh <- chat_svc.ChatStreamEvent{Kind: chat_svc.StreamToolResult, ToolCallID: "tu-4"}
 			_, ok = waitForNotify()
 			So(ok, ShouldBeTrue)

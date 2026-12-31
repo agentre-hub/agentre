@@ -1,7 +1,7 @@
-// Package syncqueue_repo 提供本地同步骨架三张表的持久化访问：没能同步的改动
+// Package syncqueue_repo 提供本地同步三张表的持久化访问：没能同步的改动
 // （LostChangeRepo），以及分出站 / 入站两个方向的同步队列（OutboundQueueRepo /
-// InboundQueueRepo）。本包目前只做基础读写；真正的入队 / 出队 / 30 天回收是
-// 三张表的 30 天回收由 sync_svc 在每一轮下行结束时执行（gcDeferred / gcLostChanges）。
+// InboundQueueRepo）。本包只做读写；30 天回收由 sync_svc 在每一轮下行结束时执行
+// （gcDeferred / gcLostChanges）。
 package syncqueue_repo
 
 import (

@@ -36,7 +36,7 @@ import (
 type liveStream struct {
 	sessionID int64
 	name      string
-	// snapshots 容量为 1:还没答的请求只需要一个,那一份快照对此前订阅上的界面都成立。
+	// snapshots 容量为 1:还没答的请求只需要一个,那一份快照对已经订阅上的界面都成立。
 	snapshots chan struct{}
 
 	// 以下由 liveStreamRegistry.mu 守。

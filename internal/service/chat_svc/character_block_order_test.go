@@ -10,11 +10,11 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
 )
 
-// §1.6 ContentBlock 顺序约束 — characterization tests
+// ContentBlock 顺序约束 — characterization tests
 //
 // 关键 pin (turn.Accumulator):
 //   - thinking 按时间顺序穿插:同段内 thinking 在 text 前(与流序一致),工具循环
-//     里后几轮的 thinking 出现在对应 tool_result 之后 —— 不再整体抬到 index 0
+//     里后几轮的 thinking 出现在对应 tool_result 之后
 //   - text delta 在 AddToolUse / AddBlock 时 flush(否则 tool_use 后面文字会黏前面文字)
 //   - text delta 在 AddToolResult 时 *不* flush(tool_use→tool_result 之间一般无穿插)
 func TestCharacterization_BlockOrder_ThinkingInterleaved(t *testing.T) {

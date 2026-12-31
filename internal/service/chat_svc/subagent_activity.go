@@ -105,7 +105,7 @@ func (s *chatSvc) driveSubagentActivity(ctx context.Context, sessionID int64, be
 	// accumulator 只累积本轮活动产出的块,Finalize 即"本次新增";发起消息既有的块不 seed
 	// —— 它们已落库,本路径只追加新嵌套子块。**唯一的例外是 subagent_state overlay**:
 	// SubagentProgress / SubagentDone 靠 turn.Mutate 命中它才更新+推流,不 seed 的话空闲期
-	// 的 task_progress 全被静默丢弃,派遣卡的工具数 / token 永远停在派遣那一刻(sess-2275)。
+	// 的 task_progress 全被静默丢弃,派遣卡的工具数 / token 永远停在派遣那一刻。
 	acc := turn.New()
 	state := seedSubagentState(acc, launchMsg, act.ToolCallID)
 	progressBefore := progressOf(state)
@@ -236,7 +236,7 @@ func seedSubagentState(acc *turn.Accumulator, launchMsg *chat_entity.Message, to
 	return nil
 }
 
-// progressOf 取 overlay 的运行时进度快照(含 Model,R6/A9 空闲活动轮解出的实际模型经
+// progressOf 取 overlay 的运行时进度快照(含 Model:空闲活动轮解出的实际模型经
 // 这份快照跟其它进度字段一起跨轮写回);state 为 nil 时返回零值快照(IsZero,不触发落库)。
 func progressOf(state *chatblocks.SubagentStateBlock) transcript_repo.SubagentProgress {
 	if state == nil {

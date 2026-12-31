@@ -113,7 +113,7 @@ func TestMakefileInjectsCanonicalAppVersion(t *testing.T) {
 			"那一份，与 wails.json / 前端 package.json 同形", match[1])
 	}
 
-	// 缺省必须自己剥前缀：改成由调用方传 APP_VERSION 的话，`make build VERSION=v1.2.3`
+	// 缺省必须自己剥前缀：由调用方传 APP_VERSION 的话，`make build VERSION=v1.2.3`
 	// 这类直接调用仍会注入带前缀的版本，剥前缀的规矩就只剩约定而没有承载物。
 	if !strings.Contains(string(content), "APP_VERSION ?= $(VERSION:v%=%)") {
 		t.Error("Makefile 的 APP_VERSION 缺省不是 $(VERSION:v%=%)；它是剥掉 tag 的 v 前缀的唯一一处，" +

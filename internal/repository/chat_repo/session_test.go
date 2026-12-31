@@ -417,7 +417,7 @@ func TestSessionRepo_Create(t *testing.T) {
 			sqlmock.AnyArg(),                                      // conversation_id —— 建档那一刻铸的 uuid
 			int64(7), "draft", "", "idle", int64(0), int64(0), "", // agent_id, title, title_source, agent_status, last_message_at, last_read_at, provider_session_id
 			int64(0),          // project_id
-			"",                // cwd —— 不钉工作目录,按老规矩每轮现算
+			"",                // cwd —— 不钉工作目录,每轮现算
 			"",                // purpose
 			0, "", "", "", "", // context_window, permission_mode, permission_mode_at_launch, provider_key, model_key
 			"", "", // cli_model_mode, cli_model
@@ -628,11 +628,10 @@ func TestSessionRepo_UpdatePermissionModeAtLaunch(t *testing.T) {
 
 // TestSessionRepo_UpdateContextWindow 钉死 runtime 探到 model 上下文窗口时的单列写入。
 //
-// sess-2974:这一列此前是「改内存实体再 Update 整行」落库的,而带外轮(自主续轮 / 后台
-// subagent 活动轮)手里的实体是它起步时读出来的快照 —— 用户随后发的新一轮把 agent_status
-// 写成 running 之后,带外轮再收到一帧 context window 就把整行(含 agent_status、
-// last_message_at)拍回旧值,会话在库里退回 idle。改成单列 UPDATE 后,这条路径在结构上
-// 就碰不到别的列。
+// 带外轮(自主续轮 / 后台 subagent 活动轮)手里的实体是它起步时读出来的快照。走「改内存
+// 实体再 Update 整行」的话,用户随后发的新一轮把 agent_status 写成 running 之后,带外轮
+// 再收到一帧 context window 就把整行(含 agent_status、last_message_at)拍回旧值,会话在
+// 库里退回 idle。单列 UPDATE 在结构上就碰不到别的列。
 func TestSessionRepo_UpdateContextWindow(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
 	repo := chat_repo.NewSession()
@@ -927,11 +926,9 @@ func TestSessionRepo_UpdateEventCursor(t *testing.T) {
 // TestSessionRepo_UpdateKeepsRemoteExecColumns 回归:轮次收尾的整行回写不得
 // 抹掉轮次进行中定向写下的执行位置与游标。
 //
-// 真机复现的形态(逐 250ms 采样,两次独立运行一致):轮次进行中三列都对
-// (exec_device_id=2 / 指纹 / 游标 15→33,补齐也确实用上了),一到 running → idle
-// 收尾就一起变成 0 / 空串 / 0。收尾走的 chat_svc.persistSessionStatus 拿的是**轮次
-// 开始时**读出来的那份实体(那会儿还没 borrow 到远端,三列都是零值),而 Update 是
-// 整行 Save —— 内存里的旧零值把这中间两次定向写(UpdateExecDaemon / UpdateEventCursor)
+// 收尾走的 chat_svc.persistSessionStatus 拿的是**轮次
+// 开始时**读出来的那份实体(那会儿还没 borrow 到远端,三列都是零值),而 Update
+// 若把整行写回,内存里的旧零值就把这中间两次定向写(UpdateExecDaemon / UpdateEventCursor)
 // 刚落库的值盖回去。
 //
 // 后果不止丢三个字段:ListRemoteExecSessions 的取材条件是 exec_device_id > 0 且
@@ -1099,9 +1096,8 @@ func TestSessionRepo_UpdateModelTargetProviderDefault(t *testing.T) {
 
 // TestSessionRepo_UpdateKeepsModelTarget 回归:ModelTarget
 // 切换允许发生在轮中,而轮次收尾的整行 Save 用的是**轮次开始时**读出的那份实体 —— 那
-// 会儿 provider_key / model_key 还是旧值。这两列若不在 Update 的 Omit 清单里,收尾就
-// 会把用户刚切好的 target 悄悄冲回去,下一轮又打回旧目标(症状与 R12 的执行位置被抹平
-// 同形)。
+// 会儿 provider_key / model_key 还是旧值。整行回写若带上这两列,收尾就
+// 会把用户刚切好的 target 悄悄冲回去,下一轮又打回旧目标。
 //
 // 断言落在「这一行最后是什么」,而不是某条语句长什么样:缺陷出在两次写之间的相互作用。
 func TestSessionRepo_UpdateKeepsModelTarget(t *testing.T) {
@@ -1137,12 +1133,10 @@ func TestSessionRepo_UpdateKeepsModelTarget(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-// TestSessionRepo_UpdateKeepsContextWindow 回归 Problem 18 / 决策 23:旧的 Omit
-// 黑名单漏了 context_window——它有专用窄写方法 UpdateContextWindow(运行时轮中
-// 上报),却不在 Omit 清单里。轮次收尾用的是**轮次开始时读出的旧实体**,那一刻
-// context_window 还是旧值;若整行 Save 把它一起写回去,就会把轮中刚探到的新窗口
-// 值拍回旧值(sess-2974 同款间歇性覆盖,只是这次是 context_window 而不是
-// agent_status)。改成白名单后,这一列不在「配置列」之列,不会出现在 SET 子句里。
+// TestSessionRepo_UpdateKeepsContextWindow:context_window 有专用窄写方法
+// UpdateContextWindow(运行时轮中上报)。轮次收尾用的是**轮次开始时读出的旧实体**,那一刻
+// context_window 还是旧值;若整行回写把它一起写回去,就会把轮中刚探到的新窗口
+// 值拍回旧值。所以这一列不在「配置列」之列,不会出现在 SET 子句里。
 func TestSessionRepo_UpdateKeepsContextWindow(t *testing.T) {
 	ctx, gdb, mock := testutils.Database(t)
 	repo := chat_repo.NewSession()
@@ -1171,13 +1165,13 @@ func TestSessionRepo_UpdateKeepsContextWindow(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-// TestSessionRepo_UpdateWritesOnlyWhitelistedColumns 锁住决策 23 的白名单契约本身:
+// TestSessionRepo_UpdateWritesOnlyWhitelistedColumns 锁住白名单契约本身:
 // 整行回写只写「配置列」(agent_id/agent_status/last_message_at/
 // provider_session_id/purpose/updatetime),窄写方法已经覆盖的列——title、project_id、
 // exec_* 四列、permission_mode(_at_launch)、provider_key/model_key、cwd、
-// context_window,以及新纳入这一类的 status(SoftDelete 专用窄写)和
-// last_read_at(MarkRead 专用窄写)——一律不出现在 SET 子句里。漏了配置列,这条用例
-// 立刻红(那次写入不发生);混进了本该窄写的列,就是黑名单那套间歇性覆盖事故重演。
+// context_window,以及 status(SoftDelete 专用窄写)和 last_read_at(MarkRead 专用窄写)——一律不出
+// 现在 SET 子句里。漏了配置列,这条用例立刻红(那次写入不发生);混进了本该窄写的列,就会间歇性覆
+// 盖别人的并发写入。
 func TestSessionRepo_UpdateWritesOnlyWhitelistedColumns(t *testing.T) {
 	ctx, gdb, mock := testutils.Database(t)
 	repo := chat_repo.NewSession()
@@ -1290,9 +1284,8 @@ func applySetClause(row map[string]any, sql string, vars []any) {
 
 // TestSessionRepo_ListRemoteExecSessions 钉死「App 启动后该连谁」那一问的读取 SQL。
 //
-// exec_device_id 在此之前是只写列:写进去、再没人读。桌面端因此在重启后不知道哪些
-// 会话跑在哪台 daemon 上,补齐三步无从发起 —— 用户故事「退出 App 后下次打开看到这
-// 段时间发生的全部内容」直接不成立。
+// 不读 exec_device_id,桌面端在重启后就不知道哪些会话跑在哪台 daemon 上,补齐三步无从
+// 发起,退出期间发生的内容也就看不到。
 //
 // 过滤条件的两半都是硬的:exec_device_id > 0 排除本机会话(它们的真相源是本地库,
 // 没有可补齐的远端转录),exec_device_fingerprint <> ” 排除没有实例标识的行 ——
@@ -1300,8 +1293,8 @@ func applySetClause(row map[string]any, sql string, vars []any) {
 // attach 只会白发一轮 RPC。
 //
 // 取材还必须**有界**:补齐会为每条会话装一个消费方、加一份池连接引用、开一条自主轮
-// 监视,而这条查询原本返回「历史上曾远端执行过的每一条」会话 —— 用得久了就是几千条。
-// 界只有条数(catchUpLimit),没有时间截止:agentred 不回收转录(规格决策 8)——
+// 监视,而「历史上曾远端执行过的每一条」会话用得久了就是几千条。
+// 界只有条数(catchUpLimit),没有时间截止:agentred 不回收转录 ——
 // 一条本地停在 idle、远端却由后台任务续过轮的会话,转录还在,
 // 不该因为「上次本地写它是 40 天前」就永远补不回来。
 //
@@ -1328,7 +1321,7 @@ func TestSessionRepo_ListRemoteExecSessions(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-// TestSessionRepo_ReassignProject 钉死 R11a 的一句：合并后不允许留下任何指向已消失
+// TestSessionRepo_ReassignProject 钉死：合并后不允许留下任何指向已消失
 // 项目的引用。WHERE 里只能有 project_id —— 一旦加上 status 或 purpose，软删的会话
 // 与子 agent 委派会话就会被留在原地。
 func TestSessionRepo_ReassignProject(t *testing.T) {
@@ -1351,7 +1344,6 @@ func TestSessionRepo_ReassignProject(t *testing.T) {
 // 变的只有「按哪一维收窄」和「标题/名字要不要命中关键词」。所以只有 ListIndexPaged /
 // CountIndex 这一对方法，收窄条件全部走 SessionIndexFilter —— 每加一维就多开两个方法
 // 的话，加上关键词这一维会直接翻倍。
-// 见 docs/specs/2026-08-16-unified-chat-index.md。
 
 func int64p(v int64) *int64 { return &v }
 
@@ -1442,8 +1434,8 @@ func TestSessionRepo_ListIndexPaged(t *testing.T) {
 	})
 }
 
-// TestSessionRepo_ListIndexPagedKeyword 钉死搜索的命中口径。它是这次修复的核心：
-// 搜索此前只在前端已加载的那一页上做子串匹配，命中范围等于「首屏窗口」而不是全量。
+// TestSessionRepo_ListIndexPagedKeyword 钉死搜索的命中口径：命中范围是全量，
+// 不是前端已加载的那一页。
 //
 // 命中口径包含会话标题 / agent 名 / 项目名 / conversation_id / provider_session_id，
 // 关键词是 `sess-<正整数>`（大小写不敏感）或纯正整数时再叠加 `chat_sessions.id = ?`。
@@ -1795,8 +1787,8 @@ func TestSessionRepo_CountIndex(t *testing.T) {
 	})
 }
 
-// TestSessionRepo_ListIDsByProviderSessions 钉死导入判重的读取口径（2026-08-26 导入
-// 本地会话 spec 决策 18）：**去重一律以库里的 provider_session_id 为准** —— pi 的会话
+// TestSessionRepo_ListIDsByProviderSessions 钉死导入判重的读取口径：
+// **去重一律以库里的 provider_session_id 为准** —— pi 的会话
 // 文件在磁盘上没有任何来源标记，靠 entrypoint / originator 判重必漏。
 //
 // 两处刻意的取值：

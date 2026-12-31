@@ -14,8 +14,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 )
 
-// SettleUnfinishedNativeCards 是桌面端启动清理收尾原生任务卡的那一步(规格 2026-12-01
-// 「什么时候处理」→ 桌面端启动时),交回实际改了的张数。
+// SettleUnfinishedNativeCards 是桌面端启动清理收尾原生任务卡的那一步,交回实际改了的张数。
 //
 // 上一个桌面进程(连同它的 agent 进程)已经不在,它留下的、没有结果的原生卡再没有谁会给它
 // 写终态:按 handlers.SettleUnfinishedSubagent 收尾(子代理已停止,命令与认不出的任务结果

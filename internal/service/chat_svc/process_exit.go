@@ -11,7 +11,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 )
 
-// 本机 agent 进程退出时的收尾(规格 2026-12-01「什么时候处理」→ agent 进程退出时;问题 8)。
+// 本机 agent 进程退出时的收尾。
 //
 // 正常关闭、崩溃和被强杀都一样:进程退出、它交给宿主的那几类流都交完(ProcessExitSource.Done),
 // 而且宿主对这个进程的每一份消费(一轮用户轮的收尾、自主续轮 / 后台活动 watcher)都处理完

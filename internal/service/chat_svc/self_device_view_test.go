@@ -51,7 +51,7 @@ func registerSelfDeviceMocks(t *testing.T) {
 	prevRDS := remote_device_svc.Default()
 	remote_device_svc.SetDefault(rds)
 	rds.EXPECT().DeviceFingerprint().Return(devicefp.Carrier("sha256:self"), nil).AnyTimes()
-	// 本机指纹不在配对表里——这正是 bug 的触发条件，桩要如实反映。
+	// 本机指纹不在配对表里——桩要如实反映。
 	rds.EXPECT().List(gomock.Any()).Return(nil, nil).AnyTimes()
 
 	t.Cleanup(func() {
@@ -86,23 +86,22 @@ func TestLoadSession_GivenSelfFingerprintBackend_ThenSessionViewReportsLocalDevi
 		"本机档没有远端设备名——空 DeviceID 档的既有零值口径")
 }
 
-// beTargetsRemote 的 nil 语义必须与它取代的 be.IsRemote() 一致：nil backend 不是
-// 「别的机器」。26 处 call site 里有几处原本靠 IsRemote()/IsLocal() 的 nil 安全性
-// 兜底，翻错了会让本机档走远端派发（或反过来）。
+// beTargetsRemote 的 nil 语义：nil backend 不是「别的机器」。有几处 call site 靠它的
+// nil 安全性兜底，翻错了会让本机档走远端派发（或反过来）。
 func TestBeTargetsRemote_NilSemantics(t *testing.T) {
 	registerSelfDeviceMocks(t)
 
 	assert.False(t, backendTargetsRemote(nil), "nil backend 与空 DeviceID 一样是本机")
 	assert.False(t, backendTargetsRemote(&engine_profile_entity.Backend{DeviceFingerprint: ""}))
 	assert.False(t, backendTargetsRemote(&engine_profile_entity.Backend{DeviceFingerprint: "sha256:self"}),
-		"R13 认领后本机 backend 带的就是本机指纹")
+		"认领后本机 backend 带的就是本机指纹")
 	assert.True(t, backendTargetsRemote(&engine_profile_entity.Backend{DeviceFingerprint: "sha256:other"}))
 	assert.True(t, backendTargetsRemote(&engine_profile_entity.Backend{DeviceFingerprint: "7"}))
 }
 
 // effectiveLLMForNonRemoteTurn 的名字就是契约：**非远端**的轮要在本机解析出完整
-// provider 配置（BaseURL/APIKey/ModelID/ContextWindow）。它却拿裸 be.IsRemote() 提问，
-// R13 认领后本机 backend 的 DeviceID 是本机指纹 → 本机轮被当远端轮，退化成 keys-only
+// provider 配置（BaseURL/APIKey/ModelID/ContextWindow）。不能拿裸 be.IsRemote() 提问：
+// 认领后本机 backend 的 DeviceID 是本机指纹 → 本机轮会被当远端轮，退化成 keys-only
 // 配置（daemon 自己解析的口径），本地 runtime 因此拿不到 BaseURL/APIKey，配了自定义
 // 供应商的本机后端会静默回落到 CLI 自身登录。
 func TestEffectiveLLMForNonRemoteTurn_GivenSelfFingerprintBackend_ThenResolvesProviderLocally(t *testing.T) {

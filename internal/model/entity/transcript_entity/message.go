@@ -60,7 +60,7 @@ type Message struct {
 	//
 	// 为什么不能由结构推出来:前端判「非用户发起」看的是这条 assistant 前面有没有
 	// user 消息,那判得出**有没有**、判不出**为什么**,而不同来源要给用户看不同的
-	// 交代(sess-3797)。
+	// 交代。
 	TurnTrigger string `gorm:"column:turn_trigger;type:text;not null;default:''"`
 	Seq         int    `gorm:"column:seq;type:int;not null;default:0"`
 	Createtime  int64  `gorm:"column:createtime;type:bigint;not null;default:0"`

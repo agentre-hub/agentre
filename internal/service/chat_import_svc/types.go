@@ -38,7 +38,7 @@ type CandidateView struct {
 	ImportedSessionID int64 `json:"importedSessionId"`
 }
 
-// 发现的非 ok 判别值(spec「远端」的三态;ok 就是「有候选、没 issue」)。
+// 发现的非 ok 判别值(三态;ok 就是「有候选、没 issue」)。
 const (
 	// ScanStatusUnavailable 这一档此刻答不出:目录读不动、这台机器上没装那个
 	// CLI、或者整台设备拨不通。
@@ -136,8 +136,7 @@ type ImportRequest struct {
 	AgentID int64 `json:"agentId"`
 	// AgentSyncID 是同一个 agent 的**账号级**标识。非空时以它为准,AgentID 只是
 	// 本机那条路的入口 —— 跨机送来的 AgentID 是**发起端**库里的自增主键,两台桌面端
-	// 各自从 1 开始,采信它会把会话静默落到本机那个碰巧同号的 Agent 名下
-	// (6425ba59 / 18b6b9c8 是同一个形状的两次事故)。
+	// 各自从 1 开始,采信它会把会话静默落到本机那个碰巧同号的 Agent 名下。
 	AgentSyncID string `json:"agentSyncId"`
 	// ConversationID 是这条对话的**全局身份**。跨机导入由**发起端**铸号,本机原样
 	// 落库(与 runtime.run 同一条规矩:发起端铸号、对端从不发号)。留空 = 本机导入,

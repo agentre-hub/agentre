@@ -329,7 +329,7 @@ func applyAgentEngine(ctx context.Context, row *agent_entity.Agent, e syncwire.A
 	return nil
 }
 
-// resolveAvatarDataURL 落实 R16a 的下行一侧：
+// resolveAvatarDataURL 落实头像正文的下行一侧：
 //   - 载荷没有哈希 → 没有自定义头像，清空。
 //   - 本机现有内容已经是这份哈希 → 已经持有，不重新取一次正文。
 //   - 否则调 avatar.GetAvatar 取一次；取不到（没装配 / 网络失败 / 超时）或者取回来的

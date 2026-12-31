@@ -69,22 +69,20 @@ type SessionRepo interface {
 	FindAnyStatus(ctx context.Context, id int64) (*chat_entity.Session, error)
 	// FindByIDs 一条 IN 查询取一组仍在的会话(已软删的不返回);没有 ID 时不查库。
 	FindByIDs(ctx context.Context, ids []int64) ([]*chat_entity.Session, error)
-	// FindByConversationID 按对话的全局身份取本机这一行(spec 2026-08-31 决策 12 那
-	// 层「conversation_id ↔ 本地主键」翻译的唯一落点)。走 conversation_id 上的唯一
+	// FindByConversationID 按对话的全局身份取本机这一行(
+	// 「conversation_id ↔ 本地主键」翻译的唯一落点)。走 conversation_id 上的唯一
 	// 索引,一次查询;没有这一行时交回 (nil, nil) —— 「不是一条对话身份」由调用方
 	// 在 RPC 边界上先行校验,与「这条对话不在本机」是两个错误码。
 	FindByConversationID(ctx context.Context, conversationID string) (*chat_entity.Session, error)
 	ListByAgentPaged(ctx context.Context, agentID int64, offset, limit int) ([]*chat_entity.Session, error)
 	ListIDsByAgents(ctx context.Context, agentIDs []int64) (map[int64][]int64, error)
-	// ListRecentByAgents 批量返回每个 agent 最近 perAgent 条会话 —— 取代逐 agent 调用的
-	// ListByAgent(已删除),ListChatAgents 侧栏原先在 agent 数上线性发 SQL(要求 18 /
-	// A14)。口径不变:未软删、非子 agent 委派、按 last_message_at DESC, id DESC 排序、
-	// 每 agent 截断 perAgent 条;换成窗口函数一次查完,SQL 条数与 agent 数无关(只随
+	// ListRecentByAgents 批量返回每个 agent 最近 perAgent 条会话。
+	// 口径:未软删、非子 agent 委派、按 last_message_at DESC, id DESC 排序、
+	// 每 agent 截断 perAgent 条;窗口函数一次查完,SQL 条数与 agent 数无关(只随
 	// agentIDs 按 resetIDChunk 分批增长)。空 agentIDs 不发 SQL。
 	ListRecentByAgents(ctx context.Context, agentIDs []int64, perAgent int) (map[int64][]*chat_entity.Session, error)
-	// ListAttentionByAgents 是已删除的 ListAttentionByAgent 的批量版本,同一理由(要求
-	// 18):口径同原方法 —— 再叠 agent_status IN (running, waiting, error),其余同
-	// ListRecentByAgents。
+	// ListAttentionByAgents 同样按批量取:口径是在 ListRecentByAgents 之上再叠
+	// agent_status IN (running, waiting, error)。
 	ListAttentionByAgents(ctx context.Context, agentIDs []int64, perAgent int) (map[int64][]*chat_entity.Session, error)
 	// ListIndexPaged 是会话索引全部收窄方式共用的分页查询：可见性口径（未软删 + 非
 	// 子 agent 委派）与排序（最近活动优先）恒定，变的只有 SessionIndexFilter。
@@ -104,10 +102,10 @@ type SessionRepo interface {
 	// ListForCleanup 给批量清理取候选：未软删、按 SessionCleanupFilter 收窄，按 id 升序。
 	// 不按 agent_status 过滤 —— 进行中 / 等用户操作的会话也要读出来，由调用方记成「保留」。
 	ListForCleanup(ctx context.Context, filter SessionCleanupFilter) ([]*chat_entity.Session, error)
-	// ReassignProject 把 project_id 从 fromProjectID 整批改挂到 toProjectID（R11a
-	// 的项目合并）。刻意**不带 status / purpose 过滤**：软删的会话与子 agent 委派
+	// ReassignProject 把 project_id 从 fromProjectID 整批改挂到 toProjectID（
+	// 项目合并）。刻意**不带 status / purpose 过滤**：软删的会话与子 agent 委派
 	// 会话在项目会话列表里都看不见（被 nonSubagentScope 排除），逐行改挂必然
-	// 把它们漏在原地，而 R11a 要求合并后不留下任何指向已消失项目的引用。
+	// 把它们漏在原地，而合并后不允许留下任何指向已消失项目的引用。
 	ReassignProject(ctx context.Context, fromProjectID, toProjectID int64) error
 	CountByAgent(ctx context.Context, agentID int64) (int64, error)
 	CountByAgents(ctx context.Context, agentIDs []int64) (map[int64]int64, error)
@@ -146,7 +144,7 @@ type SessionRepo interface {
 	// 且**带外轮**(自主续轮 / 后台 subagent 活动轮)也会写它 —— 而带外轮手里的实体
 	// 是它起步时读出的快照。走整行 Save 的话,用户在带外轮进行中发的新一轮刚写好的
 	// agent_status=running / last_message_at 会被那份旧快照原样拍回去,会话在库里退
-	// 回 idle(sess-2974)。所以这里只碰 context_window 一列。
+	// 回 idle。所以这里只碰 context_window 一列。
 	UpdateContextWindow(ctx context.Context, sessionID int64, tokens int) error
 	// UpdateTitle 窄写 title 与 title_source，不碰轮中状态列。
 	// onlyIfNotCustom=true 时在 WHERE 里守 title_source != 'custom'，保证并发手动改名
@@ -167,7 +165,7 @@ type SessionRepo interface {
 	CompleteFork(ctx context.Context, sessionID int64, providerSessionID string) error
 	// UpdateExecDaemon 更新一条**已经钉住**的会话此刻所在的配对行(paired_agentreds.id)与 daemon
 	// 实例标识(sha256:<hex>)。两列同一条语句一并写入、都不在 Update 的白名单里,不拆成两个写入点
-	// ——这是已经踩过的坑(见 session.go Update 上的注释)。实例标识变了时,event_cursor 在同一条
+	// (见 session.go Update 上的注释)。实例标识变了时,event_cursor 在同一条
 	// 语句里归零 —— 游标只在签发它的那个 daemon 实例里有意义。标识不变则原样保留游标。
 	//
 	// 条件在同一条语句的 WHERE 里,不靠先查再写:
@@ -198,8 +196,8 @@ type SessionRepo interface {
 	//
 	// 取材是**有界**的(见 catchUpLimit):补齐会为每条会话装一个轮次消费方、加一份池
 	// 连接引用、开一条自主轮监视,所以它不能返回「历史上曾远端执行过的每一条」。界是
-	// 条数,不是时间 —— 一条本地停在 idle、远端却由后台任务续过轮的会话,日志今天还
-	// 在(agentred 不再回收),按时间挡掉它就是永远补不回来。落在界外的会话不会被补齐、
+	// 条数,不是时间 —— 一条本地停在 idle、远端却由后台任务续过轮的会话,日志还
+	// 在(agentred 不回收),按时间挡掉它就是永远补不回来。落在界外的会话不会被补齐、
 	// 也不会被判定(一行都不碰),下次用户在它上面发消息时照常走 borrow → attach,该拉
 	// 的日志一条不少。
 	ListRemoteExecSessions(ctx context.Context) ([]*chat_entity.Session, error)
@@ -356,11 +354,9 @@ func (r *sessionRepo) ListIDsByAgents(ctx context.Context, agentIDs []int64) (ma
 
 // sessionsWindowSQL 是 ListRecentByAgents / ListAttentionByAgents 共用的窗口查询:按
 // agent_id 分区、组内 last_message_at DESC, id DESC 排序,取每个 agent 的前 N
-// 条 —— 这与已删除的 ListByAgent / ListAttentionByAgent 逐 agent LIMIT 是同一个排序
-// 语义,只是把 N 次查询压成 1 次(要求 18)。extraWhere 是 ListAttentionByAgents 在
-// ListRecentByAgents 的口径之上叠的 agent_status 收窄(" AND agent_status IN
-// (?)"),ListRecentByAgents 传空串。外层 ORDER BY 与内层分区序一致,好按 agent_id
-// 分组收进 map 且组内顺序与原先逐 agent 查询一致。
+// 条。extraWhere 是 ListAttentionByAgents 在 ListRecentByAgents 的口径之上叠的 agent_status
+// 收窄(" AND agent_status IN (?)"),ListRecentByAgents 传空串。外层 ORDER BY 与内层分区序一致,
+// 好按 agent_id 分组收进 map 且组内顺序不变。
 func sessionsWindowSQL(extraWhere string) string {
 	return "SELECT * FROM `chat_sessions` WHERE id IN (" +
 		"SELECT id FROM (" +
@@ -736,14 +732,12 @@ func (r *sessionRepo) Create(ctx context.Context, s *chat_entity.Session) error 
 // sessionUpdateWhitelist 是整行回写 Update 允许落库的「配置列」。
 //
 // Save 是整行回写:调用方通常只改了 title / agent_status / last_message_at 之类
-// 的一两个字段,却会把手上那份实体的**每一列**都写回去。这份清单曾经反过来写
-// (Omit 黑名单:枚举「不许写」的列),但黑名单是手工维护的、漏一列就是静默事故——
-// 它曾经漏了 context_window(有专用窄写方法 UpdateContextWindow,却不在 Omit 清单
-// 里),导致每轮收尾都把运行时刚探到的上下文窗口拍回轮次开始时读出的旧值。
+// 的一两个字段,却会把手上那份实体的**每一列**都写回去。这里列的是「只许写」的列
+// 而不是「不许写」的黑名单:黑名单漏一列就静默覆盖别人的并发写入(例如把运行时刚探到的
+// context_window 拍回轮次开始时读出的旧值);
+// 白名单漏掉一个**配置**列的后果是那次写入不发生、测试立刻抓到。
 //
-// 现在反过来列「只许写」的列:凡是有专用窄写方法覆盖、或只在建档时写入一次的列,
-// 都不在这份白名单里,漏掉一个**配置**列的后果是那次写入不发生、测试立刻抓到,
-// 而不是像黑名单那样静默覆盖别人的并发写入:
+// 凡是有专用窄写方法覆盖、或只在建档时写入一次的列,都不在这份白名单里:
 //   - permission_mode / permission_mode_at_launch —— 运行中切换的模式与 spawn 快照,
 //     由 UpdatePermissionMode(AtLaunch) 窄写;
 //   - exec_device_id / exec_device_fingerprint / event_cursor/
@@ -756,7 +750,7 @@ func (r *sessionRepo) Create(ctx context.Context, s *chat_entity.Session) error 
 //     由 UpdateReasoningEffort 窄写;
 //   - cwd —— 会话钉住的工作目录,只在建档时由导入写入,
 //     此后没有第二个写入点;
-//   - context_window —— 由 UpdateContextWindow 窄写(Problem 18 的现存缺陷);
+//   - context_window —— 由 UpdateContextWindow 窄写;
 //   - status —— 软删由 SoftDelete 窄写;整行回写若碰它,一份读得早、状态还是
 //     ACTIVE 的旧实体会把并发软删的会话拍回 ACTIVE;
 //   - last_read_at —— 由 MarkRead 窄写;
@@ -898,8 +892,8 @@ func cursorKeptFor(fingerprint devicefp.Carrier) clause.Expr {
 // catchUpLimit 一次启动补齐最多认领多少条会话。补齐会为**每条**会话装一个轮次消费方、
 // 加一份池连接引用、开一条自主轮监视 goroutine,而 releaseCatchUpRefs 只还得掉 daemon
 // 说不在跑的那些 —— 剩下的引用要占到进程退出,开销随「历史上远端跑过的会话数」线性
-// 增长。那个数如今没有上界(转录不回收、会话也不过期),所以这条上限是取材唯一
-// 的界,不能跟着时间窗一起去掉。
+// 增长。那个数没有上界(转录不回收、会话也不过期),所以这条上限是取材唯一
+// 的界,不能去掉。
 //
 // 200 条远超「一台 daemon 上还可能有新内容的会话」的实际量级。收尾那一步的 SQL 参数
 // 上限与它无关,由 resetIDChunk 自己分片扛住。

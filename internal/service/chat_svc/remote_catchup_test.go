@@ -75,9 +75,8 @@ func (c *scriptedDaemonClient) attachedSessions() []string {
 // 时间里又产生了内容,一条没有),When 启动补齐,Then 按 exec_device_id 连回那台
 // daemon,先取会话清单与状态,再只对真正落下内容的那条走 attach → pull → 待决策清单。
 //
-// exec_device_id 在此之前是一列只写数据:写进去、再没人读。桌面端因此在重启后不知道
-// 「该连谁」,补齐三步无从发起 —— 用户故事「退出桌面 App 后下次打开看到这段时间发生
-// 的全部内容」直接不成立(catchUpAll 只遍历本进程在飞的轮次,而刚启动时它必然是空的)。
+// 没有 exec_device_id,桌面端重启后就不知道「该连谁」,补齐三步无从发起 ——
+// catchUpAll 只遍历本进程在飞的轮次,而刚启动时它必然是空的。
 func TestCatchUpRemoteSessions_ConnectsByExecDeviceAndRunsThreeSteps(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	t.Cleanup(ctrl.Finish)
@@ -283,7 +282,7 @@ func TestCatchUpRemoteSessions_OnlyFailsSessionsTheDaemonIsNotRunning(t *testing
 // 拨不通就全判 error 是一个**永久**的假失败:blanket 的 ResetStaleActiveSessions 已经
 // 不碰远端行,这条路是该状态此后唯一的写方,而补齐只跑一次;一条在桌面端离线期间没产出
 // 新内容的会话也不会被重放改写。于是「开机时 Wi-Fi 慢了两秒」= 该设备上每条远端会话
-// 永久红着,正是 F6 想消除的那个失效模式。
+// 永久红着。
 func TestCatchUpRemoteSessions_DialFailureDoesNotJudgeSessions(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	t.Cleanup(ctrl.Finish)

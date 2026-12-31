@@ -22,7 +22,7 @@ func setupPortForwardRepo(t *testing.T) (context.Context, sqlmock.Sqlmock, port_
 }
 
 // TestPortForwardRepo_Create_WritesRowWithTimestamps 覆盖新增：一条映射声明落库时
-// 必须带上建行 / 更新时间——列表页按它排序，规格「数据」一节把时间戳列在字段里。
+// 必须带上建行 / 更新时间——列表页按它排序。
 func TestPortForwardRepo_Create_WritesRowWithTimestamps(t *testing.T) {
 	ctx, mock, repo := setupPortForwardRepo(t)
 	mock.ExpectBegin()
@@ -120,8 +120,8 @@ func TestPortForwardRepo_Get_NotFound(t *testing.T) {
 }
 
 // TestPortForwardRepo_List_OrdersByID 覆盖列举：整份声明按 id 升序（新增顺序）交回，
-// 不按来源拆分——规格「任何一个有权连上这台设备的客户端都能列举...改动落在那台
-// 设备上，另一个客户端下次列举就看得到」。
+// 不按来源拆分——任何一个有权连上这台设备的客户端都能列举，改动落在那台
+// 设备上，另一个客户端下次列举就看得到。
 func TestPortForwardRepo_List_OrdersByID(t *testing.T) {
 	ctx, mock, repo := setupPortForwardRepo(t)
 	mock.ExpectQuery("SELECT \\* FROM `port_forwards` ORDER BY id ASC").
@@ -169,8 +169,8 @@ func TestPortForwardRepo_SetEnabled_MissingRowIsNotAnError(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-// TestPortForwardRepo_Delete_RemovesRow 覆盖删除：规格「删除立即生效：正在进行的
-// 转发流被关闭」——本仓储只负责把行删掉，流的收尾在 handler 层（任务 3/4）。
+// TestPortForwardRepo_Delete_RemovesRow 覆盖删除：「删除立即生效：正在进行的
+// 转发流被关闭」——本仓储只负责把行删掉，流的收尾在 handler 层。
 func TestPortForwardRepo_Delete_RemovesRow(t *testing.T) {
 	ctx, mock, repo := setupPortForwardRepo(t)
 	mock.ExpectBegin()

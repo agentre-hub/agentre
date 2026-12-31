@@ -24,7 +24,7 @@ type PairedAgentredRepo interface {
 	Get(ctx context.Context, id int64) (*paired_agentred_entity.PairedAgentred, error)
 	FindByURL(ctx context.Context, url string) (*paired_agentred_entity.PairedAgentred, error)
 	// FindByFingerprint 按 daemon 指纹取存活行。指纹是一台机器跨「LAN 配对」与
-	// 「账号收编」两个来源的同一性依据（R5 硬不变量），收编的幂等与「配对一台已收编
+	// 「账号收编」两个来源的同一性依据，收编的幂等与「配对一台已收编
 	// 的机器要升级而不是再建一行」都靠它。
 	FindByFingerprint(ctx context.Context, fingerprint devicefp.Carrier) (*paired_agentred_entity.PairedAgentred, error)
 	List(ctx context.Context) ([]*paired_agentred_entity.PairedAgentred, error)
@@ -46,7 +46,7 @@ type PairedAgentredRepo interface {
 	// 只更新既有行——首次记录一台从未见过的机器走 Create，不走本方法。
 	UpsertAccountDirect(ctx context.Context, id int64, address, urlsJSON, tlsCertPEM string) error
 	// ClearAccountDirect 把一行「来自账号的直连」的痕迹清空，退回收编行的形状
-	// （D10 桌面端登出 / D14 手动配对覆盖前先清）：地址、pin-cert 证书、下发的地址
+	// （桌面端登出 / 手动配对覆盖前先清）：地址、pin-cert 证书、下发的地址
 	// 列表与来源标记一并清空；keychain 里的凭据不归这里管，由调用方另外删除。
 	ClearAccountDirect(ctx context.Context, id int64) error
 	// UpdateDirectAddress 只更新地址位（设备面板显示最近一次直连成功的地址），

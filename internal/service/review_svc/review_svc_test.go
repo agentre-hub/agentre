@@ -402,7 +402,7 @@ func TestCreate_CodeAndNoCode_IssueLink_HostingPush(t *testing.T) {
 				Reviewers:       []sharedreview.Reviewer{{Kind: sharedreview.ActorUser}},
 			})
 			So(errCodeOf(err), ShouldEqual, code.ReviewPushFailed)
-			// 规格「推送失败则不创建审阅并返回原因」
+			// 推送失败则不创建审阅并返回原因
 			So(err.Error(), ShouldContainSubstring, "remote rejected")
 		})
 

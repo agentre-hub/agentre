@@ -23,7 +23,7 @@ type ProjectLocationView struct {
 	ID        int64 `json:"id"`
 	ProjectID int64 `json:"projectId"`
 	// DeviceID 是 paired_agentreds 的数字 id，**只是缓存**：解不开指纹时会被清空
-	// （见 impl.go 的 R2b 分支）。宿主拿到的 Agent 设备键是指纹而不是它,
+	// （见 impl.go）。宿主拿到的 Agent 设备键是指纹而不是它,
 	// 所以要把两边对起来请用 DeviceFingerprint。
 	DeviceID string `json:"deviceId"`
 	// DeviceFingerprint 是账号内的自然键 (project, device_fingerprint)，也是

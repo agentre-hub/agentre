@@ -205,7 +205,7 @@ func TestReviewAdapter_RefsWaitsForTheProjectAndKeepsAgentAndIssueSoft(t *testin
 }
 
 // TestResolveRefs_GivenAnOptionalTargetThatHasNotArrived_DoesNotDefer 可选的引用解析
-// 不出时留成 0，不触发 R2a 的暂缓落地。
+// 不出时留成 0，不触发暂缓落地。
 func TestResolveRefs_GivenAnOptionalTargetThatHasNotArrived_DoesNotDefer(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)

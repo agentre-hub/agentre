@@ -136,7 +136,7 @@ func probeWebPreview(ctx context.Context, rawURL string, forwarded bool) (*WebPr
 }
 
 // forwardFailureProbe 把转发层报的失败种类(portforwardhost.FailureKind.Token)翻成预检原因,
-// 种类本身原样交给前端出文案。证书没过单独成一类(spec「网页预览工具窗」https:显示失败原因
+// 种类本身原样交给前端出文案。证书没过单独成一类(https:显示失败原因
 // 与「打开端口转发设置」);目标连不上与设备够不着说成访问不到;其余是转发这一层没能完成。
 func forwardFailureProbe(kind string) *WebPreviewProbe {
 	reason := webPreviewForwardFailed

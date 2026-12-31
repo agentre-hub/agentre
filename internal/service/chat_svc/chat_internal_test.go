@@ -246,9 +246,9 @@ func TestToChatMessage_SkipsSubagentStateAndPermissionModeChange(t *testing.T) {
 	assert.Equal(t, "after", cm.Blocks[1].Text)
 }
 
-// TestToChatMessage_SubagentStateMergedOntoToolUseBlock 回归后台任务跨轮/重载后
-// 不可见的问题:SubagentStateBlock 的元数据必须附到匹配的 tool_use ChatBlock 的
-// .Subagent 字段上,不能再作为独立 block 下行前端(否则出 debug 卡)。
+// TestToChatMessage_SubagentStateMergedOntoToolUseBlock 守住后台任务跨轮/重载后仍
+// 可见:SubagentStateBlock 的元数据必须附到匹配的 tool_use ChatBlock 的
+// .Subagent 字段上,不能作为独立 block 下行前端(否则出 debug 卡)。
 func TestToChatMessage_SubagentStateMergedOntoToolUseBlock(t *testing.T) {
 	m := &chat_entity.Message{ID: 1, SessionID: 9, Role: "assistant"}
 	require.NoError(t, m.SetBlocks([]blocks.ContentBlock{
@@ -513,7 +513,7 @@ func TestCreatePermissionMode_DefaultFallback(t *testing.T) {
 
 // TestCreatePermissionMode_EmptyFollowsEngineDefault: 调用方没带模式(agrctl send、账号对端
 // 派发、! 命令占位会话、控制台没拿到模式元数据)就用引擎配置的默认模式 —— 配了 bypass 就是
-// bypass,不再替用户改成 plan 起手。
+// bypass,不替用户改成 plan 起手。
 func TestCreatePermissionMode_EmptyFollowsEngineDefault(t *testing.T) {
 	convey.Convey("Given claudecode + DefaultPermissionMode=bypass, When raw 空, Then 用 bypass 起手", t, func() {
 		ctx := context.Background()
@@ -557,7 +557,7 @@ func TestCreatePermissionMode_EmptyFollowsEngineDefault(t *testing.T) {
 	})
 }
 
-// TestCreatePermissionMode_CrossTypeOverrideFallsBack 回归用户报告: 新建会话在空会话
+// TestCreatePermissionMode_CrossTypeOverrideFallsBack: 新建会话在空会话
 // 态把执行目标改选到另一个类型的后端(如 claudecode 主后端 → codex 后端)后首发,前端
 // 按 agent 主后端推导的 permissionMode(如 acceptEdits/bypassPermissions)对实际后端
 // 不合法, createPermissionMode 必须回落到该后端的默认派生而不是硬报
@@ -760,7 +760,7 @@ func registerUnreadableProviders(t *testing.T, ctrl *gomock.Controller) {
 	t.Cleanup(func() { llm_provider_repo.RegisterLLMProvider(prev) })
 }
 
-// TestPrepareTurnRun_RemoteSendsEffectiveProviderKey 钉死决策 9 桌面侧:远端 backend
+// TestPrepareTurnRun_RemoteSendsEffectiveProviderKey 钉死桌面侧:远端 backend
 // 组装 RunRequest 时 wire 必须带 effectiveProviderKey(会话 provider_key 优先),
 // 而不是 agent 绑定 —— daemon 按它自解。
 func TestPrepareTurnRun_RemoteSendsEffectiveProviderKey(t *testing.T) {
@@ -789,7 +789,7 @@ func TestPrepareTurnRun_RemoteSendsEffectiveProviderKey(t *testing.T) {
 	assert.Nil(t, prepared.req.Provider, "远端不跨机器携带明文 APIKey")
 }
 
-// TestPrepareTurnRun_RemoteNoSessionProviderKeyFallsBackToAgentBinding 钉死决策 9
+// TestPrepareTurnRun_RemoteNoSessionProviderKeyFallsBackToAgentBinding 钉死
 // 边界:会话无 provider_key 时 effectiveProviderKey = agent 绑定。
 func TestPrepareTurnRun_RemoteNoSessionProviderKeyFallsBackToAgentBinding(t *testing.T) {
 	ctrl := gomock.NewController(t)
@@ -818,7 +818,7 @@ func TestPrepareTurnRun_RemoteNoSessionProviderKeyFallsBackToAgentBinding(t *tes
 }
 
 // TestPrepareTurnRun_SessionReasoningEffortOverridesBackendCopy 钉死「有效力度的合成
-// 边界」(spec 2026-09-01 硬不变量 2): buildRunRequest 是把 Backend 交给 agentruntime
+// 边界」: buildRunRequest 是把 Backend 交给 agentruntime
 // 的两个边界之一,会话行非空的力度必须覆盖后端配置,写在 RunRequest.Backend 的
 // **副本**上 —— 解析出的 be 本身不能被改写,否则同一实体在别的读路径(如 LoadSession)
 // 上会带上这条会话专属的值。
@@ -880,7 +880,7 @@ func TestPrepareTurnRun_EmptySessionReasoningEffortFallsBackToBackendConfig(t *t
 	assert.Equal(t, "high", prepared.req.Backend.ReasoningEffort, "会话行力度为空时回落后端配置")
 }
 
-// TestPrepareTurnRun_GivenSelfFingerprintBackend_ThenRunsLocally R13 认领后本机
+// TestPrepareTurnRun_GivenSelfFingerprintBackend_ThenRunsLocally 认领后本机
 // backend 的 DeviceID 是本机指纹（sha256:self）。prepareTurnRun 必须把这种档当作
 // 本地档走全局 runtime 注册表，而不是走 borrowRemoteRuntimeForTurn —— 本机指纹
 // 永远不是本机配对表里的 paired agentred 行，borrow 会报 EngineProfileInvalidDevice，
@@ -1093,10 +1093,9 @@ func TestBorrowRemoteRuntime_InvalidDevice(t *testing.T) {
 }
 
 // TestBorrowRemoteRuntime_GivenFingerprintDeviceID_ResolvesPairedRowAndBorrows
-// R13 认领后 / 对端同步回来的 agentred backend 以规范指纹（sha256:…）作为
-// DeviceID。本地派发边界必须把它解析成本机 paired_agentreds 的行 ID 再拨号 —— 旧
-// DeviceIDInt 语义只认数值，会让这类「判可用但跑不动」的目标永远报
-// EngineProfileInvalidDevice。
+// 认领后 / 对端同步回来的 agentred backend 以规范指纹（sha256:…）作为
+// DeviceID。本地派发边界必须把它解析成本机 paired_agentreds 的行 ID 再拨号 ——
+// 只认数值会让这类「判可用但跑不动」的目标永远报 EngineProfileInvalidDevice。
 func TestBorrowRemoteRuntime_GivenFingerprintDeviceID_ResolvesPairedRowAndBorrows(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	t.Cleanup(ctrl.Finish)
@@ -1372,11 +1371,11 @@ func TestToolUseToChatBlock_Canonical(t *testing.T) {
 	})
 }
 
-// TestEventShowsProgressAfterError_SubagentModel 覆盖 wrap-up 复审第二轮 Finding 2:
-// eventShowsProgressAfterError 是「错误后收到哪些事件才清除 streamStopErr」的跨切面
-// 注册表,agentruntime.SubagentModel 漏登记 —— 瞬时 API 错误置上 streamStopErr 后,
-// 子代理下一帧内部 assistant 到达时该事件会在 runTurn 循环里被 continue 掉(既不清
-// 错误也不应用),要等随后的 ToolCall/SubagentProgress 才能自愈,凭空多一帧延迟。
+// TestEventShowsProgressAfterError_SubagentModel: eventShowsProgressAfterError 是「错误后收
+// 到哪些事件才清除 streamStopErr」的跨切面注册表,agentruntime.SubagentModel 必须登记:漏掉的话
+// 瞬时 API 错误置上 streamStopErr 后,子代理下一帧内部 assistant 到达时该事件会在 runTurn 循环
+// 里被 continue 掉(既不清错误也不应用),要等随后的 ToolCall/SubagentProgress 才能自愈,凭空多一
+// 帧延迟。
 func TestEventShowsProgressAfterError_SubagentModel(t *testing.T) {
 	convey.Convey("SubagentModel 事件应被视为错误后的进度,从而清除 streamStopErr", t, func() {
 		ev := agentruntime.SubagentModel{ToolCallID: "task-1", Model: "claude-haiku-4-5-20251001"}

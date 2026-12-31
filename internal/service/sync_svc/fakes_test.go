@@ -20,7 +20,7 @@ import (
 
 // fakeOutboundQueue 另记 writes:一次 Create / CreateMany / ReassignAccount 调用
 // 都算一条写语句(桌面端一条就是一次 BEGIN IMMEDIATE),给「认领 / 入队是一次批量
-// 写入」(要求 15)那几条断言用。
+// 写入」那几条断言用。
 type fakeOutboundQueue struct {
 	rows   []*syncqueue_entity.OutboundQueueItem
 	nextID int64
@@ -373,7 +373,7 @@ func (f *fakeSyncState) ClaimForAccount(_ context.Context, kind string, accountI
 		if meta.SyncAccountID == 0 || meta.SyncAccountID == accountID {
 			continue
 		}
-		// 存活判据：本机已软删的行与墓碑不收——给一个账号推它从没有过的墓碑会按 R6
+		// 存活判据：本机已软删的行与墓碑不收——给一个账号推它从没有过的墓碑会
 		// 永久占掉那个同步标识。
 		if meta.SyncDeletedAt != 0 || f.softDeleted[key] {
 			continue
@@ -397,7 +397,7 @@ func (f *fakeSyncState) ClaimForAccount(_ context.Context, kind string, accountI
 // 账号之后，旧序列的版本号既比不了大小，也会把新序列的快照挡在版本守卫外面）。
 //
 // 软删行的版本号**不清**：那不是一个待重建的坐标，而是「server 见过这一行」这条
-// 事实本身，ListUnsyncedTombstones 靠它找出没送达的删除（R6 的本机兜底）。
+// 事实本身，ListUnsyncedTombstones 靠它找出没送达的删除。
 func (f *fakeSyncState) ResetVersions(_ context.Context, kind string) error {
 	for key, meta := range f.meta {
 		if !strings.HasPrefix(key, kind+":") {

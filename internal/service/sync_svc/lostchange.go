@@ -16,8 +16,8 @@ import (
 // OriginDeviceServer 是「这一版是被**服务端**覆盖掉的」这个来源标识。
 //
 // server 的组织管理面让浏览器直接建 / 改 / 删组织架构，那些行在 server 上记的
-// origin_fingerprint 是空串（server 侧决策 21：不是任何一台机器推上来的）。冲突应答
-// 因此会带回空串，而 R5 要向用户交代覆盖方是谁 —— 留空会落到「不知道被谁」那一支。
+// origin_fingerprint 是空串（不是任何一台机器推上来的）。冲突应答
+// 因此会带回空串，而列表要向用户交代覆盖方是谁 —— 留空会落到「不知道被谁」那一支。
 // 这个哨兵值让呈现层能把它译成「服务端（浏览器）」（sync.lostChanges.originServer）。
 //
 // 它不会与真的机器撞：指纹是内容哈希，不会等于这四个字母。
@@ -123,7 +123,7 @@ func (s *service) ListLostChanges(ctx context.Context) ([]*LostChangeView, error
 	return out, nil
 }
 
-// RestoreLostChange 把某一版恢复成当前值：这是一次普通的本地修改，按 R3 正常上行。
+// RestoreLostChange 把某一版恢复成当前值：这是一次普通的本地修改，正常上行。
 //
 // 目标已经在别处被删除时明确失败——本机已经收到那份墓碑，或者上行时被
 // server 按基版本判定拒绝。两种情况都返回 TargetDeleted，界面据此说明「恢复不会
@@ -182,7 +182,7 @@ func (s *service) RestoreLostChange(ctx context.Context, id int64) (*RestoreOutc
 }
 
 // RecreateFromLostChange 按这份内容新建一个对象：分配新的同步标识，作为一个
-// 新对象正常上行——它不是复活，原来那个仍然是墓碑（R6 不被破坏）。
+// 新对象正常上行——它不是复活，原来那个仍然是墓碑。
 func (s *service) RecreateFromLostChange(ctx context.Context, id int64) error {
 	accountID, _, _, _, ok := s.account(ctx)
 	if !ok {

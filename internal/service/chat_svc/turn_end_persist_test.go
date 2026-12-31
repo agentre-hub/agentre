@@ -31,12 +31,12 @@ import (
 )
 
 // turn_end_persist_test.go 钉住收尾那一发(轮末 / 中止 / 插话分段 / 出错)的写法:块行只写
-// 相对已落库版本变了的那些,不再走 MessageRepo.Update(它无条件 DELETE … WHERE message_id = ?
+// 相对已落库版本变了的那些,不走 MessageRepo.Update(它无条件 DELETE … WHERE message_id = ?
 // 再整条重插)。仓储是 gomock 严格 mock:没给 Update 配期望,谁调它用例当场判红。
 //
 // blockStore 把每一次 UpsertBlocks 按仓储语义(先截断、再按 idx upsert)施加到内存里的块行上,
-// 最后与「整条重写」那一版(SplitBlocksJSON(SetBlocks(期望的整份正文)))逐行比较 —— 落库
-// 内容必须与改动前一字不差。
+// 最后与整条重写(SplitBlocksJSON(SetBlocks(期望的整份正文)))逐行比较 —— 落库
+// 内容必须一字不差。
 
 type upsertCall struct {
 	ctxErr       error
@@ -101,7 +101,7 @@ func (s *blockStore) last() upsertCall {
 	return s.calls[len(s.calls)-1]
 }
 
-// fullRewriteRows 是改动前那一版收尾写出的块行:SetBlocks(want) 再整条拆行。
+// fullRewriteRows 是整条重写时的块行:SetBlocks(want) 再整条拆行。
 func fullRewriteRows(t *testing.T, messageID int64, want []cagoblocks.ContentBlock) (string, []*transcript_entity.MessageBlock) {
 	t.Helper()
 	ref := &chat_entity.Message{}
@@ -265,7 +265,7 @@ func TestTurnRunFinalize_GivenPersistFails_ThenLogsErrorAndStillEmitsDone(t *tes
 // When  finalize 收尾
 // Then  块行一行不交(库里留着上一次成功 checkpoint 的块),但元数据行照样落库 —— 错误文本 /
 //
-//	耗时不随编码失败一起丢掉(改动前 SetBlocks 失败也照样 Update 元数据)。
+//	耗时不随编码失败一起丢掉。
 func TestTurnRunFinalize_GivenFinalBlockFailsToEncode_ThenStillPersistsMetadata(t *testing.T) {
 	logs := observeChatLogs(t)
 	rig := newTurnEndRig(t)

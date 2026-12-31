@@ -18,7 +18,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 )
 
-// cursorPrefix 让 tail 的游标对调用方保持不透明:今天它包着一个持久帧号,换实现时
+// cursorPrefix 让 tail 的游标对调用方保持不透明:它包着一个持久帧号,换实现时
 // 只换前缀,旧游标按「失效」处理而不是被误读。
 const cursorPrefix = "v1:"
 
@@ -49,7 +49,7 @@ type tailLine struct {
 	Data    json.RawMessage `json:"data,omitempty"`
 }
 
-// tailTypes 把运行时事件归到 spec 列出的几类;没列出的一律 "event"。
+// tailTypes 把运行时事件归到以下几类;没列出的一律 "event"。
 var tailTypes = map[agentruntime.EventKind]string{
 	agentruntime.EventTextDelta:               "text",
 	agentruntime.EventThinkingDelta:           "thinking",
@@ -66,7 +66,7 @@ var tailTypes = map[agentruntime.EventKind]string{
 	agentruntime.EventToolApprovalResolved:    "pending_resolved",
 }
 
-// toTailLine 把一条对端通知译成一行输出;cursor 是此前最后一个持久帧号,持久帧推进它。
+// toTailLine 把一条对端通知译成一行输出;cursor 是最近一个持久帧号,持久帧推进它。
 func toTailLine(n chat_svc.CtlTailNotification, cursor *int64) tailLine {
 	if n.Seq > *cursor {
 		*cursor = n.Seq

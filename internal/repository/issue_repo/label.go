@@ -244,7 +244,7 @@ func (r *issueLabelRepo) UpsertFromSync(ctx context.Context, row *issue_entity.I
 	}
 	// 自然键就是身份：同一对 (issue, label) 已经有行时只把标识对上，不再插一
 	// 行——联合主键上硬插会撞。ON CONFLICT 把「先查一次现状、再决定 Create 还是
-	// Update」的两条语句收成一条（要求 17）。
+	// Update」的两条语句收成一条。
 	return db.Ctx(ctx).Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "issue_id"}, {Name: "label_id"}},
 		DoUpdates: clause.AssignmentColumns([]string{"sync_id"}),

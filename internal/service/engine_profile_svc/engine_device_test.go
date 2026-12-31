@@ -416,7 +416,7 @@ func spyAllTypes(seen *engine_profile_entity.BackendType) map[engine_profile_ent
 }
 
 // registerPermissiveProviderRepo 给 dispatch 测试装一个「FindByKey 永远返回 nil」的 mock，
-// 防止万一旧的 bug 把执行流送到 builtinProber.Run（它会自己调 llm_provider_repo.FindByKey）
+// 防止执行流误送到 builtinProber.Run（它会自己调 llm_provider_repo.FindByKey）
 // 时把测试炸成 panic，让红色断言能干净地落到 dispatch 期望本身上。
 func registerPermissiveProviderRepo(t *testing.T) {
 	t.Helper()

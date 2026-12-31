@@ -156,7 +156,7 @@ func sessionExecBackend(
 }
 
 // runnerUnavailable 是审批与提问取不到 runner 时报的错：没读出来（例如配对表读取失败）照报读取
-// 失败，其余（没配对、拨不通、类型不支持）沿用原来的「后端不支持」。
+// 失败，其余（没配对、拨不通、类型不支持）报「后端不支持」。
 func runnerUnavailable(ctx context.Context, err error) error {
 	var appErr *httputils.Error
 	if errors.As(err, &appErr) && appErr.Code == code.OperationFailed {

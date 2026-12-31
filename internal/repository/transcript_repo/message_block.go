@@ -38,9 +38,8 @@ func replaceBlocks(ctx context.Context, messageID int64, blocksJSON string) erro
 //
 // 与 replaceBlocks 的关系是「同一件事的两种代价」。replaceBlocks 无条件重写整份正文,
 // 用在一轮一次的收尾上代价可以接受;而轮内每个 ToolResult 之后都要 checkpoint 一次,
-// 那里整表替换就是 O(N²) —— 第 k 次 checkpoint 重写当时已有的全部 k 个块。实测用户库
-// 里一条最终 1723 块 / 2 MB 的消息被 checkpoint 840 次,DELETE 侧就重写了 723,550 行 /
-// 910 MB,WAL 因此涨到 1.4 GB、无关的单行读被拖到几十秒。
+// 那里整表替换就是 O(N²) —— 第 k 次 checkpoint 重写当时已有的全部 k 个块,WAL 暴涨、
+// 无关的单行读也被拖慢。
 //
 // upsert 走 (message_id, idx) 唯一索引:同一条语句既覆盖「就地改写」也覆盖「末尾新增」,
 // 不必先查再分流。

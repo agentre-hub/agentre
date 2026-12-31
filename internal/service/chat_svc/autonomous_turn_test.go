@@ -36,11 +36,11 @@ import (
 )
 
 // abortRecordingRunner 是一个最小的 agentruntime.Runtime + agentruntime.Aborter
-// fake,用来断言 driveAutonomousTurn 落库失败分支(结果 3)确实请求了中断,以及
+// fake,用来断言 driveAutonomousTurn 落库失败分支确实请求了中断,以及
 // 中断失败(abortErr,含"子进程已消失"场景)不影响其余可观察结果。
 //
 // abortTokens 记录每次 Abort 收到的 turnToken,供断言「异步中断携带失败轮的 token」。
-// turnKind 配置 Abort 返回的被中断轮类型(决策 1 的 AbortOutcome),让
+// turnKind 配置 Abort 返回的被中断轮类型(AbortOutcome),让
 // reconcileOrphanStop 的分流(自主轮 vs subagent 活动轮)可测。
 type abortRecordingRunner struct {
 	mu          sync.Mutex
@@ -119,7 +119,7 @@ func (*autoTurnRunner) Run(_ context.Context, _ agentruntime.RunRequest) (<-chan
 
 func (r *autoTurnRunner) AutonomousTurns(int64) <-chan agentruntime.AutonomousTurn { return r.autoCh }
 
-// TestDriveAutonomousTurn_PersistsPureAssistantTurn 是 Phase 3 基石:一轮自主续轮
+// TestDriveAutonomousTurn_PersistsPureAssistantTurn :一轮自主续轮
 // 落成 **纯 assistant 消息(无 user 行)**,经会话级旁路通知前端 + 实时 stream +
 // 收尾翻 idle。
 func TestDriveAutonomousTurn_PersistsPureAssistantTurn(t *testing.T) {
@@ -254,18 +254,12 @@ func TestDriveAutonomousTurn_PersistsPureAssistantTurn(t *testing.T) {
 	})
 }
 
-// TestDriveAutonomousTurn_TruncatedTurn_PersistsTerminatedNotCompleted 锁定 F3 留下的
-// 线头:远端断连时 remote.Runtime 会 close 在飞自主轮的 events 并把终止理由放进
-// RunResult.StopErr,而 driveAutonomousTurn 此前完全不看 StopErr —— 一条**被截断**的
-// 助手消息于是以「正常跑完」的样子落库(errorText 空、会话翻 idle、emit StreamDone),
-// 用户看到的是一条戛然而止却「成功」的回答,分不出这是打断还是答完了。
-// TestDriveAutonomousTurn_PersistsTurnTriggerOnTheAssistantRow 钉死 sess-3797 的渲染这一半:
-// 「这一轮是被什么起的」必须落到那一行 assistant 上,不能只活在实时事件里。
+// TestDriveAutonomousTurn_PersistsTurnTriggerOnTheAssistantRow 钉死「这一轮是被什么起的」
+// 必须落到那一行 assistant 上,不能只活在实时事件里。
 //
 // 前端判「非用户发起」靠结构(这条 assistant 前面没有 user 消息),判得出**有没有**、判不出
-// **为什么**。在 sess-3797 之前非用户发起的轮只有一种(后台任务完成续轮),分隔卡因此可以写死
-// 「后台任务完成 · 自动继续」;现在多了「外部唤醒」这一种,两者结构一模一样 —— 不落库就只能
-// 给外部唤醒的轮挂一句与事实不符的文案,而且刷新之后连区分的依据都没有。
+// **为什么**。非用户发起的轮有「后台任务完成续轮」和「外部唤醒」两种,结构一模一样 ——
+// 不落库就只能给外部唤醒的轮挂一句与事实不符的文案,而且刷新之后连区分的依据都没有。
 func TestDriveAutonomousTurn_PersistsTurnTriggerOnTheAssistantRow(t *testing.T) {
 	convey.Convey("外部唤醒的一轮把 trigger 落到 assistant 行上", t, func() {
 		m := setupChatTest(t)
@@ -398,8 +392,8 @@ func TestDriveAutonomousTurn_TruncatedTurn_PersistsTerminatedNotCompleted(t *tes
 	})
 }
 
-// TestDriveAutonomousTurn_BrowserInitiatedRound_PersistsUserMessageWithSource 是 R18 的
-// 基石:浏览器在一条空闲会话上「开新一轮」跑起的一轮,daemon 在事件流开头注入一条
+// TestDriveAutonomousTurn_BrowserInitiatedRound_PersistsUserMessageWithSource 覆盖
+// 浏览器在一条空闲会话上「开新一轮」跑起的一轮,daemon 在事件流开头注入一条
 // user_message 标记(带发起方设备身份)。driveAutonomousTurn 据它在转录里落成
 // **一行用户消息 + 一行 assistant**,用户消息带来源标识 —— 不退化成纯 assistant 轮
 // (「没有提问的回复」),与真·自主续轮在界面上可区分。
@@ -488,7 +482,7 @@ func TestDriveAutonomousTurn_BrowserInitiatedRound_PersistsUserMessageWithSource
 			}
 		}
 
-		convey.Convey("StreamAutonomousStarted 携带用户消息且带来源标识(R18 守卫)", func() {
+		convey.Convey("StreamAutonomousStarted 携带用户消息且带来源标识", func() {
 			require.NotNil(t, started, "应 emit StreamAutonomousStarted")
 			require.Len(t, started.UserMessages, 1, "浏览器发起的一轮必须带 user 行,不能退化成纯 assistant 轮")
 			um := started.UserMessages[0]
@@ -514,8 +508,8 @@ func TestDriveAutonomousTurn_BrowserInitiatedRound_PersistsUserMessageWithSource
 	})
 }
 
-// TestDriveAutonomousTurn_BrowserInitiatedRound_NameMissing_FallsBackWithoutBlocking 是
-// R19 的守卫:发起方没有声明显示名时,用户消息照常落库落地,来源标识回退由前端处理
+// TestDriveAutonomousTurn_BrowserInitiatedRound_NameMissing_FallsBackWithoutBlocking
+// 守住:发起方没有声明显示名时,用户消息照常落库落地,来源标识回退由前端处理
 // (sourceDeviceName 为空 → 前端回退指纹),不阻塞消息落地。
 func TestDriveAutonomousTurn_BrowserInitiatedRound_NameMissing_FallsBackWithoutBlocking(t *testing.T) {
 	convey.Convey("名字缺失不阻塞:仍落 user + assistant,来源设备指纹在", t, func() {
@@ -593,11 +587,11 @@ func TestDriveAutonomousTurn_BrowserInitiatedRound_NameMissing_FallsBackWithoutB
 	})
 }
 
-// TestDriveAutonomousTurn_LocalInitiatedRound_PersistsUserMessageWithoutSource 是 R22
-// 的单端零变化守卫:这一轮由本机自己发起(user_message 标记不带 SourceDevice)时,
+// TestDriveAutonomousTurn_LocalInitiatedRound_PersistsUserMessageWithoutSource 是
+// 单端零变化守卫:这一轮由本机自己发起(user_message 标记不带 SourceDevice)时,
 // 落库行**逐字节不含来源字段**、转录读路径投影出的 sourceDevice 为空、实时事件里也
-// 为空 —— 前端因此不渲染任何「来自 …」pill,单端使用的呈现与今天一致。
-// R18/R21 那条落库写点(persistPeerMessageSource)对空 source 必须是 no-op。
+// 为空 —— 前端因此不渲染任何「来自 …」pill。
+// 落库写点(persistPeerMessageSource)对空 source 必须是 no-op。
 func TestDriveAutonomousTurn_LocalInitiatedRound_PersistsUserMessageWithoutSource(t *testing.T) {
 	convey.Convey("本机发起的一轮:落库行不带来源字段,DTO 里 sourceDevice 为空", t, func() {
 		m := setupChatTest(t)
@@ -680,11 +674,10 @@ func TestDriveAutonomousTurn_LocalInitiatedRound_PersistsUserMessageWithoutSourc
 }
 
 // TestDriveAutonomousTurn_PersistFailure_FlipsErrorEmitsAndInterrupts 覆盖落库
-// 最终失败(新建 assistant 消息的事务失败)时的四个可观察结果(design decisions
-// 6/7/9 + spec"自主续轮落库失败时的可观察结果"):会话翻 error 并持久化、经会话级
-// 流推错误事件(文案复用 mapTurnError,与用户发起的轮次一致)、主动中断 CLI 当前
-// 这一轮、事件流仍被抽干。此前只记日志并抽干,
-// 这四项全部缺失 —— 一个需要用户回答的交互帧因此把 CLI 子进程永久焊死。
+// 最终失败(新建 assistant 消息的事务失败)时的四个可观察结果:会话翻 error 并持久化、
+// 经会话级流推错误事件(文案复用 mapTurnError,与用户发起的轮次一致)、主动中断 CLI 当前
+// 这一轮、事件流仍被抽干。只记日志并抽干是不够的:一个需要用户回答的交互帧会把 CLI 子进程永久
+// 焊死。
 func TestDriveAutonomousTurn_PersistFailure_FlipsErrorEmitsAndInterrupts(t *testing.T) {
 	convey.Convey("落库最终失败:会话翻 error + 会话级错误事件 + 中断 CLI + 抽干事件", t, func() {
 		m := setupChatTest(t)
@@ -764,8 +757,8 @@ func TestDriveAutonomousTurn_PersistFailure_FlipsErrorEmitsAndInterrupts(t *test
 }
 
 // TestDriveAutonomousTurn_PersistFailure_InterruptFailureDoesNotAffectOtherResults
-// 覆盖 spec 明确要求的边界:"中断失败(含子进程已消失)只记日志,不影响前两步已经
-// 产生的可观察结果"。用一个 Abort 返回错误的 runner 验证会话仍翻 error、会话级流
+// 覆盖边界:中断失败(含子进程已消失)只记日志,不影响前两步已经产生的可观察结果。
+// 用一个 Abort 返回错误的 runner 验证会话仍翻 error、会话级流
 // 仍收到错误事件、事件流仍被抽干,且整个处理过程不 panic、不阻塞。
 func TestDriveAutonomousTurn_PersistFailure_InterruptFailureDoesNotAffectOtherResults(t *testing.T) {
 	convey.Convey("中断失败不影响会话翻 error / 会话级错误事件 / 抽干事件", t, func() {
@@ -830,7 +823,7 @@ func TestDriveAutonomousTurn_PersistFailure_InterruptFailureDoesNotAffectOtherRe
 
 // abortWaitsForDrainRunner 复刻真实 claudecode.Runtime.Abort 的**阻塞形态**:它调
 // Session.Interrupt,后者把 control_request 写进 stdin 后阻塞等 CLI 的 control_response
-// (pkg/claudecode/session.go:769 的 select);而那条回执只能由常驻 readLoop 派发,
+// (pkg/claudecode/session.go 的 select);而那条回执只能由常驻 readLoop 派发,
 // readLoop 又可能正停在 feed(at.ch <- ev) 上 —— 只有本轮事件流继续被消费,它才前进。
 // 于是 Abort 的完成**依赖 drain 继续进行**。ctx 是 startAutonomousWatcher 传的
 // context.Background(),没有 deadline,等不到回执就是永久等待。
@@ -852,17 +845,16 @@ func (r *abortWaitsForDrainRunner) Abort(ctx context.Context, sessionID int64, t
 	return outcome, err
 }
 
-// TestDriveAutonomousTurn_PersistFailure_InterruptDoesNotBlockWatcher 钉死 spec
-// 「自主续轮落库失败时的可观察结果」的收尾约束:「失败处置本身不得抛出或**阻塞
-// watcher goroutine**:startAutonomousWatcher 是每会话单 goroutine 顺序处理,一轮的
-// 失败处置卡住会波及该会话所有后续自主轮」,以及 Hard invariant 的「本轮新增的失败
-// 处置全部在 drain 之外**或以非阻塞方式进行**」。
+// TestDriveAutonomousTurn_PersistFailure_InterruptDoesNotBlockWatcher 钉死:失败处置
+// 本身不得**阻塞 watcher goroutine**。startAutonomousWatcher 是每会话单 goroutine 顺序
+// 处理,一轮的失败处置卡住会波及该会话所有后续自主轮;失败处置因此要么在 drain 之外,
+// 要么以非阻塞方式进行。
 //
 // 中断与抽干之间有真实的循环依赖:中断要等 CLI 回执 → 回执要等 readLoop 前进 →
 // readLoop 要等本轮事件被消费 → 消费就是第 4 步的抽干。把中断**同步**摆在抽干之前,
-// 两者就互相等着,watcher goroutine 永久卡死 —— 比修复前的静默丢弃更糟:连事件流都
+// 两者就互相等着,watcher goroutine 永久卡死:连事件流都
 // 不再被抽干,Session 活跃槽位永不释放。真实管道只有 48 格缓冲(pkg/claudecode
-// activeTurn.ch 16 + runtimes/claudecode autoturn evOut 32),事故那轮 60+ 帧足以填满。
+// activeTurn.ch 16 + runtimes/claudecode autoturn evOut 32),一轮 60+ 帧就足以填满。
 // 中断必须以非阻塞方式发出,让抽干得以进行、回执随之到达。
 func TestDriveAutonomousTurn_PersistFailure_InterruptDoesNotBlockWatcher(t *testing.T) {
 	convey.Convey("Given 中断要等 CLI 回执、回执要等事件流继续被消费, When 落库失败触发失败处置, Then 处置不得卡住 watcher goroutine", t, func() {
@@ -938,7 +930,7 @@ func TestDriveAutonomousTurn_PersistFailure_InterruptDoesNotBlockWatcher(t *test
 	})
 }
 
-// TestDriveAutonomousTurn_BackgroundTaskCompletionFlipsAndEmits 验证 Phase 3:
+// TestDriveAutonomousTurn_BackgroundTaskCompletionFlipsAndEmits 验证:
 // 自主轮带 CompletedTask 时,(a) emit 的 StreamAutonomousStarted 携带 CompletedTask
 // 身份(toolUseId+status),(b) 开轮后定向调 FlipSubagentStatus 把上一条消息里
 // 的 subagent_state 块翻成 completed。
@@ -1014,7 +1006,7 @@ func TestDriveAutonomousTurn_BackgroundTaskCompletionFlipsAndEmits(t *testing.T)
 	})
 }
 
-// TestDriveAutonomousTurn_CompletionOfAResumedTask_FlipsTheOriginalCard 是 sess-4198 的回归:
+// TestDriveAutonomousTurn_CompletionOfAResumedTask_FlipsTheOriginalCard :
 // SendMessage 恢复的那一段完成时,通知带的是恢复那次的新 tool call;恢复若发生在更早的轮里,
 // 库里没有挂在它上面的卡。自主轮必须把 task_id 交给仓储去找回原卡,并按原卡的 id 通知
 // 界面 —— 否则原卡被恢复推回 running 后永远停在那。
@@ -1074,9 +1066,9 @@ func TestDriveAutonomousTurn_CompletionOfAResumedTask_FlipsTheOriginalCard(t *te
 	})
 }
 
-// TestDriveAutonomousTurn_TaskResumedWithinItsOwnCompletionTurn_StaysRunning 是 sess-5258 的
-// 回归:子代理完成触发自主轮,主代理在**这一轮里**又用 SendMessage 把它叫起来。完成先发生、
-// 恢复后发生,最后落库的必须是恢复后的 running;此前「完成」拖到收尾才写,把恢复盖掉,
+// TestDriveAutonomousTurn_TaskResumedWithinItsOwnCompletionTurn_StaysRunning:
+// 子代理完成触发自主轮,主代理在**这一轮里**又用 SendMessage 把它叫起来。完成先发生、
+// 恢复后发生,最后落库的必须是恢复后的 running;「完成」若拖到收尾才写就会把恢复盖掉,
 // 卡片显示已完成而子代理还在跑,后台任务列表里也少了它。
 func TestDriveAutonomousTurn_TaskResumedWithinItsOwnCompletionTurn_StaysRunning(t *testing.T) {
 	convey.Convey("Given 子代理完成触发的自主轮,When 同一轮里它又被恢复,Then 收尾后仍是运行中", t, func() {
@@ -1244,7 +1236,7 @@ func TestDriveAutonomousTurn_CancelsInFlightSubagent(t *testing.T) {
 	})
 }
 
-// sess-3275:后台 subagent(Agent 工具默认后台)有权活过发起它的那一轮 —— runtime
+// 后台 subagent(Agent 工具默认后台)有权活过发起它的那一轮 —— runtime
 // 随后另开旁路活动轮继续收它的帧。正常收尾把它一起翻成 canceled,会让派遣卡显示
 // 「已停止」、后台任务胶囊算进「已完成」,而任务其实还在跑。
 func TestDriveAutonomousTurn_KeepsBackgroundSubagentRunning(t *testing.T) {
@@ -1491,7 +1483,7 @@ func TestRunTurn_MountsAutonomousWatcher(t *testing.T) {
 	})
 }
 
-// TestDriveAutonomousTurn_SteerConsumedSegmentsTheTurn 钉死 sess-3321 的「归位」这一半:
+// TestDriveAutonomousTurn_SteerConsumedSegmentsTheTurn 钉死插话的归位:
 // 自主续轮跑着的时候用户插话,CLI 的 hook 在工具边界把它 drain 走并当场作答 —— 那句
 // 提问必须落成**这一轮里的一行 user 消息**,回答从新的一段 assistant 开始,和用户轮
 // 里的 SteerConsumed 分段同一套语义。
@@ -1594,8 +1586,8 @@ func TestDriveAutonomousTurn_SteerConsumedSegmentsTheTurn(t *testing.T) {
 	})
 }
 
-// TestDriveAutonomousTurn_RemotePreviewFramesStillRenderPerToken 守规格
-// 2026-09-05「两级帧与补齐」的硬不变量 2:**自主续轮**同样是一条运行中的轮次,
+// TestDriveAutonomousTurn_RemotePreviewFramesStillRenderPerToken
+// 守住两级帧下的逐 token 呈现:**自主续轮**同样是一条运行中的轮次,
 // 远端宿主为它发的逐 token 增量是预览帧(agentred 在 forwardAutonomousTurn 里
 // 显式打 Preview),消费方把预览帧从转录流里摘出去之后,必须仍有一条路把它呈现
 // 出来 —— 否则这一轮在收口之前前端一个字都看不到:落库的正文块只在收口那一次
@@ -1701,9 +1693,9 @@ func TestDriveAutonomousTurn_CatchUpReplay_ReusesTheLocalInFlightAssistantRow(t 
 			trigger: remote.TriggerCatchUp,
 			wantNew: true,
 			// 补齐重放的是**游标之后**那一截,而续写用的累加器是空的:认领这一行会让
-			// checkpoint 把整份正文换成那一截,断线前已落库的块就此消失(硬不变量 1
-			// 的「漏」)。派发后立刻离线那一行本来就是空的(spec 2026-09-07 问题 4 的
-			// 实测:role=assistant、**无块**),判据因此收在「还没落过正文」。
+			// checkpoint 把整份正文换成那一截,断线前已落库的块就此消失。派发后立刻
+			// 离线那一行本来就是空的(role=assistant、**无块**),判据因此收在
+			// 「还没落过正文」。
 			reason: "已经落过正文的那一行不得被只含尾段的重放覆盖",
 		},
 		{
@@ -1778,10 +1770,9 @@ func TestDriveAutonomousTurn_CatchUpReplay_ReusesTheLocalInFlightAssistantRow(t 
 	}
 }
 
-// 规格 2026-09-05 的两级帧划分:预览帧只用于即时呈现,**不得进转录**。插话此前是
-// 这条规则唯一的例外 —— 它作为预览帧到达,却在消费方这里落了库(新建 user +
-// assistant 两行)。宿主那一侧同时也把这段插话落进了自己的转录并发持久帧,同一段
-// 内容于是被写两遍(spec 2026-09-07-host-transcript-user-input 问题 3 / 决策 2)。
+// 两级帧划分:预览帧只用于即时呈现,**不得进转录**。插话也不例外:宿主那一侧会把这段
+// 插话落进自己的转录并发持久帧,消费方在预览帧上再落库(新建 user + assistant 两行)
+// 就会把同一段内容写两遍。
 //
 // chip 仍要在预览帧到达的这一刻清掉:它是呈现,不是转录。
 func TestDriveAutonomousTurn_PreviewSteerConsumedRendersButDoesNotPersist(t *testing.T) {
@@ -1920,7 +1911,7 @@ func setupCatchUpTurn(t *testing.T) *catchUpTurnMocks {
 	m.message.EXPECT().LatestAssistant(gomock.Any(), int64(100)).DoAndReturn(
 		func(context.Context, int64) (*chat_entity.Message, error) { return c.latest(), nil }).AnyTimes()
 	m.message.EXPECT().NextSeq(gomock.Any(), int64(100)).Return(5, nil).AnyTimes()
-	// 事务配成会成功:修复前这一轮照常落行,失败的理由才是「落了行」,而不是事务出错。
+	// 事务配成会成功:这样若有人又在这里落行,失败的理由是「落了行」,而不是事务出错。
 	m.dbMock.ExpectBegin()
 	m.dbMock.ExpectCommit()
 	m.message.EXPECT().Create(gomock.Any(), gomock.Any()).

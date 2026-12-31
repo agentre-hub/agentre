@@ -12,7 +12,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// TestDeviceFingerprint (R17 本机侧):DeviceFingerprint 交出与 LAN 配对 / 账号登录
+// TestDeviceFingerprint:DeviceFingerprint 交出与 LAN 配对 / 账号登录
 // 共用的本机设备指纹(agentre-device-fingerprint keychain 账号)。前端拿它与消息上的
 // sourceDevice 比对,相等就不渲染来源标识(本机不带)。
 func TestDeviceFingerprint(t *testing.T) {

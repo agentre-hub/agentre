@@ -13,7 +13,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
 
-// V33（116）：成员跟随 CLI 的默认模型时，桌面执行者在 get agent 里写出 CLI
+// 成员跟随 CLI 的默认模型时，桌面执行者在 get agent 里写出 CLI
 // 默认实际是哪个型号——与成员详情同一条本机 CLI 模型目录（ListEngineProfileCLIModels，设备空 =
 // 本机）。解析不出时写一句简短原因；list 不查目录。
 

@@ -18,7 +18,7 @@ func TestKeychainSecretStore_SlotFormatAndLifecycle(t *testing.T) {
 	dir := t.TempDir()
 	store := plugin_svc.NewKeychainSecretStore(kc, dir)
 
-	// 契约 §5 槽位名：agentre.plugin.<sync_id>.<KEY>，OAuth 令牌键名 _oauth。
+	// 槽位名：agentre.plugin.<sync_id>.<KEY>，OAuth 令牌键名 _oauth。
 	assert.Equal(t, "agentre.plugin.plug-1.TOKEN", plugin_svc.PluginSecretSlot("plug-1", "TOKEN"))
 	assert.Equal(t, "agentre.plugin.plug-1._oauth", plugin_svc.PluginSecretSlot("plug-1", pluginhost.OAuthSecretKey))
 

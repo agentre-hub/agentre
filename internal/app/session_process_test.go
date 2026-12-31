@@ -139,7 +139,7 @@ func TestOpenSessionProcessPortRemoteWithoutExecDeviceFails(t *testing.T) {
 	assert.Empty(t, pf.gotDeviceID, "没有执行设备时不该去确保转发")
 }
 
-// ── ResolveSessionURL(问题 14:远端会话的 localhost 链接打开的是桌面本机) ──
+// ── ResolveSessionURL(远端会话的 localhost 链接不能打开桌面本机) ──
 
 func TestResolveSessionURL(t *testing.T) {
 	forwardHost := func(t *testing.T, address string) string {

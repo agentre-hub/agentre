@@ -26,10 +26,9 @@ import (
 )
 
 // 会话级 LLM 供应商：切换入口 + 有效供应商解析的唯一口径。
-// docs/specs/2026-08-10-session-provider-switch.md
 
-// effectiveProviderKey 是「这条会话下一轮用哪个供应商」的**唯一**解析口（spec
-// 「有效供应商解析（唯一口径）」）：会话级 provider_key 非空取它，否则取 agent 绑定；
+// effectiveProviderKey 是「这条会话下一轮用哪个供应商」的**唯一**解析口：
+// 会话级 provider_key 非空取它，否则取 agent 绑定；
 // 两者皆空表示无供应商，即 CLI 自身登录态。
 //
 // 任何消费点（turn 解析、网关 token、CLI env/config 门控、goal 入口、LoadSession 展示、
@@ -107,8 +106,8 @@ func (s *chatSvc) resolveEffectiveProvider(
 // SetChatSessionModelTarget 切换已有会话的 LLM ModelTarget。
 //
 // 只写 chat_sessions.provider_key + model_key 两列（同一原子语句）：agent / backend /
-// cli_path / reasoning_effort / permission mode / cwd / 钉住的引擎配置与设备一律不动（硬不变量
-// 2），也不写回 agent 绑定。允许在轮中调用：本轮已 spawn 的子进程不受影响，新 target 自
+// cli_path / reasoning_effort / permission mode / cwd / 钉住的引擎配置与设备一律不动，
+// 也不写回 agent 绑定。允许在轮中调用：本轮已 spawn 的子进程不受影响，新 target 自
 // 下一轮生效，所以这里不加 turn 锁、也不 evict 任何东西。
 //
 // 校验与新建会话同一套口径（validateSessionModelTarget）：provider-default 校验 provider
@@ -155,8 +154,7 @@ func (s *chatSvc) SetChatSessionModelTarget(ctx context.Context, req *SetChatSes
 			AgentProviderKey: be.LLMProviderKey, AgentModelKey: be.LLMModelKey,
 		}, nil
 	}
-	// 校验顺带解析出的实体留着给 notice 当展示名（2026-08-10 显示缺陷修复决策 1）：
-	// 校验已经查过一次，不再为取名字重复查询。
+	// 校验顺带解析出的实体留着给 notice 当展示名，不为取名字重复查询。
 	prov, model, err := s.validateSessionModelTarget(ctx, be, providerKey, modelKey)
 	if err != nil {
 		return nil, err
@@ -188,9 +186,9 @@ func (s *chatSvc) SetChatSessionModelTarget(ctx context.Context, req *SetChatSes
 //
 // 只写 chat_sessions.reasoning_effort 一列：agent / backend 配置 / ModelTarget /
 // permission mode / 钉住的引擎配置与设备一律不动 —— 用户在会话里选的档位不该悄悄改掉别的
-// 会话（决策 1 否决了「下拉框直接改后端行」）。允许在轮中调用：本轮已 spawn 的子进程
-// 不受影响，新档位自下一轮 spawn 生效（「生效时机」），所以这里不加 turn 锁、也不
-// evict 任何东西 —— 下一轮 launchIdentity 因力度变化而与池里那条不符，池自己会驱逐。
+// 会话。允许在轮中调用：本轮已 spawn 的子进程不受影响，新档位自下一轮 spawn 生效，所以这里不
+// 加 turn 锁、也不 evict 任何东西 —— 下一轮 launchIdentity 因力度变化而与池里那条不符，池自己
+// 会驱逐。
 //
 // 空串是要写下去的值，表示「改回跟随后端配置」，不是「不改」。
 //
@@ -199,7 +197,7 @@ func (s *chatSvc) SetChatSessionModelTarget(ctx context.Context, req *SetChatSes
 // 而后端配置是 high 时，用户显式选 high 是一次真实写入（把「跟随后端」钉成「就是
 // high」）。
 //
-// 错误码（一律复用既有码，本功能不新增）：
+// 错误码：
 //   - SessionID <= 0 → InvalidParameter
 //   - 档位不在六档表里 → EngineProfileInvalidReasoningEffort
 //   - 会话不存在 → ChatSessionNotFound（不折成成功）
@@ -251,13 +249,13 @@ func (s *chatSvc) SetChatSessionReasoningEffort(ctx context.Context, req *SetCha
 }
 
 // validateSessionModelTarget 校验一个将要持久化的会话 ModelTarget（新建随首条消息落库、
-// 已有会话经 SetChatSessionModelTarget），spec 2026-08-11 决策 2/3：
+// 已有会话经 SetChatSessionModelTarget）：
 //   - 双空（inherit-agent）→ 不校验，返回 (nil, nil, nil)；
 //   - providerKey 非空 → provider 必须可用（共享规则）且与后端 kind 兼容；
 //   - 双非空（fixed-model）→ 再校验 model 存在、IsEnabled 且归属该 provider。
 //
 // 返回解析出的 provider 与 model（仅 fixed-model 时有值），供 notice 展示名使用 —— 校验
-// 已查过一次，不再为取名字重复查询。
+// 已查过一次，不为取名字重复查询。
 func (s *chatSvc) validateSessionModelTarget(ctx context.Context, be *engine_profile_entity.Backend, providerKey, modelKey string) (*llm_provider_entity.LLMProvider, *llm_provider_model_entity.LLMProviderModel, error) {
 	key := strings.TrimSpace(providerKey)
 	mk := strings.TrimSpace(modelKey)

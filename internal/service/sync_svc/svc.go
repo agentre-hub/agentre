@@ -62,7 +62,7 @@ type SyncSvc interface {
 	// ——通道在建连那一刻钉死了服务端地址与设备凭据（见 downlink.go）。
 	DropAccountChannel()
 	// ReportLocalPathsNow 立刻上报一次本机路径整份快照。
-	// 与 R16 的 30 秒轮询共用同一条路径与同一枚内容指纹——内容没变时不发请求——
+	// 与 30 秒轮询共用同一条路径与同一枚内容指纹——内容没变时不发请求——
 	// 区别只在触发时机：从 web 改完本机路径那一刻，界面就要能读到新值。
 	ReportLocalPathsNow(ctx context.Context) error
 }
@@ -120,10 +120,9 @@ type service struct {
 	now      func() int64
 	// background 跑一次后台同步；默认 go f()，测试注入同步执行让断言可判。
 	background func(func())
-	// pollEvery 是轮询周期。生产恒为 PollInterval —— 规格写死「30 秒轮询保留，
-	// 不缩短也不删除」，它是通道的兜底，也是「不丢变更」的依据。这里留一个字段
-	// 只为让「通道死掉时轮询照样把变更带回来」那条守卫真的跑一遍循环，而不是
-	// 让测试等 30 秒或者只断言一句「没崩」。零值按 PollInterval 处理。
+	// pollEvery 是轮询周期。生产恒为 PollInterval，不缩短也不删除：它是通道的兜底，也是「不丢
+	// 变更」的依据。这里留一个字段只为让「通道死掉时轮询照样把变更带回来」那条守卫真的跑一遍
+	// 循环，而不是让测试等 30 秒或者只断言一句「没崩」。零值按 PollInterval 处理。
 	pollEvery time.Duration
 	// channelRetryWait 是账号级实时通道两次拨号之间的等待，返回 false 表示该收工。
 	// 同样只是时钟接缝：生产等 accountChannelRetry，测试立刻返回。
@@ -247,7 +246,7 @@ func (s *service) getLastErr() string {
 // 一对分配的账号键（sync_account_repo）。server 的 user_id 是它自己库里的自增主键，
 // 两套自建部署的第一个用户都是 1；归属判定全落在这一个整数上，直接用它，换一套
 // server 之后本机就会把 B 的 1 号用户认成 A 的 1 号用户，上一个账号的行照常上行到
-// 新 server 里去（R13a 说的正是这些行不该参与同步）。
+// 新 server 里去。
 //
 // server 地址一并返回：它与账号键一起构成 identity.go 那条「本机这套同步坐标属于
 // 谁」的判据，且必须与账号键来自同一次读，否则一次并发的登录/登出会让两者错配。
@@ -305,8 +304,7 @@ func (s *service) readAccount(ctx context.Context) (signedInAccount, error) {
 //
 // reportLocalPathsOnce 刻意只挂在这个 ticker 上，绝不并进 SyncOnce：
 // NotifyLocalChange 会在账号级对象的编辑当场触发 SyncOnce，如果上报也挂在
-// SyncOnce 里，编辑一个项目名字就会连带触发一次本机路径上报——这与 R16「本地编辑
-// 不即时触发上报，30 秒一轮」的刻意区分矛盾。
+// SyncOnce 里，编辑一个项目名字就会连带触发一次本机路径上报。
 func (s *service) Start(ctx context.Context) {
 	s.mu.Lock()
 	if s.stopCh != nil {
@@ -409,7 +407,7 @@ func (s *service) tickEvery() time.Duration {
 }
 
 // maxBackoffTicks 是退让的上限，按轮询周期计：30s × 60 = 30 分钟。有上限是必须的
-// ——退到「永不重试」等于把 R7 的「联网后补齐」变成「联网后也不补」。
+// ——退到「永不重试」等于把「联网后补齐」变成「联网后也不补」。
 const maxBackoffTicks = 60
 
 // backoff 落实「同步失败按退避重试」。轮询的**周期不变**，退让体现在

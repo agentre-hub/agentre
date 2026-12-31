@@ -65,7 +65,7 @@ type ServerSvc interface {
 	// GetAvatar 取一份尚未持有的头像正文。
 	GetAvatar(ctx context.Context, contentHash string) (content, contentType string, err error)
 	// IntrospectCredential 问 agentre-server 一枚凭据是否属于本机当前登录的账号
-	// (H1,桌面端入站侧)。成功缓存 60 秒、失败不缓存、server 够不着答
+	// (桌面端入站侧)。成功缓存 60 秒、失败不缓存、server 够不着答
 	// auth.ErrAccountServerUnreachable —— 全部由 auth.Introspector 承担;这个方法
 	// 只把它接到本机自己的 server 地址、access token 与一次性刷新上(internal/peer
 	// 的 auth.account 消费它)。
@@ -110,7 +110,7 @@ type service struct {
 	agrctlMu    sync.Mutex
 	agrctlEpoch atomic.Uint64
 	// introspectOnce/introspector 懒建这台桌面端唯一的 auth.Introspector 实例
-	// (introspect.go 的 accountIntrospector)。必须只建一份：H2 的 60 秒成功缓存
+	// (introspect.go 的 accountIntrospector)。必须只建一份：60 秒成功缓存
 	// 挂在实例内部，每次调用都新建就等于从不命中缓存。
 	introspectOnce sync.Once
 	introspector   *auth.Introspector

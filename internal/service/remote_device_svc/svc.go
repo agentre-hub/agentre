@@ -20,7 +20,7 @@ type ProviderSummary struct {
 	Models          []ModelSummary `json:"models,omitempty"`
 }
 
-// ModelSummary 是 daemon 目录里一条模型的非敏感摘要（task 6 多模型）。
+// ModelSummary 是 daemon 目录里一条模型的非敏感摘要。
 type ModelSummary struct {
 	Key     string `json:"key"`
 	ModelID string `json:"modelId"`
@@ -107,8 +107,8 @@ type RemoteDeviceSvc interface {
 	// RecordAccountDirect 记录一次账号握手下发的自动直连内容：按 daemon
 	// 指纹落地为「来自账号的直连」的设备行——保存下发的全部地址与 pin-cert 模式的
 	// 证书，凭据存进系统钥匙串。已有的账号直连行按新下发内容整体覆盖（换证书/换
-	// 地址的场景，如 D16）；已有的手动配对行原样不动，手动永远赢（D14 的另一半）；
-	// 这台机器被用户手动移除过时（今天的移除记录），拒绝落地，同 AdoptAccountDevices
+	// 地址的场景）；已有的手动配对行原样不动，手动永远赢；
+	// 这台机器被用户手动移除过时（有移除记录），拒绝落地，同 AdoptAccountDevices
 	// 的墓碑判据。见 record_account_direct.go。
 	RecordAccountDirect(ctx context.Context, d AccountDirectDelivery) error
 	// RecordDirectSuccess 记录一次直连成功所用的地址，供设备面板"地址位"展示最近
@@ -133,8 +133,8 @@ type RemoteDeviceSvc interface {
 	Refresh(ctx context.Context, id int64) (*DeviceView, error)
 	Rename(ctx context.Context, id int64, name string) error
 	// DeviceFingerprint 交出本机设备指纹(agentre-device-fingerprint keychain 账号),
-	// 与 LAN 配对 / 账号登录共用同一指纹(R5 硬不变量)。前端拿它与消息上的 sourceDevice
-	// 比对,相等就不渲染来源标识(R17 本机不带)。keychain 缺失时惰性生成(与 Add 同源)。
+	// 与 LAN 配对 / 账号登录共用同一指纹。前端拿它与消息上的 sourceDevice
+	// 比对,相等就不渲染来源标识(本机不带)。keychain 缺失时惰性生成(与 Add 同源)。
 	DeviceFingerprint() (devicefp.Carrier, error)
 	// SetWatcher 注入 watcher port。生产由 bootstrap 在 watcher_svc 就绪后调用;
 	// nil 注入也允许(单测里不关心 watcher 时跳过)。
@@ -158,9 +158,8 @@ type RemoteDeviceSvc interface {
 	// RecordDeviceOS overwrites the in-memory OS (GOOS/GOARCH) the daemon reported
 	// on its last heartbeat; empty before the first heartbeat / when it is not reported.
 	RecordDeviceOS(deviceID int64, os string)
-	// Upgrade triggers the remote one-click upgrade RPC on deviceID。渠道不再由调用方传入,而是取桌
-	// 面端自己的构建渠道
-	// (paths.CurrentChannel,决策 10:设置删除后这是唯一的渠道来源):正式版 /
+	// Upgrade triggers the remote one-click upgrade RPC on deviceID。渠道取桌面端自己的
+	// 构建渠道(paths.CurrentChannel,唯一的渠道来源):正式版 /
 	// Beta / Nightly 发送自身渠道;Dev 没有发布,在借连接之前拒绝且不
 	// 发任何请求;渠道标记非法时同样拒绝(启动期本应已挡住,这里是最后一道)。
 	// force 越过活跃轮次闸门,必须由调用方在得到 UpgradeRejectActiveTurns 之后、

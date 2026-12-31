@@ -113,7 +113,7 @@ func (s *chatSvc) publishPeerTurnDone(ctx context.Context, sessionID int64, stre
 
 // 轮次边界帧的四个发布点(见 peerstream/turn_boundary.go)。对端判「这一轮开始了 /
 // 结束了」只认它们 —— 浏览器控制台据终态帧放下停止键,server 的账号镜像据它们翻
-// 那一行的生命周期。agentred 一直发,桌面端承载时此前一帧都不发。
+// 那一行的生命周期。
 //
 // 两只「Ended」必须在会话行**落成终态之后**调:对端收到终态帧会立刻查清单,那时看到
 // 的必须已经是终态(agentred 的 fanout 同样先 settleSession 再发帧)。AST 守卫认的是

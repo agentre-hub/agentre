@@ -195,7 +195,7 @@ func TestList(t *testing.T) {
 			assert.True(t, views[0].Enabled)
 			assert.Equal(t, "12", views[1].ID)
 			assert.False(t, views[1].Enabled)
-			// address 不由本层产出:桌面端那条地址要等任务 6 绑上本机监听才有。
+			// address 不由本层产出:桌面端那条地址绑上本机监听才有。
 			assert.Empty(t, views[0].Address)
 		})
 

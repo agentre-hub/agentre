@@ -16,7 +16,7 @@ import (
 )
 
 // noticeBlockToChatBlock 把持久化的 blocks.NoticeBlock 投影成前端 ChatBlock。
-// 供应商回退/切换提示(本功能产出的结构化小 JSON)解回 ProviderKey + ProviderName +
+// 供应商回退/切换提示(结构化小 JSON)解回 ProviderKey + ProviderName +
 // NoticeKind、Text 置空 —— 前端走 t() 渲染;解不出结构的文本原样透传 Text。
 func noticeBlockToChatBlock(tb blocks.NoticeBlock) ChatBlock {
 	// Hermes 不支持的反向请求提示先判:它与 ProviderNotice 共用
@@ -311,7 +311,7 @@ func nestedToolResultToChatBlock(b *chatblocks.NestedToolResultBlock) ChatBlock 
 }
 
 // toolResultToChatBlock 把 ToolResultBlock 拍平：拼接所有 TextBlock 内容；
-// 其它子块暂时丢弃（设计稿 Sec 02/04 的特殊卡片下个迭代再做）。
+// 其它子块暂时丢弃。
 func toolResultToChatBlock(toolCallID string, content []blocks.ContentBlock, isError bool) ChatBlock {
 	var sb strings.Builder
 	for _, c := range content {

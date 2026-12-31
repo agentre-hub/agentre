@@ -61,7 +61,7 @@ func osSys() *sys {
 	}
 }
 
-// 退出码（spec「退出码」表）。
+// 退出码。
 const (
 	exitOK       = 0
 	exitFailed   = 1 // 执行失败、被拒绝、审批超时、连接不上执行者

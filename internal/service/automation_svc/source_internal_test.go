@@ -65,7 +65,7 @@ func TestRunSource_GivenScriptOutput_ThenItemsAreDedupedAndStateAdvances(t *test
 		assert.Equal(t, "PR 审查", spec.Env["AUTOMATION_NAME"])
 		assert.Equal(t, `{"cursor":1}`, spec.Env["AUTOMATION_STATE"])
 		assert.Equal(t, automation_entity.TriggerWebhook, spec.Env["AUTOMATION_TRIGGER"])
-		// stdin：本次合并的事件数组，字段名就是 spec 里的那四个。
+		// stdin：本次合并的事件数组，字段名就是约定的那四个。
 		var raw []map[string]json.RawMessage
 		require.NoError(t, json.Unmarshal(spec.Stdin, &raw))
 		require.Len(t, raw, 1)
@@ -190,7 +190,7 @@ func TestRunSource_GivenRunnerError_ThenFailsWithReason(t *testing.T) {
 	assert.Contains(t, res.Reason, "interpreter not installed")
 }
 
-// 没有数据源时：远程 / Webhook 的每个事件都是一条条目，标题与去重键按规格推导。
+// 没有数据源时：远程 / Webhook 的每个事件都是一条条目，标题与去重键按事件推导。
 func TestRunSource_GivenNoDataSource_ThenEventsBecomeItems(t *testing.T) {
 	e := newSourceEnv(t, specRunner(func(scriptexec.RunSpec) (*scriptexec.RunResult, error) {
 		t.Fatal("没有数据源时不该跑脚本")

@@ -53,7 +53,7 @@ func TestRecordAccountDirect_NewRow(t *testing.T) {
 	})
 }
 
-// D6 再下发：已有一行账号直连（比如证书轮换、地址变化），新内容整体覆盖
+// 再下发：已有一行账号直连（比如证书轮换、地址变化），新内容整体覆盖
 // 旧的地址列表/地址位/证书，行不重建。
 func TestRecordAccountDirect_RedeliveryUpdatesExistingRow(t *testing.T) {
 	Convey("a second delivery to the same fingerprint updates the existing row in place", t, func() {
@@ -122,7 +122,7 @@ func TestRecordAccountDirect_UpgradesRelayOnlyRow(t *testing.T) {
 	})
 }
 
-// D14 的另一半：这一行已经是本机自己 LAN 配对来的（手动，非 relay-only、非
+// 这一行已经是本机自己 LAN 配对来的（手动，非 relay-only、非
 // account-direct），账号下发的内容不该覆盖它——手动配对永远赢。
 func TestRecordAccountDirect_ManuallyPairedRowWins(t *testing.T) {
 	Convey("delivery for an already manually-paired fingerprint is a no-op", t, func() {

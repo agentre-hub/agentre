@@ -240,7 +240,7 @@ func TestRun_GivenAnAccountLoginWithoutAPersonalTokenThenItFailsWithTheEditorHin
 }
 
 // Given 本机已登录（例如桌面代签）When agrctl acp --desktop Then 仍用本机桌面的握手文件，不要
-// 个人 token（spec「执行者与会话引用」第 2 步：显式 --desktop 强制本机桌面）；桌面没在运行时
+// 个人 token（显式 --desktop 强制本机桌面）；桌面没在运行时
 // 报桌面未运行，而不是退回账号。
 func TestParseOptions_GivenALoginAndDesktopFlagThenTheDesktopIsUsed(t *testing.T) {
 	dir := t.TempDir()

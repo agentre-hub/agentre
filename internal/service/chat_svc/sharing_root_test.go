@@ -20,9 +20,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/workspace_fs_svc"
 )
 
-// 本文件钉住 spec 2026-11-24-chat-right-toolwindows 决策 22 与「关联工具窗 · 同一份代码上在跑」:
-// 只比较本桌面端拥有的、正在运行(含后台活动)的会话,按(执行设备,AI 当前所在的工作根)判定,
-// 并把「写过同一个文件」算成「第一个文件 + 数量」。
+// 本文件钉住关联工具窗的「同一份代码上在跑」:只比较本桌面端拥有的、正在运行(含后台活动)的会话,
+// 按(执行设备,AI 当前所在的工作根)判定,并把「写过同一个文件」算成「第一个文件 + 数量」。
 
 type sharingRig struct {
 	svc      *chatSvc

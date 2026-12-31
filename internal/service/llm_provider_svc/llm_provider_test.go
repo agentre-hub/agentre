@@ -434,8 +434,8 @@ func TestImportModels(t *testing.T) {
 				// 空 name/context_window → 需要补齐
 				{ID: 1, ProviderID: 1, ModelKey: "mk1", ModelID: "claude-sonnet-4-6", Enabled: llm_provider_model_entity.EnabledOn, Status: 1},
 			}, nil)
-			// 回归：只允许一次 ImportModels 原子调用；若实现仍分别 UpdateModel + BatchImportModels，
-			// 该 expectation 之外的任何调用都会使 mock 失败 → RED。
+			// 只允许一次 ImportModels 原子调用；若实现分别 UpdateModel + BatchImportModels，
+			// 该 expectation 之外的任何调用都会使 mock 失败。
 			mockRepo.EXPECT().ImportModels(gomock.Any(), gomock.Any(), gomock.Any()).
 				DoAndReturn(func(_ context.Context, updates, inserts []*llm_provider_model_entity.LLMProviderModel) error {
 					assert.Len(t, updates, 1)

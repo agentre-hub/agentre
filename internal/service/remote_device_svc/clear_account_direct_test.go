@@ -12,7 +12,7 @@ import (
 )
 
 // 桌面端登出时,「来自账号的直连」行的地址/证书/钥匙串凭据清掉,行本身留着,
-// 此后按今天的收编行（IsRelayOnly）处理；手动配对行与纯中转收编行都不受影响。
+// 此后按收编行（IsRelayOnly）处理；手动配对行与纯中转收编行都不受影响。
 func TestClearAccountDirect(t *testing.T) {
 	Convey("clears account-direct rows back to relay-only shape and deletes their keychain credential", t, func() {
 		repo, _, kc, w, svc := setupSvc(t)

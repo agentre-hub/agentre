@@ -25,7 +25,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo/mock_transcript_repo"
 )
 
-// 规格 2026-12-01「什么时候处理」→ agent 进程退出时 / 问题 8:一个本机 agent 进程正常关闭、
+// agent 进程退出时的收尾:一个本机 agent 进程正常关闭、
 // 崩溃或被强杀之后,先等它已经发来的轮次与通知处理完,再把它仍然拥有的、没有结果的卡按
 // 「任务的最终状态」收尾(子代理已停止,命令结果未知)。新进程接手的卡不动,不知道归谁的卡
 // 留到下次启动;中断一轮而进程还在时不处理;退出应用时不与收尾抢,留给下次启动。
@@ -316,7 +316,7 @@ func (c *lockedStreamCapture) sessionBgRunning(sessionID int64) (bgRunning, ok b
 // 这个进程的后台活动正有人在听
 // When 进程被强杀:后台活动流关闭、进程退出
 // Then 已打开的界面在会话级流上收到「没有后台运行」—— 否则标签页一直显示「后台」、
-// 标题栏和输入框一直是停止按钮,要重新载入才对(真机 V7d)
+// 标题栏和输入框一直是停止按钮,要重新载入才对
 func TestProcessExit_GivenTheSessionsOnlyBackgroundTask_ThenOpenUIsSeeNothingRunning(t *testing.T) {
 	Convey("Given a claude process whose background command is the session's only background-running task", t, func() {
 		msgRepo, sessRepo, rec, svc := setupProcessExitTest(t)

@@ -368,8 +368,8 @@ func memberModelOverrideDTO(m *syncwire.ModelOverride) *MemberModelOverrideDTO {
 	}
 }
 
-// validateMemberOverrideModel 校验供应商来源的固定模型（spec 2026-12-10「不适用的判定」
-// 末段与会话模型选择同一套处理）：模型要存在、启用、并且属于引擎配置绑的那家供应商。
+// validateMemberOverrideModel 校验供应商来源的固定模型（与会话模型选择
+// 同一套处理）：模型要存在、启用、并且属于引擎配置绑的那家供应商。
 // 「该供应商默认」（ModelKey 空）与 CLI 来源（自由文本，目录只在界面上）不在这里查。
 func (s *agentSvc) validateMemberOverrideModel(ctx context.Context, m *syncwire.ModelOverride) error {
 	if m.Source != syncwire.ModelOverrideSourceProvider || m.ModelKey == "" {

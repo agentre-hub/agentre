@@ -185,7 +185,7 @@ func (s *engineDeviceSvc) testResolved(
 	// 远端 device → 不在本地装 deps / gateway / provider，由 daemon 自己装。
 	// 主进程只负责拨号 + 转发参数 + 折叠结果。provider FK 校验也下放给 daemon，
 	// 因为远端可能有自己的 provider 状态视图（如离线时本地 provider 表过期）。
-	// ErrRemoteDeviceNotFound 只对具名指纹发生：本机指纹（R13 认领后的本机 backend）
+	// ErrRemoteDeviceNotFound 只对具名指纹发生：本机指纹（认领后的本机 backend）
 	// 不是配对 agentred 行——它是本地档，回落到下面的本地测试路径；只有真正未配对
 	// 的其他远端指纹才报「远端设备不存在」。
 	if did, ok, err := localPairedDeviceID(ctx, entity.DeviceFingerprint); err != nil {
@@ -696,7 +696,7 @@ func (s *engineDeviceSvc) validateRouteProviders(ctx context.Context, b *engine_
 }
 
 // engineSettingsItemLookup 是 buildItem 解析「模型 ID / 配对设备」的两个查询口。单行路径
-// （Create / Update）逐次查；List 预先批量取好，逐行只读 map（要求 19）。
+// （Create / Update）逐次查；List 预先批量取好，逐行只读 map。
 type engineSettingsItemLookup struct {
 	model  modelLookup
 	device func(fingerprint devicefp.Carrier) *remote_device_svc.DeviceView
@@ -800,7 +800,7 @@ func (s *engineDeviceSvc) buildItem(b *engine_profile_entity.Backend, p *llm_pro
 		item.LLMProviderModel = effectiveModelName(b, p, lookup.model)
 		item.LLMProviderActive = p.IsActive()
 	}
-	// 展示口径的设备标识：本机档（空 DeviceID / R13 认领后的本机指纹）一律空串，
+	// 展示口径的设备标识：本机档（空 DeviceID / 认领后的本机指纹）一律空串，
 	// 见 remote_device_svc.ExternalDeviceID —— 本机指纹不会出现在配对表里，照远端
 	// 解析只会得到「没名字 + 离线」，组织架构页据此渲染成「这台电脑未配对它」。
 	if deviceID := remote_device_svc.ExternalDeviceID(b.DeviceFingerprint); deviceID != "" {

@@ -26,7 +26,7 @@ type Placement interface {
 	MemberDevices(ctx context.Context, agentID int64) ([]Device, error)
 }
 
-// CLIPaths 本机某运行时的 CLI 路径覆盖（按（运行时类型, 设备）存，决策 13）；空 = 自动探测。
+// CLIPaths 本机某运行时的 CLI 路径覆盖（按（运行时类型, 设备）存）；空 = 自动探测。
 type CLIPaths interface {
 	LocalCLIPath(ctx context.Context, runtimeType string) (string, error)
 }

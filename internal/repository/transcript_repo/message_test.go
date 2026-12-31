@@ -349,7 +349,7 @@ func TestMessageRepo_FlipSubagentStatus_NoMatchSilentNil(t *testing.T) {
 
 // SendMessage 恢复一个后台子代理时,CLI 沿用原 task_id、换一个新 tool_use_id;这一段的
 // 完成通知带的是新的那个。恢复与完成落在不同的轮里时,「新 id → 原卡」的别名早已随轮
-// 丢失,完成帧按新 id 翻转必然落空,原卡被恢复推回 running 后就永远停在那(sess-4198)。
+// 丢失,完成帧按新 id 翻转必然落空,原卡被恢复推回 running 后就永远停在那。
 // task_id 是 CLI 给这个任务的稳定身份:按 tool call 找不到时按它找回原卡。
 func TestMessageRepo_FlipSubagentStatus_FallsBackToTaskID(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
@@ -399,9 +399,9 @@ func TestMessageRepo_FlipSubagentStatus_EmptyArgsShortCircuit(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// TestMessageRepo_AppendSubagentChildren_AppendsBlocks 钉住要求 3:父块的 nested_tool_call_ids
+// TestMessageRepo_AppendSubagentChildren_AppendsBlocks 钉住:父块的 nested_tool_call_ids
 // 改写与子块追加必须同一事务 —— 一条 BEGIN…COMMIT 包住「定位 → UPDATE → SELECT MAX → INSERT」
-// 全部四步,不再是两条各自 autocommit 的语句(旧形态下父块更新成功、子块追加失败会留下
+// 全部四步,不是两条各自 autocommit 的语句(那样父块更新成功、子块追加失败会留下
 // 「父块说有这几个子块,但块表里没有」的不一致)。
 func TestMessageRepo_AppendSubagentChildren_AppendsBlocks(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
@@ -669,8 +669,8 @@ func TestMessageRepo_LatestAssistant_None(t *testing.T) {
 const latestBeforeSeqQuery = "SELECT \\* FROM `chat_messages` WHERE session_id = \\? AND role = \\? AND seq < \\? " +
 	"ORDER BY seq DESC,`chat_messages`.`id` LIMIT \\?"
 
-// TestMessageRepo_LatestBeforeSeq 钉住重新生成找 user 锚点的读法(要求 13):只取 target
-// 之前最后一条 user 消息这一行,并只给这一条补正文 —— 不再读回整条转录再在内存里挑。
+// TestMessageRepo_LatestBeforeSeq 钉住重新生成找 user 锚点的读法:只取 target
+// 之前最后一条 user 消息这一行,并只给这一条补正文 —— 不读回整条转录再在内存里挑。
 func TestMessageRepo_LatestBeforeSeq(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
 
@@ -730,7 +730,7 @@ func expectMessageInsert(mock sqlmock.Sqlmock, sessionID int64, seq int) *sqlmoc
 		)
 }
 
-// TestMessageRepo_CreateAtNextSeq 钉住「取号与建行同事务」(要求 2 桌面端):SELECT MAX(seq)
+// TestMessageRepo_CreateAtNextSeq 钉住「取号与建行同事务」:SELECT MAX(seq)
 // 与每条消息及其块行的 INSERT 共用同一个 BEGIN…COMMIT,多条消息拿到连续的号。取号若在
 // 事务外做,另一个写事务可以插进取号与建行之间拿到同一个号 —— (session_id, seq) 不是唯一索引。
 func TestMessageRepo_CreateAtNextSeq(t *testing.T) {
@@ -911,10 +911,9 @@ func TestMessageRepo_PatchSubagentProgress_NoMatchSilentNil(t *testing.T) {
 
 // TestMessageRepo_UpdateUsage 钉死 per-call usage 的**单列**写入。
 //
-// 此前这条路径走 Update(整行 Save):usage 帧每个 API call 来一次,而整行回写会把当时
-// 已累积的正文一起写回去 —— 一条消息的正文在长轮次里是 MB 级的,实测单条最大 12.9 MB。
-// 于是「存 6 个整数」变成了「重写整条正文」,一个 30 次工具调用的轮次要为此重写几十遍。
-// 改成单列 UPDATE 后,这条路径在结构上就碰不到块表。
+// usage 帧每个 API call 来一次,走 Update(整行 Save)会把当时已累积的正文一起写回去
+// —— 一条消息的正文在长轮次里是 MB 级的,「存 6 个整数」就变成了「重写整条正文」。
+// 单列 UPDATE 在结构上就碰不到块表。
 func TestMessageRepo_UpdateUsage(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
 	repo := transcript_repo.NewMessage()
@@ -971,9 +970,9 @@ func TestMessageRepo_ListMeta(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-// TestMessageRepo_ListMetaBefore 钉住上翻分页的 SQL 侧 keyset(要求 12):只读
+// TestMessageRepo_ListMetaBefore 钉住上翻分页的 SQL 侧 keyset:只读
 // `seq < beforeSeq` 的末尾 limit 条元数据,SQL 层面就把窗口收窄到 (session_id, seq)
-// 索引能命中的一段 —— 不再是 ListMeta 读回整条会话再在内存里切片。
+// 索引能命中的一段 —— 不是 ListMeta 读回整条会话再在内存里切片。
 func TestMessageRepo_ListMetaBefore(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
 
@@ -1134,9 +1133,8 @@ func TestMessageRepo_ResumeSubagentByTaskID_EmptyArgsShortCircuit(t *testing.T) 
 }
 
 // TestFlipSubagentInBlockData_AgrctlCard 钉住 CLI 跨消息翻转落在 agrctl 绑定的卡上时的
-// 写入分工(spec「agrctl send 子代理卡」Design 11 与「写入冲突」):后台卡的状态归 CLI,
-// 但 resume 前奏补发的 stopped 不能把已收尾的卡翻回已取消;前台卡上 CLI 什么都不写;
-// 状态变化同步到单运行快照(重载时卡片读的是它)。
+// 写入分工:后台卡的状态归 CLI,但 resume 前奏补发的 stopped 不能把已收尾的卡翻回已取消;前台卡
+// 上 CLI 什么都不写;状态变化同步到单运行快照(重载时卡片读的是它)。
 func TestFlipSubagentInBlockData_AgrctlCard(t *testing.T) {
 	const background = `{"parent_tool_call_id":"sh-bg","kind":"local_bash","origin":"agrctl","child_session_id":9,` +
 		`"status":"%s","final_text":"子任务结论","mode":"single","runs":[{"id":"agrctl:9","agent":"reviewer","status":"%s"}]}`
@@ -1391,9 +1389,9 @@ func sharedCardRows(cards ...sharedCard) *sqlmock.Rows {
 }
 
 // 同一会话里几张卡共用一个 tool_call_id 时(常见的是新的那张已完成、旧的那张仍在运行),按
-// tool_call_id 的读写落到能合法接住这次改动的那张(规格 2026-12-01「之后又收到消息」与硬约束
-// 「已有结果的任务不被改写」):优先最新的还没有结果的卡;收尾一类的结果不改写
-// 已有结果的卡;明确的结果(已完成、失败)仍可替换「已停止」「结果未知」。只有一张卡时照旧。
+// tool_call_id 的读写落到能合法接住这次改动的那张,已有结果的任务不被改写:优先最新的还没有结果
+// 的卡;收尾一类的结果不改写已有结果的卡;明确的结果(已完成、失败)仍可替换「已停止」「结果未
+// 知」。只有一张卡时照旧。
 func TestMessageRepo_SharedToolCallID_RoutesToTheCardThatCanTakeTheUpdate(t *testing.T) {
 	const (
 		newerCompleted = `{"parent_tool_call_id":"dup","task_id":"A","kind":"local_agent","status":"completed","summary":"A done"}`

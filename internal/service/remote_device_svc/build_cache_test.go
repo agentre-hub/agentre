@@ -72,7 +72,7 @@ func TestRemoteDeviceSvc_BuildCache_ProjectsDaemonVersionAndCommit(t *testing.T)
 }
 
 // 未登录账号时，已配对 agentred 那一行的系统只能取自它心跳里自报的 GOOS/GOARCH
-// (规格「设备页」每行显示系统)。与构建标识同类:进程内缓存、不落库。
+// (设备页每行显示系统)。与构建标识同类:进程内缓存、不落库。
 func TestRemoteDeviceSvc_OSCache_ProjectsTheDaemonOS(t *testing.T) {
 	Convey("daemon 系统的进程内缓存", t, func() {
 		repo, _, _, _, svc := setupSvc(t)

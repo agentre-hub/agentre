@@ -36,7 +36,7 @@ type AgentredReleaseOptions struct {
 	// Channel 目标通道，空串按 stable。
 	Channel string
 	// BaseURL 指向一个「SHA256SUMS 加同目录资产」的发布源（AGENTRED_RELEASE_BASE_URL）。
-	// 非空时只认这一个源，不再走 GitHub 与内置镜像。
+	// 非空时只认这一个源，不走 GitHub 与内置镜像。
 	BaseURL string
 	// CurrentVersion 用于比较的当前版本，空串取 configs.Version。
 	CurrentVersion string

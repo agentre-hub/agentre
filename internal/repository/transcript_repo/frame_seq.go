@@ -125,7 +125,7 @@ func NumberFrames(ctx context.Context, sessionID int64, keyed []transcript.Keyed
 // PredictLatestSeq 交回「这条转录**如果**现在被编号，末尾会是哪个号」——不写一行。
 //
 // 分配是 latest+1 … latest+n 的连续取号（见 Allocate），所以未编号帧数加上台账当前
-// 的末尾就是答案，与真去分配一次逐字相同。会话清单那条 RPC 规格明写无副作用，而它
+// 的末尾就是答案，与真去分配一次逐字相同。会话清单那条 RPC 必须无副作用，而它
 // 要报的正是这个高水位：拿 NumberFrames 去回答它，等于让一次只读探测替**每一条**
 // 对话补齐编号，「未被访问的对话不付出任何代价」当场破掉。
 func PredictLatestSeq(ctx context.Context, sessionID int64, keyed []transcript.KeyedFrame) (int64, error) {

@@ -114,7 +114,7 @@ func TestListByProject(t *testing.T) {
 		So(list[0].Online, ShouldBeTrue)
 	})
 
-	Convey("R2b：本机配对表里查不到该指纹 → 该行不呈现，且清空已缓存的 device_id（数据不丢，行还在）", t, func() {
+	Convey("本机配对表里查不到该指纹 → 该行不呈现，且清空已缓存的 device_id（数据不丢，行还在）", t, func() {
 		ctx, repo, rd, svc := setupSvc(t)
 		repo.EXPECT().ListByProject(ctx, int64(1)).Return([]*project_location_entity.ProjectLocation{
 			{ID: 43, ProjectID: 1, DeviceID: "9", DeviceFingerprint: "fp-unpaired", Path: "/srv/app", Status: consts.ACTIVE},
@@ -127,7 +127,7 @@ func TestListByProject(t *testing.T) {
 		So(list, ShouldBeEmpty)
 	})
 
-	Convey("R2b：取得配对行后自动生效 → 回填 device_id 并呈现，用户不需要再做第二件事", t, func() {
+	Convey("取得配对行后自动生效 → 回填 device_id 并呈现，用户不需要再做第二件事", t, func() {
 		ctx, repo, rd, svc := setupSvc(t)
 		repo.EXPECT().ListByProject(ctx, int64(1)).Return([]*project_location_entity.ProjectLocation{
 			{ID: 44, ProjectID: 1, DeviceID: "", DeviceFingerprint: "fp-newly-paired", Path: "/srv/app2", Status: consts.ACTIVE},

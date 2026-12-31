@@ -23,8 +23,8 @@ import (
 // 本文件锁住「删项目连它的整棵子树一起删」。
 //
 // 删除确认框（与 web 端共用）对用户说的是「它的 N 个子项目会一并删除」，并要求把
-// 项目名敲一遍；桌面端此前在这一步直接拒绝（ProjectHasChildren），界面承诺的事
-// 一次都没发生过。web 后端早就是级联的（workspace_svc.cascadeProjectDelete）。
+// 项目名敲一遍，桌面端因此必须真的级联删。web 后端同样是级联的
+// （workspace_svc.cascadeProjectDelete）。
 //
 // 每一个被删的项目照旧守着单个项目的那几条规矩：子树里任何一处还有 running /
 // waiting 会话就整体拒绝、一行都不动；幸存会话先摘成自由会话再软删项目行；各自发

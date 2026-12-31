@@ -19,7 +19,7 @@ import (
 )
 
 // 变更清单由执行者对照当前数据自己算：客户端给的只是「要改成什么」。
-// 引用其它资源的字段写成对方的名字；密钥只标记「已写入」，从不带值（Hard invariant 1）。
+// 引用其它资源的字段写成对方的名字；密钥只标记「已写入」，从不带值。
 
 // refFields 是各类资源里引用其它资源的字段。
 var refFields = map[agentrewire.CtlKind]map[string]agentrewire.CtlKind{

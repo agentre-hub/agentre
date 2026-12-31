@@ -33,7 +33,7 @@ func setupSessionCursorTest(t *testing.T) (*mock_chat_repo.MockSessionRepo, agen
 	return sessRepo, port
 }
 
-// TestSessionCursorPort_LoadCursor —— R12：游标只在 daemon 实例标识一致时可用。
+// TestSessionCursorPort_LoadCursor：游标只在 daemon 实例标识一致时可用。
 func TestSessionCursorPort_LoadCursor(t *testing.T) {
 	t.Run("Given 跑在某台 daemon 上的会话, When 实例标识与记录一致, Then 交出已记录的游标", func(t *testing.T) {
 		sessRepo, port := setupSessionCursorTest(t)

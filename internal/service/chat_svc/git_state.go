@@ -40,7 +40,7 @@ func (s *chatSvc) GetSessionGitState(ctx context.Context, req *GetSessionGitStat
 // gitStateOn 读会话在 device(空 = 本机)上的 git 状态:
 //   - 本地:直接调叶子包 workspacefs.GitState 读 cwd。
 //   - 远端(claudecode/codex on agentred):经设备连接池调 workspacefs.gitState
-//     RPC,daemon 侧调的是同一份叶子包实现(硬不变量 5:本地会话与远端 agentred
+//     RPC,daemon 侧调的是同一份叶子包实现(本地会话与远端 agentred
 //     会话行为一致)。
 //
 // 在哪台、哪个目录答不出来(无处可跑、项目没有路径、读取失败)时报错,与会话文件同一个错误。

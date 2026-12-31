@@ -87,7 +87,7 @@ func TestPiAgentValidateExtra(t *testing.T) {
 
 	// 全空 → 合法（未绑定供应商，走 pi 自带 ~/.pi/agent 配置）。
 	assert.NoError(t, piAgentKind{}.ValidateExtra(ctx, &Backend{}))
-	// LLMProviderKey 非空 → 放行（本功能核心：piagent 可绑定自定义供应商）。
+	// LLMProviderKey 非空 → 放行（piagent 可绑定自定义供应商）。
 	assert.NoError(t, piAgentKind{}.ValidateExtra(ctx, &Backend{
 		EngineProfile: EngineProfile{
 			LLMProviderKey: "key-1",

@@ -150,7 +150,7 @@ func TestCallAgent_DispatchFailedWhenSendFails(t *testing.T) {
 	}
 }
 
-// 没装登记端口时 agent 派发与今天相同。
+// 没装登记端口时 agent 派发照常。
 func TestCallAgent_WithoutRecorderBehavesAsBefore(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	agents := mock_subagent_svc.NewMockAgentGateway(ctrl)

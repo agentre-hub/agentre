@@ -283,7 +283,7 @@ func newHarness(t *testing.T, loggedIn bool) *harness {
 
 // ── ① 编辑当场上行 ──────────────────────────────────────────────────────────
 
-// TestNotifyLocalChange_PushesImmediately R3：上行由编辑当场触发——一次本地改动
+// TestNotifyLocalChange_PushesImmediately：上行由编辑当场触发——一次本地改动
 // 落库后，它当场就被推上去，不等 30 秒轮询。
 func TestNotifyLocalChange_PushesImmediately(t *testing.T) {
 	h := newHarness(t, true)
@@ -302,7 +302,7 @@ func TestNotifyLocalChange_PushesImmediately(t *testing.T) {
 		"server 分配的版本写回本行，它是下一次上行的基版本")
 }
 
-// TestNotifyLocalChange_GivenLoggedOut_DoesNothing R12：未登录时不入队、不发请求。
+// TestNotifyLocalChange_GivenLoggedOut_DoesNothing：未登录时不入队、不发请求。
 func TestNotifyLocalChange_GivenLoggedOut_DoesNothing(t *testing.T) {
 	h := newHarness(t, false)
 	h.adapter.rows["p-1"] = "Alpha"
@@ -316,7 +316,7 @@ func TestNotifyLocalChange_GivenLoggedOut_DoesNothing(t *testing.T) {
 }
 
 // TestNotifyLocalChange_GivenLoggedOutDeleteOfSyncedRow_QueuesTombstoneForItsAccount
-// R6 压过 R12 的那半步：一行已经归属某个账号，就意味着 server 上有它的副本。登出
+// 未登录也要入队的例外：一行已经归属某个账号，就意味着 server 上有它的副本。登出
 // 期间把它删掉，这条删除必须留在出站队列里等下一次登录送达。
 //
 // 当场丢掉的后果不是「晚一点再同步」，而是**这次删除永远不会发生**：本地行只是
@@ -339,7 +339,7 @@ func TestNotifyLocalChange_GivenLoggedOutDeleteOfSyncedRow_QueuesTombstoneForIts
 	assert.Empty(t, h.transport.pushed, "登出期间一个请求都不发")
 }
 
-// TestNotifyLocalChange_GivenLoggedOutDeleteOfUnownedRow_DoesNothing R12 在删除上的
+// TestNotifyLocalChange_GivenLoggedOutDeleteOfUnownedRow_DoesNothing 是未登录删除的
 // 边界：一行从没归属过任何账号，server 上就没有它的副本，这次删除没有任何东西需要
 // 送达——入队只会在下次登录时凭空推一条墓碑上去。
 func TestNotifyLocalChange_GivenLoggedOutDeleteOfUnownedRow_DoesNothing(t *testing.T) {
@@ -411,7 +411,7 @@ func TestSyncOnce_GivenLocallyDeletedRowAlreadyTombstoned_PushesNothing(t *testi
 }
 
 // TestSyncOnce_GivenLocallyDeletedRowServerNeverSaw_PushesNothing 版本号为 0 = server
-// 从没见过这一行，没有什么要删的。凭空推一条墓碑上去只会占掉那个同步标识，而 R6 说
+// 从没见过这一行，没有什么要删的。凭空推一条墓碑上去只会占掉那个同步标识，而
 // 墓碑不会被复活——那个标识此后再也建不回来。
 func TestSyncOnce_GivenLocallyDeletedRowServerNeverSaw_PushesNothing(t *testing.T) {
 	h := newHarness(t, true)
@@ -423,10 +423,9 @@ func TestSyncOnce_GivenLocallyDeletedRowServerNeverSaw_PushesNothing(t *testing.
 	assert.Empty(t, h.transport.pushed)
 }
 
-// TestClaimAnonymousQueue_GivenSeveralRows_ReassignsThemInOneWrite 要求 15：匿名出站
-// 队列认领是一次写入。此前是先 ListByAccount(0) 整批读出来,再逐行 Create + Delete，
-// 3 行就是 1 次读 + 6 次写事务,且这一对不是原子的。改成集合 UPDATE 后原行的 id、
-// EntitySyncID、Op、QueuedAt 都不变——只有 SyncAccountID 换了主人。
+// TestClaimAnonymousQueue_GivenSeveralRows_ReassignsThemInOneWrite 匿名出站
+// 队列认领是一次集合 UPDATE，原行的 id、EntitySyncID、Op、QueuedAt 都不变——只有 SyncAccountID
+// 换了主人。
 func TestClaimAnonymousQueue_GivenSeveralRows_ReassignsThemInOneWrite(t *testing.T) {
 	h := newHarness(t, false)
 	seeded := make([]*syncqueue_entity.OutboundQueueItem, 0, 3)
@@ -454,14 +453,14 @@ func TestClaimAnonymousQueue_GivenSeveralRows_ReassignsThemInOneWrite(t *testing
 }
 
 // TestNotifyLocalChange_GivenAnotherAccountsRowDeleted_QueuesTombstoneForThatAccount
-// R13a 管的是「不上行到**当前**账号」，不是「这条删除不存在」。
+// 不上行到**当前**账号，不等于「这条删除不存在」。
 //
 // 换账号之后上一个账号的行还留在本机，界面照常列着它们（各域的 List 只按 status
 // 过滤，不按账号），用户于是看得见、也删得掉。这条删除欠的是**原账号**一个墓碑：
 // 排进它的队列，等哪天再登回那个账号时送达。丢掉它，原账号的其它端就永远看得见
 // 一个这台机器上早已删掉的对象。
 //
-// 排进原账号的队列与 R13a 不冲突：flush 只取当前登录账号的队列行，这一条一个字节
+// 排进原账号的队列不会发给当前账号：flush 只取当前登录账号的队列行，这一条一个字节
 // 也不会发给现在登录的这个账号。
 func TestNotifyLocalChange_GivenAnotherAccountsRowDeleted_QueuesTombstoneForThatAccount(t *testing.T) {
 	h := newHarness(t, true) // 当前登录的是账号 7
@@ -494,7 +493,7 @@ func TestSyncOnce_GivenAnotherAccountsQueuedTombstone_DoesNotPushIt(t *testing.T
 	assert.Equal(t, int64(999), h.outbound.rows[0].SyncAccountID)
 }
 
-// TestNotifyLocalChange_GivenRowOfAnotherAccount_DoesNotUpload R13a：本地行记录的
+// TestNotifyLocalChange_GivenRowOfAnotherAccount_DoesNotUpload：本地行记录的
 // 账号与当前登录账号不同时不上行、也不携带原同步标识。
 func TestNotifyLocalChange_GivenRowOfAnotherAccount_DoesNotUpload(t *testing.T) {
 	h := newHarness(t, true)
@@ -511,7 +510,7 @@ func TestNotifyLocalChange_GivenRowOfAnotherAccount_DoesNotUpload(t *testing.T) 
 
 // ── ⑧ 同步不阻塞本地写 ─────────────────────────────────────────────────────
 
-// TestNotifyLocalChange_GivenServerUnreachable_KeepsChangeQueued R7/R8：server 不
+// TestNotifyLocalChange_GivenServerUnreachable_KeepsChangeQueued：server 不
 // 可达时本地改动照常成立，改动留在队列里等联网，且这条路径不返回任何错误。
 func TestNotifyLocalChange_GivenServerUnreachable_KeepsChangeQueued(t *testing.T) {
 	h := newHarness(t, true)
@@ -531,7 +530,7 @@ func TestNotifyLocalChange_GivenServerUnreachable_KeepsChangeQueued(t *testing.T
 
 // ── ⑥ 离线入队恢复后按序补齐且不重复应用 ───────────────────────────────────
 
-// TestFlush_GivenOfflineBacklog_UploadsInOrderOnce R7：断连期间的增删改入队，恢复
+// TestFlush_GivenOfflineBacklog_UploadsInOrderOnce：断连期间的增删改入队，恢复
 // 后按入队顺序一次上行；同一行的多次改动折叠成一条，不重复投递。
 func TestFlush_GivenOfflineBacklog_UploadsInOrderOnce(t *testing.T) {
 	h := newHarness(t, true)
@@ -562,7 +561,7 @@ func TestFlush_GivenOfflineBacklog_UploadsInOrderOnce(t *testing.T) {
 
 // ── ③ 并发改同一行：两种到达顺序都收敛 ─────────────────────────────────────
 
-// TestApplyInbound_ConvergesUnderBothArrivalOrders R4：两端并发改同一行时，两种到达
+// TestApplyInbound_ConvergesUnderBothArrivalOrders：两端并发改同一行时，两种到达
 // 顺序下最终版本相同——版本号较大者胜，先到的更大版本不被后到的旧版本盖掉。
 func TestApplyInbound_ConvergesUnderBothArrivalOrders(t *testing.T) {
 	older := syncwire.PullItem{
@@ -595,9 +594,8 @@ func TestApplyInbound_ConvergesUnderBothArrivalOrders(t *testing.T) {
 
 // TestPull_GivenSomethingLanded_AnnouncesTheKinds 下行落地后要有人喊一声。
 //
-// 界面没有别的办法知道「另一台设备刚建了个项目」：项目树没有任何推送通道，此前
-// 全靠项目页那条 1 秒轮询兜着，轮询随单一会话索引一起删掉之后，同步过来的项目
-// 会一直不出现，直到用户碰巧做了点别的事。
+// 界面没有别的办法知道「另一台设备刚建了个项目」：项目树没有任何推送通道，不喊的话
+// 同步过来的项目会一直不出现，直到用户碰巧做了点别的事。
 func TestPull_GivenSomethingLanded_AnnouncesTheKinds(t *testing.T) {
 	h := newHarness(t, true)
 	var announced [][]string
@@ -641,7 +639,7 @@ func TestPull_GivenNothingLanded_StaysQuiet(t *testing.T) {
 	assert.Len(t, announced, 1, "只有真落地的那一轮喊")
 }
 
-// TestApplyInbound_GivenDuplicateDelivery_AppliesOnce R7：重复投递只应用一次。
+// TestApplyInbound_GivenDuplicateDelivery_AppliesOnce：重复投递只应用一次。
 func TestApplyInbound_GivenDuplicateDelivery_AppliesOnce(t *testing.T) {
 	h := newHarness(t, true)
 	item := syncwire.PullItem{
@@ -661,7 +659,7 @@ func TestApplyInbound_GivenDuplicateDelivery_AppliesOnce(t *testing.T) {
 
 // ── ④ 删除不复活 ───────────────────────────────────────────────────────────
 
-// TestApplyInbound_GivenTombstone_RemovesLocalRow R6：A 端删除、本端持旧副本时，
+// TestApplyInbound_GivenTombstone_RemovesLocalRow：A 端删除、本端持旧副本时，
 // 墓碑到达即删除本地行。
 func TestApplyInbound_GivenTombstone_RemovesLocalRow(t *testing.T) {
 	h := newHarness(t, true)
@@ -696,7 +694,7 @@ func TestApplyInbound_GivenTombstoneForUnknownRow_DoesNothing(t *testing.T) {
 	assert.Empty(t, h.inbound.rows, "不为一条无处可删的墓碑排队")
 }
 
-// TestFlush_GivenPushRejectedAsDeleted_DoesNotResurrect R6/R5a：持旧副本的一端把它
+// TestFlush_GivenPushRejectedAsDeleted_DoesNotResurrect：持旧副本的一端把它
 // 推上去时被拒（server 上已是墓碑），本端跟着落墓碑而不是把它复活；那一版内容进
 // 「没能同步的改动」，界面据此给「按这份内容新建」。
 func TestFlush_GivenPushRejectedAsDeleted_DoesNotResurrect(t *testing.T) {
@@ -721,7 +719,7 @@ func TestFlush_GivenPushRejectedAsDeleted_DoesNotResurrect(t *testing.T) {
 	assert.Empty(t, h.outbound.rows)
 }
 
-// TestEnqueue_GivenDelete_CascadesChildren R6：删项目时它名下的子行一并落墓碑。
+// TestEnqueue_GivenDelete_CascadesChildren：删项目时它名下的子行一并落墓碑。
 func TestEnqueue_GivenDelete_CascadesChildren(t *testing.T) {
 	h := newHarness(t, true)
 	h.adapter.kids = []relatedRow{{Kind: "project", SyncID: "loc-1", Version: 2}}
@@ -741,7 +739,7 @@ func TestEnqueue_GivenDelete_CascadesChildren(t *testing.T) {
 
 // ── ⑤ 乱序引用暂缓落地 ─────────────────────────────────────────────────────
 
-// TestApplyInbound_GivenMissingReference_DefersInsteadOfDanglingWrite R2a：引用的
+// TestApplyInbound_GivenMissingReference_DefersInsteadOfDanglingWrite：引用的
 // 目标尚未到达时该行暂缓落地，不写悬空引用；目标到达后自动完成。
 func TestApplyInbound_GivenMissingReference_DefersInsteadOfDanglingWrite(t *testing.T) {
 	h := newHarness(t, true)
@@ -769,8 +767,8 @@ func TestApplyInbound_GivenMissingReference_DefersInsteadOfDanglingWrite(t *test
 	assert.Empty(t, h.inbound.rows, "落地后出队")
 }
 
-// TestGCDeferred_GivenExpiredRow_DiscardsWithLostChange R2a：暂缓的行保留 30 天，
-// 超期仍等不到目标就丢弃，并以「引用丢失」进 R5 的列表。
+// TestGCDeferred_GivenExpiredRow_DiscardsWithLostChange：暂缓的行保留 30 天，
+// 超期仍等不到目标就丢弃，并以「引用丢失」进「没能同步的改动」。
 func TestGCDeferred_GivenExpiredRow_DiscardsWithLostChange(t *testing.T) {
 	h := newHarness(t, true)
 	h.adapter.needRef = ref{Kind: "project", SyncID: "parent-1"}
@@ -799,7 +797,7 @@ func TestGCDeferred_GivenExpiredRow_DiscardsWithLostChange(t *testing.T) {
 	assert.Equal(t, syncqueue_entity.ReasonDiscarded, h.lost.rows[0].Reason)
 }
 
-// TestPull_GivenNaturalKeyMergeLoss_RecordsOverwritten R4b/R5：server 按自然键把两端
+// TestPull_GivenNaturalKeyMergeLoss_RecordsOverwritten：server 按自然键把两端
 // 各自建的路径记录合并成一行，**落败的那份**要进「没能同步的改动」。落败那一份的
 // 主人是另一台桌面端——它只收得到一份墓碑，server 的 MergedSyncID 只回给推上来的
 // 那一端。判据是墓碑落地之后，同一个自然键上站着的是**另一个同步标识**的活行。
@@ -871,9 +869,8 @@ func TestPull_GivenPlainTombstone_RecordsNothing(t *testing.T) {
 	assert.Empty(t, h.lost.rows, "自然键上没有别人站着，就只是一次普通删除")
 }
 
-// TestGCLostChanges_DropsRowsPastTheWindow R5/决策 5：「没能同步的改动」本地留存
-// **30 天**。此前只有入站暂缓队列会到期回收，这份列表只增不减，30 天那个承诺在
-// 界面上就是一句空话。
+// TestGCLostChanges_DropsRowsPastTheWindow：「没能同步的改动」本地只留存
+// **30 天**，到期回收。
 func TestGCLostChanges_DropsRowsPastTheWindow(t *testing.T) {
 	h := newHarness(t, true)
 	h.lost.rows = []*syncqueue_entity.LostChange{
@@ -891,7 +888,7 @@ func TestGCLostChanges_DropsRowsPastTheWindow(t *testing.T) {
 	assert.Equal(t, "p-fresh", h.lost.rows[0].EntitySyncID, "未到期的照常留着")
 }
 
-// TestGCDeferred_GivenExpiredRow_KeepsBarePayloadAndNaturalKey R2a/R5：丢弃一条暂缓
+// TestGCDeferred_GivenExpiredRow_KeepsBarePayloadAndNaturalKey：丢弃一条暂缓
 // 行时，进列表的是**载荷正文**本身，不是暂缓队列存的那层信封——列表要「可展开查看
 // 内容并恢复」，恢复走的又是 adapter.apply，喂信封给它只会解出一个空对象。路径记录
 // 的自然键（项目同步标识 + 指纹）同样要留住，否则恢复时解析不出它属于谁。
@@ -934,9 +931,9 @@ func seedDeferred(t *testing.T, h *harness, in *inbound, receivedAt int64) {
 	}))
 }
 
-// TestDefer_GivenRowDeferredAgain_KeepsTheFirstReceivedAt R2a：30 天窗口从「第一次
+// TestDefer_GivenRowDeferredAgain_KeepsTheFirstReceivedAt：30 天窗口从「第一次
 // 等不到引用」开始算。重放再挂回去、更新的版本再次下行又暂缓，都不许把收到时间
-// 刷新成现在——否则一行永远等不到的引用会被每一轮续命，永远进不了 R5 的列表。
+// 刷新成现在——否则一行永远等不到的引用会被每一轮续命，永远进不了「没能同步的改动」。
 func TestDefer_GivenRowDeferredAgain_KeepsTheFirstReceivedAt(t *testing.T) {
 	h := newHarness(t, true)
 	h.adapter.needRef = ref{Kind: "project", SyncID: "parent-1"}
@@ -1032,8 +1029,8 @@ func lostSyncIDs(h *harness) []string {
 	return out
 }
 
-// TestGCDeferred_GivenRecordingTheLossFails_KeepsEveryRowForTheNextRound R2a 的「一行
-// 也不会被悄悄丢掉」：记录与出队同进同退。有一行记不下时这一批一行都不出队、一条都
+// TestGCDeferred_GivenRecordingTheLossFails_KeepsEveryRowForTheNextRound 一行
+// 也不会被悄悄丢掉：记录与出队同进同退。有一行记不下时这一批一行都不出队、一条都
 // 不记，下一轮整批重来，每一行只记一次。
 func TestGCDeferred_GivenRecordingTheLossFails_KeepsEveryRowForTheNextRound(t *testing.T) {
 	h := newHarness(t, true)
@@ -1093,7 +1090,7 @@ func replayCost(t *testing.T, n int) *fakeInboundQueue {
 }
 
 // TestSyncOnce_GivenDeferredRowsThatNeverResolve_QueueCostDoesNotGrowWithTheQueue
-// 要求 14：重放一轮对队列的读取次数不随行数增长，回收不读未到期的行。桌面端每一条
+// 重放一轮对队列的读取次数不随行数增长，回收不读未到期的行。桌面端每一条
 // 写语句都是一次 BEGIN IMMEDIATE，与流式落库抢同一把写锁，所以写也不许超过每行一条。
 func TestSyncOnce_GivenDeferredRowsThatNeverResolve_QueueCostDoesNotGrowWithTheQueue(t *testing.T) {
 	one := replayCost(t, 1)
@@ -1125,7 +1122,7 @@ func TestReplayDeferred_GivenRowsThatLand_DequeuesThemInOneWrite(t *testing.T) {
 	assert.Equal(t, 1, h.inbound.writes, "五行出队只取一次写锁")
 }
 
-// TestGCLostChanges_GivenOnlyUnexpiredRows_ReadsNoneOfThem 要求 14：回收只读取过期行。
+// TestGCLostChanges_GivenOnlyUnexpiredRows_ReadsNoneOfThem：回收只读取过期行。
 // 列表里躺着 50 条都没到期时，这一轮一行都不该读回来。
 func TestGCLostChanges_GivenOnlyUnexpiredRows_ReadsNoneOfThem(t *testing.T) {
 	h := newHarness(t, true)
@@ -1144,7 +1141,7 @@ func TestGCLostChanges_GivenOnlyUnexpiredRows_ReadsNoneOfThem(t *testing.T) {
 	assert.Equal(t, 0, h.lost.rowsRead)
 }
 
-// TestGCLostChanges_GivenTwoExpiredRows_DeletesThemInOneWrite 要求 14：过期的批量删。
+// TestGCLostChanges_GivenTwoExpiredRows_DeletesThemInOneWrite：过期的批量删。
 func TestGCLostChanges_GivenTwoExpiredRows_DeletesThemInOneWrite(t *testing.T) {
 	h := newHarness(t, true)
 	expired := h.nowMs - TombstoneWindow.Milliseconds() - 1
@@ -1162,7 +1159,7 @@ func TestGCLostChanges_GivenTwoExpiredRows_DeletesThemInOneWrite(t *testing.T) {
 	assert.Equal(t, 1, h.lost.deletes)
 }
 
-// TestGCDeferred_GivenTwoExpiredRows_RecordsBothThenDeletesInOneWrite 要求 14：暂缓行
+// TestGCDeferred_GivenTwoExpiredRows_RecordsBothThenDeletesInOneWrite：暂缓行
 // 回收先记录丢失、再一条语句出队。
 func TestGCDeferred_GivenTwoExpiredRows_RecordsBothThenDeletesInOneWrite(t *testing.T) {
 	h := newHarness(t, true)
@@ -1183,7 +1180,7 @@ func TestGCDeferred_GivenTwoExpiredRows_RecordsBothThenDeletesInOneWrite(t *test
 
 // ── ② 30 秒轮询下行 ────────────────────────────────────────────────────────
 
-// TestPull_AdvancesCursorAcrossRuns R3：下行按游标增量，游标持久化——下一轮从上次
+// TestPull_AdvancesCursorAcrossRuns：下行按游标增量，游标持久化——下一轮从上次
 // 停下的版本继续，不重复拉全量。
 func TestPull_AdvancesCursorAcrossRuns(t *testing.T) {
 	h := newHarness(t, true)
@@ -1233,10 +1230,10 @@ func TestPull_GivenItemsOfUnknownKinds_DropsThemAndKeepsPulling(t *testing.T) {
 	assert.Equal(t, int64(11), st.Cursor, "游标越过它们，下一轮不会再拉回来")
 }
 
-// TestPollIntervalIsThirtySeconds R3：下行按 30 秒周期轮询。
-// TestBackoff_GrowsOnFailureAndResetsOnSuccess R7/R16：「同步失败**按退避重试**」。
+// TestPollIntervalIsThirtySeconds：下行按 30 秒周期轮询。
+// TestBackoff_GrowsOnFailureAndResetsOnSuccess：同步失败**按退避重试**。
 // 轮询周期本身不变，退让体现在「失败后跳过几个周期」上——server 长时间不可达时
-// 不该每 30 秒原样再撞一次，而设置里那条文案早就写着退避。
+// 不该每 30 秒原样再撞一次，设置里那条文案写的也是退避。
 func TestBackoff_GrowsOnFailureAndResetsOnSuccess(t *testing.T) {
 	var b backoff
 	assert.True(t, b.due(), "没失败过就照常跑")
@@ -1270,9 +1267,9 @@ func TestPollIntervalIsThirtySeconds(t *testing.T) {
 
 // ── ⑦ 超窗口设备先重同步 ───────────────────────────────────────────────────
 
-// TestFlush_GivenResyncRequired_PullsSnapshotThenFiltersQueue R6a：超窗口设备的上行
+// TestFlush_GivenResyncRequired_PullsSnapshotThenFiltersQueue：超窗口设备的上行
 // 被拒后先拉全量快照；队列里基版本为空的新建照常上行，基版本对不上的被拦下并以
-// 「超时未上传」进 R5 列表。
+// 「超时未上传」进「没能同步的改动」。
 func TestFlush_GivenResyncRequired_PullsSnapshotThenFiltersQueue(t *testing.T) {
 	h := newHarness(t, true)
 	h.adapter.rows["p-new"] = "Fresh"  // 离线期间新建：基版本为空
@@ -1325,7 +1322,7 @@ func TestFlush_GivenResyncRequired_PullsSnapshotThenFiltersQueue(t *testing.T) {
 
 // ── 冲突落记录 ───────────────────────────────────────────────────
 
-// TestFlush_GivenConflict_RecordsOverwrittenChange R4a/R5：基版本不符时本次上行照常
+// TestFlush_GivenConflict_RecordsOverwrittenChange：基版本不符时本次上行照常
 // 生效，被覆盖的那一版按「被覆盖」进列表，并记下来源设备。
 func TestFlush_GivenConflict_RecordsOverwrittenChange(t *testing.T) {
 	h := newHarness(t, true)
@@ -1348,7 +1345,7 @@ func TestFlush_GivenConflict_RecordsOverwrittenChange(t *testing.T) {
 	assert.Equal(t, int64(12), h.state.meta["project:p-1"].SyncVersion, "本次上行照常生效")
 }
 
-// TestSyncOnce_GivenRowsFromBeforeLogin_ClaimsThemAndUploadsOnce R12a：登录前已有的
+// TestSyncOnce_GivenRowsFromBeforeLogin_ClaimsThemAndUploadsOnce：登录前已有的
 // 行（还不属于任何账号）在登录后归入当前账号，并带着自己那个同步标识正常上行。
 // 不做这一步的话，一个先用后登录的用户要挨个去碰每一行才能把工作区带上云。
 func TestSyncOnce_GivenRowsFromBeforeLogin_ClaimsThemAndUploadsOnce(t *testing.T) {
@@ -1372,7 +1369,7 @@ func TestSyncOnce_GivenRowsFromBeforeLogin_ClaimsThemAndUploadsOnce(t *testing.T
 }
 
 // TestClaimForCurrentAccount_GivenClaimedProject_RequeuesItsRefHolders 项目刚被认领
-// （它此前没有同步标识）时，**引用它的那些行**要跟着重发一次。
+// （刚拿到同步标识）时，**引用它的那些行**要跟着重发一次。
 //
 // 它们上行时项目还没有标识，引用只能写成空串：server 上那份因此是不属于任何项目的
 // 孤儿成员行（web 控制台的项目成员清单靠引用归集，孤儿行一个都不显示——「这个项目
@@ -1444,10 +1441,8 @@ func TestClaimForCurrentAccount_GivenClaimedProject_RequeuesItsRefHolders(t *tes
 		"基版本是它在本机那一版：server 收到的是一次更新，不是一条新建")
 }
 
-// TestSyncOnce_GivenManyRowsFromBeforeLogin_ClaimsThemInOneWrite 要求 15：同一 kind
-// 的认领入队是一次批量写入。此前 claimForCurrentAccount 对每一行都单独调用一次
-// enqueue,而 enqueue 又是逐行 Create——5 个还没归属账号的项目就是 5 次独立的
-// BEGIN IMMEDIATE。
+// TestSyncOnce_GivenManyRowsFromBeforeLogin_ClaimsThemInOneWrite：同一 kind
+// 的认领入队是一次批量写入，不是每行一次独立的 BEGIN IMMEDIATE。
 func TestSyncOnce_GivenManyRowsFromBeforeLogin_ClaimsThemInOneWrite(t *testing.T) {
 	h := newHarness(t, true)
 	for i := range 5 {
@@ -1464,10 +1459,10 @@ func TestSyncOnce_GivenManyRowsFromBeforeLogin_ClaimsThemInOneWrite(t *testing.T
 	assert.Equal(t, 1, h.outbound.writes, "同一 kind 的认领入队只取一次写锁,不随行数增长")
 }
 
-// TestFlush_GivenDownlinkBetweenEditAndPush_CarriesEditTimeBaseVersion R4a/决策 27：
+// TestFlush_GivenDownlinkBetweenEditAndPush_CarriesEditTimeBaseVersion：
 // 上行带的基版本是「本端**编辑时**见到的那一版」——入队时记下的那个，而不是推送时
 // 重新读一遍行上的版本。编辑与出队之间落了一次他端下行时，后者恰好等于当前版本，
-// server 判不出冲突，R5 的「被覆盖」永不写——那正是决策 27 要兜住的场景。
+// server 判不出冲突，「被覆盖」就永远不会被记下。
 func TestFlush_GivenDownlinkBetweenEditAndPush_CarriesEditTimeBaseVersion(t *testing.T) {
 	h := newHarness(t, true)
 	h.svc.transport = nil // 先只入队，不推送
@@ -1492,7 +1487,7 @@ func TestFlush_GivenDownlinkBetweenEditAndPush_CarriesEditTimeBaseVersion(t *tes
 		"带的是编辑时那一版，server 才判得出这次编辑被他端覆盖过")
 }
 
-// TestRestoreLostChange_GivenTombstonedTarget_RefusesAndOffersRecreate R5a：恢复的
+// TestRestoreLostChange_GivenTombstonedTarget_RefusesAndOffersRecreate：恢复的
 // 目标已被删除时明确失败、不复活；「按这份内容新建」分配新的同步标识正常上行。
 func TestRestoreLostChange_GivenTombstonedTarget_RefusesAndOffersRecreate(t *testing.T) {
 	h := newHarness(t, true)
@@ -1516,7 +1511,7 @@ func TestRestoreLostChange_GivenTombstonedTarget_RefusesAndOffersRecreate(t *tes
 	assert.Empty(t, h.lost.rows, "处理完就从列表里消失")
 }
 
-// TestBuildPushItem_GivenPayloadWithLocalID_SkipsItem R2 的守卫断言：载荷里混进本地
+// TestBuildPushItem_GivenPayloadWithLocalID_SkipsItem：载荷里混进本地
 // 自增 ID 时这一条根本发不出去。
 func TestBuildPushItem_GivenPayloadWithLocalID_SkipsItem(t *testing.T) {
 	h := newHarness(t, true)
@@ -1534,11 +1529,11 @@ func TestBuildPushItem_GivenPayloadWithLocalID_SkipsItem(t *testing.T) {
 
 // ── 换账号：本机的行归入当前账号─────────────────────────────
 //
-// 此前这些行留在本机、一个字节也不上行，而四个域的读取都不带账号条件，
-// 于是界面上列着上一个账号的项目、web 控制台却没有它们——两边对不上，而设置里
+// 四个域的读取都不带账号条件。这些行若留在本机、一个字节也不上行，
+// 界面上就会列着上一个账号的项目、web 控制台却没有它们——两边对不上，而设置里
 // 待同步是 0、没有任何错误可循。
 
-// TestSyncOnce_GivenRowOfAnotherAccount_ClaimsItAndUploads 决策 1 与决策 2：属于
+// TestSyncOnce_GivenRowOfAnotherAccount_ClaimsItAndUploads：属于
 // 上一个账号的存活行归入当前账号、版本号清零、按新建上行。
 func TestSyncOnce_GivenRowOfAnotherAccount_ClaimsItAndUploads(t *testing.T) {
 	h := newHarness(t, true)
@@ -1557,12 +1552,12 @@ func TestSyncOnce_GivenRowOfAnotherAccount_ClaimsItAndUploads(t *testing.T) {
 	require.Len(t, h.transport.pushed[0], 1)
 	assert.Equal(t, "p-from-a", h.transport.pushed[0][0].SyncID, "带着自己原有的同步标识过去")
 	assert.Zero(t, h.transport.pushed[0][0].BaseVersion,
-		"上一个账号的版本号不是这个账号的基版本：按 R4a 当新建")
+		"上一个账号的版本号不是这个账号的基版本：当新建")
 	assert.Equal(t, int64(8), h.state.meta["project:p-from-a"].SyncAccountID, "归属改成当前账号")
 }
 
-// TestSyncOnce_GivenSoftDeletedRowOfAnotherAccount_DoesNotClaimIt 决策 3：本机已软删
-// 的行不收。给一个账号推它从没有过的墓碑会按 R6 永久占掉那个同步标识；而那条删除
+// TestSyncOnce_GivenSoftDeletedRowOfAnotherAccount_DoesNotClaimIt：本机已软删
+// 的行不收。给一个账号推它从没有过的墓碑会永久占掉那个同步标识；而那条删除
 // 本身是欠着**上一个**账号的债，必须留在它名下等它登回来。
 func TestSyncOnce_GivenSoftDeletedRowOfAnotherAccount_DoesNotClaimIt(t *testing.T) {
 	h := newHarness(t, true)
@@ -1584,7 +1579,7 @@ func TestSyncOnce_GivenSoftDeletedRowOfAnotherAccount_DoesNotClaimIt(t *testing.
 		"版本号是 ListUnsyncedTombstones 认「server 见过这一行」的唯一凭据，清掉它等于静默擦掉这条删除")
 }
 
-// TestSyncOnce_GivenLLMProviderOfAnotherAccount_ClaimsIt 决策 6 的守卫：凭据类型
+// TestSyncOnce_GivenLLMProviderOfAnotherAccount_ClaimsIt：凭据类型
 // **不**被排除在跨账号认领之外。api_key 就在 llm_provider 的同步载荷里，因此它跟着
 // 一起过账号边界——这是明确选择，不是疏漏，后来的人不该把它当成漏洞「顺手修掉」。
 func TestSyncOnce_GivenLLMProviderOfAnotherAccount_ClaimsIt(t *testing.T) {

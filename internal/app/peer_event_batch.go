@@ -12,17 +12,17 @@ import (
 // 与 chat_svc 的合帧窗口取同一个量级,但两者机制不同,见 peerEventBatcher 的注释。
 const peerEventFlushWindow = 16 * time.Millisecond
 
-// peerEventBatcher 把「一帧一次 Wails 广播」改成「一批一次」。
+// peerEventBatcher 把 Peer 帧「一批一次」地广播给 Wails,而不是「一帧一次」。
 //
 // 为什么需要它:每次 EventsEmit 都是一次 json.Marshal 加一次主线程 WKWebView
 // evaluateJavaScript,而 Peer Tab 流式时是一个 token 一帧;前端那侧还要为每帧做一次
-// store 写入并重渲染全部订阅者。这正是 chat 那条流刚刚消除掉的开销。
+// store 写入并重渲染全部订阅者。
 //
 // 为什么**不**像 chat 那样把文本并成一条:peer 帧每帧带自己的 seq,前端在 attaching
 // 期间靠 `seq <= highWater` 丢掉已被 pull 覆盖的帧(见 peer-session-store.ts)。把
 // seq 10 和 seq 13 并成一条盖上 13,就会把 pull 已经渲染过的那半段再渲染一遍。所以
 // 这里只做「装信封」:批是运输单位,帧逐字不动、seq 与顺序原样保留,前端的去重口径
-// 因此完全不用改。
+// 因此不受影响。
 //
 // 为什么用定时器而不是像 chat 那样「靠下一个非文本事件把尾巴带出去」:peer 这条流
 // 全是同类事件,没有天然的收尾信号,尾帧只能由定时器兜底,否则一轮回复的最后几个

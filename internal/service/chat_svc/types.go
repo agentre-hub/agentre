@@ -31,7 +31,7 @@ const (
 	StreamThinking ChatStreamEventKind = "thinking"
 	// StreamOutputActivity「模型开始产出一个输出块」的纯计时信号,不带任何载荷。
 	// 前端的 live「首 token」是自己按流事件算的,靠这条在没有可见正文的那些跳里
-	// 记表,与后端 turn/timing.go 保持同口径(sess-3241)。
+	// 记表,与后端 turn/timing.go 保持同口径。
 	StreamOutputActivity   ChatStreamEventKind = "output_activity"
 	StreamToolUse          ChatStreamEventKind = "tool_use"
 	StreamToolResult       ChatStreamEventKind = "tool_result"
@@ -198,7 +198,7 @@ type ChatStreamEvent struct {
 	Subagent *ChatBlockSubagent `json:"subagent,omitempty"`
 
 	// StreamSubagentModel 事件填充：ToolCallID(复用上方字段)关联到对应派遣，Model 是
-	// 子代理内部帧解析出的实际模型(R2 覆盖 R1 的入参别名)。只带这一个字段，不复用
+	// 子代理内部帧解析出的实际模型(覆盖入参别名)。只带这一个字段，不复用
 	// 上面的 Subagent 全量快照 —— SubagentStateBlock.Status 的 JSON 标签没有
 	// omitempty，若把整个快照甩给前端的浅合并，会把已有状态覆盖成空串。
 	Model string `json:"model,omitempty"`
@@ -358,7 +358,7 @@ type ChatBlock struct {
 	// 持久化时编码进 cago blocks.NoticeBlock.Text 的小 JSON,投影(noticeBlockToChatBlock)
 	// 解回这里;非结构化旧 notice 无此字段,前端回退到 Text 原样渲染。
 	ProviderKey string `json:"providerKey,omitempty"`
-	// ProviderName 是 ProviderKey 对应供应商的展示名(2026-08-10 显示缺陷修复决策 1/2):
+	// ProviderName 是 ProviderKey 对应供应商的展示名:
 	// 后端产出 notice 时按当前解析到的供应商实体填入,查不到(供应商已删)时留空。前端
 	// 渲染时优先用它,空则回退到 ProviderKey —— transcript 要读得懂"改用了哪个供应商"
 	// 而不是一串 UUID。
@@ -620,9 +620,9 @@ type ChatMessage struct {
 	// TurnTrigger 这条 assistant 消息所属的那一轮是被什么起的:空 = 用户发起(也含本
 	// 字段存在之前的历史消息);"background_task" / "catchup" / "external"。前端用它
 	// 决定给一条非用户发起的轮看哪一句来源交代 —— 判「非用户发起」看结构就够,判
-	// 「为什么」必须看它(sess-3797)。
+	// 「为什么」必须看它。
 	TurnTrigger string `json:"turnTrigger,omitempty"`
-	// SourceDevice 是 R17 的「来源设备标识」:非本机发出的用户消息才带(为空=本机/未知)。
+	// SourceDevice 是「来源设备标识」:非本机发出的用户消息才带(为空=本机/未知)。
 	// 携带的是提交方设备指纹;前端拿它与本机指纹比对,相等就不渲染来源标识(本机不带,
 	// 单客户端界面零变化)。
 	SourceDevice devicefp.Initiator `json:"sourceDevice,omitempty"`
@@ -654,7 +654,7 @@ type ChatSessionLite struct {
 	// AgentID / ProjectID 是会话的两个归属维度（ProjectID = 0 即未挂项目）。
 	//
 	// 单一会话索引按其中一维分组时，行首要放**另一维**（按项目分组时行首是
-	// agent 头像，按 Agent 分组时是项目色文件夹字形；决策 5 的时间轴两维都给）。
+	// agent 头像，按 Agent 分组时是项目色文件夹字形；时间轴两维都给）。
 	// 两个都要在 Lite 上：ChatSessionDetail 要等「这条会话被打开过」之后才有，侧栏拿不到。
 	AgentID        int64  `json:"agentId"`
 	ProjectID      int64  `json:"projectId"`
@@ -691,9 +691,9 @@ type ChatSessionDetail struct {
 	// 的 PromptTokens 只含未缓存输入，要叠加 CachedTokens + CacheCreationTokens 才是
 	// 总上下文；OpenAI 系的 PromptTokens 已是总数。空串表示后端未绑定 provider（CLI 登录态）。
 	//
-	// 按 **effective provider**（会话 provider_key > agent 绑定，spec 2026-08-10
-	// 「有效供应商解析（唯一口径）」）解析，不再单看 agent 绑定 —— 否则会话换了个不同
-	// 类型 / 不同上下文窗口的供应商后，用量条与上下文占比会按另一个供应商算错。
+	// 按 **effective provider**（会话 provider_key > agent 绑定）解析，不能单看 agent 绑定
+	// —— 否则会话换了个不同类型 / 不同上下文窗口的供应商后，用量条与上下文占比会按另一个供应
+	// 商算错。
 	LLMProviderType string `json:"llmProviderType"`
 	// CLI 选择与这条会话自己上报的模型分开返回，目录默认不是会话实际模型。
 	AgentCLIModel   string `json:"agentCLIModel"`
@@ -721,7 +721,7 @@ type ChatSessionDetail struct {
 	// 所用那一档 backend 配置的档位（空 = 后端也没配）。
 	//
 	// 两格分开回传、这里**不合成**有效档位：合成只在执行侧的
-	// effectiveBackendForSession 发生一次（硬不变量 2）。composer 那颗控件脸上写有效
+	// effectiveBackendForSession 发生一次。composer 那颗控件脸上写有效
 	// 档位（会话值优先），弹层的「→ 跟随后端配置 · <档位>」解析副行写后端那一格，
 	// 而 no-op 判据用的是会话行上的值 —— 三处要的是不同的值，合成了就分不开。
 	ReasoningEffort      string `json:"reasoningEffort"`
@@ -763,7 +763,7 @@ type ChatSessionDetail struct {
 	// 空串表示「还没 spawn 过」。
 	PermissionModeAtLaunch string `json:"permissionModeAtLaunch"`
 	// 远端 device 归属 + 远端 cwd, 给前端 chat header 渲染"远端运行"小字使用。
-	// 空 DeviceID = 本机 —— 含 R13 认领后 DeviceID 是本机指纹的档,它们在这里一律
+	// 空 DeviceID = 本机 —— 含认领后 DeviceID 是本机指纹的档,它们在这里一律
 	// 收敛成空串(remote_device_svc.ExternalDeviceID),因为本机永远不在配对表里,
 	// 照远端解析会渲染成一台没名字的离线机器。非空 = 真正的另一台机器(规范指纹,
 	// 或历史 paired_agentred.id 字符串)。
@@ -789,7 +789,7 @@ type ChatSessionDetail struct {
 	// CwdUnavailableReason 在 Cwd 为空时给出结构化原因：Wails 边界只过
 	// Error() 字符串，没有结构化通道，前端因此没法从一个失败的 RPC 反推出"是本机
 	// 未配置路径,还是远端没配,还是自由会话压根没有 cwd"——这个字段把
-	// sessionCwd 的错误分类透出来，供会话文件面板据此展示 R10 专用的
+	// sessionCwd 的错误分类透出来，供会话文件面板据此展示专用的
 	// 空态文案而不是一律笼统的"没有工作目录"。取值：""(Cwd 非空，或没有可归类的
 	// 原因) / "local-path-missing"（本机未配置路径，ProjectLocalPathMissing）/
 	// "location-missing"（远端机器未配置路径，ProjectLocationMissing）。
@@ -902,7 +902,7 @@ type ListAgentsResponse struct {
 // LoadSessionRequest.SinceVersion 是增量读的游标:前端手上
 // 已持有的最大消息版本(上一次响应的 Version)。>0 时 Messages 只含版本大于它的消息
 // (新增的、刚收尾的、以及块后来被改写过的旧消息),每条与全量读里同一条消息逐字一致
-// —— 窗口内带完整正文,窗口外只给元数据;0 = 全量读,与改动前一致。
+// —— 窗口内带完整正文,窗口外只给元数据;0 = 全量读。
 type LoadSessionRequest struct {
 	SessionID    int64 `json:"sessionId"`
 	SinceVersion int64 `json:"sinceVersion,omitempty"`

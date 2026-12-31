@@ -33,7 +33,7 @@ func withServerSvc(t *testing.T, stub server_svc.ServerSvc) {
 	t.Cleanup(func() { server_svc.SetDefault(previous) })
 }
 
-// 决策：EnsureFromAccount 是 AdoptAccountDevices 的编排壳——App.ServerListDevices
+// EnsureFromAccount 是 AdoptAccountDevices 的编排壳——App.ServerListDevices
 // （前端刷新设备面板）与 ctl 解析 --device 找不到本地记录时共用这一处实现，不必
 // 各自重复「拉取账号设备 → 翻译成 AccountDevice → 收编」这一套循环。
 func TestEnsureFromAccount_GivenAnUnpairedAgentred_ThenAdoptsItAndReportsSelf(t *testing.T) {
@@ -119,7 +119,7 @@ func TestEnsureFromAccount_GivenTheFetchFails_ThenTheErrorIsNotSwallowed(t *test
 
 // 未登录的桌面端（离线的本地用户也要能用 agrctl）没有账号设备可看：与
 // server 未接线同一口径，不是错误。否则 ctl 解析一个本地找不到的 --device 名字时，报出来
-// 的是「未登录」，而不是 spec 要的 `device "<名字>" not found`。
+// 的是「未登录」，而不是 `device "<名字>" not found`。
 func TestEnsureFromAccount_GivenNotLoggedIn_ThenReturnsEmptyWithoutError(t *testing.T) {
 	Convey("a desktop that is not logged in has no account devices, which is not an error", t, func() {
 		repo, w, svc := adoptFixture(t)

@@ -27,7 +27,7 @@ func operationFailedWithCause(ctx context.Context, cause error, fields ...zap.Fi
 // OfSession 解出这条会话所属项目的**账号级同步标识**。
 //
 // 远端一轮要带的是它而不是本地 project_id:后者是这台机器的自增主键,对端拿了没用。
-// 之所以由发起端报、而不是让服务端事后从 cwd 推(agent_sessions 决策 12),是因为
+// 之所以由发起端报、而不是让服务端事后从 cwd 推,是因为
 // 日活跃统计按项目分组,而那条通道只上行计数、不上行任何路径 —— 推不出来。
 //
 // 两种情况都返回空串,语义一致:「这一轮不属于任何项目」。
@@ -50,7 +50,7 @@ func OfSession(ctx context.Context, sess *chat_entity.Session) (string, error) {
 
 // ByProjectID 是「本地项目主键 → 账号级同步标识」的查询表。
 //
-// 还没认领同步标识的项目(未登录期间建的行,R12a 之前)不进表:交出去的必须是账号
+// 还没认领同步标识的项目(未登录期间建的行)不进表:交出去的必须是账号
 // 认得的那个名字,拿本地主键凑一个只会在账号那边建出一个配不上真项目的组。
 func ByProjectID(ctx context.Context) (map[int64]string, error) {
 	projects, err := project_repo.Project().List(ctx)

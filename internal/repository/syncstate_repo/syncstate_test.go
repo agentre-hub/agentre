@@ -32,7 +32,7 @@ func TestFindLocalID(t *testing.T) {
 }
 
 // TestFindLocalID_GivenUnknownSyncID_ReturnsZero 查不到就是「引用目标还没到」，
-// 由同步层按 R2a 暂缓落地，不是错误。
+// 由同步层暂缓落地，不是错误。
 func TestFindLocalID_GivenUnknownSyncID_ReturnsZero(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
 	repo := NewSyncState()
@@ -103,7 +103,7 @@ func TestSaveMeta(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-// TestClaimForAccount_GivenUnownedRows R12a：登录前已有的行归入当前账号；没有同步
+// TestClaimForAccount_GivenUnownedRows：登录前已有的行归入当前账号；没有同步
 // 标识的行就地补一个。只认领**存活**的行——本机已经软删的行不该被当成一次新建
 // 推上账号。未归属的行版本号本来就是 0，认领不动它。
 func TestClaimForAccount_GivenUnownedRows(t *testing.T) {
@@ -240,7 +240,7 @@ func TestClaimForAccount_GivenRowOfAnotherAccount_ClaimsItAndZeroesTheVersion(t 
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	assert.Equal(t, "p-from-a", rows[0].SyncID, "带着自己原有的同步标识过去")
-	assert.Zero(t, rows[0].Version, "基版本归零：按 R4a 当新建上行")
+	assert.Zero(t, rows[0].Version, "基版本归零：当新建上行")
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -440,7 +440,7 @@ func TestListUnsyncedTombstones_GivenLoggedOut_DoesNothing(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-// TestClaimForAccount_GivenLoggedOut_DoesNothing R12：未登录时一行都不碰。
+// TestClaimForAccount_GivenLoggedOut_DoesNothing：未登录时一行都不碰。
 func TestClaimForAccount_GivenLoggedOut_DoesNothing(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
 	rows, err := NewSyncState().ClaimForAccount(ctx, syncwire.KindProject, 0)

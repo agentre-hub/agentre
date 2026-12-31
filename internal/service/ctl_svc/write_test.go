@@ -409,7 +409,7 @@ func TestWrite_GivenModelTextOnlyThenWrittenOnlyWhenListed(t *testing.T) {
 	})
 }
 
-// TestWrite_SecretsNeverEchoed 钉死 Hard invariant 1 在写路径上：密钥明文只交给网关，
+// TestWrite_SecretsNeverEchoed 钉死写路径：密钥明文只交给网关，
 // 变更清单里只有 secret 标记；没写密钥时，当前的掩码值也不会被当成新值交下去。
 func TestWrite_SecretsNeverEchoed(t *testing.T) {
 	t.Run("写入 api key：网关拿到明文，响应里只有 secret 标记", func(t *testing.T) {

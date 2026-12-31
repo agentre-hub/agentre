@@ -95,10 +95,10 @@ func expectDirectResolvable(m *directRunMocks, prov *llm_provider_entity.LLMProv
 		}, nil).AnyTimes()
 }
 
-// TestRunTurn_ProviderFallbackAppendsPersistentNotice 钉死决策 8：会话 provider_key
+// TestRunTurn_ProviderFallbackAppendsPersistentNotice 钉死：会话 provider_key
 // 指向的供应商缺失/停用 → 本轮回退 agent 绑定，并在 assistant transcript 追加一条
 // 持久 notice（结构化 {"providerKey":..}，前端 t() 渲染）。notice 随 runTurn 的
-// turnExtras 携带，不依赖 result.Model（与已删除的模型偏离提示解耦）。
+// turnExtras 携带，不依赖 result.Model。
 func TestRunTurn_ProviderFallbackAppendsPersistentNotice(t *testing.T) {
 	m, ctx := setupDirectRunTest(t)
 	var streamEvents []ChatStreamEvent
@@ -180,9 +180,8 @@ func TestRunTurn_ProviderFallbackAppendsPersistentNotice(t *testing.T) {
 	assert.True(t, liveNotice, "完成的流必须携带该持久 notice")
 }
 
-// TestRunTurn_NoModelDeviationNotice 钉死「不再产生模型偏离提示」：即使 runner 上报的
-// 实际模型与请求模型不同,transcript 也不得再追加偏离 notice（#26 已整体移除,
-// ChatBlock.selectedModel/actualModel 与 modelDeviationNotice 一并删除）。
+// TestRunTurn_NoModelDeviationNotice 钉死「不产生模型偏离提示」：即使 runner 上报的
+// 实际模型与请求模型不同,transcript 也不得追加偏离 notice。
 func TestRunTurn_NoModelDeviationNotice(t *testing.T) {
 	m, ctx := setupDirectRunTest(t)
 	s := NewChat(NoopEmitter{}).(*chatSvc)
@@ -236,9 +235,9 @@ func TestRunTurn_NoModelDeviationNotice(t *testing.T) {
 	require.Empty(t, persistedBlocks, "不再存在模型偏离提示,transcript 无 notice 块")
 }
 
-// TestRunTurn_RemoteFallbackSignalAppendsPersistentNotice 钉死决策 9 桌面侧收尾：远端
+// TestRunTurn_RemoteFallbackSignalAppendsPersistentNotice 钉死桌面侧收尾：远端
 // daemon 自解 effectiveProviderKey 失败、回退 agent 绑定后经 ack → RunResult 回传的
-// providerFallbackKey,runTurn 必须据此在 transcript 追加同一条持久 notice(与本地 Q3
+// providerFallbackKey,runTurn 必须据此在 transcript 追加同一条持久 notice(与本地
 // 一致);未回退时(result.ProviderFallbackKey 为空)不追加。
 func TestRunTurn_RemoteFallbackSignalAppendsPersistentNotice(t *testing.T) {
 	m, ctx := setupDirectRunTest(t)
@@ -300,9 +299,9 @@ func TestRunTurn_RemoteFallbackSignalAppendsPersistentNotice(t *testing.T) {
 	assert.Equal(t, "gone-provider", payload.ProviderKey, "持久 notice 携带被回退的会话 provider_key")
 }
 
-// TestSessionProviderOverride_FallbackNoticeCarriesProviderName 钉死设计决策 2：会话
+// TestSessionProviderOverride_FallbackNoticeCarriesProviderName 钉死：会话
 // 所选供应商还在(只是停用/类型不兼容)时,回退 notice 一并带上它的展示名 —— 与切换
-// notice 同源同形,同一次改动覆盖。
+// notice 同源同形。
 func TestSessionProviderOverride_FallbackNoticeCarriesProviderName(t *testing.T) {
 	m, ctx := setupDirectRunTest(t)
 	s := NewChat(NoopEmitter{}).(*chatSvc)
@@ -325,7 +324,7 @@ func TestSessionProviderOverride_FallbackNoticeCarriesProviderName(t *testing.T)
 	assert.JSONEq(t, `{"providerKey":"stale-key","providerName":"中转 · GLM 5.2"}`, notice.Text)
 }
 
-// TestSessionProviderOverride_FallbackNoticeOmitsNameWhenProviderGone 钉死设计决策 2
+// TestSessionProviderOverride_FallbackNoticeOmitsNameWhenProviderGone 钉死展示名
 // 的边界：供应商已被删(查不到实体)时没有名字可给,notice 保持只显示 key —— 前端据此
 // 回退渲染,不能出现「有时有名有时是 UUID」的不稳定文案。
 func TestSessionProviderOverride_FallbackNoticeOmitsNameWhenProviderGone(t *testing.T) {

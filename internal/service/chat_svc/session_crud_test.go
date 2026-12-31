@@ -23,8 +23,7 @@ func expectDeleteCleanup(m *chatMocks, id int64) {
 }
 
 // Given 一条会话认领过工作根、派发过别的会话、也关联了看板任务, When 删除它,
-// Then 这些关联一并清理, 不留指向已删会话的行 (spec 2026-11-24「会话删除时关联清理」,
-// 决策 21 派发关系不留残留、决策 23 任务关联不留残留)。
+// Then 这些关联(工作根、派发关系、任务关联)一并清理, 不留指向已删会话的行。
 func TestDelete_CleansUpAllRelations(t *testing.T) {
 	m := setupChatTest(t)
 	expectDeleteCleanup(m, 7)

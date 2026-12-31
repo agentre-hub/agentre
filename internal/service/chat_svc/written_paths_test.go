@@ -233,8 +233,8 @@ func writeMsg(t *testing.T, id, version int64, path string) *chat_entity.Message
 	return m
 }
 
-// Hermes 的写入只在实时路径被识别过(spec 问题 6):落库后的 write_file / patch 块
-// 必须经 canonical.FromToolUse 重算出路径,否则永远触发不了工作根认领。
+// Hermes 的写入:落库后的 write_file / patch 块必须经 canonical.FromToolUse 重算出路径,否则永
+// 远触发不了工作根认领。
 func TestSessionWrittenPaths_HermesWrites(t *testing.T) {
 	stubMessages(t, []*chat_entity.Message{
 		msgWithBlocks(t, 9101,
@@ -273,8 +273,8 @@ func TestSessionWrittenPaths_ACPWrites(t *testing.T) {
 	assert.Equal(t, writes("/wt/a.go", "/wt/b.go", "/wt/gone.go"), paths)
 }
 
-// TestSessionWrittenPaths_IncrementalByVersion 钉住决策 4 的后半句:工作根的「写过的
-// 路径」不再每轮全量读块。WorkRoots 每次轮末都要它,而会话的工具历史绝大多数自上一轮
+// TestSessionWrittenPaths_IncrementalByVersion 钉住:工作根的「写过的
+// 路径」不每轮全量读块。WorkRoots 每次轮末都要它,而会话的工具历史绝大多数自上一轮
 // 起没变过 —— 只重读版本变了的那几条消息,删掉的消息直接从结果里消失。
 func TestSessionWrittenPaths_IncrementalByVersion(t *testing.T) {
 	convey.Convey("SessionWrittenPaths 按消息版本增量维护", t, func() {

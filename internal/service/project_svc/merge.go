@@ -33,7 +33,7 @@ import (
 // 上一步漏改了哪一类引用，它会拒绝，合并随之失败。（Delete 自己遇到子项目是级联删
 // 整棵子树；这里不能跟着级联，漏改挂的子项目该让合并失败，而不是被一并删掉。）
 //
-// 全部读写跑在同一个事务里（spec 2026-09-11 要求 4）：任一步失败整体回滚，库里不留
+// 全部读写跑在同一个事务里：任一步失败整体回滚，库里不留
 // 半合并的状态。同步通知在事务里只收集、不发出，提交成功之后再用外层 ctx 按原次序
 // 发出：NotifyLocalChange 用拿到的 ctx 写出站队列，再以 context.WithoutCancel(ctx)
 // 起后台同步，事务的 ctx 会把一个已经提交的 tx 交给它；回滚之后，发出去的通知也收不回来。
@@ -76,7 +76,7 @@ func (s *projectSvc) mergeRows(
 		keep.Path = drop.Path
 		keep.LocalPathMissing = false
 	}
-	// keep 今天挂在即将消失的 drop 底下（不论隔了几层）——让它顶到 drop 原来的位置上：
+	// keep 挂在即将消失的 drop 底下（不论隔了几层）——让它顶到 drop 原来的位置上：
 	// 改挂到 drop 自己的父级（drop 是顶层时这里落 0，keep 随之升为顶层）。
 	//
 	// 直接子项目不改挂，留下的是一个指向已消失项目的 parent_id；隔着几层不改挂，留下
@@ -138,7 +138,7 @@ func (s *projectSvc) mergeRows(
 	return keep, append(changes, deleted...), nil
 }
 
-// MergePreview 见 ProjectSvc 接口注释（S4）。只读：不开事务、不发同步通知。
+// MergePreview 见 ProjectSvc 接口注释。只读：不开事务、不发同步通知。
 func (s *projectSvc) MergePreview(ctx context.Context, sourceID, targetID int64) (*MergePreview, error) {
 	if !validMergePair(sourceID, targetID) {
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
@@ -314,19 +314,19 @@ func reassignChildProjects(ctx context.Context, dropID, keepID int64) error {
 		}
 	}
 	// 上面那一轮只走得到**活跃**的子项目（它们要各自发一次同步通知）；软删的子项目
-	// ListByParent 看不见，parent_id 却照样指着 dropID。R11a 不允许合并后留下任何
+	// ListByParent 看不见，parent_id 却照样指着 dropID。合并后不允许留下任何
 	// 指向已消失项目的引用，因此再扫一次，不带 status 判据。
 	return project_repo.Project().ReassignParent(ctx, dropID, keepID)
 }
 
-// reassignProjectLocations 把 project_locations 从 drop 改挂到 keep（R4b 的自然键
+// reassignProjectLocations 把 project_locations 从 drop 改挂到 keep（自然键
 // 处理）：两边对同一台 agentred（按指纹）各有一行时不能都改挂，否则撞
 // (project, fingerprint) 自然键 —— keep 侧那行胜出（它就是合并保留下来的那个身份），
-// **落败的那行按 R5 记一条「被覆盖」再软删**，用户在设置的「没能同步的改动」里还能
-// 把那条路径找回来（R11a 末段点名了这一条）。
+// **落败的那行记一条「被覆盖」再软删**，用户在设置的「没能同步的改动」里还能
+// 把那条路径找回来。
 //
 // 收尾整批再改挂一次：软删的路径记录在 ListByProject 里看不见，但它们的 project_id
-// 照样指着即将消失的 drop —— R11a 要求一处不落。自然键的唯一索引只管 status=1 的行，
+// 照样指着即将消失的 drop —— 必须一处不落。自然键的唯一索引只管 status=1 的行，
 // 因此这一批（含刚刚落败被软删的那行）不会撞键。
 func (s *projectSvc) reassignProjectLocations(ctx context.Context, keep, drop *project_entity.Project) error {
 	dropLocs, err := project_location_repo.ProjectLocation().ListByProject(ctx, drop.ID)
@@ -357,11 +357,11 @@ func (s *projectSvc) reassignProjectLocations(ctx context.Context, keep, drop *p
 	return project_location_repo.ProjectLocation().ReassignProject(ctx, drop.ID, keep.ID)
 }
 
-// recordLostLocation 把 R4b 里落败的那一行路径记录写进 R5 的「没能同步的改动」
+// recordLostLocation 把合并里落败的那一行路径记录写进「没能同步的改动」
 // 列表：与同步引擎写的是同一张表、同一个仓储（syncqueue_repo.LostChange），因此
 // 用户看到的是同一份列表、同一套恢复动作。
 //
-// 未认领的行（SyncAccountID = 0，登录前建的或换过账号）不写：R12 / R13a 下同步侧
+// 未认领的行（SyncAccountID = 0，登录前建的或换过账号）不写：同步侧
 // 一行都不该产生，那份内容本来也不会出现在任何账号的列表里。
 //
 // ProjectSyncID 落 keep 的标识而不是 drop 的：drop 马上就没了，恢复只可能落回

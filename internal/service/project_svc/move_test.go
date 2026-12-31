@@ -13,7 +13,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/project_svc"
 )
 
-// 改父项目（规格 2026-08-22 B 段「基本」那一节列了「父项目」这一格）。
+// 改父项目。
 //
 // UpdateProjectRequest 没有 ParentID，而 ReorderSiblings 的 SQL 带 `AND parent_id = ?`
 // （只在同一个父下排序，拿它反父级会 RowsAffected != 1 直接报错），所以改父项目单独走

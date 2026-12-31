@@ -11,7 +11,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
 
-// TestClassifyCaller 钉死 spec「Routing and approval」的三类调用方：握手 token 按 agrctl
+// TestClassifyCaller 钉死三类调用方：握手 token 按 agrctl
 // 上报区分人工（TTY）与外部（非 TTY）；会话级 token 一律是会话调用，上报值不能把它抬成
 // 人工。握手 token 上报「会话」或没上报时按外部处理（要审批的那一边）。
 func TestClassifyCaller(t *testing.T) {
@@ -39,7 +39,7 @@ func TestClassifyCaller(t *testing.T) {
 	}
 }
 
-// TestSessionToken_Permissions 钉死 spec「会话级 token」：能读、能 send；stop 与
+// TestSessionToken_Permissions 钉死会话级 token：能读、能 send；stop 与
 // answer-permission 一律 403（AI 不能批准自己、不能停会话），且在碰到 chat 之前就拒。
 func TestSessionToken_Permissions(t *testing.T) {
 	signer := agenttool.NewTokenSigner()

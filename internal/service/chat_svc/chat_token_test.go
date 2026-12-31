@@ -157,9 +157,8 @@ func registerProviderMockForTurn(t *testing.T, key, modelKey, ptype string) *moc
 // TestSignChatTokenFor_PermanentAndStablePerSession: the gateway token is baked
 // into the persistent claude subprocess at spawn and never refreshed on turn
 // reuse, so it MUST be permanent (ttl=0) and stable across turns. A finite TTL
-// (the old 15-minute chatTokenTTL) expires while the subprocess is still alive →
-// the PostToolUse hook gets 401 on /hook/v1/location → on long sessions the tools'
-// working directories are no longer reported.
+// expires while the subprocess is still alive → the PostToolUse hook gets 401 on
+// /hook/v1/location → on long sessions the tools' working directories stop being reported.
 func TestSignChatTokenFor_PermanentAndStablePerSession(t *testing.T) {
 	gw := newRecordingGateway()
 	s := &chatSvc{gateway: gw}
@@ -221,7 +220,7 @@ func TestRevokeChatToken_RevokesAndEvicts(t *testing.T) {
 	}
 }
 
-// TestSignChatTokenFor_IssuesForEffectiveProvider 钉死决策 3 的签发侧：首轮就按本轮的
+// TestSignChatTokenFor_IssuesForEffectiveProvider 钉死签发侧：首轮就按本轮的
 // effective provider（会话 provider_key > agent 绑定）签 token，而不是按 agent 绑定 ——
 // 否则会话选了 X、CLI 的请求还是打到 agent 绑定那家。
 func TestSignChatTokenFor_IssuesForEffectiveProvider(t *testing.T) {
@@ -240,9 +239,9 @@ func TestSignChatTokenFor_IssuesForEffectiveProvider(t *testing.T) {
 	}
 }
 
-// TestSignChatTokenFor_SwitchReroutesWithoutReissuing 钉死决策 3 的切换侧：会话换了供应
+// TestSignChatTokenFor_SwitchReroutesWithoutReissuing 钉死切换侧：会话换了供应
 // 商后的下一轮，token **字符串必须不变**（它首轮就烤进了 CLI 子进程 env，重签 = 在跑的
-// 子进程立刻 401，正是被修过的那次事故），改的只是它在网关里的路由目标。
+// 子进程立刻 401），改的只是它在网关里的路由目标。
 func TestSignChatTokenFor_SwitchReroutesWithoutReissuing(t *testing.T) {
 	gw := newRecordingGateway()
 	s := &chatSvc{gateway: gw}
@@ -282,7 +281,7 @@ func TestSignChatTokenFor_SwitchReroutesWithoutReissuing(t *testing.T) {
 	}
 }
 
-// TestSignChatTokenFor_IssuesForFixedModel 钉死 spec 2026-08-11 决策 9：会话固定模型时，
+// TestSignChatTokenFor_IssuesForFixedModel 钉死：会话固定模型时，
 // 常驻 token 的 Main 路由目标必须携带 ModelKey（fixed-model 路由到指定模型），而不是只带
 // providerKey 让 Gateway 把请求改写回 Provider 默认模型。
 func TestSignChatTokenFor_IssuesForFixedModel(t *testing.T) {
@@ -346,15 +345,15 @@ func TestPrepareTurnRun_LocalTokenRoutesToTurnProvider(t *testing.T) {
 		"token 必须路由到本轮的 provider，而不是 agent 绑定")
 }
 
-// TestPrepareTurnRun_SessionProviderNeedsRunningGateway 钉死规格「登录态与后端可用性」：
-// 未绑供应商的 CLI 登录态会话选了一个 agentre 供应商接管时，「该轮起签发网关 token、装配
-// 网关 env / config，请求经本机网关转发到所选供应商」—— 网关没在跑就装不上 ANTHROPIC_*
+// TestPrepareTurnRun_SessionProviderNeedsRunningGateway 钉死：
+// 未绑供应商的 CLI 登录态会话选了一个 agentre 供应商接管时，该轮起签发网关 token、装配
+// 网关 env / config，请求经本机网关转发到所选供应商 —— 网关没在跑就装不上 ANTHROPIC_*
 // / codex model_provider，子进程会**静默**退回 CLI 自身登录态、把这段对话打到用户没选的
 // 那家上游。这一轮存在 effective provider 却拿不到网关，必须与「backend 已绑 provider 时
 // resolveBackend 直接报 ChatBackendGatewayUnavailable」同一口径地报错，不静默降级。
 //
-// 反向那一半是硬不变量 1：整轮压根没有 effective provider（真·CLI 登录态）时行为完全不变
-// —— 照常起轮，只是不带网关参数。
+// 反向那一半：整轮压根没有 effective provider（真·CLI 登录态）时
+// 照常起轮，只是不带网关参数。
 func TestPrepareTurnRun_SessionProviderNeedsRunningGateway(t *testing.T) {
 	newTurn := func(t *testing.T) (*chatSvc, *chat_entity.Session, *agent_entity.Agent, *engine_profile_entity.Backend) {
 		t.Helper()
@@ -437,7 +436,7 @@ func TestPrepareTurnRun_PiAgentSessionProviderNeedsRunningGateway(t *testing.T) 
 	assert.Equal(t, code.ChatBackendGatewayUnavailable, httpErr.Code)
 }
 
-// TestPrepareTurnRun_BackendFixedModelResolvesSpecificChild 钉死 spec 决策 5/10 的
+// TestPrepareTurnRun_BackendFixedModelResolvesSpecificChild 钉死
 // Backend fixed-model：backend 绑定了 ProviderKey+ModelKey 时，EffectiveLLMConfig v1
 // 经 ResolveTarget 解析到**指定**启用子模型（fixed-model），而不是 provider-default
 // 的当前默认。assistantMsg.Model / RunRequest.Effective 都取解析出的 ModelID。

@@ -15,7 +15,7 @@ func (a *App) SyncListLostChanges() ([]*sync_svc.LostChangeView, error) {
 	return sync_svc.Default().ListLostChanges(a.ctx)
 }
 
-// SyncRestoreLostChange 把某一版恢复成当前值，按 R3 正常上行；目标已在别处
+// SyncRestoreLostChange 把某一版恢复成当前值，正常上行；目标已在别处
 // 被删除时明确失败，RestoreOutcome.TargetDeleted 据此驱动前端切换到「按这份
 // 内容新建」。
 func (a *App) SyncRestoreLostChange(id int64) (*sync_svc.RestoreOutcome, error) {

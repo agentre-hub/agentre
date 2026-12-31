@@ -441,13 +441,13 @@ func (lockedKeychain) Get(string) (string, error) { return "", errors.New("locke
 func (lockedKeychain) Set(string, string) error   { return errors.New("locked") }
 func (lockedKeychain) Delete(string) error        { return errors.New("locked") }
 
-// TestSQLiteDSNShape 回归(design decisions 1/2/5):DSN 必须带 _txlock=immediate,令所有事务以 BEGIN
+// TestSQLiteDSNShape:DSN 必须带 _txlock=immediate,令所有事务以 BEGIN
 // IMMEDIATE 开启 —— 写锁在 BEGIN 时即取,冲突走 busy handler 等锁,而不是像默认的
 // deferred 事务那样在写升级时撞 SQLITE_BUSY 立即失败(实测 0.2ms 内即报错,busy
 // handler 根本不参与)。同时带 _pragma=synchronous(NORMAL)(WAL 下仍崩溃安全),且不
-// 再带 busy_timeout —— glebarez 驱动在每个连接建立时无条件硬编码执行
+// 带 busy_timeout —— glebarez 驱动在每个连接建立时无条件硬编码执行
 // `pragma BUSY_TIMEOUT(5000)`(glebarez/go-sqlite@v1.21.2/sqlite.go:880,早于处理
-// _pragma),该 DSN 参数从未改变过任何行为,保留只会让读代码的人误以为超时是本项目
+// _pragma),该 DSN 参数不改变任何行为,写上只会让读代码的人误以为超时是本项目
 // 配置的、可调的。
 func TestSQLiteDSNShape(t *testing.T) {
 	dsn := sqliteDSN(filepath.Join(t.TempDir(), "x.db"))
@@ -464,8 +464,7 @@ func TestSQLiteDSNShape(t *testing.T) {
 }
 
 // TestSQLiteDSNAppliesPragmas 用真驱动验证 _pragma 参数确实生效,而不只是字符串拼对:
-// synchronous 落到 NORMAL(=1)。busy_timeout 保持驱动硬编码的 5000 不变 —— 证明拿掉
-// DSN 里冗余的 busy_timeout 参数没有回归实际行为(问题 2)。
+// synchronous 落到 NORMAL(=1);busy_timeout 是驱动硬编码的 5000,DSN 里不必带。
 func TestSQLiteDSNAppliesPragmas(t *testing.T) {
 	gormDB, err := gorm.Open(sqlite.Open(sqliteDSN(filepath.Join(t.TempDir(), "x.db"))), &gorm.Config{})
 	if err != nil {
@@ -561,8 +560,8 @@ func TestConfigurePoolReusesConnectionsAcrossBursts(t *testing.T) {
 	}
 }
 
-// TestConvertToWALSucceedsOnFreshDatabase 回归(design decisions 3/4,规范「journal
-// 模式」):启动时对数据库执行一次 WAL 转换,无竞争时必须成功生效。
+// TestConvertToWALSucceedsOnFreshDatabase:启动时对数据库执行一次 WAL 转换,
+// 无竞争时必须成功生效。
 func TestConvertToWALSucceedsOnFreshDatabase(t *testing.T) {
 	gormDB, err := gorm.Open(sqlite.Open(sqliteDSN(filepath.Join(t.TempDir(), "x.db"))), &gorm.Config{})
 	if err != nil {
@@ -585,8 +584,8 @@ func TestConvertToWALSucceedsOnFreshDatabase(t *testing.T) {
 	}
 }
 
-// TestConvertToWALContinuesOnFailure 回归(design decision 4):转换失败(典型是转换
-// 时刻另有连接持有写锁,见规范「journal 模式」)不当作致命错误 —— 这只是一次性能优
+// TestConvertToWALContinuesOnFailure:转换失败(典型是转换
+// 时刻另有连接持有写锁)不当作致命错误 —— 这只是一次性能优
 // 化,应用可用性不能靠它;失败只记警告、不返回错误,数据库继续以当前 journal 模式运
 // 行,下次启动重试。用真驱动:开一条独立连接以 BEGIN IMMEDIATE(DSN _txlock=immediate)
 // 持有写锁不提交,验证 convertToWAL 在冲突下既不 panic 也不改变现有 journal 模式。
@@ -636,14 +635,13 @@ func TestConvertToWALContinuesOnFailure(t *testing.T) {
 	}
 }
 
-// TestInitIgnoresAGENTREDebugEnv 回归：旧的 AGENTRE_DEBUG 环境变量已被砍掉，
-// 改由「设置 → 版本 & 更新 → Debug 日志」开关控制。即使设置该变量，启动也必须
-// 保持默认 info 级别、cfg.Debug=false。
+// TestInitIgnoresAGENTREDebugEnv：日志级别只由「设置 → 版本 & 更新 → Debug 日志」开关
+// 控制。即使设置 AGENTRE_DEBUG 环境变量，启动也必须保持默认 info 级别、cfg.Debug=false。
 func TestInitIgnoresAGENTREDebugEnv(t *testing.T) {
 	dataDir := t.TempDir()
 	t.Setenv("AGENTRE_DATA_DIR", dataDir)
 	t.Setenv("AGENTRE_ENV", "test")
-	t.Setenv("AGENTRE_DEBUG", "true") // legacy var must be ignored
+	t.Setenv("AGENTRE_DEBUG", "true") // env var must be ignored
 
 	runtime, err := Init(context.Background())
 	if err != nil {
@@ -726,9 +724,8 @@ func TestSeedCEOAgent(t *testing.T) {
 		t.Fatalf("departments count = %d, want 0 (no default seed)", deptCount)
 	}
 
-	// 回归 Problem 20 / 决策 26:202612010102 的 CEO agent 种子用
-	// strftime('%s','now')（秒），全仓其余时间戳统一 UnixMilli——那一行的
-	// createtime/updatetime 曾被解释成 1970 年附近。追加的补丁迁移把
+	// 全仓时间戳统一 UnixMilli，202612010102 的 CEO agent 种子却用
+	// strftime('%s','now')（秒），直接读会被解释成 1970 年附近。补丁迁移把
 	// < 1e11 的种子时间戳换算成毫秒；在全新库上跑完整条迁移链后，这一行应当
 	// 已经是毫秒量级（> 1e11，即公元 1973 年之后）而不是秒量级。
 	const millisecondFloor = 100_000_000_000
@@ -919,7 +916,7 @@ func TestInitWiresTheClaudecodeHookLocations(t *testing.T) {
 	}
 }
 
-// TestInitPublishesSessionCtlEndpoint 钉死 spec「会话级 token」的接线：bootstrap 拿到
+// TestInitPublishesSessionCtlEndpoint 钉死会话级 token 的接线：bootstrap 拿到
 // gateway 实际 URL 后，CLI 子进程的会话凭证来源就位，按 (agent, session) 签出端点与 token。
 func TestInitPublishesSessionCtlEndpoint(t *testing.T) {
 	dataDir := t.TempDir()
@@ -1137,10 +1134,8 @@ func testConversationID(id int64) string {
 // realColumns 交出某个表真实建出来的列名集合。
 //
 // 刻意不用 Migrator().HasColumn：SQLite 那一份实现是拿 `%列名%` 去 LIKE 建表语句的
-// **文本**，于是注释里出现过的列名会被当成真的列。本轮就撞上了——chat_messages 的建表
-// 注释里提了一句 project_locations 的某列，下面「旧列名必须不存在」那条断言就把那个名字
-// 认成了列。断言一列建没建出来，本来就不该被注释左右；正向断言同样因此更严（以前它也可
-// 能被别的表的同名列或一句注释碰巧蒙对）。
+// **文本**，注释里出现过的列名会被当成真的列。断言一列建没建出来，不该被注释或
+// 别的表的同名列左右，正反两个方向都是。
 func realColumns(t *testing.T, gormDB *gorm.DB, table string) map[string]bool {
 	t.Helper()
 	types, err := gormDB.Migrator().ColumnTypes(table)

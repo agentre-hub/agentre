@@ -327,8 +327,7 @@ func (a *App) startServices(ctx context.Context) {
 	// 本机写入五类资源（provider/model、backend、project、department、agent）成功后
 	// 就喊一声 config:changed，组织页 / 提供方设置 / 后端设置 / 侧边栏据此就地重拉。
 	// 与上面的 sync_svc.SetEmitter 不同，这条不看登录态——Wails、orgtool、ctl 三条
-	// 写入路径都从域服务里直接调用它（docs/specs/2026-09-22-agrctl-resource-management.md
-	// 「Real-time refresh」、design decision 11）。
+	// 写入路径都从域服务里直接调用它。
 	sync_svc.SetConfigChangeEmitter(func(kinds []string) {
 		wailsruntime.EventsEmit(a.ctx, sync_svc.ConfigChangedEvent, kinds)
 	})

@@ -1,7 +1,7 @@
 // Package goal 持有 codex「目标」(agentruntime.GoalController 端口)的会话侧编排:
 // 解析会话上下文 → 取控制器 → 读/写/清目标,以及「以一个目标开一条新会话」。
 //
-// 它从 chat_svc 拆出来的判据是这条链路早就站在 agentruntime.GoalController 这个端口
+// 它独立于 chat_svc 的判据是这条链路站在 agentruntime.GoalController 这个端口
 // 之后:目标不写转录、不进 turn 队列、不碰 activeCancels —— 唯一伸进 chat_svc 的是
 // 会话/Agent/后端/供应商的解析,以 Host 窄端口注入。
 package goal

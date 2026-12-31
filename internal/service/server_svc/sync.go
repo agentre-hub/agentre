@@ -65,7 +65,7 @@ func (s *service) SyncPush(ctx context.Context, items []syncwire.PushItem) ([]sy
 	return out, nil
 }
 
-// SyncPull 按版本游标增量下行；cursor = 0 拉全量（R6a 的重同步用它）。
+// SyncPull 按版本游标增量下行；cursor = 0 拉全量（超窗口后的重同步用它）。
 //
 // server 判「这个游标超出本账号版本序列的头」时返回 CodeCursorUnknown，这里翻成
 // localsync.ErrCursorUnknown——调用方据此重建整份历史并把 server 不认识的本地行重新

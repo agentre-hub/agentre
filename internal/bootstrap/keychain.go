@@ -20,7 +20,7 @@ const KeychainDirEnv = "AGENTRE_KEYCHAIN_DIR"
 //
 // 未设置 KeychainDirEnv → 平台 system keychain,槽位取当前构建渠道的
 // Identity().KeychainService(生产行为):stable/beta/nightly/dev 各用自己的 service,
-// 互不读写(design decision 8)。构建标记非法时直接报错、不选任何 service —— 调用方
+// 互不读写。构建标记非法时直接报错、不选任何 service —— 调用方
 // (Init)已经先因为同一个错误拒绝启动,这里只是不让 keychain 自己发明一个默认槽位。
 // 设置了 KeychainDirEnv → 建立并校验 file keychain;目录缺失 / 权限不安全 / 不可写都让
 // 启动失败,绝不回退 NewSystem() —— 回退会让一次隔离验证静默写进用户的真实凭据存储。

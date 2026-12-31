@@ -107,9 +107,9 @@ func noticeOnlyAssistantMessage(t *testing.T, id int64) *chat_entity.Message {
 	return m
 }
 
-// sess-5405:自主续轮不占轮次锁(不进 activeCancels),中途打开会话时 LoadSession 曾回空
-// ActiveStream —— 前端没有流可挂,这一轮之后的实时内容(包括 ExitPlanMode 审批卡)
-// 全都收不到,界面只剩一个等待态。在跑的自主续轮也要给出它的流名;收口之后不再给。
+// 自主续轮不占轮次锁(不进 activeCancels),中途打开会话时 LoadSession 也要给出它的流名:
+// ActiveStream 为空,前端没有流可挂,这一轮之后的实时内容(包括 ExitPlanMode 审批卡)
+// 全都收不到,界面只剩一个等待态。收口之后不再给。
 func TestLoadSession_ActiveStreamCoversAutonomousTurn(t *testing.T) {
 	cases := []struct {
 		name    string

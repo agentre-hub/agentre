@@ -23,8 +23,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
-// 本文件钉住 spec 2026-11-24-chat-right-toolwindows 决策 21:派发关系的登记、状态推进与
-// 双向查询(派发我的 / 我派发的)。
+// 本文件钉住派发关系的登记、状态推进与双向查询(派发我的 / 我派发的)。
 
 type dispatchRig struct {
 	svc      *dispatchSvc
@@ -322,7 +321,7 @@ func TestListSessionDispatches_ReplyReadFailureLeavesReplyEmpty(t *testing.T) {
 	assert.Empty(t, view.Dispatched[0].LastReply)
 }
 
-// 没有任何记录(含此前的会话)时两组都是空数组而不是 nil。
+// 没有任何记录时两组都是空数组而不是 nil。
 func TestListSessionDispatches_EmptyGroupsAreNonNil(t *testing.T) {
 	rig := newDispatchRig(t)
 	ctx := context.Background()

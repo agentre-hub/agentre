@@ -258,7 +258,7 @@ func (s *chatSvc) emitEarlierCardInfo(ctx context.Context, sessionID int64, tool
 // 「在本轮另起一块」的既有行为。
 //
 // 与 FlipSubagentStatus 对称的三步:落库 → 会话级流镜像 → 回到 bgRunning 集合。完成时后两样
-// 都收掉了,只改库的话已打开的界面一直显示「已完成」(sess-5258)。落库失败 / 找不到卡时
+// 都收掉了,只改库的话已打开的界面一直显示「已完成」。落库失败 / 找不到卡时
 // 后两步都不做。
 func (a subagentFlipperAdapter) ResumeSubagentByTaskID(
 	ctx context.Context, taskID, status string,

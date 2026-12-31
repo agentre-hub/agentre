@@ -335,7 +335,7 @@ func assertLoadSessionContextWindow(
 		ID: sessionID * 10, SessionID: sessionID, Role: "assistant", BlocksJSON: "[]", Seq: 1, Model: "claude-haiku-4-5",
 	})
 	// 展示侧与执行侧同一解析（EffectiveLLMConfig v1 seam）：contextWindow 来自解析出的
-	// 模型（providerContextWindow），不再是 Provider 行字段。显式配 0 = 未配置 → 落到
+	// 模型（providerContextWindow）。显式配 0 = 未配置 → 落到
 	// message.Model catalog。
 	m.provider.EXPECT().FindModelByKey(ctx, "mk-"+providerKey).Return(
 		&llm_provider_model_entity.LLMProviderModel{
@@ -348,10 +348,9 @@ func assertLoadSessionContextWindow(
 	assert.Equal(t, want, resp.Session.ContextWindow, message)
 }
 
-// TestLoadSession_ContextWindowUsesSessionFixedModel 钉死 spec 2026-08-11「Effective
-// configuration」：展示侧与执行侧同一解析结果 —— 会话钉了 fixed-model 时，LoadSession 的
-// 上下文窗口 / 模型目录必须按会话的 ModelKey 解析（fixed 模型），而不是 backend 绑定
-// （provider-default 会解析成默认模型的窗口）。
+// TestLoadSession_ContextWindowUsesSessionFixedModel 钉死展示侧与执行侧同一解析结果：
+// 会话钉了 fixed-model 时，LoadSession 的上下文窗口 / 模型目录必须按会话的 ModelKey 解析
+// （fixed 模型），而不是 backend 绑定（provider-default 会解析成默认模型的窗口）。
 func TestLoadSession_ContextWindowUsesSessionFixedModel(t *testing.T) {
 	m := setupChatTest(t)
 	ctx := context.Background()
@@ -559,9 +558,9 @@ func listSingleAgentItem(
 	return &resp.Agents[0]
 }
 
-// TestListAgents_ChattableIsOnlyAboutAnEffectiveEngine 钉死 spec「能否对话」：只要有生效的
+// TestListAgents_ChattableIsOnlyAboutAnEffectiveEngine 钉死「能否对话」：只要有生效的
 // 引擎配置就能选这名成员新建会话，供应商缺 / 停用 / 连不到、网关没起、远端跑不了都只由派发
-// 在开跑时决定。ListAgents 因此不再读供应商（读一次 gomock 就会让用例失败）。
+// 在开跑时决定。ListAgents 因此不读供应商（读一次 gomock 就会让用例失败）。
 func TestListAgents_ChattableIsOnlyAboutAnEffectiveEngine(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	t.Cleanup(ctrl.Finish)
@@ -742,14 +741,11 @@ func TestListAgents(t *testing.T) {
 	})
 }
 
-// TestListAgents_BatchesRecentAndAttentionAcrossAgents 是要求 18 / A14 的表征测试:
-// ListChatAgents 侧栏原来在循环体里逐 agent 各发一次 ListByAgent / ListAttentionByAgent,
-// SQL 条数随 agent 数线性增长。mockgen 的 EXPECT() 默认要求方法被恰好调用一次 ——
+// TestListAgents_BatchesRecentAndAttentionAcrossAgents 钉死 ListChatAgents 侧栏的 SQL
+// 条数不随 agent 数增长。mockgen 的 EXPECT() 默认要求方法被恰好调用一次 ——
 // 3 个 agent 场景下 ListRecentByAgents / ListAttentionByAgents 各只设了一条期望,
-// 如果生产代码退回逐 agent 调用(调 3 次,或仍调已被接口删除的 ListByAgent /
-// ListAttentionByAgent),要么编译不过要么 ctrl.Finish() 报「未满足的期望」/「意外调用」。
-// 同时断言每个 agent 仍从批量返回的 map 里各自拿到自己的最近/关注会话、顺序不变 ——
-// 查询次数变了，但结果与今天一致。
+// 如果生产代码退回逐 agent 调用, ctrl.Finish() 会报「意外调用」。
+// 同时断言每个 agent 仍从批量返回的 map 里各自拿到自己的最近/关注会话、顺序不变。
 func TestListAgents_BatchesRecentAndAttentionAcrossAgents(t *testing.T) {
 	m := setupChatTest(t)
 	ctx := context.Background()
@@ -882,7 +878,7 @@ func TestLoadSession(t *testing.T) {
 				ID: 33, Type: string(engine_profile_entity.TypeBuiltin), LLMProviderKey: "key-44", Status: consts.ACTIVE,
 			}, nil)
 			m.provider.EXPECT().FindByKey(ctx, "key-44").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ProviderKey: "key-44", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-44", ID: 44, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
-			// 解析出的模型显式配了 200k（EffectiveLLMConfig v1 seam：ContextWindow 来自模型，不再读 Provider 行）。
+			// 解析出的模型显式配了 200k（EffectiveLLMConfig v1 seam：ContextWindow 来自模型）。
 			m.provider.EXPECT().FindModelByKey(ctx, "mk-key-44").Return(
 				&llm_provider_model_entity.LLMProviderModel{ModelKey: "mk-key-44", ModelID: "claude-sonnet-4-6", ContextWindow: 200000, Enabled: llm_provider_model_entity.EnabledOn, Status: consts.ACTIVE},
 				nil).AnyTimes()
@@ -1107,7 +1103,7 @@ func TestLoadSession_PopulatesDeviceFields(t *testing.T) {
 		})
 
 		// 设备被移除后会话头与提示条要说「已移除」，
-		// 并显示它最后的名称 —— 不能再把它当成一台离线的机器。
+		// 并显示它最后的名称 —— 不能把它当成一台离线的机器。
 		convey.Convey("设备已移除 + 移除记录里留着名字 → DeviceRemoved, 名字取最后那个", func() {
 			m.session.EXPECT().Find(ctx, int64(105)).Return(&chat_entity.Session{
 				ID: 105, AgentID: 55, Status: consts.ACTIVE, EngineProfileID: 65, ExecDeviceFingerprint: "sha256:gone",
@@ -1221,8 +1217,8 @@ func TestLoadSession_PopulatesDeviceFields(t *testing.T) {
 	})
 }
 
-// TestLoadSession_PopulatesCwdUnavailableReason 锁住 R10 的最后一环：会话文件
-// 面板要能区分"本机未配置路径"和其它没有 cwd 的情形，靠的就是这个字段——Wails
+// TestLoadSession_PopulatesCwdUnavailableReason 锁住这个字段：会话文件
+// 面板要能区分"本机未配置路径"和其它没有 cwd 的情形，靠的就是它——Wails
 // 边界只过 Error() 字符串，没有它前端只能拿到空 cwd，猜不出具体原因。
 func TestLoadSession_PopulatesCwdUnavailableReason(t *testing.T) {
 	convey.Convey("LoadSession 把 resolveSessionCwd 的错误分类成 CwdUnavailableReason", t, func() {
@@ -2291,10 +2287,10 @@ func TestSend_PersistsProviderSessionIDBeforeStreamDrains(t *testing.T) {
 	assert.True(t, persistedBeforeDrain, "provider session id must be persisted before the runtime event stream drains")
 }
 
-// TestSend_FreshSessionReflectsLocalProviderSessionID 覆盖挂账修复的
+// TestSend_FreshSessionReflectsLocalProviderSessionID 覆盖续话声明的
 // 生产者侧:chat_svc 在本地 sess.ProviderSessionID 为空(regenerate 无锚点 / provider 会话
 // 失效恢复同此)时,必须在 RunRequest 上声明 FreshSession=true,daemon 才不拿落库旧 id 续话;
-// 本地有可续的原生会话时保持 false,决策 8 的续话语义原样。
+// 本地有可续的原生会话时保持 false,照常续话。
 func TestSend_FreshSessionReflectsLocalProviderSessionID(t *testing.T) {
 	convey.Convey("Given 本地 provider_session_id 有无两种状态, When Send, Then RunRequest.FreshSession 跟随", t, func() {
 		run := func(providerSessionID string) bool {
@@ -2345,7 +2341,7 @@ func TestSend_FreshSessionReflectsLocalProviderSessionID(t *testing.T) {
 			assert.True(t, run(""), "regenerate 无锚点 / 会话失效恢复:必须声明 freshSession,daemon 才不拿落库旧 id 续话")
 		})
 		convey.Convey("本地有 provider_session_id → FreshSession=false(resume)", func() {
-			assert.False(t, run("claude-abc123"), "本地有可续的原生会话时保持决策 8 续话语义")
+			assert.False(t, run("claude-abc123"), "本地有可续的原生会话时照常续话")
 		})
 	})
 }
@@ -2711,11 +2707,11 @@ func TestSend_CodexLocalDoesNotInjectGatewayDeps(t *testing.T) {
 	}
 }
 
-// TestSend_CodexLoginStateWithSessionProviderInjectsGatewayDeps 钉死 spec 2026-08-10
-// 决策 6/问题 3:CLI 登录态 codex 后端(agent 未绑 LLM provider)上,会话选了一个
+// TestSend_CodexLoginStateWithSessionProviderInjectsGatewayDeps 钉死:
+// CLI 登录态 codex 后端(agent 未绑 LLM provider)上,会话选了一个
 // agentre 供应商(sess.ProviderKey)时也要签网关 token、把 GatewayURL/Token 装进
 // RunRequest —— shouldSignChatGateway 的门控必须看本轮 effective provider(prov),
-// 不能只看 be.LLMProviderKey,否则决策 7(登录态双向可切)在 codex 上从未兑现。
+// 不能只看 be.LLMProviderKey,否则登录态双向可切在 codex 上落空。
 // 与 TestSend_CodexLocalDoesNotInjectGatewayDeps(无 effective provider 时不装配)
 // 互为正反例。
 func TestSend_CodexLoginStateWithSessionProviderInjectsGatewayDeps(t *testing.T) {
@@ -2849,10 +2845,9 @@ func TestCompact_CodexStartsCompactTurnWithoutUserMessage(t *testing.T) {
 	assert.True(t, sawCompactBoundary, "compact turn should emit compact boundary divider")
 }
 
-// TestCompact_ExistingSession_ProviderKeyOverridesAgentBinding 钉死决策 3 对 Compact 的
-// 覆盖:会话 provider_key 优先于 agent 绑定解析必须对**所有**本地 turn 入口生效,包括
-// Compact —— #26 时代 compact 经 prepareTurnRun 的 ModelOverride 走会话级模型覆盖,
-// 分支后 override 已移除,若 Compact 不应用 resolveSessionProvider,带 provider_key 的
+// TestCompact_ExistingSession_ProviderKeyOverridesAgentBinding 钉死:
+// 会话 provider_key 优先于 agent 绑定解析必须对**所有**本地 turn 入口生效,包括
+// Compact —— 若 Compact 不应用 resolveSessionProvider,带 provider_key 的
 // 会话在 compact 轮会悄悄退回 agent 绑定(且不提示),与 send / Regenerate / Edit 不一致。
 func TestCompact_ExistingSession_ProviderKeyOverridesAgentBinding(t *testing.T) {
 	m := setupChatTest(t)
@@ -2912,8 +2907,8 @@ func TestCompact_ExistingSession_ProviderKeyOverridesAgentBinding(t *testing.T) 
 	}
 }
 
-// TestCompact_ExistingSession_MissingSessionProviderFallsBackWithNotice 钉死决策 8 对
-// Compact 的覆盖:会话 provider_key 指向的供应商缺失 → compact 轮同样回退 agent 绑定并
+// TestCompact_ExistingSession_MissingSessionProviderFallsBackWithNotice 钉死
+// Compact 的回退:会话 provider_key 指向的供应商缺失 → compact 轮同样回退 agent 绑定并
 // 追加一条持久 transcript notice(与 send / Regenerate / Edit 一致);provider_key 不清除。
 func TestCompact_ExistingSession_MissingSessionProviderFallsBackWithNotice(t *testing.T) {
 	m := setupChatTest(t)
@@ -3253,11 +3248,10 @@ func TestGoal_CodexRoutesToGoalController(t *testing.T) {
 }
 
 // TestGoal_UsesSessionEffectiveProvider 钉死 /goal 入口的供应商口径：goal 与 turn 必须
-// 落在同一家供应商上（会话 provider_key > agent 绑定，spec 2026-08-10「有效供应商解析
-// （唯一口径）」）。
+// 落在同一家供应商上（会话 provider_key > agent 绑定）。
 //
 // goal 与 turn 共用同一个 codex app-server 会话池：acquireSession 的启动期比对键是
-// (effectiveModel, effectiveProviderKey)，goal 侧若还按 agent 绑定解析
+// (effectiveModel, effectiveProviderKey)，goal 侧若按 agent 绑定解析
 // Provider，两边比对键就不一致 —— 一次 /goal 会把这条会话正在用的 app-server evict 掉
 // 重 spawn（下一轮 turn 再 evict 一次），而且这次 goal 本身就打在用户没选的那家上游。
 // 登录态后端（backend 未绑定、会话自己选了一家）是最直接的形态：Provider 会整个丢成 nil。
@@ -3669,15 +3663,11 @@ func (c *preparedRemotePiClient) runs() []wire.RunParams {
 	return out
 }
 
-// TestSend_ClaudeCodeRemoteSkipsClientGatewayDeps 回归用户报告:
-//   - agentred 部署在 local-coding,desktop 把本机 gateway URL (127.0.0.1:52401)
-//     和明文 Provider 实体发给远端 claudecode 子进程,导致子进程拨自己的 loopback
-//     拿到 "API Error: Unable to connect to API (ConnectionRefused)"。
-//   - 根因:chat_svc.runTurn 无脑调 signChatTokenFor + 把 prov 塞进 req.Provider,
-//     不区分本地/远端。远端 daemon 自己有 ProviderLookup + Gateway,该自家解。
-//   - 修法:be.IsRemote() 时跳过 signChatTokenFor、清空 req.Provider,让 daemon
-//     handlers/runtime.go 走自家 Lookup → 自家 Gateway 路径。同时也防止 APIKey
-//     每个 turn 越线漂移。
+// TestSend_ClaudeCodeRemoteSkipsClientGatewayDeps 钉死:远端 claudecode 轮不签 gateway
+// token、清空 req.Provider,让 daemon handlers/runtime.go 走自家 Lookup → 自家 Gateway。
+//   - 把本机 gateway URL(127.0.0.1)发给远端子进程,它会去拨自己的 loopback,
+//     拿到 "API Error: Unable to connect to API (ConnectionRefused)";
+//   - 明文 Provider 实体带着 APIKey,不能每个 turn 越线。
 func TestSend_ClaudeCodeRemoteSkipsClientGatewayDeps(t *testing.T) {
 	m := setupChatTest(t)
 	ctx := m.ctx
@@ -3745,7 +3735,7 @@ func TestSend_ClaudeCodeRemoteSkipsClientGatewayDeps(t *testing.T) {
 	case p := <-capture.runParams:
 		// 直接 marshal wire payload 后做子串扫描:即便未来谁手痒给 wire.RunParams 加
 		// 回一个 GatewayURL/Token/Provider 之类字段,只要值真的越线进了 wire,这条
-		// 断言就会红。比"字段级 == 空"更耐重命名/重构。
+		// 断言就会红。比"字段级 == 空"更耐重命名。
 		raw, err := json.Marshal(p)
 		require.NoError(t, err)
 		body := string(raw)
@@ -3758,7 +3748,7 @@ func TestSend_ClaudeCodeRemoteSkipsClientGatewayDeps(t *testing.T) {
 		// wire 必须带 stable provider key 给 daemon 自查 keychain。
 		assert.Contains(t, body, `"llmProviderKey":"key-5"`,
 			"远端 backend wire 必须带 stable provider key 给 daemon 解 keychain")
-		// 防回归: 老的 int id 字段不能再出现。
+		// wire 上不能出现本机的 int id 字段。
 		assert.NotContains(t, body, `"llmProviderId"`,
 			"老的 int id 不能再出现在 wire 上")
 	case <-time.After(2 * time.Second):
@@ -3766,13 +3756,11 @@ func TestSend_ClaudeCodeRemoteSkipsClientGatewayDeps(t *testing.T) {
 	}
 }
 
-// TestSend_NewClaudeCodeBypassSessionPersistsPermissionModeAtLaunch 回归用户报告:
-//   - 新建 claudecode 会话首发选 bypass,发完第一轮 bypass pill 反而被错灰。
-//   - 根因:runtime 在 spawn goroutine 里写 at_launch,前端 LoadSession 抢在它前面
-//     拿到空串,之后再不 reload,permissionModeDisabledReason 看到 active+launch=""
-//     就把 bypass 禁用。
-//   - 修法:Send 同步路径里 chat_repo.Session().Create 时就把 PermissionModeAtLaunch
-//     写成 createPermissionMode 解析值,保证 LoadSession 永远拿得到正确值。
+// TestSend_NewClaudeCodeBypassSessionPersistsPermissionModeAtLaunch 钉死:
+// Send 同步路径里 chat_repo.Session().Create 时就把 PermissionModeAtLaunch
+// 写成 createPermissionMode 解析值。留给 runtime 在 spawn goroutine 里写的话,前端
+// LoadSession 会抢在它前面拿到空串、之后不再 reload,permissionModeDisabledReason 看到
+// active+launch="" 就把 bypass pill 错灰。
 func TestSend_NewClaudeCodeBypassSessionPersistsPermissionModeAtLaunch(t *testing.T) {
 	convey.Convey("新建 claudecode 会话首发 bypass: session.Create 时 PermissionModeAtLaunch 已落库", t, func() {
 		m := setupChatTest(t)
@@ -3953,7 +3941,7 @@ func TestSend_CodexPlanUpdatedPersistsVisiblePlanBlock(t *testing.T) {
 	assert.Contains(t, planText, "[>]")
 }
 
-// TestSend_UnansweredAskUserQuestionExpiresAtFinalize 回归 sess-1174 的死卡:
+// TestSend_UnansweredAskUserQuestionExpiresAtFinalize 防死卡:
 // turn 内 emit 了 AskUserQuestion 但未答(无 resolved 帧)就 turn done,
 // finalize 必须把该 UserAskBlock 标 expired 并落库,否则该卡片在前端永远可点、
 // 提交必失败(runtime SubmitAnswer 走 ErrNoActiveTurn / 无 waiter)。
@@ -4220,7 +4208,7 @@ func (r stopErrRunner) Run(_ context.Context, _ agentruntime.RunRequest) (<-chan
 // ErrDaemonDisconnected 放进 RunResult.StopErr 收尾),When 该 turn 收口,
 // Then 会话落既有的 error 态,而不是新增第五个取值、也不是被当成用户主动中止落 idle。
 //
-// 为什么这条守卫必须打在 Go 层:R15 的映射是后端 runTurn 收尾那段 switch 决定的,
+// 为什么这条守卫必须打在 Go 层:这条映射是后端 runTurn 收尾那段 switch 决定的,
 // 前端只是照单渲染。把它写成"前端 store 里塞 error 再读回 error"证明不了任何实现 ——
 // 任何映射都能通过。这里从 StopErr 一路驱动到落库的 AgentStatus,映射被改错就变红。
 func TestSend_TerminalDaemonDisconnectLandsErrorStatus(t *testing.T) {
@@ -4364,8 +4352,8 @@ func runStopErrTurnErrorText(t *testing.T, stop error) string {
 }
 
 // Given 三种终止:daemon 重启把这一轮打断了 / 连不上那台 daemon 了 / agent 真的跑失败了,
-// When 各自收口,Then 落库的终态文案两两不同 —— R15 明确「不向 AgentStatus 增加第五个
-// 取值」,三者都落在既有的 error 上,**由消息文案区分**;界面约定进一步要求「被打断」的
+// When 各自收口,Then 落库的终态文案两两不同 —— AgentStatus 没有第五个
+// 取值,三者都落在既有的 error 上,**由消息文案区分**;界面约定进一步要求「被打断」的
 // 措辞与真实运行错误分开(是被打断,不是跑失败)。
 //
 // 为什么守卫打在这里:文案是经 assistant 消息的 errorText 持久化后到达用户的,前端只是
@@ -5454,7 +5442,7 @@ func TestSend_ErrorSessionMarksRunningAtTurnStart(t *testing.T) {
 	assert.Equal(t, "idle", captured[len(captured)-1].AgentStatus)
 }
 
-// 回归(dev sess-21 卡 running):Send 不得在 startTurn 事务外预写 agent_status=running ——
+// Send 不得在 startTurn 事务外预写 agent_status=running ——
 // 事务持久化失败(如 SQLITE_BUSY)时无人回滚,DB 永久卡 running 且 quit 被 block。
 // running 只能随 startTurn 事务内的 session Update 原子落库,事务失败即不残留,
 // 故本测试不设任何 session.Update 期望:出现调用即违规。
@@ -5482,7 +5470,7 @@ func TestSend_PersistFailureDoesNotPersistRunning(t *testing.T) {
 	require.Error(t, err, "事务持久化失败必须把错误返回给调用方")
 }
 
-// 回归(同上):新建会话必须以 idle Create;running 由 startTurn 事务内 Update 原子翻转。
+// 新建会话必须以 idle Create;running 由 startTurn 事务内 Update 原子翻转。
 // 否则 Create(running) 后事务失败,留下一条永久 running 的空会话。
 func TestSend_NewSessionCreatesIdleNotRunning(t *testing.T) {
 	m := setupChatTest(t)
@@ -5515,7 +5503,7 @@ func TestSend_NewSessionCreatesIdleNotRunning(t *testing.T) {
 		"新建会话以 idle 落库,事务失败时不残留 running")
 }
 
-// 回归(同上):Regenerate 与 Send 同病 —— 事务外预写 running。
+// Regenerate 与 Send 同一条规则:不得在事务外预写 running。
 func TestRegenerate_PersistFailureDoesNotPersistRunning(t *testing.T) {
 	m := setupChatTest(t)
 	ctx := m.ctx
@@ -5686,13 +5674,13 @@ func TestSend_ToolPermissionCheckpointsWaitingCard(t *testing.T) {
 
 // TestSend_OrphanToolResultFromAskUserQuestionIsDropped:
 //
-//	复现 AskUserQuestion 答完后前端冒出无主 tool 条的根因 ——
+//	AskUserQuestion 答完后会有一条无主的 tool 结果 ——
 //	  - runtime 翻译层（translateClaudeCodeEvent）对 EventPreToolUse 用 Tool.Name
 //	    过滤掉了 AskUserQuestion 的 tool_use；
 //	  - 但 pkg/claudecode/session.go 的 parseUserContent 给 EventPostToolUse 只填
 //	    了 ID + Response、没填 Name；EventPostToolUse 的同名过滤拿不到 Name 就漏过；
-//	  - 结果就是 chat_svc 会收到一条 ToolCallID 但 acc 里没有对应 tool_use 的孤儿
-//	    EventToolResult，再继续 emit StreamToolResult，前端用默认 toolName="tool"
+//	  - chat_svc 因此会收到一条 ToolCallID 但 acc 里没有对应 tool_use 的孤儿
+//	    EventToolResult；继续 emit StreamToolResult 的话，前端用默认 toolName="tool"
 //	    渲染出幽灵卡，DB 里也会留下无主 ToolResultBlock。
 //
 //	这里模拟孤儿 EventToolResult 流过 chat_svc 事件循环，断言：
@@ -6756,7 +6744,7 @@ func startBlockingBuiltinTurn(
 		messageUpdate = func(context.Context, *chat_entity.Message) error { return nil }
 	}
 	m.message.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(messageUpdate).AnyTimes()
-	// 收尾那一发不再走 Update,而是只写变了的块行(UpsertBlocks):同一个钩子收两条路。
+	// 收尾那一发只写变了的块行(UpsertBlocks),不走 Update:同一个钩子收两条路。
 	m.message.EXPECT().UpsertBlocks(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 		DoAndReturn(func(ctx context.Context, msg *chat_entity.Message, _ []*transcript_entity.MessageBlock, _ int) error {
 			return messageUpdate(ctx, msg)
@@ -7121,7 +7109,7 @@ func TestRegenerate_UserAnchorSelection(t *testing.T) {
 	})
 }
 
-// TestRegenerate_ReadsOnlyTheUserAnchorAndMessageMetadata 钉住要求 13:regenerate 找 user
+// TestRegenerate_ReadsOnlyTheUserAnchorAndMessageMetadata 钉住:regenerate 找 user
 // 锚点只点查那一条,codex 的 rollback 轮数只读元数据 —— List 没有期望,读回整条转录即失败。
 func TestRegenerate_ReadsOnlyTheUserAnchorAndMessageMetadata(t *testing.T) {
 	m := setupChatTest(t)
@@ -9468,11 +9456,10 @@ func (r *failedForkRunner) Run(_ context.Context, req agentruntime.RunRequest) (
 
 // TestRegenerate_ClaudeCodeFailedForkKeepsOldProviderSession 钉住 fork 失败时的会话归属。
 //
-// 现场(2026-08-31 sess-3509):fork 报 "No message found with message.uuid" 当场收场,
-// chat_svc 照旧把 result 里那个新 id 认领进 session.provider_session_id —— 从此这个会话
-// 指着一个磁盘上不存在的 CLI 会话,下一轮 --resume 必然 "No conversation found",
-// 整段对话的上下文就此丢掉。fork 失败 = 源会话原样健在(--fork-session 不改源),
-// 唯一正确的落点是保留旧 id。
+// fork 报 "No message found with message.uuid" 当场收场时,result 里那个新 id 不能认领进
+// session.provider_session_id —— 它在磁盘上不存在,下一轮 --resume 必然
+// "No conversation found",整段对话的上下文就此丢掉。fork 失败 = 源会话原样健在
+// (--fork-session 不改源),唯一正确的落点是保留旧 id。
 func TestRegenerate_ClaudeCodeFailedForkKeepsOldProviderSession(t *testing.T) {
 	convey.Convey("Given fork 轮以错误收场, When turn 收口, Then 不认领 CLI 新铸的 session id", t, func() {
 		m := setupChatTest(t)
@@ -9827,7 +9814,7 @@ type fakePermissionRunner struct {
 }
 
 // Capabilities 返与生产 claudecode runtime 一致的 PermissionModeMeta;
-// SetPermissionMode 重构后按 meta 判定支持与可切性,fake 必须给出对应值。
+// SetPermissionMode 按 meta 判定支持与可切性,fake 必须给出对应值。
 func (*fakePermissionRunner) Capabilities() capability.Capabilities {
 	return capability.Capabilities{
 		PermissionModeMeta: capability.PermissionModeMeta{
@@ -10347,9 +10334,9 @@ func TestStop_NoActiveTurnSessionGoneReturnsError(t *testing.T) {
 func TestStop_OrphanRunningSessionReconciledToIdle(t *testing.T) {
 	convey.Convey("Stop 无活跃 turn 但会话卡在 running(重启遗孤)→ reconcile 回 idle", t, func() {
 		m := setupChatTest(t)
-		// 复现「重启后旧会话停不掉」:app crash / wails dev 热重载 / 第二实例 让 turn
+		// 「重启后会话停不掉」的场景:app crash / wails dev 热重载 / 第二实例 让 turn
 		// goroutine 死了但 DB agent_status 还停在 running,内存 activeCancels 已空。
-		// 旧逻辑直接返 ChatStopNoActive 被前端静默吞掉 → 会话永远停不下来。新逻辑把它
+		// 直接返 ChatStopNoActive 会被前端静默吞掉 → 会话永远停不下来;必须
 		// reconcile 回 idle(等同 abort 收尾),让那颗一直亮着的「停止」按钮真能生效。
 		m.session.EXPECT().Find(m.ctx, int64(200)).Return(
 			&chat_entity.Session{ID: 200, AgentStatus: "running", Status: consts.ACTIVE}, nil)
@@ -10396,15 +10383,14 @@ func TestStop_OrphanWaitingSessionReconciledToIdle(t *testing.T) {
 	})
 }
 
-// TestStop_OutOfBandTurnIsInterruptedNotReconciled 钉死规范「中断带外轮」承诺的第二
-// 个可观察改善:「带外轮独占帧流
-// 期间，用户点『停止』能真正中断这一轮」。带外轮(自主续轮 / 后台 subagent 活动轮)
+// TestStop_OutOfBandTurnIsInterruptedNotReconciled 钉死:带外轮独占帧流
+// 期间，用户点『停止』能真正中断这一轮。带外轮(自主续轮 / 后台 subagent 活动轮)
 // 不进 activeCancels —— 只放宽 Runtime.Abort 的活跃判据够不着这条通路:Stop 在
-// activeCancels 取不到条目时直接走 reconcileOrphanStop,把一个真在跑的会话谎报成
+// activeCancels 取不到条目时若直接走 reconcileOrphanStop,会把一个真在跑的会话谎报成
 // idle 就返回,runner.Abort 一次都没下发,CLI 那一轮照跑。
 //
-// 决策 3(本轮)把它扩为按 Abort 返回的被中断轮类型断言:这里 runner 上报被中断的
-// 是自主轮 → 维持现状,状态留给 driveAutonomousTurn 收尾、Stop 不落库(刻意不
+// 状态归属按 Abort 返回的被中断轮类型分:这里 runner 上报被中断的
+// 是自主轮 → 状态留给 driveAutonomousTurn 收尾、Stop 不落库(刻意不
 // EXPECT Session().Update);被中断的是 subagent 活动轮 → 由 reconcileOrphanStop
 // 接管翻 idle 落库,见 TestStop_SubagentActivityTurnIsReconciledToIdle。
 func TestStop_OutOfBandTurnIsInterruptedNotReconciled(t *testing.T) {
@@ -10435,7 +10421,7 @@ func TestStop_OutOfBandTurnIsInterruptedNotReconciled(t *testing.T) {
 	})
 }
 
-// TestStop_SubagentActivityTurnIsReconciledToIdle 钉死决策 3 的新增接管:Stop 无活跃
+// TestStop_SubagentActivityTurnIsReconciledToIdle 钉死:Stop 无活跃
 // 用户轮、runner 上报被中断的是 subagent 活动轮时,会话的 running/waiting 已无合法
 // 依据,且 driveSubagentActivity 不写会话状态 —— 由 reconcileOrphanStop 自己翻 idle
 // 并持久化(复用遗孤路径的翻写逻辑),一次点停止即收干净,无需第二次。
@@ -10473,16 +10459,15 @@ func TestStop_SubagentActivityTurnIsReconciledToIdle(t *testing.T) {
 	})
 }
 
-// TestStop_OutOfBandUserTurnIsReconciledToIdle 钉死 sess-4051 的第二段:runner 上报被
+// TestStop_OutOfBandUserTurnIsReconciledToIdle 钉死:runner 上报被
 // 中断的是**用户轮**,但它不在 activeCancels 里。
 //
 // 这本该是不可能的状态 —— 用户轮由 runTurn 登记、由它自己收尾落状态。真实成因是那一轮
 // 的 runTurn goroutine 已经不在了(卡死的 /compact 轮被 Stop 摘走 control 后没能收尾,
 // runtime 侧的 claudeActive 还挂着 inTurn),于是**没有任何人**会再写会话状态。
 //
-// 旧行为:reconcileOrphanStop 只对 subagent 活动轮接管翻 idle,用户轮落进「状态留给那一
-// 轮自己收尾」的分支 —— 每次点停止都返回 Stopped:true,而 agent_status 一次都没落回去,
-// 会话永远停在 running(真机连点四次都没救回来)。自主轮才是唯一会自己写状态的带外轮。
+// 自主轮才是唯一会自己写状态的带外轮:用户轮也归进「状态留给那一轮自己收尾」的话,
+// 每次点停止都返回 Stopped:true,agent_status 却一次都没落回去,会话永远停在 running。
 func TestStop_OutOfBandUserTurnIsReconciledToIdle(t *testing.T) {
 	convey.Convey("Stop 取不到活跃用户轮但 runtime 上报中断了一条用户轮 → 中断它并自己把会话 reconcile 回 idle", t, func() {
 		m := setupChatTest(t)
@@ -10517,8 +10502,8 @@ func TestStop_OutOfBandUserTurnIsReconciledToIdle(t *testing.T) {
 	})
 }
 
-// TestStop_NoTurnAtAllStillReconcilesOrphan 守住「重启遗孤」那条既有修复不被上面的
-// 改动吃掉:runtime 报 ErrNoActiveTurn(app crash / 热重载后内存里什么都不剩)时,
+// TestStop_NoTurnAtAllStillReconcilesOrphan 守住「重启遗孤」:
+// runtime 报 ErrNoActiveTurn(app crash / 热重载后内存里什么都不剩)时,
 // 会话仍要被 reconcile 回 idle,那颗一直亮着的「停止」按钮才有效。
 func TestStop_NoTurnAtAllStillReconcilesOrphan(t *testing.T) {
 	convey.Convey("Stop 无用户轮且 runtime 报无活跃轮 → 仍 reconcile 回 idle", t, func() {
@@ -10990,8 +10975,8 @@ func (r providerSessionGoneRunner) Run(_ context.Context, _ agentruntime.RunRequ
 	panic("providerSessionGoneRunner: unknown mode " + r.mode)
 }
 
-// TestSend_ClaudeCodeProviderSessionGoneEarlyClearsAndSurfacesI18n 用户报告的核心
-// 修复点 ① —— runner.Run 直接返 wrapping ErrSessionNotFound 的 err（OpenSession
+// TestSend_ClaudeCodeProviderSessionGoneEarlyClearsAndSurfacesI18n：
+// runner.Run 直接返 wrapping ErrSessionNotFound 的 err（OpenSession
 // 健康检查窗口拿到 stderr 后 acquireSession 早退）时，chat_svc 必须：
 //   - 把 sess.ProviderSessionID 清空并持久化（下一轮 Send 才能 spawn 全新 CLI 会话）
 //   - 把错误替换成 i18n.NewError(ChatProviderSessionGone) 的人话文案，让前端
@@ -11134,7 +11119,7 @@ func TestSend_PiAgentNativeSessionGoneClearsAndSurfacesI18n(t *testing.T) {
 	}
 }
 
-// TestSend_ClaudeCodeProviderSessionGoneViaStopErrClearsAndSurfacesI18n 修复点 ②
+// TestSend_ClaudeCodeProviderSessionGoneViaStopErrClearsAndSurfacesI18n
 // —— 0-frame fallback 路径：runner 正常返回 events，但 result.StopErr 抬着
 // ErrSessionNotFound（CLI spawn 起来后才命中 stderr → ExitErr → StopErr）。
 // chat_svc 的处理必须和 early err 路径完全一致。
@@ -11208,7 +11193,7 @@ func TestSend_ClaudeCodeProviderSessionGoneViaStopErrClearsAndSurfacesI18n(t *te
 	assert.True(t, clearedSID, "StopErr 命中 ErrSessionNotFound 时同样必须清空 ProviderSessionID")
 }
 
-// TestSend_ClaudeCodeProviderSessionGoneViaStreamedErrorClearsAndSurfacesI18n 修复点 ③
+// TestSend_ClaudeCodeProviderSessionGoneViaStreamedErrorClearsAndSurfacesI18n
 // —— Claude Code 的会话不存在实际是由 runtime 在帧流里以 ErrorEvent 交出来的
 // (claudecode translator 把 stopErr 翻成 ErrorEvent),result.StopErr 只是同一个错误的
 // 另一层包装。chat_svc 的处理必须和 early err / StopErr 两条路径完全一致:同样清空
@@ -11382,8 +11367,8 @@ func TestSend_PassivePermissionModeChangePersistsAndEmitsPatch(t *testing.T) {
 
 // TestSend_StreamToolUseCarriesCanonical 断言 emit 出去的 Edit / Write tool_use
 // 事件带 Canonical (FileEdit / FileWrite),前端 CanonicalToolRouter 据此分发到
-// canonical-tool/<kind>/card.tsx 渲染。旧 ToolDiff/ToolWrite sidecar 已删 — 由
-// runtime translator 算出 canonical 后透传到 dispatcher_emitter,不再分两路计算。
+// canonical-tool/<kind>/card.tsx 渲染。canonical 由 runtime translator 算出后透传到
+// dispatcher_emitter。
 func TestSend_StreamToolUseCarriesCanonical(t *testing.T) {
 	m := setupChatTest(t)
 	ctx := m.ctx
@@ -11483,8 +11468,7 @@ func TestSend_StreamToolUseCarriesCanonical(t *testing.T) {
 	assert.Equal(t, "hello\n", writeEv.Canonical.FileWrite.Content)
 }
 
-// repo 报错时,ListAgents 返回的 error 必须带上真实 cause —— 这是 2026-07-14「新建对话发送失败:
-// 操作失败」事故的回归护栏:当时 53 处调用点把 err 整个丢掉,前端和日志都只剩一句「操作失败」。
+// repo 报错时,ListAgents 返回的 error 必须带上真实 cause,前端和日志不能只剩一句「操作失败」。
 func TestListAgents_SurfacesRepoCause(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	agentMock := mock_agent_repo.NewMockAgentRepo(ctrl)

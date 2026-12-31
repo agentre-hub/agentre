@@ -1,5 +1,5 @@
-// Package peer_svc 是桌面端**出站**对端（另一台桌面端）的会话级客户端（任务 10，
-// R18/R19 的出站半边；入站半边在 internal/peer 的 Inbound）。
+// Package peer_svc 是桌面端**出站**对端（另一台桌面端）的会话级客户端
+// （入站半边在 internal/peer 的 Inbound）。
 //
 // 传输层复用 server_svc 经账号中继产出的已握手连接：DialDesktopRelay 把「目标桌面
 // 端 App 没运行」映射成 ErrDesktopAppNotRunning（与 agentred 离线是两种说法），
@@ -35,7 +35,7 @@ type Emitter interface {
 	EmitDisconnected(gone PeerDisconnected)
 }
 
-// FingerprintProvider 交出本机设备指纹（R5 硬不变量）。真实现是 remote_device_svc。
+// FingerprintProvider 交出本机设备指纹。真实现是 remote_device_svc。
 type FingerprintProvider interface {
 	DeviceFingerprint() (devicefp.Carrier, error)
 }
@@ -218,12 +218,12 @@ type SubmitToolPermissionRequest struct {
 }
 
 // PeerSvc 是桌面端出站对端客户端的窄接口。服务只在内存里持有中继连接与实时订阅，
-// 不持久化任何会话内容（硬不变量：server 与对端内容都不落本机盘）。
+// 不持久化任何会话内容（server 与对端内容都不落本机盘）。
 type PeerSvc interface {
 	// ListSessions 列出对端桌面上的一页会话（短连接）。目标 App 未运行时返回
-	// server_svc.ErrDesktopAppNotRunning（R2 与「机器离线」区分）。
+	// server_svc.ErrDesktopAppNotRunning（与「机器离线」区分）。
 	//
-	// 分页参数原样过线：设备页下钻按页要，不再把对端的整张会话表搬回本机。
+	// 分页参数原样过线：设备页下钻按页要，不把对端的整张会话表搬回本机。
 	ListSessions(ctx context.Context, req ListSessionsRequest) (*wire.SessionListResult, error)
 	// RunFresh 在远端桌面端上新建一条会话并跑首轮，返回对端真实会话 id。
 	RunFresh(ctx context.Context, req RunFreshRequest) (wire.RunAck, error)

@@ -159,7 +159,7 @@ type GitBranchesView struct {
 // GitStateView 是 GitState 的返回值:只读 git 状态快照(分支 / worktree 短名 /
 // 未提交数 / 领先落后 / common git dir)。NotARepo 为 true 时其余字段恒为零值。
 //
-// CommonDir 是给下游任务(工作根认领,spec 任务 2)用的:同一主仓库的所有
+// CommonDir 是给下游任务(工作根认领)用的:同一主仓库的所有
 // worktree 共享同一个 CommonDir,前端/调用方据此判定"两个 root 指回同一主
 // 仓库",而不是去比较各 worktree 互不相同的自身路径。
 type GitStateView struct {
@@ -347,7 +347,7 @@ func (s *workspaceFsImpl) GitBranches(ctx context.Context, sessionID int64) (*Gi
 // ReadFile 按 deviceID 路由:本机直接调叶子包 internal/pkg/workspacefs.ReadFile;
 // 远端经租约调 workspacefs.readFile RPC(daemon 侧是同一份叶子实现)。root 由
 // rootFor 在服务层定夺(空串即会话 cwd,非空必须是已认领的工作根),前端因此
-// 拿不到"任意路径"这个入参;root 之内的越界由叶子包 / daemon 强制(硬不变量 2)。
+// 拿不到"任意路径"这个入参;root 之内的越界由叶子包 / daemon 强制。
 func (s *workspaceFsImpl) ReadFile(ctx context.Context, sessionID int64, root, relPath string) (*ReadFileView, error) {
 	deviceID, cwd, err := s.rootFor(ctx, sessionID, root)
 	if err != nil {
@@ -540,12 +540,12 @@ func (s *workspaceFsImpl) gitBranches(ctx context.Context, deviceID int64, cwd s
 }
 
 // GitState 按 deviceID 路由:本机直接调叶子包 workspacefs.GitState;远端经
-// 租约调 workspacefs.gitState RPC(daemon 侧是同一份叶子实现,spec 硬不变量
-// 5:本地会话与远端 agentred 会话行为一致)。root 非空时覆盖会话解析出的
+// 租约调 workspacefs.gitState RPC(daemon 侧是同一份叶子实现,
+// 本地会话与远端 agentred 会话行为一致)。root 非空时覆盖会话解析出的
 // cwd——多工作根场景下调用方可能要问的是"AI 写进的另一个已认领 root",而
 // deviceID 仍然要靠会话解析,同一台机器上不同 root 走同一条租约。
 //
-// root 与本方法族其余成员走同一道 rootFor 闸门(硬不变量 2)。这里不会成环:
+// root 与本方法族其余成员走同一道 rootFor 闸门。这里不会成环:
 // 认领判定用的是私有的 gitStateAt,它不过闸门;成环的只会是"认领去调这个带
 // 闸门的 GitState"。少了闸门,这个方法就等于对外开了一条"随便指一个目录,报
 // 回它的分支 / 未提交数 / commonDir"的路径探测信道,远端会话下还会把那个路径
@@ -650,7 +650,7 @@ func (s *workspaceFsImpl) GitChanges(ctx context.Context, sessionID int64, root,
 }
 
 // pickBaseline 在「用户选过的基线」与「推断出的默认基线」之间定夺:选过的值
-// 必须仍在分支清单里才作数,否则回落到默认推断(设计决策 9 的失效回落)。
+// 必须仍在分支清单里才作数,否则回落到默认推断。
 // 分支清单同时就是基线选择器的选项集合,本地与远端因此用同一份判定,而不是
 // 本地查 ref 存在性、远端另猜一套。
 func pickBaseline(baseRef string, branches *GitBranchesView) string {

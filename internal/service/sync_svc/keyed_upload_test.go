@@ -602,7 +602,7 @@ func TestRebase_GivenTheNewHistoryHasNoSuchProviderAndTheKeyIsLost_ThenItIsNotPu
 	}
 }
 
-// 账号里早就删掉它、墓碑也回收了：标记撤掉，没上行的改动按 R6a 记下，不把它推回去。
+// 账号里早就删掉它、墓碑也回收了：标记撤掉，没上行的改动记下，不把它推回去。
 func TestDropAbsent_GivenTheRowWasDeletedAndReclaimed_ThenTheEditIsRecordedNotUploaded(t *testing.T) {
 	w := newProviderWorld(t)
 	w.seedProvider("prov-1", "https://old", "sk-old")
@@ -727,7 +727,7 @@ func (e *endlessTransport) SyncPull(_ context.Context, cursor int64, _ int) (*sy
 	}, nil
 }
 
-// R6a 的重同步：快照盖掉本机之前已经记过那次改动，重新判去留时不再记一遍；盖到一半失败的
+// 超窗口后的重同步：快照盖掉本机时已经记过那次改动，重新判去留时不再记一遍；盖到一半失败的
 // 那一行不能接着上行。
 func TestPushBatch_GivenAResyncLandsTheProvider_ThenTheEditIsRecordedOnce(t *testing.T) {
 	for _, failSet := range []bool{false, true} {

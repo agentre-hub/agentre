@@ -12,9 +12,9 @@ import (
 
 // TestDarwinDevBundleIdentityIsDistinctFromProduction pins the macOS identity
 // split that keeps `wails dev` from colliding with /Applications/Agentre.app.
-// Both bundles used to ship as com.wails.Agentre; Dock, Spaces and fullscreen
-// then treated them as one app, so the StartHidden dev window never became
-// visible on the current space.
+// With one shared bundle id, Dock, Spaces and fullscreen treat both bundles as
+// one app, so the StartHidden dev window never becomes visible on the current
+// space.
 func TestDarwinDevBundleIdentityIsDistinctFromProduction(t *testing.T) {
 	prodID := plistString(t, darwinPlist("Info.plist"), "CFBundleIdentifier")
 	devID := plistString(t, darwinPlist("Info.dev.plist"), "CFBundleIdentifier")

@@ -82,7 +82,7 @@ type engineSettingsItem struct {
 // TestEngineProfileRequest 请求一次连通性自检：全部字段从草稿来（引擎配置编辑框里的设置）。
 //
 // RequestID 由前端生成（uuid），用于在测试还在跑时通过 CancelTest 主动中断。
-// 留空 → 不可中断（兼容旧路径 / 自动化调用）。
+// 留空 → 不可中断（自动化调用）。
 type TestEngineProfileRequest struct {
 	Type                  string                 `json:"type"`
 	Name                  string                 `json:"name"`

@@ -9,7 +9,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
 
-// get agent 里「跟随 CLI 默认」的实际型号（116，V33）：成员这一层之后交给 CLI
+// get agent 里「跟随 CLI 默认」的实际型号：成员这一层之后交给 CLI
 // 的模型为空时，按本机的 CLI 模型目录写出 CLI 默认实际是哪个——与成员详情同一条
 // （ListEngineProfileCLIModels，设备空 = 本机）。只在 get 里查：list 不起 CLI。
 

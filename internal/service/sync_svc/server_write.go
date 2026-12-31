@@ -12,7 +12,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/syncqueue_repo"
 )
 
-// 本文件给「先请 server 改、再把它的结果落到本机」的那类写入用（今天只有带界面的插件：它的
+// 本文件给「先请 server 改、再把它的结果落到本机」的那类写入用（只有带界面的插件：它的
 // 来源、版本、清单与启用只能经 server 的接口修改）。结果与同步下行是同一行的同一串版本，所以
 // 与下行共用一把锁、一道版本守卫。
 

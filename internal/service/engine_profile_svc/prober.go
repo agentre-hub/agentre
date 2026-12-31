@@ -163,8 +163,8 @@ func (cliProber) Run(ctx context.Context, b *engine_profile_entity.Backend, deps
 	return resp.Text, nil
 }
 
-// buildPiAgentProviderProbe 为绑定供应商的 piagent 装配连通性探测参数（设计决策 #6 /
-// agent-backend.md §2.3 不变量：Test 与 chat run 同一装配规则，不漂移）：
+// buildPiAgentProviderProbe 为绑定供应商的 piagent 装配连通性探测参数（Test 与
+// chat run 同一装配规则，不漂移）：
 //   - provider 必须存在且 active（仿 builtinProber 的校验）；
 //   - 物化 provider 扩展（piagent.MaterializeProviderExtension，与 chat run 同源）；
 //   - env 在 agentruntime.BuildPiAgentEnv 产出的 base 之上叠加会话网关 token（真实 key 不进 Pi）；
@@ -238,8 +238,8 @@ func effectiveLLMForProbe(
 }
 
 // resolveCLIProbeModel 选 Test 连通性下发给 CLI 的模型,与 chat-path
-// claudecode/session.go::ccBuildClientOpts 同优先级,避免 Test 与实际 chat run 漂移
-// (agent-backend.md §2.3 不变量):provider/gateway 模型(deps.Model) → claudecode 后端
+// claudecode/session.go::ccBuildClientOpts 同优先级,避免 Test 与实际 chat run 漂移:
+// provider/gateway 模型(deps.Model) → claudecode 后端
 // DefaultModel(走 CLI 登录态时的自定义模型) → ""(CLI 默认)。piagent 未绑定时返回空
 // (走 CLI 默认);绑定供应商时 --model 由 buildPiAgentProviderProbe 覆盖为
 // agentre-<key>/<model>。

@@ -169,7 +169,7 @@ func (s *Service) resolveShareTarget(ctx context.Context, id, deviceFingerprint 
 }
 
 // GetAppShare 查询应用的当前分享状态；未登录或服务端未配置应用域名时返回带 unavailableReason 的视图。
-// 不能分享的应用一律报告没有分享：server 上可能还留着它以前的链接，那条链接不再放行。
+// 不能分享的应用一律报告没有分享：server 上可能还留着它的链接，那条链接不放行。
 func (s *Service) GetAppShare(ctx context.Context, id, deviceFingerprint string) (*AppShareView, error) {
 	target, err := s.resolveShareTarget(ctx, id, deviceFingerprint)
 	if err != nil {

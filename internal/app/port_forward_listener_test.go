@@ -19,7 +19,7 @@ import (
 
 // 本文件钉的是**那条专属监听什么时候消失**这件事的生产路径。
 //
-// 规格给了四种来源(停用 / 删除 / 设备离线 / App 退出),前两种只可能经这一层的绑定
+// 四种来源(停用 / 删除 / 设备离线 / App 退出),前两种只可能经这一层的绑定
 // 发生 —— 用户在界面上就这两个动作。第三种在 internal/pkg/portforward 那一侧(租约
 // 失效),第四种在这里的 Shutdown。
 //
@@ -80,7 +80,7 @@ func requireListenerGone(t *testing.T, address string) {
 }
 
 // Given 一条启用着的映射, When 前端要一条访问地址, Then 桌面端交回一条本机环回地址
-// —— 那正是任务 8 拿去喂 BrowserOpenURL 的东西。
+// —— 那正是拿去喂 BrowserOpenURL 的东西。
 func TestPortForwardOpenHandsBackALoopbackAddressForTheSystemBrowser(t *testing.T) {
 	a, _ := withForwards(t, &stubPortForwardSvc{})
 

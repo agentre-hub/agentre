@@ -4,10 +4,10 @@
 // 仍住在 projects.path（避免双源同步）。账号内自然键是 (project, device_fingerprint)
 // ——本表不存空 device_fingerprint 的行。
 //
-// device_id 保留列与取值形态（空串或 paired_agentreds.id 的字符串形式），但语义
-// 降级为「由指纹解析出的本地缓存」：本机配对表里查不到该指纹时留空——R2b 下那台
+// device_id 列取值是空串或 paired_agentreds.id 的字符串形式，只是
+// 「由指纹解析出的本地缓存」：本机配对表里查不到该指纹时留空——那台
 // 机器上的路径记录本机不参与解析、也不出现在路径列表里；配对后自动回填、解除
-// 配对后清空，行本身与它的 path 不丢。它不再是身份，也不再受唯一约束管辖。
+// 配对后清空，行本身与它的 path 不丢。它不是身份，也不受唯一约束管辖。
 package project_location_entity
 
 import (
@@ -33,7 +33,7 @@ type ProjectLocation struct {
 	Status            int              `gorm:"column:status;type:int;not null;default:1"`
 	Createtime        int64            `gorm:"column:createtime;type:bigint;not null;default:0"`
 	Updatetime        int64            `gorm:"column:updatetime;type:bigint;not null;default:0"`
-	// SyncMeta 账号级同步元数据（R1，366 行；决策 26 的自然键另见 device_fingerprint）。
+	// SyncMeta 账号级同步元数据（自然键另见 device_fingerprint）。
 	syncmeta_entity.SyncMeta `gorm:"embedded"`
 }
 

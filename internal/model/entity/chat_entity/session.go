@@ -61,15 +61,15 @@ type Session struct {
 	LastMessageAt int64  `gorm:"column:last_message_at;type:bigint;not null;default:0"`
 	// LastReadAt 是会话上次被用户「看到」的时间戳（unix ms）。sidebar 折叠态 attention
 	// bubble 用 LastMessageAt > LastReadAt 判定「未读」；前端打开会话 + stream done 后
-	// 经由 chat_svc.MarkSessionRead 向后端推进；早期 localStorage 字段现在落到 DB。
+	// 经由 chat_svc.MarkSessionRead 向后端推进。
 	LastReadAt        int64  `gorm:"column:last_read_at;type:bigint;not null;default:0"`
 	ProviderSessionID string `gorm:"column:provider_session_id;type:text;not null;default:''"`
 	// NeedsAttention 是 Wails / frontend 兼容字段，不落库。DB source of truth 是
 	// AgentStatus=="waiting"；repo / service 出口会由 ApplyDerivedFields 回填。
 	NeedsAttention bool `gorm:"-"`
-	// ProjectID = 0 表示自由会话（保留老行为，spec Q5/B 兜底）；> 0 时受 project_svc 管控。
+	// ProjectID = 0 表示自由会话；> 0 时受 project_svc 管控。
 	ProjectID int64 `gorm:"column:project_id;type:bigint;not null;default:0"`
-	// Cwd 是这条会话钉住的工作目录（chat_sessions.cwd）。空串 = 不钉，按老规矩
+	// Cwd 是这条会话钉住的工作目录（chat_sessions.cwd）。空串 = 不钉，
 	// 每轮现算（本地 project.Path / AgentCwd 兜底，远端 project_locations）。
 	//
 	// 它是**导入进来的会话**的落点（工作目录取磁盘转录里

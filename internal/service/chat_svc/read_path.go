@@ -41,15 +41,15 @@ func (s *chatSvc) LoadMessageBlocks(ctx context.Context, req *LoadMessageBlocksR
 	if limit <= 0 || limit > TranscriptBlockWindow {
 		limit = TranscriptBlockWindow
 	}
-	// 只读 seq < BeforeSeq 的末尾 limit+1 条元数据(要求 12):多取一条用来探测「是否
+	// 只读 seq < BeforeSeq 的末尾 limit+1 条元数据:多取一条用来探测「是否
 	// 还有更早的」,SQL 层面就把窗口收窄到 (session_id, seq) 索引能命中的一段 ——
-	// 不再靠 ListMeta 把整条会话的元数据读回内存再切片。
+	// 不把整条会话的元数据读回内存再切片。
 	msgs, err := transcript_repo.Message().ListMetaBefore(ctx, req.SessionID, req.BeforeSeq, limit+1)
 	if err != nil {
 		return nil, operationFailedWithCause(ctx, err)
 	}
 	// ListMetaBefore 按 seq 降序返回;多出的那一条(第 limit+1 条)只用来判断
-	// HasMore,不进窗口——丢掉它之后再反转成 seq 升序,与切片时代的窗口顺序一致。
+	// HasMore,不进窗口——丢掉它之后再反转成 seq 升序。
 	hasMore := len(msgs) > limit
 	if hasMore {
 		msgs = msgs[:limit]
@@ -101,7 +101,7 @@ func (s *chatSvc) LoadMessageBlocks(ctx context.Context, req *LoadMessageBlocksR
 //   - tool_cwd —— 外层调用旁记下的「AI 当时所在目录」,预扫后合入卡的 .cwd。少取它,
 //     派生视图里每张卡都退回会话工作目录。
 //
-// 这几处都是决策 6 说的「静默算错」:视图看着正常,数字是错的。
+// 这几处都是「静默算错」:视图看着正常,数字是错的。
 var blockTypeSources = map[string][]string{
 	ChatBlockTypeToolUse: {
 		blocks.ToolUseBlock{}.Type(),

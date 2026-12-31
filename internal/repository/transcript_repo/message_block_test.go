@@ -158,12 +158,10 @@ func TestMessageRepo_UpdateReplacesBlockRows(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-// TestMessageRepo_CheckpointBlocksWritesOnlyTheDelta 钉住轮内 checkpoint 的写放大修复。
+// TestMessageRepo_CheckpointBlocksWritesOnlyTheDelta 钉住轮内 checkpoint 的写放大。
 //
-// 事故形态:turn 每收到一个 ToolResult 就 checkpoint 一次,而 checkpoint 走 Update →
-// replaceBlocks(DELETE 全部块 + INSERT 全部块),于是第 k 次 checkpoint 重写当时已有的
-// 全部 k 个块。用户库里消息 26382 最终 1723 块 / 2 MB,却被 checkpoint 840 次、
-// DELETE 侧重写 723,550 行 / 910 MB,WAL 涨到 1.4 GB。
+// 每收到一个 ToolResult 就 checkpoint 一次,走 replaceBlocks(DELETE 全部块 + INSERT
+// 全部块)的话,第 k 次 checkpoint 要重写当时已有的全部 k 个块。
 //
 // 这里断言的正是「只写增量」:追加一个块 → 一条 upsert、零条 DELETE。
 func TestMessageRepo_CheckpointBlocksWritesOnlyTheDelta(t *testing.T) {

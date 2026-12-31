@@ -16,7 +16,7 @@ import (
 // 两条路径不是对称的:中转是在一条早已连着的常驻链路上开一条虚拟通道(几乎不花
 // 时间),直连要现做一次 TLS 握手再发凭据(同网段几十毫秒)。谁先答谁赢的话,结果
 // 是每一台局域网里的机器都被钉死在账号服务上 —— 账号服务一停,它们跟着一起不可用,
-// 而那条直连一直是通的(F11)。窗口取得比一次同网段握手宽裕、又远短于用户能察觉的
+// 而那条直连一直是通的。窗口取得比一次同网段握手宽裕、又远短于用户能察觉的
 // 时延:直连通就用直连,不通也只是把中转晚交出来这么久。
 const directPreferenceGrace = 500 * time.Millisecond
 
@@ -81,7 +81,7 @@ func racePreferringDirect(
 		directCh <- dialOutcome{conn: c, address: address, err: err}
 	}()
 	relayCh := make(chan dialOutcome, 1)
-	// relayStarted 保住 R6 的「两条路径都试过」:直连可能瞬间成功并立刻返回,那时
+	// relayStarted 保住「两条路径都试过」:直连可能瞬间成功并立刻返回,那时
 	// 中转的 goroutine 可能还没被调度到 —— 两条路径于是变成「有时只试了一条」。
 	// 等它真正进入拨号再去看直连的结果,代价是一次 goroutine 调度。
 	relayStarted := make(chan struct{})
@@ -163,9 +163,8 @@ func discardOutcome(ch <-chan dialOutcome) {
 	}
 }
 
-// directPathErr / relayPathErr 保持两条路径各自的失败原因可辨认(与竞速原先的
-// 措辞逐字一致:设备面板与 watcher 的分类都读这两个前缀)。拨号端口既不给连接也
-// 不给原因时补一句话,与原先竞速的兜底同义。
+// directPathErr / relayPathErr 保持两条路径各自的失败原因可辨认(设备面板与 watcher
+// 的分类都读这两个前缀)。拨号端口既不给连接也不给原因时补一句话。
 func directPathErr(err error) error { return fmt.Errorf("direct path: %w", missingReason(err)) }
 func relayPathErr(err error) error  { return fmt.Errorf("relay path: %w", missingReason(err)) }
 

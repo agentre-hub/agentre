@@ -72,8 +72,8 @@ func TestActivityRollup_CountsDesktopSessionsByDayAndDimensions(t *testing.T) {
 }
 
 // TestActivityRollup_PushesTheSinceDayDownToTheQuery 覆盖窗口下推:界面问的通常只是
-// 最近 30 天,而此前是把库里全部会话读进内存再按天丢掉不要的 —— 为一张 30 天的图读
-// 三年的会话。下界按调用方给的时区切,和分桶同一套日界。
+// 最近 30 天,不该为一张 30 天的图把库里三年的会话全读进内存。下界按调用方给的时区切,
+// 和分桶同一套日界。
 func TestActivityRollup_PushesTheSinceDayDownToTheQuery(t *testing.T) {
 	deps := setupPeerSessionTest(t)
 	ctx := context.Background()

@@ -51,8 +51,8 @@ func TestOpenClawProbeErrorCode_MapsGatewayAuthFailures(t *testing.T) {
 	}
 }
 
-// 校验类失败过去全塌成 code.InvalidParameter,前端只能拿到后端 i18n 的中文「参数错误」,
-// 既区分不出错在哪个字段,又把中文糊进英文 UI。改成结构化 Code 让前端本地化。
+// 校验类失败必须给出结构化 Code 让前端本地化:全塌成 code.InvalidParameter 的话,
+// 既区分不出错在哪个字段,又把后端 i18n 的中文「参数错误」糊进英文 UI。
 func TestOpenClawDraftIssue_ReturnsStructuredCodes(t *testing.T) {
 	base := func() *engine_profile_entity.Backend {
 		return &engine_profile_entity.Backend{
@@ -124,7 +124,7 @@ func TestOpenClawDraftIssue_ReturnsStructuredCodes(t *testing.T) {
 			if assert.NotNil(t, got) {
 				assert.False(t, got.OK)
 				assert.Equal(t, tc.wantErr, got.Code)
-				// 结构化响应不再把后端 i18n 中文当作用户文案。
+				// 结构化响应不把后端 i18n 中文当作用户文案。
 				assert.NotContains(t, got.Message, "参数错误")
 			}
 		})

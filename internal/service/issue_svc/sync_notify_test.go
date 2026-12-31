@@ -36,7 +36,7 @@ func registerRecordingSync(t *testing.T) *recordingSync {
 	return rec
 }
 
-// TestIssueCreate_NotifiesSyncOnce R3：编辑当场触发上行——任务落库成功后，同步层
+// TestIssueCreate_NotifiesSyncOnce：编辑当场触发上行——任务落库成功后，同步层
 // 拿到这一行的同步标识。没有这一步，看板就是一块「同步组里有它的表、却一条改动都
 // 不入队」的板子。
 func TestIssueCreate_NotifiesSyncOnce(t *testing.T) {
@@ -272,7 +272,7 @@ func TestIssueUpdate_KeepsSurvivingLabelLinksSilent(t *testing.T) {
 	}
 }
 
-// TestIssueDeleteLabel_NotifiesEachLinkTombstone 规格 2026-09-04：删一个标签时，被它
+// TestIssueDeleteLabel_NotifiesEachLinkTombstone：删一个标签时，被它
 // 从任务上摘掉的每一条关联行各自落墓碑并上行。
 //
 // 这一半**不能**走同步层的 children：DeleteLabel 先硬删关联行、再交出标签的删除，

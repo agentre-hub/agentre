@@ -181,8 +181,7 @@ func InitWithProgress(ctx context.Context, progress func(Step)) (*Runtime, error
 	project_repo.RegisterProject(project_repo.NewProject())
 	project_repo.RegisterProjectAgent(project_repo.NewProjectAgent())
 	project_location_repo.RegisterProjectLocation(project_location_repo.NewProjectLocation())
-	// 本地同步骨架三张表（387-390 行）：真正的入队/出队/上行/下行是后续任务，
-	// 这里只注册仓储读写口，让它们有地方落脚。
+	// 本地同步的三张表：没能同步的改动、出站队列与入站队列。
 	syncqueue_repo.RegisterLostChange(syncqueue_repo.NewLostChange())
 	syncqueue_repo.RegisterOutboundQueue(syncqueue_repo.NewOutboundQueue())
 	syncqueue_repo.RegisterInboundQueue(syncqueue_repo.NewInboundQueue())
@@ -248,7 +247,7 @@ func InitWithProgress(ctx context.Context, progress func(Step)) (*Runtime, error
 		return chat.AILocation(ctx, sessionID)
 	})
 
-	// 启动时按持久化的开关恢复 Debug 日志级别（取代旧 AGENTRE_DEBUG 环境变量）。
+	// 启动时按持久化的开关恢复 Debug 日志级别。
 	applyDebugLoggingOnBoot(ctx)
 
 	// Server 接入：注册 server_state_repo + server_svc 默认实现。
@@ -500,8 +499,7 @@ func (r *Runtime) Close() {
 }
 
 // AppDataDir returns the directory for local Agentre state.
-// 实际实现在 paths.AppDataDir；保留 wrapper 是为了让现有 internal/bootstrap.AppDataDir
-// 调用点（main.go 等）零改动。
+// 实际实现在 paths.AppDataDir；这里是给 internal/bootstrap 调用方（main.go 等）的 wrapper。
 func AppDataDir() (string, error) { return paths.AppDataDir() }
 
 // sqliteDSN 给 SQLite 文件路径挂上连接参数。
@@ -509,7 +507,7 @@ func AppDataDir() (string, error) { return paths.AppDataDir() }
 // _txlock=immediate: 令每个事务以 BEGIN IMMEDIATE 开启,在 BEGIN 时就取写锁,冲突走
 // busy handler 等锁最多 5s(驱动硬编码的 busy_timeout,见下)。默认的 deferred 事务先
 // 拿读快照、写升级时才取锁,而 SQLite 规范在升级冲突时不调用 busy handler、直接返回
-// SQLITE_BUSY —— 并发 turn 流式写库时曾借此在 0.2ms 内报 database is locked,busy
+// SQLITE_BUSY —— 并发 turn 流式写库时会在 0.2ms 内报 database is locked,busy
 // handler 根本没机会介入。glebarez 驱动解析该参数(glebarez/go-sqlite@v1.21.2/sqlite.go:902)
 // 对每个池化连接生效;启动后 Exec("BEGIN ...") 只作用单个连接,不可用。
 //

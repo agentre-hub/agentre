@@ -70,10 +70,9 @@ func remoteProviderNotConfiguredError(ctx context.Context, providerKey string) e
 //
 // 关键不变量:同一 session 跨轮返回 **同一个永久 token**。该 token 在首轮 spawn 时
 // 烤进 claude 子进程 env(AGENTRE_GATEWAY_TOKEN),后续轮复用子进程时 env 不重建 ——
-// 旧实现每轮重签 15min TTL 的新 token、却只有首轮那个被烤进去,导致长会话(>15min)
+// 每轮重签带 TTL 的新 token 的话,只有首轮那个被烤进去,长会话里
 // 子进程手里的 token 过期、PostToolUse hook 撞 401、工具跑完之后的目录报不上来。
-// 改成 ttl=0 永久 + 跨轮复用,寿命跟随子进程,
-// session 删除时由 Delete→revokeChatToken 撤销。
+// 所以 ttl=0 永久 + 跨轮复用,寿命跟随子进程,session 删除时由 Delete→revokeChatToken 撤销。
 //
 // providerKey 是**本轮真正要跑的那家供应商**(turn 入口按会话 provider_key 覆盖解析后的
 // prov;回退过的话就是回退目标),token 按它路由。会话中途换了 target 时,下一轮走
@@ -161,8 +160,8 @@ func providerSessionNotFound(err error) bool {
 
 // mapTurnError 把一轮的终止原因翻成**交到用户面前的那句话**。
 //
-// 远端的两种非失败终止在这里分道:R15 规定它们都沿用既有的 error 态、不新增第五个
-// AgentStatus 取值,「由消息文案区分其与真实错误」—— 而消息文案就是这个返回值(经
+// 远端的两种非失败终止在这里分道:它们都落在既有的 error 态、没有第五个
+// AgentStatus 取值,由消息文案区分其与真实错误 —— 消息文案就是这个返回值(经
 // assistantMsg.ErrorText 持久化)。三句话必须互不相同:被打断(daemon 重启 / 会话在
 // 那台机器上已中断)、连不上了(重连彻底失败)、真的跑失败了(原样透出后端错误)。
 func (s *chatSvc) mapTurnError(ctx context.Context, sess *chat_entity.Session, be *engine_profile_entity.Backend, src error) error {

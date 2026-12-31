@@ -21,7 +21,7 @@ import (
 // 系统钥匙串）。
 type AccountDirectDelivery struct {
 	DaemonFingerprint devicefp.Carrier
-	// URLs 是下发的全部可路由地址；顺序由调用方（task 9）决定，首次记录时取第一个
+	// URLs 是下发的全部可路由地址；顺序由调用方决定，首次记录时取第一个
 	// 作为地址位的初值（尚未直连成功过时显示列表中的第一个）。
 	URLs []string
 	// CertPEM 是这台 agentred 的证书，pin-cert 固定校验用。
@@ -57,7 +57,7 @@ func (s *service) RecordAccountDirect(ctx context.Context, d AccountDirectDelive
 	if err != nil {
 		return err
 	}
-	// D14 的另一半：这一行已经是本机自己 LAN 配对来的（手动，非 relay-only、非
+	// 这一行已经是本机自己 LAN 配对来的（手动，非 relay-only、非
 	// account-direct），账号下发的内容不覆盖它——手动配对永远赢。
 	if existing != nil && !existing.IsRelayOnly() && !existing.IsAccountDirect() {
 		logger.Ctx(ctx).Debug("remote_device_svc.RecordAccountDirect: a manually paired row wins, skipping delivery",
@@ -131,7 +131,7 @@ func (s *service) RecordAccountDirect(ctx context.Context, d AccountDirectDelive
 		if isNew {
 			_ = s.watcher.Start(ctx, id)
 		} else {
-			// 端点/证书可能变了（重新收编升级、或 D16 的证书轮换），长连状态机必须
+			// 端点/证书可能变了（重新收编升级、或证书轮换），长连状态机必须
 			// 按新内容重来，与 add.go 的 upgradeRelayOnly 同一理由。
 			_ = s.watcher.Restart(ctx, id)
 		}
@@ -204,7 +204,7 @@ func (s *service) isTombstoned(ctx context.Context, fp devicefp.Carrier) (bool, 
 }
 
 // sanitizeDirectURLs trims blanks and drops empties/dupes while preserving order
-// （首个非空、去重后的地址是 D6 的地址位默认值）。
+// （首个非空、去重后的地址是地址位默认值）。
 func sanitizeDirectURLs(in []string) []string {
 	out := make([]string, 0, len(in))
 	seen := make(map[string]struct{}, len(in))

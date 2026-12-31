@@ -50,7 +50,7 @@ type EnableGitRepoRequest struct {
 	UpstreamToken *string `json:"upstream_token,omitempty"`
 }
 
-// GitRepoInfo 对应 C5 GET /v1/git/repos 的单项结构。
+// GitRepoInfo 对应 GET /v1/git/repos 的单项结构。
 type GitRepoInfo struct {
 	ProjectSyncID     string `json:"project_sync_id"`
 	URL               string `json:"url"`

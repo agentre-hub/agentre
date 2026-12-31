@@ -14,7 +14,7 @@ import (
 )
 
 // RemovedDevice 是一台被用户从本机移除过的机器：只有指纹与移除时的名字，
-// 移除记录里不再有地址、证书或凭据。
+// 移除记录里没有地址、证书或凭据。
 type RemovedDevice struct {
 	Fingerprint devicefp.Carrier `json:"fingerprint"`
 	Name        string           `json:"name"`
@@ -49,11 +49,11 @@ func (s *service) ListRemoved(ctx context.Context) ([]RemovedDevice, error) {
 	return out, nil
 }
 
-// Restore 删掉这台机器的全部移除记录（D15 恢复）。
+// Restore 删掉这台机器的全部移除记录。
 //
 // 它只撤销「不要这台机器」的意图，不自己建行：移除记录没了，下一次账号设备清单
 // 刷新里的收编（app 层 ServerListDevices → AdoptAccountDevices）就会把仍在账号里的
-// 它收成只走中转的行，下一次成功的账号握手再照 D3/D6 下发直连内容。这台机器
+// 它收成只走中转的行，下一次成功的账号握手再下发直连内容。这台机器
 // 没有移除记录时什么也不做。
 func (s *service) Restore(ctx context.Context, fingerprint devicefp.Carrier) error {
 	fp := devicefp.Carrier(strings.TrimSpace(string(fingerprint)))

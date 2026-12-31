@@ -15,7 +15,7 @@ import (
 // Goal / 复制启动命令 / 网关 token 路由）通过唯一的 EffectiveLLMConfig 决定实际
 // Provider 与 Model，Runtime / Gateway / 展示路径不得各自重新拼装优先级。
 
-// effectiveLLMForTurn 在 turn 入口已解析出的有效 Provider（含 #39 回退，见
+// effectiveLLMForTurn 在 turn 入口已解析出的有效 Provider（含回退，见
 // sessionProviderOverride）之上，通过 llm_provider_svc.ResolveTarget 解析其模型，
 // 组装执行侧 EffectiveLLMConfig v1。
 //
@@ -35,7 +35,7 @@ func (s *chatSvc) effectiveLLMForTurn(ctx context.Context, prov *llm_provider_en
 	if err != nil {
 		return nil, err
 	}
-	// 装配走 agentruntime 的唯一构造口(task 6):Mode 由**本轮请求的** TargetModelKey
+	// 装配走 agentruntime 的唯一构造口:Mode 由**本轮请求的** TargetModelKey
 	// 决定,不能拿解析结果的 ModelKey 算 —— provider-default 解析出的默认模型同样带 key。
 	return agentruntime.NewEffectiveLLMConfig(agentruntime.EffectiveLLMConfigInput{
 		ProviderKey:      resolved.ProviderKey,
@@ -63,7 +63,7 @@ func (s *chatSvc) effectiveLLMForTurn(ctx context.Context, prov *llm_provider_en
 // 非空 = fixed-model），未钉（inherit-agent）或会话 provider 已回退时才跟随 backend 的固定
 // ModelKey。
 //
-// keys-only 配置填 Mode / ProviderKey / ModelKey（task 6 决策 11）：daemon 按 wire
+// keys-only 配置填 Mode / ProviderKey / ModelKey：daemon 按 wire
 // 的 key 从自家目录解析真实 Provider/Model，desktop 不透传任何凭证。唯一例外是上下文长度：
 // 两台机器的模型资料可以不是同一份，由桌面端解析出的数字随请求带过去，那台机器上跑出来的
 // 与聊天头显示的才是同一个。本机解析不出（供应商不在本机、读库失败）就留 0，由 daemon 自己定，

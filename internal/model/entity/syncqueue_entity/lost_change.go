@@ -1,9 +1,6 @@
-// Package syncqueue_entity 维护本地同步骨架的三张表（387-390 行）：没能同步的
+// Package syncqueue_entity 维护本地同步的三张表：没能同步的
 // 改动，以及分出站 / 入站两个方向的同步队列。三张表都按账号分命名空间，换账号
 // 后旧账号的记录留在本地，但不参与新账号下的展示 / 上行。
-//
-// 本包目前只提供数据落地；真正的入队 / 出队 / 30 天回收是后续任务，这里只给
-// 它们留位置。
 package syncqueue_entity
 
 import "github.com/agentre-hub/agentre/pkg/wire/devicefp"
@@ -11,11 +8,11 @@ import "github.com/agentre-hub/agentre/pkg/wire/devicefp"
 // 三类失效事件共用 LostChange 这一张表（用户的心智是「我的改动没了
 // 去哪找」，一个入口即可，每条标明原因）。
 const (
-	// ReasonOverwritten R5：本端的修改被他端更新覆盖（基版本不符）。
+	// ReasonOverwritten：本端的修改被他端更新覆盖（基版本不符）。
 	ReasonOverwritten = "overwritten"
-	// ReasonDiscarded R2a：入站暂缓行等待的引用目标超过 30 天未到达，丢弃。
+	// ReasonDiscarded：入站暂缓行等待的引用目标超过 30 天未到达，丢弃。
 	ReasonDiscarded = "discarded"
-	// ReasonRejected R6a：设备离线超过墓碑保留窗口，重同步后该条改动被拒。
+	// ReasonRejected：设备离线超过墓碑保留窗口，重同步后该条改动被拒。
 	ReasonRejected = "rejected"
 )
 
@@ -28,7 +25,7 @@ type LostChange struct {
 	SyncAccountID int64 `gorm:"column:sync_account_id;type:bigint;not null;default:0"`
 	// EntityType 指向账号级七张表中的哪一张（如 "project" / "agent"）。
 	EntityType string `gorm:"column:entity_type;type:text;not null"`
-	// EntitySyncID 被覆盖 / 丢弃 / 拒绝的那一版对象的同步标识，供 R5a 判断目标
+	// EntitySyncID 被覆盖 / 丢弃 / 拒绝的那一版对象的同步标识，供恢复时判断目标
 	// 是否已被删除。
 	EntitySyncID string `gorm:"column:entity_sync_id;type:text;not null"`
 	// BaseVersion 这一版当时对应的基版本。

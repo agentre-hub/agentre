@@ -549,8 +549,7 @@ func TestSettleOrphanedAgrctlCards_GivenFollowedAsyncCard_WhenTheChildIsStopped_
 }
 
 // Given 重启前已镜像了几步的异步卡 When 重启后子会话又走了一步并收尾 Then 步数接着重启前的数,
-// 耗时从这次 send 派发算起 —— 不从重启那一刻重新计(spec 2026-12-04「收尾」成功显示
-// 「N 步 · 用量 · 耗时」)。
+// 耗时从这次 send 派发算起 —— 不从重启那一刻重新计(成功显示「N 步 · 用量 · 耗时」)。
 func TestSettleOrphanedAgrctlCards_GivenFollowedAsyncCard_WhenTheChildEnds_ThenStepsAndDurationCoverTheWholeSend(t *testing.T) {
 	withResumePoll(t)
 	Convey("given an async card that mirrored three steps before the restart", t, func() {

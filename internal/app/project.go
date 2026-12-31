@@ -45,7 +45,7 @@ type ProjectMergeRequest struct {
 	TargetID int64 `json:"targetID"`
 }
 
-// ProjectMergePreview 合并结果预览（S4）：真的合并时留下哪一边、消失哪一边。
+// ProjectMergePreview 合并结果预览：真的合并时留下哪一边、消失哪一边。
 type ProjectMergePreview struct {
 	Keep ProjectMergePreviewSide `json:"keep"`
 	Drop ProjectMergePreviewSide `json:"drop"`
@@ -169,7 +169,7 @@ func (a *App) ProjectMove(req *ProjectMoveRequest) (*ProjectItem, error) {
 // ProjectReorder 持久化同一父项目下的项目顺序。
 //
 // 本组写绑定（排序 / 删除 / 合并 / 合并预览）的失败都经 codedError 带码过桥：
-// 管理页按码分出「已经不在了」「还有冲突」等不同出路（S5）。
+// 管理页按码分出「已经不在了」「还有冲突」等不同出路。
 func (a *App) ProjectReorder(req *ProjectReorderRequest) error {
 	var svcReq *project_svc.ReorderProjectsRequest
 	if req != nil {
@@ -276,7 +276,7 @@ func (a *App) ProjectMerge(req *ProjectMergeRequest) (*ProjectItem, error) {
 	return toProjectItem(p), nil
 }
 
-// ProjectMergePreview 只读地预览 ProjectMerge(sourceID, targetID) 的结果（S4）：
+// ProjectMergePreview 只读地预览 ProjectMerge(sourceID, targetID) 的结果：
 // 判据只在后端那一份（chooseMergeWinner），前端照着显示。
 func (a *App) ProjectMergePreview(sourceID, targetID int64) (*ProjectMergePreview, error) {
 	p, err := project_svc.Default().MergePreview(a.ctx, sourceID, targetID)

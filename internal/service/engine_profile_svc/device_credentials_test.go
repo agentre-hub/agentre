@@ -104,7 +104,7 @@ func registerEngineProfiles(t *testing.T, rows ...*engine_profile_entity.EngineP
 	t.Cleanup(func() { engine_profile_repo.RegisterEngineProfile(prev) })
 }
 
-// TestEngineProfileCredentialStatus_RoutesByBoundDevice 是这条规格的核心:同一个查询,
+// TestEngineProfileCredentialStatus_RoutesByBoundDevice:同一个查询,
 // 问本机就读本机 keychain,问别的设备就只问那台设备,而且绝不回传凭据本身。
 func TestEngineProfileCredentialStatus_RoutesByBoundDevice(t *testing.T) {
 	t.Run("Given an OpenClaw backend bound to this machine then the local keychain answers", func(t *testing.T) {
@@ -371,7 +371,7 @@ func TestTestEngineProfile_RemoteCredentialBackends(t *testing.T) {
 	})
 }
 
-// TestRebindingDevice_DoesNotCarryCredentials 钉住规格里的换绑语义:凭据留在旧设备,
+// TestRebindingDevice_DoesNotCarryCredentials 钉住换绑语义:凭据留在旧设备,
 // 新设备上按自己的存储回答。
 func TestRebindingDevice_DoesNotCarryCredentials(t *testing.T) {
 	_, _, _, svc := setupSvcTest(t)
@@ -527,7 +527,7 @@ func TestDeviceCredentialsPort_AnswersForBackendsBoundHere(t *testing.T) {
 		assert.NotContains(t, string(raw), token)
 	})
 
-	// 「连不上」是规格列出的结构化结果之一(设备操作表「测试连接」),而这台桌面端被
+	// 「连不上」是「测试连接」的结构化结果之一,而这台桌面端被
 	// 控制台当作绑定设备问到时,答的必须与 agentred 的同族应答是同一个码 —— 不能一边
 	// 回 HERMES_UNREACHABLE、一边把 dial 的机器原话当正文递上去。
 	t.Run("an unreachable serve answers with the unreachable code, not the dial text", func(t *testing.T) {

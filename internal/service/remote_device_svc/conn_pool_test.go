@@ -78,10 +78,10 @@ func (c *stubProtobufConnection) Close() error {
 func stubClient() client.ProtobufConnection { return newStubProtobufConnection() }
 
 // deliveringConnection 包一层 stubProtobufConnection,额外实现账号握手下发内容的
-// 可选接口(task 9)——真实现是 client.ProtobufClient(直连)与 server_svc 的
+// 可选接口——真实现是 client.ProtobufClient(直连)与 server_svc 的
 // relayChannelConn(中转),两者都在一次成功的 auth.account 握手之后原样交出应答里
 // 的 direct_urls/tls_cert_pem/direct_credential。urls 为空时 AccountDirectDelivery
-// 交出 ok=false,对应 D5「没有可路由地址就不下发」。
+// 交出 ok=false,对应「没有可路由地址就不下发」。
 type deliveringConnection struct {
 	*stubProtobufConnection
 	urls       []string
@@ -339,12 +339,12 @@ func TestPool_Borrow_RelayConfigured_LANWinsWhenRelayUnavailable(t *testing.T) {
 		So(err, ShouldBeNil)
 		So(lease, ShouldNotBeNil)
 		So(lease.Client(), ShouldNotBeNil)
-		// R5 硬不变量:relay 目标 = daemon 指纹;对端标识 = 桌面端 keychain 指纹。
+		// relay 目标 = daemon 指纹;对端标识 = 桌面端 keychain 指纹。
 		var got relayCall
 		select {
 		case got = <-calls:
 		case <-time.After(2 * time.Second):
-			t.Fatal("R6:中转那条路径必须与直连一起发起")
+			t.Fatal("中转那条路径必须与直连一起发起")
 		}
 		So(got.daemonFP, ShouldEqual, devicefp.Carrier("sha256:abc"))
 		So(got.peerFP, ShouldEqual, devicefp.Initiator("fp-x"))
@@ -369,7 +369,7 @@ func TestPool_Borrow_RelayConfigured_RelayWinsWhenLANUnavailable(t *testing.T) {
 // 生产装配总是注入 relay(bootstrap.InitRemoteDevice),所以「LAN 的 auth.connect 被拒」
 // 这条既有判定必须在 relay 已注入时依然成立 —— 否则设备令牌被撤销/解除配对后,
 // chat_svc.terminalBorrowError 认不出终止条件,重连循环会永远重试一台再也不会接受
-// 自己的 daemon。R6 要求的「两条路径各自的原因」同时保留。
+// 自己的 daemon。「两条路径各自的原因」同时保留。
 func TestPool_Borrow_RelayConfigured_LANUnauthorized_StaysDeviceUnauthorized(t *testing.T) {
 	Convey("relay configured and LAN rejects credentials: still ErrDeviceUnauthorized, both reasons kept", t, func() {
 		f := newPoolFixture(t, remote_device_svc.WithRelayDial(stubRelayDial{open: func(_ context.Context, _ devicefp.Carrier, _ devicefp.Initiator) (client.ProtobufConnection, error) {
@@ -472,7 +472,7 @@ func (c *refreshingCredential) Refresh(context.Context) error {
 }
 
 // 直连路径的凭据优先级:本机对这台 daemon 没有配对、但账号已登录时,直连出示
-// 账号凭据(auth.account)而不是配对令牌 —— 这才让 R3「server 不可用时 daemon
+// 账号凭据(auth.account)而不是配对令牌 —— 这才让「server 不可用时 daemon
 // 用缓存公钥离线验签、照常接受同账号客户端」在直连上真实发生。
 func TestPool_Borrow_NoLocalPairing_WithAccountCredential_DialsAccountHandshake(t *testing.T) {
 	Convey("no local pairing but an account credential: the direct dial presents auth.account", t, func() {
@@ -481,7 +481,7 @@ func TestPool_Borrow_NoLocalPairing_WithAccountCredential_DialsAccountHandshake(
 		c := stubClient()
 		var got remote_device_svc.AccountArgs
 		f.repo.EXPECT().Get(gomock.Any(), int64(42)).Return(f.device, nil)
-		// dial.Open 没有 EXPECT:配对握手若还被调到,gomock 直接判失败(R2 的反面)。
+		// dial.Open 没有 EXPECT:配对握手若还被调到,gomock 直接判失败。
 		f.dial.EXPECT().OpenAccount(gomock.Any(), gomock.Any()).
 			DoAndReturn(func(_ context.Context, args remote_device_svc.AccountArgs) (client.ProtobufConnection, error) {
 				got = args
@@ -498,14 +498,14 @@ func TestPool_Borrow_NoLocalPairing_WithAccountCredential_DialsAccountHandshake(
 	})
 }
 
-// R2 硬约束:已配对的对端继续走 auth.connect,账号凭据在场也不改路。
+// 已配对的对端继续走 auth.connect,账号凭据在场也不改路。
 func TestPool_Borrow_LocalPairing_KeepsConnectHandshake(t *testing.T) {
 	Convey("a locally paired daemon keeps using auth.connect even when an account credential exists", t, func() {
 		f := newPoolFixture(t, remote_device_svc.WithAccountCredential(stubAccountCredential{value: "acct-jwt"}))
 		c := stubClient()
 		var got remote_device_svc.ConnectArgs
 		f.repo.EXPECT().Get(gomock.Any(), int64(42)).Return(f.device, nil)
-		// dial.OpenAccount 没有 EXPECT:账号握手若被调到就是 R2 回归。
+		// dial.OpenAccount 没有 EXPECT:账号握手若被调到,gomock 直接判失败。
 		f.dial.EXPECT().Open(gomock.Any(), gomock.Any()).
 			DoAndReturn(func(_ context.Context, args remote_device_svc.ConnectArgs) (client.ProtobufConnection, error) {
 				got = args
@@ -535,9 +535,9 @@ func TestPool_Borrow_NoLocalPairing_NoAccountCredential_StaysUnauthorized(t *tes
 
 // 账号握手被 daemon 拒(凭据过期 / 被吊销 / 账号不符)同样是终止条件:
 // chat_svc.terminalBorrowError 靠 ErrDeviceUnauthorized 判定「重试也没用」,
-// 同时保留 R6 要求的两条路径各自原因。
+// 同时保留两条路径各自原因。
 //
-// 「被拒」现在要问两遍才算数:第一次被拒会先换一张凭据重拨(见
+// 「被拒」要问两遍才算数:第一次被拒会先换一张凭据重拨(见
 // TestPool_Borrow_AccountRejected_RefreshesCredentialAndRetriesOnce ——
 // 过期与被撤销在线上是同一个 -32001,只有换一张才分得开)。这里的假凭据换完还是
 // 同一个值,于是第二次照样被拒,终止的结论不变。
@@ -561,10 +561,10 @@ func TestPool_Borrow_NoLocalPairing_AccountRejected_StaysDeviceUnauthorized(t *t
 }
 
 // 未配对时两条路径并发,直连与中转在 daemon 眼里是同一个对端 —— 路径切换不会
-// 变成另一个对端。决策 8 之后这件事的成立方式变了:身份不再由两条路径各自「出示」
-// 一个字符串然后指望它们相等,而是由**同一枚账号凭据**的 pfp claim 决定,daemon 从
+// 变成另一个对端。身份不由两条路径各自「出示」一个字符串然后指望它们相等,
+// 而是由**同一枚账号凭据**的 pfp claim 决定,daemon 从
 // 验过的凭据里取(见 daemon/auth 的 HandleAccount 测试)。所以这里钉的是:两条路径
-// 用的是同一份账号材料,且直连侧已经没有任何可自报的身份字段。
+// 用的是同一份账号材料,且直连侧没有任何可自报的身份字段。
 func TestPool_Borrow_NoLocalPairing_BothPathsPresentSamePeerIdentity(t *testing.T) {
 	Convey("account credential on both paths: one credential decides the identity on both", t, func() {
 		// 直连赢下时 Borrow 不等中转那条 goroutine 收场,它看到的参数经 channel 交接。
@@ -651,7 +651,7 @@ func TestPool_Borrow_AccountRejectedAfterRefresh_IsTerminal(t *testing.T) {
 
 // 换不到新票（server 够不着）时**不许**宣告终止。
 //
-// 这正是 R3 那条路径最要紧的一段：server 挂了，轮询刷不动 token，十几分钟后账号
+// 最要紧的一段：server 挂了，轮询刷不动 token，十几分钟后账号
 // 凭据过期。此时说「重试也没用」是错的 —— server 回来就好了。判成终止的话，会话在
 // server 恢复之前再也接不回去，而且没有任何东西会重新尝试。
 func TestPool_Borrow_AccountRejected_RefreshUnavailable_StaysRetryable(t *testing.T) {
@@ -718,7 +718,7 @@ func TestPool_Borrow_ConcurrentRejections_RefreshOnlyOnce(t *testing.T) {
 	})
 }
 
-// ── task 9: D3/D4 消费侧 —— 中转或直连完成 auth.account 且应答带下发内容时记录到
+// ── 账号直连内容的消费侧 —— 中转或直连完成 auth.account 且应答带下发内容时记录到
 // 设备行;应答无下发内容时不记录。────────────────────────────────────────────
 
 // 直连 auth.account 握手带下发内容:记录到这次 Borrow 已经解析出的 daemon 指纹上,
@@ -783,7 +783,7 @@ func TestPool_Borrow_RelayAccountHandshakeDelivers_RecordsAccountDirect(t *testi
 	})
 }
 
-// D5 消费侧:daemon 没有可路由地址时应答不带下发内容 —— 连接实现了可选接口,但
+// 消费侧:daemon 没有可路由地址时应答不带下发内容 —— 连接实现了可选接口,但
 // AccountDirectDelivery 交出 ok=false,不该记录任何东西。
 func TestPool_Borrow_AccountHandshakeWithoutDeliveryContent_DoesNotRecord(t *testing.T) {
 	Convey("auth.account 应答没有下发内容:任务 9 的另一半 —— 不记录", t, func() {
@@ -821,7 +821,7 @@ func TestPool_Borrow_LANPairedHandshake_NeverRecordsAccountDirect(t *testing.T) 
 }
 
 // 部分下发内容(有地址、没凭据)仍然要记录下去 —— 这次 Borrow 只负责「有没有下发
-// 内容」这道闸(靠 urls 非空判断),内容本身是否完整由 RecordAccountDirect(task 8)
+// 内容」这道闸(靠 urls 非空判断),内容本身是否完整由 RecordAccountDirect
 // 自己校验,不是这里的职责。
 func TestPool_Borrow_AccountHandshake_URLsWithoutCredential_StillRecords(t *testing.T) {
 	Convey("有地址和证书、凭据为空:仍然记录,交给 RecordAccountDirect 自己校验", t, func() {
@@ -884,8 +884,8 @@ func TestNew_WiresItselfAsThePoolsAccountDirectRecorder(t *testing.T) {
 		dial := svcmock.NewMockDaemonDialPort(ctrl)
 		kc := keychain.NewMemory()
 		_ = kc.Set("agentre-device-fingerprint", "fp-x")
-		// Origin: "account" 复现 D4(同一台桌面端再次握手,地址/证书以最新值下发,
-		// 凭据沿用已有的那一张)——这一行早先已经是账号直连行,拿 UpsertAccountDirect
+		// Origin: "account" 复现重复下发(同一台桌面端再次握手,地址/证书以最新值下发,
+		// 凭据沿用已有的那一张)——这一行已经是账号直连行,拿 UpsertAccountDirect
 		// 更新分支,而不是撞上"手动行永远赢"的跳过分支(那条分支不落地任何东西,
 		// 没法证明接线成立)。
 		device := &paired_agentred_entity.PairedAgentred{

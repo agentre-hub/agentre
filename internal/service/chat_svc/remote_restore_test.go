@@ -33,7 +33,7 @@ import (
 //
 // 桌面端的转录是回放 agentred 的持久帧重建的(turnRun.applyDurable,空 TurnContext、
 // 没有实时那一路的 overlay)。subagent_state 在 agentred 落库后以 SubagentDone 一帧到达,
-// 而 SubagentDoneHandler 只改已有的 overlay —— 回放里没有 Started,所以此前卡片整张没有。
+// 而 SubagentDoneHandler 只改已有的 overlay —— 回放里没有 Started,卡片得另行建出来。
 
 // replayDurable 把一条落库的 assistant 消息投影成持久帧、过 protobuf 线格式,再按到达
 // 顺序喂给 applyDurable,返回桌面端回放出的转录块。
@@ -147,7 +147,7 @@ func TestApplyDurable_GivenSubagentStateWithoutItsToolUse_ThenNoOrphanCard(t *te
 	assert.Equal(t, 1, store.finds, "去库里找过原消息")
 }
 
-// ── tool_use 在更早消息里的 agrctl 卡(V16)───────────────────────────────────────────
+// ── tool_use 在更早消息里的 agrctl 卡 ───────────────────────────────────────────
 //
 // 父轮结束后 agentred 改写原消息里那张卡,把变化的块以新 seq 的持久帧发来。帧不带消息归属:
 // 桌面端此刻没有进行中的轮时它们进补齐轮(autonomousTurnRun),有时进当前那一轮(turnRun)。
@@ -1022,8 +1022,8 @@ func TestApplyDurable_GivenCardsShareTheToolCallID_WhenAnExplicitResultArrives_T
 	assert.Equal(t, []string{"completed"}, sessionDoneStatuses(rec)["A"])
 }
 
-// Given 只有一张卡 A, When agentred 发来它的快照, Then 照旧整份写上去(与共用 tool_call_id 之前
-// 一样):明确结果替换「已停止」「结果未知」,agentred 改过的已有结果也照写。
+// Given 只有一张卡 A, When agentred 发来它的快照, Then 整份写上去:
+// 明确结果替换「已停止」「结果未知」,agentred 改过的已有结果也照写。
 func TestApplyDurable_GivenASingleCard_WhenItsSnapshotArrives_ThenItIsWrittenAsBefore(t *testing.T) {
 	cases := []struct{ name, from, to string }{
 		{"结果未知 → 已完成", "unknown", "completed"},

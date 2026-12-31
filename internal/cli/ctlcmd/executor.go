@@ -38,11 +38,11 @@ func endpointExecutor(ep ctlclient.Endpoint) *executor {
 	return &executor{kind: execDesktop, ep: ep}
 }
 
-// selectExecutor 按 spec 的顺序选执行者：
+// selectExecutor 按以下顺序选执行者：
 //  1. 会话注入的 AGENTRE_CTL_ENDPOINT / AGENTRE_CTL_TOKEN（或显式 --endpoint）；
 //  2. 显式 --desktop：本机桌面，桌面没在运行就报错，不回落；
 //  3. 个人 token（AGENTRE_TOKEN，或会话命令上不带 --endpoint 的 --token），或本机已登录：账号；
-//  4. 否则本机桌面，与此前相同。
+//  4. 否则本机桌面。
 //
 // 已作废的登录（server 证实吊销 / 过期）仍选中账号：命令据此提示重新登录，不悄悄换成本机桌面。
 func selectExecutor(s *sys, flagEndpoint, flagToken string) (*executor, error) {

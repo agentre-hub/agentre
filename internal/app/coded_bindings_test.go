@@ -75,7 +75,7 @@ func bridgeErrorMatches(err error, want string) bool {
 	return err.Error() == want
 }
 
-// S5：看板写入 / 同步 / 数据导入导出 / 设备升级的失败都要带着 `agentre-code:<码>`
+// 看板写入 / 同步 / 数据导入导出 / 设备升级的失败都要带着 `agentre-code:<码>`
 // 过桥，前端才能分出「文件不是备份」「设备离线」等不同出路。
 func TestWriteBindings_CarryTheBusinessCode(t *testing.T) {
 	ctx := context.Background()
@@ -152,7 +152,7 @@ func TestWriteBindings_CarryTheBusinessCode(t *testing.T) {
 	}
 }
 
-// B1：组织架构的写入失败也要带着 `agentre-code:<码>` 过桥 —— 前端据此说「已经有同名
+// 组织架构的写入失败也要带着 `agentre-code:<码>` 过桥 —— 前端据此说「已经有同名
 // Agent」这类具体事实，而不是把后端那句话整页贴出来。服务没有可替换的默认实现，所以
 // 让仓储查不到那一行，由真实服务自己产出带码错误。
 func TestOrgWriteBindings_CarryTheBusinessCode(t *testing.T) {
@@ -256,7 +256,7 @@ func (f *failingProjects) ClearLocalPath(context.Context, int64) (*project_entit
 	return nil, f.err
 }
 
-// B5：新建项目 / 项目设置的写入失败也要带着 `agentre-code:<码>` 过桥 —— 前端据此把
+// 新建项目 / 项目设置的写入失败也要带着 `agentre-code:<码>` 过桥 —— 前端据此把
 // 「路径不存在」「路径不能用」分进共享包那几类失败文案，而不是一律 unknown + 原文。
 // 位置服务没有可替换的默认实现，所以由真实服务自己产出带码错误。
 func TestProjectWriteBindings_CarryTheBusinessCode(t *testing.T) {

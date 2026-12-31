@@ -18,10 +18,10 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 )
 
-// 本文件覆盖 spec 2026-08-11-llm-provider-models「New and existing chat flow」的
-// 执行侧半边：会话持久化的 ModelTarget（inherit-agent / provider-default / fixed-model）
-// 必须被**每一个**下一轮执行入口（Send / Regenerate / Edit / Compact / Goal）解析成
-// EffectiveLLMConfig —— 用 RunRequest.Effective 断言，而不是只测解析函数本身。
+// 本文件覆盖会话级 ModelTarget 的执行侧半边：会话持久化的 ModelTarget（inherit-agent /
+// provider-default / fixed-model）必须被**每一个**下一轮执行入口（Send / Regenerate / Edit /
+// Compact / Goal）解析成 EffectiveLLMConfig —— 用 RunRequest.Effective 断言，而不是只测解析函
+// 数本身。
 
 // expectResolvableProvider 搭一条 provider 及其默认模型的可解析链（FindByKey AnyTimes：
 // ResolveTarget 会再查一次）。
@@ -187,7 +187,7 @@ func TestSend_ExistingSession_InheritAgentNoBackendModelUsesProviderDefault(t *t
 	assert.Equal(t, "model-key-21", req.Effective.ModelID)
 }
 
-// TestSend_ExistingSession_FixedModelStrictlyBlocksWhenSessionProviderGone 钉死 spec
+// TestSend_ExistingSession_FixedModelStrictlyBlocksWhenSessionProviderGone 钉死：
 // 会话钉 fixed-model（ProviderKey + ModelKey 都非空）后，其 Provider
 // 缺失 / 停用 / 不兼容时**严格阻止**下一轮 —— 绝不回退 Agent 绑定、不改用 Provider 默认、
 // 不清除 key（系统保留原 target，Picker 显示失效）。

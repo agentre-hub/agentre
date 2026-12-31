@@ -10,8 +10,8 @@
 //     私有的、它的适配器直接够 chat_repo 包级全局(每帧一次单列 UPDATE),导入路径
 //     用不了;所以这里自建一份 dispatcher,注册同一批导出 handler,只把持久化适配器
 //     换成**纯内存**的 —— 一轮的块攒齐之后整条 Create,不在轮内反复写库。
-//     绝不另开第二条 blocks_json 生成路径(硬约束 2)。
-//  3. **磁盘档案只读**(硬约束 1)。本包只调 Source 的 Scan / Open / Turns。
+//     绝不另开第二条 blocks_json 生成路径。
+//  3. **磁盘档案只读**。本包只调 Source 的 Scan / Open / Turns。
 package chat_import_svc
 
 import (

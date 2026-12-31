@@ -26,7 +26,7 @@ type BackendKind interface {
 	ProviderTypeMatch(t llm_provider_entity.ProviderType) bool
 
 	// RequiresProviderModel 是否要求绑定的 LLMProvider.Model 非空。
-	// piagent 绑定时必须能通过 --model agentre-<key>/<model> 命中模型（spec 决策 #3），
+	// piagent 绑定时必须能通过 --model agentre-<key>/<model> 命中模型，
 	// 其它 kind（builtin / claudecode / codex）不要求，Model 空时走 CLI 自身解析。
 	RequiresProviderModel() bool
 
@@ -185,7 +185,7 @@ func (piAgentKind) RequiresProviderModel() bool { return true }
 func (piAgentKind) AllowsCLIPath() bool         { return true }
 
 func (piAgentKind) ValidateExtra(ctx context.Context, b *Backend) error {
-	// LLMProviderKey 非空 → 放行（本功能核心：piagent 可绑定自定义供应商）。
+	// LLMProviderKey 非空 → 放行（piagent 可绑定自定义供应商）。
 	// DefaultModel 在 CLI 登录态下可保存，绑供应商时被忽略。
 	if !isEmptyJSONObject(b.ModelRoutes) ||
 		strings.TrimSpace(b.Sandbox) != "" ||

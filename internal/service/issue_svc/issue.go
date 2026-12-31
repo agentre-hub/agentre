@@ -169,7 +169,7 @@ func (s *issueSvc) Update(ctx context.Context, req *UpdateIssueRequest) (*IssueD
 		return nil, err
 	}
 	// 关联行是硬删：被摘掉的那几行的同步标识只在行上，SetLabels 一动就没了，
-	// 必须在它之前读一次（R6 的墓碑靠这些标识上行）。
+	// 必须在它之前读一次（墓碑靠这些标识上行）。
 	linksBefore := labelLinksBefore(ctx, issue.ID)
 	// TODO(v1): Update 与 SetLabels 目前非原子——SetLabels 失败会留下标签未更新的 issue 行。
 	// 维持非事务以保证 service 可纯 mock 单测（项目规约：service 单测不接 DB）；
@@ -475,7 +475,7 @@ func (s *issueSvc) UpdateLabel(ctx context.Context, req *LabelRequest) (*LabelDe
 //
 // 少了这些墓碑，对端靠 sync_svc.labelAdapter.remove 收到标签墓碑时自己摘关联还能
 // 自愈，但 **server 不是桌面端**：它收到一条标签墓碑不会去清关联行，账号里于是留下
-// 一批指向已删标签的活关联行，新设备全量拉取时按 R2a 暂缓 30 天后以「引用丢失」进
+// 一批指向已删标签的活关联行，新设备全量拉取时暂缓 30 天后以「引用丢失」进
 // 「没能同步的改动」。
 func (s *issueSvc) DeleteLabel(ctx context.Context, id int64) error {
 	label, err := issue_repo.Label().Find(ctx, id)

@@ -359,7 +359,7 @@ func TestUsageLedger_GivenAnAutonomousTurn_ThenEveryCallIsBookedAndTheMessageKee
 		BackendType: "claudecode", Model: "claude-opus-5-6",
 		InputTokens: 2, OutputTokens: 400, CacheReadTokens: 100, CacheWrite1hTokens: 7,
 	}, row)
-	assert.Equal(t, 20, msg.CompletionTokens, "自动续轮消息上显示的输出仍是最后一次调用的(spec 硬不变量)")
+	assert.Equal(t, 20, msg.CompletionTokens, "自动续轮消息上显示的输出仍是最后一次调用的")
 	assert.Equal(t, 5, msg.PromptTokens)
 	assert.Contains(t, msg.BlocksJSON, "续轮")
 }

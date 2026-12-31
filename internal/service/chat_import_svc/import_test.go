@@ -241,7 +241,7 @@ func TestImport_WritesTurnPairs(t *testing.T) {
 	assert.Equal(t, []transcriptimport.Locator{"projects/x/sess.jsonl"}, src.openedWith)
 }
 
-// TestImport_Idempotent 同一条 provider session 重复导入不产生第二条会话(硬约束 4)。
+// TestImport_Idempotent 同一条 provider session 重复导入不产生第二条会话。
 func TestImport_Idempotent(t *testing.T) {
 	m := withMocks(t, testCwd)
 	claudeAgentAndBackend(m)
@@ -434,8 +434,8 @@ func textOf(t *testing.T, b cagoblocks.ContentBlock) string {
 	return ""
 }
 
-// TestImport_CancelStopsMidwayAndCommitsNothing 钉住 spec「导入过程给出按轮计的
-// 进度,可取消」:用户在写到一半时取消,这一笔整个回滚 —— 取消与失败一样,不留半截
+// TestImport_CancelStopsMidwayAndCommitsNothing 钉住导入可取消:
+// 用户在写到一半时取消,这一笔整个回滚 —— 取消与失败一样,不留半截
 // 会话。取消的抓手是发起时那个 RequestID(同 engine_profile_svc.CancelTest 的先例)。
 func TestImport_CancelStopsMidwayAndCommitsNothing(t *testing.T) {
 	m := withMocks(t, testCwd)
@@ -577,9 +577,9 @@ func TestImport_GivenALocalTranscript_ThenNoDeviceIsLookedUpOrSaved(t *testing.T
 	assert.Empty(t, created.ExecDeviceFingerprint)
 }
 
-// TestImport_AdoptsPickedCwd 钉死 spec「续跑」里那条出口:目录不存在时降级为只读,
-// 「并给出「选择新目录」的出口」—— 选中的目录必须成为**这条会话的工作目录**
-// (落在 chat_sessions.cwd 上),而不是只改扫描筛选。
+// TestImport_AdoptsPickedCwd 钉死「选择新目录」那条出口:目录不存在时降级为只读,
+// 用户另选的目录必须成为**这条会话的工作目录**(落在 chat_sessions.cwd 上),而不是只改扫描筛
+// 选。
 //
 // 它仍然只读:provider session id 是按原目录记的,claude 的 --resume 换个目录就
 // 找不到那条会话。换来的是「这条会话接着聊时从哪儿起 CLI」有了答案。

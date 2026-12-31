@@ -52,7 +52,7 @@ func TestRunPeerSession_GivenUnknownSession_ThenCreatesFreshDesktopSessionAndRun
 	ctrl := gomock.NewController(t)
 	t.Cleanup(ctrl.Finish)
 
-	// R17 的本地解析：账号级 agentSyncId → 本机 agent 行；cwd → 本机 project 行。
+	// 本地解析：账号级 agentSyncId → 本机 agent 行；cwd → 本机 project 行。
 	syncMock := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
 	prevSync := syncstate_repo.SyncState()
 	syncstate_repo.RegisterSyncState(syncMock)
@@ -182,7 +182,7 @@ func TestRunPeerSession_GivenUnknownSession_ThenCreatesFreshDesktopSessionAndRun
 	assert.Equal(t, "helloworld", got)
 	// 桌面端左栏没有别的来路得知「别人在这台机器上新建了一条对话」:它只在本机界面
 	// 操作、多端同步落地与本机改配置时重拉。不发这一声,这条对话要等用户碰巧做点别的
-	// 才出现在「随手对话」/ 项目组里(2026-11-19 线上)。
+	// 才出现在「随手对话」/ 项目组里。
 	assert.Equal(t, 1, countEventsNamed(m.events, chat_svc.SessionsChangedEvent),
 		"对端新建的会话要通知左栏重拉")
 }
@@ -414,11 +414,7 @@ const peerRunUserText = "这张图里是什么"
 
 // Given 对端在 runtime.run 里带上附件(userBlocks);
 // When  这台桌面端**做宿主**接下这一轮;
-// Then  附件既落进它转录里的那一行用户消息,也随这一轮送去执行 ——
-//
-//	此前 RunPeerSession 只把 params.UserText 交给 send,UserBlocks 整个丢掉:
-//	那一侧的图既不落转录,也不进模型。
-//
+// Then  附件既落进它转录里的那一行用户消息,也随这一轮送去执行。
 // 这一格的两个真实调用方填法不同,两种都要试:浏览器控制台只放图
 // (agentre-server 的 useSessionSend.encodeUserBlocks),而桌面端派过来的是那条用户
 // 消息的**全部**块(chat_svc.buildRunRequest),里面已经含着与 userText 同一句话的
@@ -575,8 +571,7 @@ func assertPeerRunLandsTheAttachment(t *testing.T, sent []blocks.ContentBlock) {
 // When  这台桌面端做宿主接下这一轮;
 // Then  整轮被拒,而且**不留下**为它新建的会话 —— 静默丢掉附件照跑会跑出一轮
 //
-//	「用户以为发了图、模型没看见」的对话,比一个明确的错误更难交代
-//	(spec 2026-09-07-host-transcript-user-input「附件进转录」的失败分支)。
+//	「用户以为发了图、模型没看见」的对话,比一个明确的错误更难交代。
 func TestRunPeerSession_GivenUndecodableUserBlock_ThenRejectsWithoutCreatingSession(t *testing.T) {
 	m := setupChatTest(t)
 	wirePeerConversations(t, m.session, 41)

@@ -89,10 +89,9 @@ func TestDeleteProvider_EmitsConfigChanged(t *testing.T) {
 // configChangeCase drives one write method twice against fresh mocks: once where
 // the terminal repo write succeeds (must emit exactly [KindLLMProvider]) and once
 // where it fails (must not emit at all). This is the "every exported write method"
-// enumeration the spec's Real-time refresh section requires — SetProviderEnabled
-// and every model-level method (ImportModels/UpdateModel/SetModelDefault/
-// SetModelEnabled/DeleteModel) are provider sub-resources (design decision 9), so
-// they all report KindLLMProvider, same as Create/Update/Delete above.
+// enumeration — SetProviderEnabled and every model-level method
+// (ImportModels/UpdateModel/SetModelDefault/ SetModelEnabled/DeleteModel) are provider
+// sub-resources, so they all report KindLLMProvider, same as Create/Update/Delete above.
 type configChangeCase struct {
 	name          string
 	arrangeOK     func(m *mock_llm_provider_repo.MockLLMProviderRepo)

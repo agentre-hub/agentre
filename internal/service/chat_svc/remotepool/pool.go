@@ -1,13 +1,12 @@
 // Package remotepool 持有「一台配对 daemon 上共享的 *remote.Runtime + 它的池化租约」
 // 这一套引用计数缓存。
 //
-// 它从 chat_svc 拆出来的判据是自足性:整套状态就是 mu 护着的几张按设备的表,对外只有
+// 它独立于 chat_svc 的判据是自足性:整套状态就是 mu 护着的几张按设备的表,对外只有
 // (设备, 会话) 这一组键,不认识 turn / 转录 / 前端投影。宿主(chat_svc)通过 Host
 // 交出四件它自己才知道的事:连接池、设备解析、实例标识、以及怎么把一条连接装配成
 // *remote.Runtime(五类通知 observer 与重连端口都留在宿主侧)。
 //
-// 生命周期不变量(每一条都对应过一次真实事故,改动前先读 adoptLease / releaseGeneration
-// 的注释):
+// 生命周期不变量(改动前先读 adoptLease / releaseGeneration 的注释):
 //   - 一条池化连接上只能有一个 *remote.Runtime —— 它是那条连接上通知 handler 的属主,第二个
 //     来登记时 protorpc 会 panic、整个 App 退出。所以为一台设备造 runtime 是一次一个(lockDevice),
 //     而断线后还会自己重连的那个优先接手新连接(reconnecting);
@@ -57,7 +56,7 @@ type Entry struct {
 	lease    remote_device_svc.Lease
 	sessions map[int64]*Generation
 	// leased 记 entry.lease 此刻是不是还没归还。引用归零时 lease 还给池(池的空闲回收
-	// 因此与今天完全一致)而 entry 留着,此后它为 false —— 下一次借用必须重新借一条,
+	// 因此照常)而 entry 留着,此后它为 false —— 下一次借用必须重新借一条,
 	// 否则这一轮进行中连接会被空闲回收抽走。
 	leased bool
 }

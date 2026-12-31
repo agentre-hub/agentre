@@ -89,7 +89,7 @@ func TestAdd(t *testing.T) {
 	})
 	// 这一行是「来自账号的直连」（有地址、pin-cert、账号凭据），用户对它手动
 	// LAN 配对，转成手动配对行——先清掉账号直连的痕迹（地址/证书/来源标记），
-	// 再按今天的升级流程写入新的手动地址与 TLS，行不重建（同一台机器只有一行）。
+	// 再按升级流程写入新的手动地址与 TLS，行不重建（同一台机器只有一行）。
 	Convey("manually pairing an account-direct row converts it to a manually paired row", t, func() {
 		repo, dial, kc, w, svc := setupSvc(t)
 		accountDirect := &paired_agentred_entity.PairedAgentred{
@@ -113,7 +113,7 @@ func TestAdd(t *testing.T) {
 		So(view.ID, ShouldEqual, 7)
 		So(view.URL, ShouldEqual, validAddReq().URL)
 	})
-	// D14 同一地址：用户照着 `agentred pair --tls` 印出的地址手动配对，而它正是账号直连行
+	// 同一地址：用户照着 `agentred pair --tls` 印出的地址手动配对，而它正是账号直连行
 	// 当前的地址位。按地址查到的是那一行账号直连行而不是手动配对行——照样握手、转成手动配对行。
 	Convey("manually pairing at the address an account-direct row already shows converts that row", t, func() {
 		repo, dial, kc, w, svc := setupSvc(t)

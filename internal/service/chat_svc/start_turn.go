@@ -315,7 +315,7 @@ func (ts *turnStart) emitTurnStarted(ctx context.Context, stream string) {
 		ts.svc.publishPeerTurnStarted(ts.sess.ID)
 	}
 	ts.userMessageMinSeq, ts.userMessageSeq = ts.svc.publishPeerMessageFrames(ctx, ts.sess.ID, ts.userMsg, true)
-	// 这里不另发 user_message **预览帧**(R18 的发起方标记):上面那一发已经把同一句话
+	// 这里不另发 user_message **预览帧**:上面那一发已经把同一句话
 	// 作为**持久帧**交出去了,而拿帧重建转录的消费方(浏览器控制台、桌面端 Peer Tab)对
 	// 每条 user_message 都新建一条用户消息、不去重 —— 再发一条就画出两条。持久帧带号、
 	// 进转录、参与补齐,预览帧这三样一样都没有。来源标识在 persistPeerMessageSource 里

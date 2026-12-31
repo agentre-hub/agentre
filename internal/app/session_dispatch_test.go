@@ -23,7 +23,7 @@ import (
 )
 
 // Given 本会话既被别的会话派发、又派发出去一个隔离子会话, When 前端经 ListSessionDispatches 查询,
-// Then 两组都返回,隔离子会话带它最后一条回复(spec 2026-11-24「关联工具窗」派发我的 / 我派发的)。
+// Then 两组都返回,隔离子会话带它最后一条回复(派发我的 / 我派发的)。
 func TestListSessionDispatches_ReturnsBothGroupsWithIsolatedLastReply(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	dispatches := mock_session_dispatch_repo.NewMockSessionDispatchRepo(ctrl)

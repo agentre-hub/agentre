@@ -139,19 +139,14 @@ func signalTestServiceWithRepo(
 }
 
 // TestDialAccountChannel_GivenTheReservedChannelIsClosedByTheServer_ThenTheStreamEndsSoTheCallerFallsBackToPolling
-// 是规格「账号信号并入同一条连接」那句失败行为的守卫：
-//
-//	「订阅建不起来时按通道级错误作答，整条连接照常服务 RPC，客户端只把信号那一路
-//	 标为不可用并退回 30 秒轮询。」
-//
-// 服务端在这种情况下只关掉保留通道（signalUnavailable 写一帧通道级错误 + 一帧空
-// 载荷），物理连接照常。桌面端因此**必须**把这条路标为不可用——也就是让
+// 守住保留通道的失败行为：
+// 订阅建不起来时服务端只关掉保留通道（signalUnavailable 写一帧通道级错误 + 一帧空
+// 载荷），物理连接照常服务 RPC。桌面端因此**必须**把这条路标为不可用——也就是让
 // DialAccountChannel 交出的那条流关闭，sync_svc.consumeAccountSignals 据此返回、
-// 退回轮询并择机重订。
+// 退回 30 秒轮询并择机重订。
 //
-// RED 之前：serveSignal 读到空载荷就直接 return，订阅者一个都没关，
-// consumeAccountSignals 于是永远阻塞在一条再也不会有帧的流上，直到**物理**连接
-// 断开为止——失败被无声吞掉，而不是被标出来。
+// 不关订阅者的话，consumeAccountSignals 会永远阻塞在一条再也不会有帧的流上，
+// 直到**物理**连接断开为止——失败被无声吞掉，而不是被标出来。
 func TestDialAccountChannel_GivenTheReservedChannelIsClosedByTheServer_ThenTheStreamEndsSoTheCallerFallsBackToPolling(t *testing.T) {
 	Convey("服务端只关保留通道时，信号流关闭而物理连接留着", t, func() {
 		closeChannel := make(chan struct{})
@@ -163,8 +158,7 @@ func TestDialAccountChannel_GivenTheReservedChannelIsClosedByTheServer_ThenTheSt
 		signals, err := svc.DialAccountChannel(ctx)
 		So(err, ShouldBeNil)
 
-		// 正路先立住：账号信号确实从保留通道抵达（决策 13 在桌面端这一侧唯一的
-		// 端到端覆盖）。
+		// 正路先立住：账号信号确实从保留通道抵达。
 		var got localsync.AccountChannelFrame
 		select {
 		case frame, ok := <-signals:
@@ -197,16 +191,9 @@ func TestDialAccountChannel_GivenTheReservedChannelIsClosedByTheServer_ThenTheSt
 }
 
 // TestLogout_GivenAResidentRelayConnection_ThenItIsTornDownInsteadOfDialingForever
-// 是规格「常驻与空闲宽限的冲突要裁决」那一句的另一半：
-//
-//	「只要账号处于登录态就保持这一条连接。」
-//
-// 常驻的条件是**登录态**，不是「进程活着」。登出之后这条连接既没有可用的凭据、
-// 也不该继续存在：它挂在 context.Background() 上，凭据提供者此后交回空串，于是
-// 每一次重拨都是一次注定 401 的、不带身份的网络请求 —— 而这台桌面端已经登出了。
-//
-// RED 之前：ensureRelay 建出来的 residentRelay 没有任何拆卸路径，s.relay 也从不
-// 清空，登出之后 HubLink 的重连循环按退避一直拨下去。
+// 守住常驻的条件：它是**登录态**，不是「进程活着」。登出之后这条连接既没有可用的凭据、
+// 也不该继续存在：它挂在 context.Background() 上，凭据提供者此后交回空串，不拆掉的话
+// HubLink 的重连循环会按退避一直拨下去，每一次都是注定 401 的、不带身份的网络请求。
 func TestLogout_GivenAResidentRelayConnection_ThenItIsTornDownInsteadOfDialingForever(t *testing.T) {
 	Convey("登出把常驻中继连接收掉", t, func() {
 		closeChannel := make(chan struct{})

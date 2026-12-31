@@ -163,7 +163,7 @@ func TestIssueStageCounts(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-// 要求 20：新建任务取列尾 position 是一次聚合。判据与原先 List(Stage, Sort=position)
+// 新建任务取列尾 position 是一次聚合。判据与 List(Stage, Sort=position)
 // 取末位一致——只看存活行、只按 stage、不分项目。
 func TestIssueMaxPosition(t *testing.T) {
 	const maxPositionSQL = "SELECT COALESCE\\(MAX\\(position\\), 0\\) FROM `issues` WHERE status = \\? AND stage = \\?$"

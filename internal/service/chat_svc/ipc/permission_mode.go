@@ -222,8 +222,7 @@ func (c *PermissionModeController) Persist(
 	mode string,
 ) error {
 	backendType := engine_profile_entity.BackendType(be.Type)
-	// 支持判定走 meta:AllowedModes 非空即支持。等价于原 switch
-	// {ClaudeCode,Codex}/default → Unsupported,但不再有字面量耦合。
+	// 支持判定走 meta:AllowedModes 非空即支持。
 	if _, ok := PermissionModeMetaFor(backendType); !ok {
 		return i18n.NewError(ctx, code.ChatPermissionModeUnsupported)
 	}
@@ -232,8 +231,7 @@ func (c *PermissionModeController) Persist(
 		return err
 	}
 	// runtime 是否能在运行时下发(setter)由"是否实现 PermissionModeSetter 接口"决定 —
-	// 现状:claudecode 实现,codex 未实现(也不需要,collaborationMode 是 per-turn)。
-	// 历史是按 backendType==ClaudeCode 显式 if,改成 runner type-assert 后行为不变。
+	// claudecode 实现,codex 未实现(也不需要,collaborationMode 是 per-turn)。
 	runner, release, rerr := c.runners.SelectRunner(ctx, be, sess)
 	if rerr != nil {
 		// 没读出来（例如配对表读取失败）不等于不支持。

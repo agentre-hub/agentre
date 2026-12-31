@@ -467,8 +467,8 @@ func ServerBoot(ctx context.Context) {
 		//
 		// 刷新失败**不等于**该登出：服务端够不着 / 5xx 时 RefreshWithBackoff 保留
 		// 登录态、把自己标成离线并退避重试，只有服务端明确拒绝这份 refresh_token
-		// 才清本地登录。（旧实现一律清，一次服务端停机就把 keychain 里的凭据删了，
-		// 服务端恢复也回不来，用户只能重新扫码登录。）
+		// 才清本地登录。（一律清的话，一次服务端停机就把 keychain 里的凭据删了，
+		// 服务端恢复也回不来，用户只能重新登录。）
 		server_svc.Server().RefreshWithBackoff(ctx)
 		// 登录刷新过了：补发 server 那一份没删成的待删除（没登录则原样留着）。
 		pendingDeleteReplay.Server()

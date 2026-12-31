@@ -128,7 +128,7 @@ func (rig *leftoverRig) steerFromPeer(t *testing.T, source chat_svc.PeerSessionS
 }
 
 // Given 会话正在跑，When 各处各发来一条，Then 每一条都按收下的先后出现在同一份快照里，来源正确。
-// 对话里的来源与以前一样：对端设备、应用与插件照标，agrctl 不标。
+// 对话里的来源标识：对端设备、应用与插件照标，agrctl 不标。
 func TestMessageQueue_ShowsEverySourceAndDeliversItsDetails(t *testing.T) {
 	reply := agentruntime.SurfaceReply{Surface: "tag:choice", Digest: "d"}
 	plugin := &agentruntime.TurnOrigin{Kind: "plugin", Name: "Telegram", Person: "Bob"}

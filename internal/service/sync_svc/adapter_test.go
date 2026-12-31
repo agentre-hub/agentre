@@ -33,7 +33,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// TestProjectAdapter_LoadTranslatesParentToSyncIDAndOmitsLocalPath R2：项目的父项目
+// TestProjectAdapter_LoadTranslatesParentToSyncIDAndOmitsLocalPath：项目的父项目
 // 在载荷里是父项目的**同步标识**，不是本地自增 ID；本机路径与状态位一律
 // 不进载荷。
 func TestProjectAdapter_LoadTranslatesParentToSyncIDAndOmitsLocalPath(t *testing.T) {
@@ -67,7 +67,7 @@ func TestProjectAdapter_LoadTranslatesParentToSyncIDAndOmitsLocalPath(t *testing
 	assert.NoError(t, syncwire.GuardPayload(syncwire.KindProject, out.Payload))
 }
 
-// TestProjectAdapter_ApplyLandsAsLocalPathMissing R10：同步进来的项目不带源端本机
+// TestProjectAdapter_ApplyLandsAsLocalPathMissing：同步进来的项目不带源端本机
 // 路径，落成「本机未配置路径」状态。
 func TestProjectAdapter_ApplyLandsAsLocalPathMissing(t *testing.T) {
 	ctrl := gomock.NewController(t)
@@ -219,7 +219,7 @@ func TestLLMProviderAdapter_PreservesTextOnlyBothDirections(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// TestProjectAgentAdapter_TranslatesBothEnds R2：成员关系的项目与 Agent 双方都用
+// TestProjectAgentAdapter_TranslatesBothEnds：成员关系的项目与 Agent 双方都用
 // 同步标识表达。
 func TestProjectAgentAdapter_TranslatesBothEnds(t *testing.T) {
 	ctrl := gomock.NewController(t)
@@ -256,7 +256,7 @@ func TestProjectAgentAdapter_TranslatesBothEnds(t *testing.T) {
 }
 
 // TestProjectAgentAdapter_GivenProjectWithoutSyncID_SkipsTheRow 项目行还在、但它还没
-// 拿到同步标识（R12a 的认领失效时就是这样，本机上 21 个项目因此在库里盖着空标识）。
+// 拿到同步标识（认领失效时就是这样）。
 // 此刻这条成员关系**表达不出**它属于哪个项目：照发就是一条 `project_sync_id` 为空串
 // 的载荷，server 上那条成员关系此后不属于任何项目——它既不进任何一个项目的成员清单，
 // 也不会再被认领（它已经是那个账号的行）。本机不发，等本行拿到标识后的重发。
@@ -344,7 +344,7 @@ func TestProjectLocationAdapter_GivenProjectWithoutSyncID_SkipsTheRow(t *testing
 	assert.Nil(t, out, "引用表达不出来时一条都不发")
 }
 
-// TestProjectLocationAdapter_CarriesNaturalKeyOutsidePayload R4b/决策 26：路径记录的
+// TestProjectLocationAdapter_CarriesNaturalKeyOutsidePayload：路径记录的
 // 账号内自然键（项目同步标识, agentred 指纹）走上行项的顶层字段，server 据此合并。
 func TestProjectLocationAdapter_CarriesNaturalKeyOutsidePayload(t *testing.T) {
 	ctrl := gomock.NewController(t)
@@ -374,9 +374,9 @@ func TestProjectLocationAdapter_CarriesNaturalKeyOutsidePayload(t *testing.T) {
 	assert.NoError(t, syncwire.GuardPayload(syncwire.KindProjectLocation, out.Payload))
 }
 
-// TestProjectLocationAdapter_ApplyResolvesDeviceIDWhenPaired 决策 26/34：device_id 是
+// TestProjectLocationAdapter_ApplyResolvesDeviceIDWhenPaired：device_id 是
 // 「由指纹解析出的本地缓存」，本机已配对那台 agentred 时**落地当场就该解析出来**，
-// 而不是等用户点开项目设置的「位置」页签才回填——决策 34 的「本机没路径就落到配了
+// 而不是等用户点开项目设置的「位置」页签才回填——「本机没路径就落到配了
 // 路径的那一档」与两个 cwd 解析点都按 device_id 查行（FindByProjectAndDevice），
 // 缓存空着它们就一律判成「这台机器上没配这个项目的路径」。
 func TestProjectLocationAdapter_ApplyResolvesDeviceIDWhenPaired(t *testing.T) {
@@ -412,7 +412,7 @@ func TestProjectLocationAdapter_ApplyResolvesDeviceIDWhenPaired(t *testing.T) {
 	assert.Equal(t, devicefp.Carrier("fp-builder"), created.DeviceFingerprint, "身份仍然是指纹")
 }
 
-// TestProjectLocationAdapter_ApplyLeavesDeviceIDEmptyWhenUnpaired R2b：本机没配对
+// TestProjectLocationAdapter_ApplyLeavesDeviceIDEmptyWhenUnpaired：本机没配对
 // 那台 agentred 时缓存留空——行本身照常留着，只是不参与解析、不呈现。
 func TestProjectLocationAdapter_ApplyLeavesDeviceIDEmptyWhenUnpaired(t *testing.T) {
 	ctrl := gomock.NewController(t)
@@ -523,9 +523,7 @@ func TestProjectAgentAdapter_GivenSamePairAlreadyLocal_KeepsLocalRow(t *testing.
 //   - 载荷类型表漏了 → server 那一侧只能回到字符串字面量读写这份 JSON,而「这个
 //     kind 的载荷长什么样」重新变成一个没有答案的问题。
 //
-// 「哪种 kind 对应哪个载荷类型」从前只散落在各适配器的 kind() 方法里 —— 一个 kind
-// 与一个私有结构体的对应关系,在这个包之外说不出来。它现在归契约所有,这条守着
-// 桌面端这一侧不掉队。
+// 「哪种 kind 对应哪个载荷类型」归契约所有,这条守着桌面端这一侧不掉队。
 func TestDefaultAdapters_GivenTheVocabulary_ThenEveryKindHasAnAdapterAndAPayloadType(t *testing.T) {
 	adapters := defaultAdapters(nil)
 	require.Len(t, adapters, len(syncKinds), "适配器表与词表必须一一对应,不多不少")

@@ -52,8 +52,8 @@ type IssueRepo interface {
 	Update(ctx context.Context, i *issue_entity.Issue) error
 	Find(ctx context.Context, id int64) (*issue_entity.Issue, error)
 	List(ctx context.Context, filter ListFilter) ([]*issue_entity.Issue, error)
-	// ReassignProject 把 project_id 从 fromProjectID 整批改挂到 toProjectID（R11a
-	// 的项目合并）。刻意**不带 status 过滤**：软删的 issue 在 List 里看不见，逐行
+	// ReassignProject 把 project_id 从 fromProjectID 整批改挂到 toProjectID（
+	// 项目合并）。刻意**不带 status 过滤**：软删的 issue 在 List 里看不见，逐行
 	// 改挂会把它们留在原地指向一个已消失的项目。
 	ReassignProject(ctx context.Context, fromProjectID, toProjectID int64) error
 	StageCounts(ctx context.Context, filter ListFilter) (map[string]int64, error)

@@ -37,7 +37,7 @@ import (
 // 的是 peer_svc 的会话族编排与事件扇出，不是中继本身。
 func fakePeerServer(t *testing.T, deps peer.ProtobufInboundDeps) string {
 	t.Helper()
-	// 决策 8 之后 auth.account 必须验凭据才给身份;假对端在这里注入一个可控的验证
+	// auth.account 必须验凭据才给身份;假对端在这里注入一个可控的验证
 	// 结果("这枚凭据验过了,对端是 sha256:test-peer"),各用例只关心会话族方法。
 	if deps.VerifyAccountCredential == nil {
 		deps.VerifyAccountCredential = func(context.Context, string) (auth.Introspection, error) {
@@ -325,7 +325,7 @@ func (offlineDialer) DialDesktopRelay(_ context.Context, _ devicefp.Carrier, _ d
 
 // Given two attached sessions on the same target desktop, when one detaches,
 // then the relay connection stays (the other tab still streams); detaching the
-// last one closes it (R19 close-detaches-only).
+// last one closes it.
 func TestPeerSvc_GivenTwoAttachedSessions_WhenLastDetach_ThenConnectionClosed(t *testing.T) {
 	closed := make(chan struct{}, 1)
 	url := fakePeerServer(t, peer.ProtobufInboundDeps{

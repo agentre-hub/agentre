@@ -58,9 +58,9 @@ func (s *service) DialDesktopRelay(ctx context.Context, desktopFingerprint devic
 // deviceID 借连接,不知道对话)。
 //
 // URL 上没有 daemon_fingerprint:目标在通道级。
-// peerFingerprint 从决策 8 起就不出现在线上任何地方(auth.account 的对端身份由
-// 服务端从已验签的凭据里取,不是客户端自报的)——这里仍然校验它非空,只是延续
-// dialRelay 原有的「两个参数都不许空」契约,不是把它发出去。
+// peerFingerprint 不出现在线上任何地方(auth.account 的对端身份由
+// 服务端从已验签的凭据里取,不是客户端自报的)——这里校验它非空,只是守住
+// 「两个参数都不许空」的契约,不是把它发出去。
 func (s *service) dialRelay(ctx context.Context, targetFingerprint devicefp.Carrier, peerFingerprint devicefp.Initiator) (client.ProtobufConnection, error) {
 	if targetFingerprint == "" || peerFingerprint == "" {
 		return nil, errors.New("server_svc.dialRelay: empty fingerprint")

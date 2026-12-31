@@ -71,7 +71,7 @@ func TestLoad_SubdepartmentCount_GivenSelfParent_ThenItIsNotItsOwnSubdepartment(
 	assert.Equal(t, 0, got[2].sub)
 }
 
-// 没有环时先锁住今天的数字：下属 Agent 与「上级在别的部门」的 Agent 都算在顶层主管
+// 没有环时先锁住基准数字：下属 Agent 与「上级在别的部门」的 Agent 都算在顶层主管
 // 所在的那个部门，成员数按子树累加。
 func TestLoad_MemberCounts_GivenTree_ThenTodaysNumbers(t *testing.T) {
 	depts := []*department_entity.Department{

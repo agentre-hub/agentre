@@ -11,7 +11,7 @@ import (
 )
 
 // IntrospectCredential asks agentre-server whether token belongs to this
-// device's own logged-in account (H1, desktop inbound side). Verification,
+// device's own logged-in account (desktop inbound side). Verification,
 // the 60s success cache and the error classification (invalid / unreachable /
 // receiver-not-ready) all live in auth.Introspector — this method only wires
 // it to this device's live server URL, its own current access token and a
@@ -22,7 +22,7 @@ func (s *service) IntrospectCredential(ctx context.Context, token string) (auth.
 
 // accountIntrospector builds this device's single Introspector instance the
 // first time it's needed and reuses it afterwards. It must stay a singleton:
-// the 60s success cache (H2) lives inside the instance, so a fresh one on
+// the 60s success cache lives inside the instance, so a fresh one on
 // every call would never hit.
 func (s *service) accountIntrospector() *auth.Introspector {
 	s.introspectOnce.Do(func() {

@@ -70,8 +70,7 @@ func TestPiAgentKind(t *testing.T) {
 					EnvJSON:               "{}",
 				},
 			}), ShouldNotBeNil)
-			// 默认模型是 piagent 在 CLI 登录态下可保存的字段（--model），
-			// 不再是「其它后端独有」的错。
+			// 默认模型是 piagent 在 CLI 登录态下可保存的字段（--model）。
 			So(kind.ValidateExtra(ctx, &Backend{
 				EngineProfile: EngineProfile{
 					Type:         string(TypePiAgent),

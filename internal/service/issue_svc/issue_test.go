@@ -249,8 +249,8 @@ func TestIssueSvcDelete_Happy(t *testing.T) {
 
 func TestIssueSvcCreate_DefaultsStageAndAppendsPosition(t *testing.T) {
 	ctx, mi, _, mil, svc := setupIssueSvc(t)
-	// 要求 20：该 stage 末位 position=100 由一次聚合取得 → 新卡 position=100+step；
-	// 不再把整列读回来只取最后一张。
+	// 该 stage 末位 position=100 由一次聚合取得 → 新卡 position=100+step；
+	// 不把整列读回来只取最后一张。
 	mi.EXPECT().MaxPosition(ctx, issue_entity.StageTodo).Return(100.0, nil).Times(1)
 	mi.EXPECT().List(gomock.Any(), gomock.Any()).Times(0)
 	mi.EXPECT().Create(ctx, gomock.Any()).DoAndReturn(func(_ context.Context, i *issue_entity.Issue) error {

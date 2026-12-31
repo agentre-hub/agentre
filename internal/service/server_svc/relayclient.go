@@ -18,10 +18,9 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 )
 
-// 本文件是决策 13/10 在桌面端这一侧的落地:桌面端作为中继**客户端**(观察/驱动别的
-// 机器)只保留一条常驻的多路复用连接 —— 不管此刻在看零台还是 N 台机器的对话,物理
-// socket 数恒为 1。每台想接的机器/对话开一条虚拟通道,目标声明为通道的第一帧载荷
-// (conversation:<uuid> 或 machine:<fingerprint>),不再出现在 URL 里。
+// 桌面端作为中继**客户端**(观察/驱动别的机器)只保留一条常驻的多路复用连接 —— 不管此刻在看零台
+// 还是 N 台机器的对话,物理 socket 数恒为 1。每台想接的机器/对话开一条虚拟通道,目标声明为通道
+// 的第一帧载荷(conversation:<uuid> 或 machine:<fingerprint>),不出现在 URL 里。
 // 账号信号(sync_version 等)经由这条连接上的保留通道抵达(relaytransport.SignalChannelID
 // = agentre-server relay_svc.SignalChannelID 的逐字同值)。
 //
@@ -30,7 +29,7 @@ import (
 // Multiplexer.Accept() 接 RPC),这条是桌面端作为客户端去连别人。两条连接各自的
 // HubLink + Multiplexer 不共享。
 
-// relayClientEndpoint 是决策 10 之后的中继客户端入口:URL 上没有 daemon_fingerprint,
+// relayClientEndpoint 是中继客户端入口:URL 上没有 daemon_fingerprint,
 // 每条虚拟通道自己声明目标。
 const relayClientEndpoint = "/v1/relay/client"
 
@@ -48,7 +47,7 @@ const (
 )
 
 // ErrRelayTargetInvalid / ErrRelayTargetForbidden / ErrRelaySignalUnavailable
-// 是通道级失败(决策 10 把中继的失败粒度从连接降到通道)在桌面端的表达。
+// 是通道级失败在桌面端的表达。
 // client.ErrRelayDaemonNotFound / ErrRelayDaemonOffline / ErrRelayForwardFailed
 // 由通道级错误帧翻译过来。
 var (
@@ -82,9 +81,8 @@ type residentRelay struct {
 	subs  map[*accountSubscription]struct{}
 
 	// connMu / connectedCh 让 openTarget 等到物理连接真的建起来再开通道:
-	// newResidentRelay 立刻返回(HubLink.Run 在后台异步重拨),而旧实现
-	// (client.DialRelayProtobuf)是同步拨号+握手一次做完——dialRelay 的调用方
-	// (ConnPool.Borrow 等)一直按「返回即代表已经连上或明确失败」的契约在用。
+	// newResidentRelay 立刻返回(HubLink.Run 在后台异步重拨),而 dialRelay 的调用方
+	// (ConnPool.Borrow 等)按「返回即代表已经连上或明确失败」的契约在用。
 	// 不等的话,第一次 Borrow 几乎总会撞上「mux.Open() 立刻成功、但物理链路还没
 	// 建好」那个窗口,拿到一个当场返回 ErrHubUnavailable 的假失败。
 	//
@@ -179,8 +177,8 @@ func (r *residentRelay) serveAccepted(ctx context.Context) {
 //
 // 通道走到头就把订阅者一起关掉。服务端订阅建不起来时**只**关这一条保留通道
 // (relay_ctr.signalUnavailable 写一帧通道级错误 + 一帧空载荷),物理连接照常服务
-// RPC —— 因此链路级的断线收尾在这种情况下不会跑,而规格要求客户端「只把信号那一路
-// 标为不可用并退回 30 秒轮询」。不关订阅者的话 sync_svc.consumeAccountSignals 会
+// RPC —— 因此链路级的断线收尾在这种情况下不会跑,而客户端必须只把信号那一路
+// 标为不可用并退回 30 秒轮询。不关订阅者的话 sync_svc.consumeAccountSignals 会
 // 一直阻塞在一条再也不会有帧的流上:失败被无声吞掉,而不是被标出来。
 //
 // closeAllSubs 先换掉整张表再逐个 close,所以它与断线收尾各跑一次也不会重复关闭。
@@ -398,7 +396,7 @@ func (r *residentRelay) openTarget(ctx context.Context, target, credential strin
 // ——那不是任何一次 protorpc 调用的应答,Id=0 在 protorpc.Conn 的 pending 表里永远
 // 找不到收件人,只会被 Debug 日志静默丢弃(见 protorpc.Conn.deliver),调用方能看到
 // 的只剩通道被关闭之后的 ErrConnClosed,丢失了「到底是目标不存在/离线/转发失败」
-// 这个决策 10 特意做成通道级可区分错误码的信息。这里先手工发送并读取这一帧,拿到
+// 这个通道级错误码区分开的信息。这里先手工发送并读取这一帧,拿到
 // 精确的 code 再翻译成既有的 client.ErrRelayDaemonNotFound 等哨兵,之后才把同一个
 // channel 交给一个全新的 protorpc.Conn 承载后续的真实 RPC 流量——两者的请求 id
 // 各自从 1 开始计数,互不干扰(这次握手用的 Id=1 从未注册进新 Conn 的 pending 表)。
@@ -407,7 +405,6 @@ func authAccountOverChannel(ctx context.Context, channel relaytransport.PayloadC
 	// 握手本体也必须听 ctx。ReadPayload 只在通道走到头时返回,所以让 ctx 结束时去
 	// 关这条通道——不这么做,一次被取消的 ConnPool.Borrow 会把这条 goroutine、这条
 	// 虚拟通道、以及服务端那一侧的通道登记一起挂到物理链路断开为止(而它是常驻的)。
-	// 旧实现 client.DialRelayProtobuf 走 protorpc.CallMethod,一直是带 ctx 的。
 	handshakeDone := make(chan struct{})
 	defer close(handshakeDone)
 	go func() {
@@ -487,7 +484,7 @@ func authAccountOverChannel(ctx context.Context, channel relaytransport.PayloadC
 			if !response.GetOk() {
 				return nil, errors.New("server_svc: relay rejected account authentication")
 			}
-			// 版本窗口(决策 f63cfb26)对这条握手同样成立:窗口外的对端要在这里就被
+			// 版本窗口对这条握手同样成立:窗口外的对端要在这里就被
 			// 拒,而不是等到后面某个字段解不出来才炸成一句与升级无关的话。
 			if versionErr := client.PeerProtocolVersionError(response.GetProtocolVersion()); versionErr != nil {
 				return nil, versionErr
@@ -499,9 +496,9 @@ func authAccountOverChannel(ctx context.Context, channel relaytransport.PayloadC
 	}
 }
 
-// translateChannelError 把决策 10 的通道级错误码翻回既有的 Go 哨兵——大多数调用方
+// translateChannelError 把通道级错误码翻回既有的 Go 哨兵——大多数调用方
 // (chat_svc.terminalBorrowError 等)靠 errors.Is 分辨「重试也没用」,这条翻译层
-// 让它们不用感知这一轮从连接级降到通道级的改动。
+// 让它们不用感知失败是通道级的。
 func translateChannelError(rpcErr *agentrewire.RpcError) error {
 	switch rpcErr.GetCode() {
 	case channelCodeTargetNotFound:

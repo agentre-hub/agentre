@@ -15,9 +15,9 @@ import (
 
 // 工作根:本会话被允许列举 / 搜索 / 读取的目录集合。
 //
-// 信任边界是"已认领的工作根集合"而不只是会话 cwd(spec 硬不变量 2):AI 常
+// 信任边界是"已认领的工作根集合"而不只是会话 cwd:AI 常
 // 在同一个主仓库的另一个 worktree 里干活。
-// 集合之外仍然一律拒绝——边界只是变宽了一格,没有放松。
+// 集合之外仍然一律拒绝。
 //
 // 认领两个条件缺一不可:
 //  1. 候选路径(AI 当前位置、写入目标、`git worktree add` 的路径、用户点击的路径,
@@ -39,7 +39,7 @@ import (
 //
 // 判定所需的 git 事实一律经 gitStateAt 取,本机走叶子包、远端走
 // workspacefs.gitState RPC(daemon 侧是同一份叶子实现),因此本地会话与远端
-// agentred 会话认领出的集合形状一致(硬不变量 5)。认领结果持久化、git 判定按
+// agentred 会话认领出的集合形状一致。认领结果持久化、git 判定按
 // 会话缓存,见 claim.go。
 
 // WrittenPath 是 AI 的一次写入:Path 是工具调用里的原始路径(可能是相对路径),
@@ -60,7 +60,7 @@ type SessionWrittenPathsResolver func(ctx context.Context, sessionID int64) ([]W
 var resolveWrittenPathsFn SessionWrittenPathsResolver
 
 // RegisterSessionWrittenPaths 由 bootstrap 注入 chat_svc 的实现。未注入时
-// 认领集合退化成"只有会话 cwd",即今天的行为——安全方向的降级。
+// 认领集合退化成"只有会话 cwd"——安全方向的降级。
 func RegisterSessionWrittenPaths(fn SessionWrittenPathsResolver) { resolveWrittenPathsFn = fn }
 
 // maxRootAscent 是"从被写文件向上找工作树根"的层数上限。向上每走一层都是一次
@@ -72,7 +72,7 @@ const maxRootAscent = 32
 //
 //   - Path 是这个根的绝对路径(远端会话是那台机器上的路径);
 //   - Name 是它的显示名(路径末段);
-//   - IsWorktree 区分"主 checkout"与"attached worktree"(spec 里根切换器要
+//   - IsWorktree 区分"主 checkout"与"attached worktree"(根切换器要
 //     显示的"它是主仓库还是 worktree");
 //   - IsPrimary 标记会话 cwd 对应的那个根 —— 它恒是第一项,也是根消失时的
 //     回落目标。IsPrimary 与 IsWorktree 是两件事:会话 cwd 本身也可能是一个

@@ -9,7 +9,7 @@ import (
 )
 
 // TestBackendCheck 覆盖 Check 在不同 type × 字段组合下的行为。
-// claudecode / codex 现在允许创建，并按 BackendKind 校验细节。
+// claudecode / codex 按 BackendKind 校验细节。
 func TestBackendCheck(t *testing.T) {
 	ctx := context.Background()
 

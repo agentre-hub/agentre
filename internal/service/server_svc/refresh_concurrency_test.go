@@ -114,7 +114,7 @@ func (h *rotatingHub) onReject(fn func()) {
 
 // 崩溃重启后 catch-up / sync / 设备清单几乎同时命中 401，各自拿着 keychain 里
 // 同一枚 refresh_token 去刷新：服务端轮转之后其余几条一律被判重放。把那份重放
-// 当成「登录失效」就会把刚刚续上的登录整个清掉（F10）。
+// 当成「登录失效」就会把刚刚续上的登录整个清掉。
 func TestWithAuth_ConcurrentUnauthorizedCallersShareASingleRefresh(t *testing.T) {
 	Convey("Given several authenticated calls hit 401 at the same moment, When they refresh, Then exactly one refresh reaches the server and every caller succeeds with the rotated credential", t, func() {
 		hub := newRotatingHub("rt-boot")

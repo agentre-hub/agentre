@@ -1043,7 +1043,7 @@ func TestUpgradeApp_KeepsOldVersionRunningWhenDownloadFailsAndUpgradesOnSuccess(
 	assert.Equal(t, "running", upgraded.State)
 }
 
-// ── 6. 设备情况上报截断（契约 §3：按 UTF-8 字符边界截断、超 8 KiB 省略图标、上限 100）──
+// ── 6. 设备情况上报截断（按 UTF-8 字符边界截断、超 8 KiB 省略图标、上限 100）──
 
 func TestDeviceFactsApps_EnforcesContractSection3LimitsOnRuneBoundary(t *testing.T) {
 	ctx := context.Background()

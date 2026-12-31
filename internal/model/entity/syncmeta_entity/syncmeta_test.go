@@ -8,7 +8,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
 )
 
-// TestEnsureSyncID_GivenEmpty_GeneratesIdentity R1：行创建/下一次落库时就地生成
+// TestEnsureSyncID_GivenEmpty_GeneratesIdentity：行创建/下一次落库时就地生成
 // 标识；未登录（accountID 未知/0）也不影响生成——EnsureSyncID 本身不看账号。
 func TestEnsureSyncID_GivenEmpty_GeneratesIdentity(t *testing.T) {
 	m := &syncmeta_entity.SyncMeta{}
@@ -37,8 +37,8 @@ func TestNewSyncID_DoesNotCollideAcrossManyCalls(t *testing.T) {
 	}
 }
 
-// TestEligibleForSync_GivenLoggedOut_AlwaysFalse R12：未登录时（currentAccountID
-// == 0）本规格引入的一切都不存在——任何行都不参与同步。
+// TestEligibleForSync_GivenLoggedOut_AlwaysFalse：未登录时（currentAccountID
+// == 0）任何行都不参与同步。
 func TestEligibleForSync_GivenLoggedOut_AlwaysFalse(t *testing.T) {
 	m := syncmeta_entity.SyncMeta{SyncAccountID: 0}
 	assert.False(t, m.EligibleForSync(0))
@@ -47,7 +47,7 @@ func TestEligibleForSync_GivenLoggedOut_AlwaysFalse(t *testing.T) {
 	assert.False(t, claimed.EligibleForSync(0))
 }
 
-// TestEligibleForSync_GivenUnclaimedRow_FirstLoginClaimsIt R12a：登录前已有的
+// TestEligibleForSync_GivenUnclaimedRow_FirstLoginClaimsIt：登录前已有的
 // 行（SyncAccountID == 0）首次登录时照常带自己的标识归入当前账号。
 func TestEligibleForSync_GivenUnclaimedRow_FirstLoginClaimsIt(t *testing.T) {
 	m := syncmeta_entity.SyncMeta{SyncID: "id-1", SyncAccountID: 0}
@@ -60,7 +60,7 @@ func TestEligibleForSync_GivenSameAccount_True(t *testing.T) {
 	assert.True(t, m.EligibleForSync(9))
 }
 
-// TestEligibleForSync_GivenDifferentAccount_False R13a：换账号登录后，本地行
+// TestEligibleForSync_GivenDifferentAccount_False：换账号登录后，本地行
 // 记录的账号（非零）与当前登录账号不同时，这些行不上行、也不携带原同步标识。
 func TestEligibleForSync_GivenDifferentAccount_False(t *testing.T) {
 	m := syncmeta_entity.SyncMeta{SyncID: "id-from-account-A", SyncAccountID: 1}

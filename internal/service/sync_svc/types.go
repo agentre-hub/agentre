@@ -50,8 +50,8 @@ type Transport interface {
 // 的替身）就只剩轮询，而那本身是一个完整可用的形态。
 //
 // 刻意不并进 Transport：通道是优化，不是关键路径。把它写进 Transport 等于要求每一个
-// 实现都提供它，也就等于宣称「没有通道就不算能同步」——恰恰是规格否掉的那个方向
-// （「把通道整个关掉，所有功能仍然正确，只是变慢到 30 秒」）。
+// 实现都提供它，也就等于宣称「没有通道就不算能同步」。
+// 而把通道整个关掉，所有功能都必须仍然正确，只是变慢到 30 秒。
 type AccountChannelDialer interface {
 	// DialAccountChannel 建立一条账号级实时通道，返回信号流。
 	//
@@ -118,7 +118,7 @@ type SyncVersionGate interface {
 // LocalPathSnapshotter 交出「本机为哪些项目配了路径」,本包的引擎实现满足它。两份清单
 // 用的是与本机路径上报同一套过滤,不另写一份:
 //
-//   - LocalPathSnapshot 是**上报给 server** 的那份(规格「上报的内容」末项):与本机路径
+//   - LocalPathSnapshot 是**上报给 server** 的那份:与本机路径
 //     上报同一条换账号边界,未登录时为空;
 //   - ThisComputerLocalPaths 是这台电脑**显示自己**的那份(设备页「项目路径」):登录时与
 //     上面同一份,未登录时没有账号可越界,本机全部配了路径的项目都在。
@@ -151,7 +151,7 @@ type SyncVersionMismatchView struct {
 	ClientVersion string `json:"clientVersion"`
 }
 
-// Status 是设置里同步区要展示的状态（R5 的列表另有读口）。
+// Status 是设置里同步区要展示的状态（「没能同步的改动」另有读口）。
 type Status struct {
 	// Enabled 为 false 时同步区整个不存在（未登录）。
 	Enabled   bool  `json:"enabled"`
@@ -203,7 +203,7 @@ type RestoreOutcome struct {
 
 // outbound 是本地一行翻成的上行内容。
 //
-// **没有基版本**：R4a 的基版本是「本端**编辑时**见到的那一版」，由出站队列在入队时
+// **没有基版本**：基版本是「本端**编辑时**见到的那一版」，由出站队列在入队时
 // 记下。从行上现读一遍会拿到「此刻」的版本——编辑与出队之间落了一次他端
 // 下行时那正好等于当前版本，冲突就判不出来了。
 type outbound struct {
@@ -260,7 +260,7 @@ type relatedRow struct {
 
 // 同步侧的语义错误。Wails 绑定层只把它们的文本交给前端。
 var (
-	// ErrNotLoggedIn 未登录：本规格引入的一切都不存在。
+	// ErrNotLoggedIn 未登录：同步的一切都不发生。
 	ErrNotLoggedIn = errors.New("sync: not logged in")
 	// ErrLostChangeNotFound 「没能同步的改动」里没有这一条（可能刚被别处清掉）。
 	ErrLostChangeNotFound = errors.New("sync: lost change not found")

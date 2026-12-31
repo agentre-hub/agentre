@@ -16,7 +16,7 @@ type OutboundQueueItem struct {
 	SyncAccountID int64 `gorm:"column:sync_account_id;type:bigint;not null;default:0"`
 	// EntityType 指向账号级七张表中的哪一张。
 	EntityType string `gorm:"column:entity_type;type:text;not null"`
-	// LocalID 变更行的本地自增主键，供后续任务重新读取该行当前内容。
+	// LocalID 变更行的本地自增主键，供上行时重新读取该行当前内容。
 	LocalID int64 `gorm:"column:local_id;type:bigint;not null;default:0"`
 	// EntitySyncID 这一行自己的同步标识；本端新建、server 从未见过时为空。
 	EntitySyncID string `gorm:"column:entity_sync_id;type:text;not null;default:''"`

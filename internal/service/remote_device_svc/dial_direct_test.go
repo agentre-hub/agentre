@@ -220,7 +220,7 @@ func TestRealDial_OpenDirect_GivenAPlainWsAddress_ThenNeverSendsTheCredential(t 
 	})
 }
 
-// H3(直连一侧):agentred 答 -32007 —— 不是「凭据被拒」,不能折成 ErrUnauthorized,
+// 直连一侧:agentred 答 -32007 —— 不是「凭据被拒」,不能折成 ErrUnauthorized,
 // 原码保留给调用方判「可重试」。
 func TestRealDial_GivenTheDaemonCannotReachTheAccountServer_ThenTheFailureIsNotUnauthorized(t *testing.T) {
 	unreachable := &rpcerror.Error{Code: rpcerror.CodeAccountServerUnreachable, Message: "Account server unreachable"}
@@ -259,7 +259,7 @@ func TestRealDial_OpenDirect_GivenTheDaemonRejectsTheCredential_ThenMapsToUnauth
 	})
 }
 
-// 与今天的 TOFU 复核同一条:证书对得上、应答的实例却不是本地登记的那台 → ErrTOFUMismatch。
+// 与 TOFU 复核同一条:证书对得上、应答的实例却不是本地登记的那台 → ErrTOFUMismatch。
 func TestRealDial_OpenDirect_GivenTheAnsweringDaemonIsNotThePinnedOne_ThenTOFUMismatch(t *testing.T) {
 	Convey("auth.direct answered by another instance → ErrTOFUMismatch", t, func() {
 		d := newTLSFakeDaemon(t, "uuid-other", nil, nil)

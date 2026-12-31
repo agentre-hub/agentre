@@ -29,10 +29,9 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// 本文件锁住 spec 2026-11-25 决策 10「会话钉住」：第一轮按派发方案钉住设备与引擎配置（含
+// 本文件锁住「会话钉住」：第一轮按派发方案钉住设备与引擎配置（含
 // 手动指定的设备与「这次改用」的配置），两者一次写入（写不成时的行为见 session_pin_test.go）；
-// 已钉住的会话续轮不再派发；无处可跑时带上每台设备的
-// 原因、不发出。
+// 已钉住的会话续轮不再派发；无处可跑时带上每台设备的原因、不发出。
 
 // fakeDispatch 只答 Plan，记下收到的请求；碰到别的方法当场 panic。
 type fakeDispatch struct {

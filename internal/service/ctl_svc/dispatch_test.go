@@ -164,7 +164,7 @@ func TestServeSend_WaitDisconnectFinishesDispatchCanceled(t *testing.T) {
 	assert.Equal(t, http.StatusRequestTimeout, resp.Code)
 }
 
-// 起轮失败:行不能停在「等待」,收成失败;响应仍是今天的 500。
+// 起轮失败:行不能停在「等待」,收成失败;响应仍是 500。
 func TestServeSend_StartTurnFailureFinishesDispatchFailed(t *testing.T) {
 	rig, rec := newDispatchSendRig(t)
 	rig.chat.sendErr = errors.New("no backend")
@@ -203,7 +203,7 @@ func TestServeSend_HandshakeTokenIsNotRecorded(t *testing.T) {
 	assert.Equal(t, http.StatusOK, resp.Code)
 }
 
-// 没装登记端口时 send 与今天逐字相同(不 panic、不登记)。
+// 没装登记端口时 send 照常(不 panic、不登记)。
 func TestServeSend_WithoutRecorderBehavesAsBefore(t *testing.T) {
 	rig := newSendRig()
 

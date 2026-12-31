@@ -1,6 +1,6 @@
 package automation_entity
 
-// 运行状态（spec「一次运行」与跨端词表；上报 server 的原样字符串）。
+// 运行状态（跨端词表；上报 server 的原样字符串）。
 const (
 	RunStatusQueued         = "queued"          // 排队中
 	RunStatusRunning        = "running"         // 运行中
@@ -15,7 +15,7 @@ const (
 	RunStatusExpired        = "expired"         // 已过期
 )
 
-// 触发来源（spec「一次运行」与跨端词表）。
+// 触发来源（跨端词表）。
 const (
 	TriggerSchedule = "schedule" // 定时
 	TriggerManual   = "manual"   // 手动（执行设备本机）

@@ -28,7 +28,7 @@ type Department struct {
 	// DefaultEngineProfileID 成员默认引擎（engine_profiles.id）：
 	// 本部门成员没选引擎配置时用它；0 = 跟随上级部门，顶层部门跟随账号默认。
 	DefaultEngineProfileID int64 `gorm:"column:default_engine_profile_id;type:bigint;not null;default:0"`
-	// SyncMeta 账号级同步元数据（R1，366 行）。
+	// SyncMeta 账号级同步元数据。
 	syncmeta_entity.SyncMeta `gorm:"embedded"`
 }
 

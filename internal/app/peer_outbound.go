@@ -32,7 +32,7 @@ var peerSvcAccessor = peer_svc.Default
 // remote_device_svc / agent_repo / project_repo 均已就绪后调用。
 func (a *App) registerPeerService() {
 	// 批量广播:一批帧一次 EventsEmit,而不是一帧一次。帧本身逐字不动、seq 与顺序
-	// 原样保留(理由见 peerEventBatcher),所以前端的去重口径不变,只是改成按批消费。
+	// 原样保留(理由见 peerEventBatcher),所以前端的去重口径不变,只是按批消费。
 	emit := func(event string, payload any) { wailsruntime.EventsEmit(a.ctx, event, payload) }
 	batcher := newPeerEventBatcher(
 		peerEventFlushWindow,
@@ -101,7 +101,7 @@ func (projectRepoAccessor) Find(ctx context.Context, id int64) (*project_entity.
 
 // ── Wails 绑定：每一条都是 parse → peer_svc.Default().X → return 的薄透传 ──
 
-// PeerListSessions 列出一台远端桌面端上的一页会话（R19 设备页下钻）。
+// PeerListSessions 列出一台远端桌面端上的一页会话（设备页下钻）。
 //
 // 按页要而不是整份：那台机器上可能有几千条对话，整份搬回来既撑 Wails 桥，
 // 也让展开那一下等在解码上。

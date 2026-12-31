@@ -56,10 +56,10 @@ func openPump(t *testing.T, data chan []byte, exit chan pty.ExitInfo) *recording
 	return rec
 }
 
-// TestService_Pump_PreservesMultibyteSplitAcrossChunks is the core regression for
-// the garbled-terminal bug: a 3-byte box-drawing char '─' (U+2500 = E2 94 80)
-// split across two PTY reads must reach the frontend intact. The old pump emitted
-// map{"data": string(chunk)}; Wails' json.Marshal then replaced each half-rune
+// TestService_Pump_PreservesMultibyteSplitAcrossChunks guards against
+// garbled terminals: a 3-byte box-drawing char '─' (U+2500 = E2 94 80)
+// split across two PTY reads must reach the frontend intact. Emitting
+// map{"data": string(chunk)} would let Wails' json.Marshal replace each half-rune
 // byte with U+FFFD, destroying box-drawing / powerline / emoji glyphs.
 func TestService_Pump_PreservesMultibyteSplitAcrossChunks(t *testing.T) {
 	full := []byte("─") // E2 94 80
@@ -78,10 +78,10 @@ func TestService_Pump_PreservesMultibyteSplitAcrossChunks(t *testing.T) {
 	require.Equal(t, full, got, "split multibyte char must survive the Wails JSON hop")
 }
 
-// TestService_Pump_CoalescesBurstIntoFewerEvents is the regression for the TUI
+// TestService_Pump_CoalescesBurstIntoFewerEvents guards against TUI
 // interleave: a burst of small PTY chunks must be coalesced into fewer Wails
-// events. The old pump emitted one event per chunk, flooding the event bridge so
-// that dropped/reordered events desynced xterm's parser into garbled output.
+// events. One event per chunk would flood the event bridge, and
+// dropped/reordered events desync xterm's parser into garbled output.
 // Bytes must still arrive intact and in order.
 func TestService_Pump_CoalescesBurstIntoFewerEvents(t *testing.T) {
 	chunks := [][]byte{[]byte("a"), []byte("b"), []byte("c"), []byte("d"), []byte("e")}

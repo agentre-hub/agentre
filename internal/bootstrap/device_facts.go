@@ -48,7 +48,7 @@ func selfDeps(server server_svc.ServerSvc, syncSvc sync_svc.SyncSvc) device_fact
 			}
 			return nil
 		},
-		// 本机已安装程序应用的运行状态与授权情况（已按契约 §3 截断）。
+		// 本机已安装程序应用的运行状态与授权情况（已按上限截断）。
 		Apps: func(ctx context.Context) []syncwire.DeviceApp {
 			if svc := app_svc.App(); svc != nil {
 				return svc.DeviceFactsApps(ctx)

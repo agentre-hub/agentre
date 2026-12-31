@@ -9,8 +9,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// 这个守卫复现的是 dev 上的 be367651「远端 Agent 加不进项目:设备指纹与配对数字
-// id 被当成同一个键比」。
+// 这个守卫拦的是把设备指纹与配对数字 id 当成同一个键比:远端 Agent 会因此加不进项目。
 //
 // 两个键同源看起来像:
 //   - 会话那侧的设备键是**承载者指纹**(chat_svc 把会话钉住的设备经
@@ -18,10 +17,10 @@ import (
 //   - 路径那侧的 ProjectLocationView.DeviceID 是 paired_agentreds 的**数字 id**
 //     字符串,而且只是个会被清空的本地缓存。
 //
-// 从前两边都是 string,于是 `agent.DeviceID == loc.DeviceID` 编译得过、跑起来恒
+// 两边若都是 string,`agent.DeviceID == loc.DeviceID` 编译得过、跑起来恒
 // 不相等 —— 远端 Agent 永远被判成「那台机器还没配路径」,加不进项目。
 //
-// 现在承载者指纹是 devicefp.Carrier,数字 id 缓存仍是裸 string。按 Go 的赋值规则
+// 承载者指纹是 devicefp.Carrier,数字 id 缓存仍是裸 string。按 Go 的赋值规则
 // 两个定义类型之间不可赋值,那句比较因此编译不过;要跨过去必须写一次显式转换,
 // 而那正是应该被看见、被质疑的地方。reflect 的 AssignableTo 实现的就是编译器那
 // 条规则,所以下面这几条断言等价于「写错了编译不过」。

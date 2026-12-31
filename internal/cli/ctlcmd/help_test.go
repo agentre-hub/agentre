@@ -41,7 +41,7 @@ func TestReviewHelpText_CommentLocationPrecedence(t *testing.T) {
 			t.Fatalf("reviewHelpText does not contain %q:\n%s", want, reviewHelpText)
 		}
 	}
-	// 旧说法与现在的行为相反（无行号时同名附件优先），不能再留着。
+	// 无行号时同名附件优先，帮助里不能说反。
 	if strings.Contains(flat, "A code path wins over an attachment") {
 		t.Fatalf("reviewHelpText still claims a code path wins over a same-named attachment:\n%s", reviewHelpText)
 	}

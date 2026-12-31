@@ -19,8 +19,8 @@ import (
 // 列出会话进程,Then 这次查询只借一条池化连接、用完即还,**不得为该设备造出 *remote.Runtime**。
 //
 // 造出来的那个会在新连接上注册通知 handler;旧 runtime 重连 adoptConn 时再注册同一批,
-// protorpc 当场 panic「duplicate method ID」,整个 App 退出(CI e2e remote-peer 断连用例
-// 2026-11-03 实测)。列出/结束会话进程是无状态 RPC,本就不需要会话 runtime。
+// protorpc 当场 panic「duplicate method ID」,整个 App 退出。
+// 列出/结束会话进程是无状态 RPC,本就不需要会话 runtime。
 func TestListRemoteSessionProcesses_GivenNoCachedRuntime_ThenDoesNotCreateOne(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	t.Cleanup(ctrl.Finish)

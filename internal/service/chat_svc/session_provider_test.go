@@ -22,8 +22,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 )
 
-// 本文件覆盖 docs/specs/2026-08-10-session-provider-switch.md 的会话级供应商切换
-// （决策 1 / 11、「切换流程与生效时机」的写入与校验半边）与「有效供应商解析（唯一
+// 本文件覆盖会话级供应商切换（写入与校验半边）与「有效供应商解析（唯一
 // 口径）」在展示侧的两个消费点（LoadSession 展示字段、复制启动命令）。
 
 // expectSwitchBackend 搭一条「会话 → agent → backend」的解析链：切换入口按会话钉住
@@ -48,8 +47,8 @@ func expectSwitchBackend(
 type noticeCapture struct{ msg *chat_entity.Message }
 
 // expectNoticeAppended 期望 notice 恰好经 CreateAtNextSeq 落库一次、一次只带一条消息：
-// 取号与建行在仓储的同一个事务里完成（要求 2）。mock 上没有 NextSeq / Create 期望，
-// 事务外先取号再建行的旧形态会直接撞上意外调用。
+// 取号与建行在仓储的同一个事务里完成。mock 上没有 NextSeq / Create 期望，
+// 事务外先取号再建行会直接撞上意外调用。
 func expectNoticeAppended(t *testing.T, m *chatMocks) *noticeCapture {
 	t.Helper()
 	captured := &noticeCapture{}
@@ -208,7 +207,7 @@ func TestSetChatSessionModelTarget_NoOpComparesCompletePair(t *testing.T) {
 	assert.Empty(t, resp.ModelKey)
 }
 
-// TestSetChatSessionModelTarget_RejectsUnusableProvider：决策 2/3 —— 复用新建会话那套校验，
+// TestSetChatSessionModelTarget_RejectsUnusableProvider：复用新建会话那套校验，
 // 不通过一律拒绝写库（会话保持原 target），也不产出 notice。mock 上没有 UpdateModelTarget /
 // Create 期望，真写了就会失败。
 func TestSetChatSessionModelTarget_RejectsUnusableProvider(t *testing.T) {
@@ -379,8 +378,8 @@ func TestLoadSession_DisplaysEffectiveProvider(t *testing.T) {
 	assert.Equal(t, "mk-agent-bound", resp.Session.AgentModelKey, "agent 绑定固定模型 key 随展示透传给前端渲染「跟随绑定」")
 }
 
-// TestLoadSession_FallsBackToAgentBindingForDisplay：会话 provider_key 为空时展示完全
-// 不变（硬不变量 1）—— 仍按 agent 绑定解析。
+// TestLoadSession_FallsBackToAgentBindingForDisplay：会话 provider_key 为空时展示
+// 按 agent 绑定解析。
 func TestLoadSession_FallsBackToAgentBindingForDisplay(t *testing.T) {
 	m := setupChatTest(t)
 	ctx := context.Background()
@@ -403,7 +402,7 @@ func TestLoadSession_FallsBackToAgentBindingForDisplay(t *testing.T) {
 }
 
 // TestGetLaunchCommand_UsesEffectiveProvider：复制启动命令按 effective provider 解析，
-// 复制出的命令与该会话实际执行一致（问题 5）。
+// 复制出的命令与该会话实际执行一致。
 func TestGetLaunchCommand_UsesEffectiveProvider(t *testing.T) {
 	t.Setenv("AGENTRE_DATA_DIR", t.TempDir())
 	chat_svc.RegisterGateway(&fakeChatGateway{
@@ -444,7 +443,7 @@ func TestGetLaunchCommand_UsesEffectiveProvider(t *testing.T) {
 	assert.NotContains(t, resp.Command, "claude-opus-4-1")
 }
 
-// 以下覆盖 docs/specs/2026-09-01-session-reasoning-effort.md 的会话级思考力度切换。
+// 以下覆盖会话级思考力度切换。
 
 // TestSetChatSessionReasoningEffort_PersistsAndAppendsNotice：写单列 reasoning_effort
 // + 向 transcript 追加一条 info 级持久 notice，notice 带上切换后的
@@ -589,7 +588,7 @@ func TestSetChatSessionReasoningEffort_NoticeFailureStillSucceeds(t *testing.T) 
 }
 
 // TestSetChatSessionReasoningEffort_PropagatesWriteFailure：写库失败必须如实报错 ——
-// 会话行没改成，前端据此回滚控件（「失败与恢复」）。
+// 会话行没改成，前端据此回滚控件。
 func TestSetChatSessionReasoningEffort_PropagatesWriteFailure(t *testing.T) {
 	m := setupChatTest(t)
 	ctx := context.Background()
@@ -607,7 +606,7 @@ func TestSetChatSessionReasoningEffort_PropagatesWriteFailure(t *testing.T) {
 // TestLoadSession_ReportsSessionAndBackendReasoningEffort：读路径把这条会话钉住的
 // 档位与它那一档 backend 配置的档位**分别**回传（与 providerKey/agentProviderKey
 // 同构）。合成不在这里做：控件自己决定脸上显示哪一个、「跟随后端配置 · <档位>」
-// 解析副行显示哪一个（硬不变量 2：有效力度只在 effectiveBackendForSession 合成一次）。
+// 解析副行显示哪一个（有效力度只在 effectiveBackendForSession 合成一次）。
 func TestLoadSession_ReportsSessionAndBackendReasoningEffort(t *testing.T) {
 	m := setupChatTest(t)
 	ctx := context.Background()

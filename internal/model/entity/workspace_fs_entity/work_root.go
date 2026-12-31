@@ -1,8 +1,8 @@
 // Package workspace_fs_entity 存放工作根认领的持久化实体。
 package workspace_fs_entity
 
-// WorkRoot 是一个会话认领到的、会话 cwd 之外的工作根(session_work_roots),或曾经认领、
-// 已被移除的根(RemovedAt 非零)。
+// WorkRoot 是一个会话认领到的、会话 cwd 之外的工作根(session_work_roots),或认领后
+// 被移除的根(RemovedAt 非零)。
 // 会话 cwd 本身是主根,恒在集合里,不入表。
 //
 // 同一会话的同一路径只记一行。Worktree 是该工作树在会话主仓库 git 公共目录下的

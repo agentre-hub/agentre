@@ -21,10 +21,9 @@ import (
 //
 // 拿承载者去查 daemon_sessions 是错的:daemon 自己的指纹永远不会等于任何一条会话的
 // peer_fingerprint,查出来恒空;反过来拿发起方去配对表里解析机器名/在线状态同样是错的
-// —— 浏览器那种发起方压根没有配对行,只会解析成一台没名字的离线机器(be367651 那条
-// 界面症状的同一个成因)。
+// —— 浏览器那种发起方压根没有配对行,只会解析成一台没名字的离线机器。
 //
-// 两边从前都是 string,这两种写法编译器一句都不拦。现在它们是两个定义类型。
+// 两边若都是 string,这两种写法编译器一句都不拦。所以它们是两个定义类型。
 func TestPeerFingerprintIsInitiatorNotCarrier(t *testing.T) {
 	t.Parallel()
 

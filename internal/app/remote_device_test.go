@@ -23,11 +23,10 @@ func (s *upgradeSvcStub) Upgrade(_ context.Context, deviceID int64, force bool) 
 	return s.result, s.err
 }
 
-// Given the binding no longer accepts a channel argument (task 5: the desktop's
+// Given the binding takes no channel argument (the desktop's
 // own build channel is the only channel source, resolved inside remote_device_svc),
 // when App.RemoteDeviceUpgrade is called, then it passes deviceID/force through
-// unchanged and returns the service's result verbatim — a thin passthrough with
-// no channel parameter left to forward.
+// unchanged and returns the service's result verbatim.
 func TestAppRemoteDeviceUpgrade_GivenWiredService_WhenCalled_ThenPassesThroughWithoutChannel(t *testing.T) {
 	stub := &upgradeSvcStub{result: &remote_device_svc.UpgradeResult{Accepted: true, TargetVersion: "0.6.0"}}
 	original := remote_device_svc.Default()

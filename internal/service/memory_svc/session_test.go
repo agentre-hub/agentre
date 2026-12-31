@@ -13,7 +13,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 )
 
-// 决策 7 的硬规则之一：AI 只能写它所属的层——本会话看得到的那几层（全局、agent 所在部门
+// 硬规则之一：AI 只能写它所属的层——本会话看得到的那几层（全局、agent 所在部门
 // 及其上级、agent 自己、会话所在项目）。用户（记忆页）不受这条限制。
 func TestMemorySvc_AIWritesOnlyItsOwnLayers(t *testing.T) {
 	convey.Convey("AI 只能写它所属的层", t, func() {

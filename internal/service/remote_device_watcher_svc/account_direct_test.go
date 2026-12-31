@@ -14,7 +14,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/remote_device_watcher_svc"
 )
 
-// accountDirectRow 是「来自账号的直连」行（task 8）：地址位是下发列表之一、证书固定，
+// accountDirectRow 是「来自账号的直连」行：地址位是下发列表之一、证书固定，
 // 本地直连凭据放在与手动配对令牌同一个钥匙串槽 agentre-daemon-token-<id> 里。
 func accountDirectRow() *paired_agentred_entity.PairedAgentred {
 	row := fixtureRow()
@@ -94,9 +94,9 @@ func TestWatcher_GivenAccountDirectRowWithEmptyCredentialSlot_WhenDialing_ThenSt
 	})
 }
 
-// Given 来自账号的直连行拨号失败（D16 证书被换 / D17 地址路由不到 / H3 账号服务不可达）,
+// Given 来自账号的直连行拨号失败（证书被换 / 地址路由不到 / 账号服务不可达）,
 // When watcher 分类, Then 一律是可重试的连接失败:不落 tofu_mismatch / unauthorized,
-// 退避后重拨 —— 证书不符不是今天的 TOFU 告警。
+// 退避后重拨 —— 证书不符不报 TOFU 告警。
 func TestWatcher_GivenAccountDirectDialFails_WhenClassifying_ThenRetriesAsAConnectionFailureWithoutTOFUAlarm(t *testing.T) {
 	cases := []struct {
 		name string

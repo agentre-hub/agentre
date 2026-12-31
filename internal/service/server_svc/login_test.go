@@ -66,7 +66,7 @@ func TestStartLogin_Success(t *testing.T) {
 		svc, mRepo, kc := setupServerSvc(t, srv.URL)
 		gomock.InOrder(
 			mRepo.EXPECT().Get(gomock.Any()).Return(&server_state_entity.ServerState{ID: 1, DeviceFingerprint: "fp-existing"}, nil),
-			// 1) early fingerprint resync (ServerURL still empty) — R5: synced to keychain.
+			// 1) early fingerprint resync (ServerURL still empty) — synced to keychain.
 			mRepo.EXPECT().Save(gomock.Any(), gomock.Any()).DoAndReturn(
 				func(_ context.Context, s *server_state_entity.ServerState) error {
 					kcFP, _ := kc.Get("agentre-device-fingerprint")
@@ -263,8 +263,8 @@ func TestPollLoginToken_AccessDenied(t *testing.T) {
 // 下一次 401 触发的刷新会被 B 判成 invalid_grant（凭据被明确拒绝），
 // withAuth 据此清掉本地登录。
 //
-// 界面现在挡着它（登录入口只在登出时出现），但那是前端在替后端守一条不变量。
-// agentred 那边同源的闸门（已登录必须先 logout）一直在后端。
+// 界面挡着它（登录入口只在登出时出现），但那是前端在替后端守一条不变量。
+// agentred 那边同源的闸门（已登录必须先 logout）也在后端。
 func TestStartLogin_GivenAlreadyLoggedIn_RefusesWithoutRepointingTheClient(t *testing.T) {
 	Convey("a desktop that is already signed in must sign out before pointing at another server", t, func() {
 		var hits atomic.Int32

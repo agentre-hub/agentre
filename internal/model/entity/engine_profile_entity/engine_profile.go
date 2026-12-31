@@ -12,8 +12,8 @@ import (
 	"github.com/agentre-hub/agentre/pkg/syncwire/engineruntime"
 )
 
-// EngineProfile 引擎配置：今天的后端去掉「在哪台设备上」与
-// 「CLI 在哪」两件事之后剩下的那份「用什么、怎么干活」。一份可被任意多个成员、部门引用；
+// EngineProfile 引擎配置：不含「在哪台设备上」与「CLI 在哪」的
+// 那份「用什么、怎么干活」。一份可被任意多个成员、部门引用；
 // 运行时类型创建后不可改（Update 不接 Type）。其中至多一份标为账号默认
 // （engine_profiles 上的部分唯一索引）。
 //

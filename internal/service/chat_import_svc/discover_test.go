@@ -74,5 +74,5 @@ func TestListCandidates_OneBackendFailureDoesNotSuppressOthers(t *testing.T) {
 	assert.Equal(t, older, broken.scanFilters[0].Since.UTC())
 }
 
-// 远端设备那一维的判据搬去了 remote_test.go:接线之后「答不出」不再是一个笼统的
+// 远端设备那一维的判据在 remote_test.go:「答不出」不是一个笼统的
 // 错误,而是 unavailable 那一档自己说得清是哪台机器、哪个后端。

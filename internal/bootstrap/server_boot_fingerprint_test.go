@@ -41,10 +41,8 @@ const sha256HexLen = 64
 // server_state.device_fingerprint 是一个**值空间成员**：它要与 keychain 指纹、与
 // agentred 的指纹、与 server 上 devices.fingerprint 逐字节比较（pkg/wire/devicefp）。
 //
-// 启动期曾经在这里自己铸一个 16 字节随机十六进制串（没有 `sha256:` 前缀）写进去，
-// 于是这个值从生成的那一刻起就不可能等于任何一台机器真实指纹——它不是「另一个指纹」，
-// 是**另一个值空间**的值。而唯一的补救在登录路径上（server_svc 发现它与 keychain 不
-// 一致时覆盖掉），也就是说：这里铸一个错值，那里专门写一段代码来收拾它。
+// 启动期不能在这里自己铸一个随机十六进制串（没有 `sha256:` 前缀）写进去：
+// 它不可能等于任何一台机器真实指纹——不是「另一个指纹」，是**另一个值空间**的值。
 //
 // 本用例钉住不变量本身 —— 启动期写进去的值只能是空串（还不知道）或规范指纹。
 func TestServerBoot_GivenFreshInstall_ThenDeviceFingerprintIsEmptyOrCanonical(t *testing.T) {

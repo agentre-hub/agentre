@@ -255,9 +255,9 @@ func TestIssueLabelCountByLabel(t *testing.T) {
 
 // TestIssueLabelUpsertFromSync 下行落地一条关联行时必须沿用源端的同步标识：重新
 // 生成一个会让同一件事在账号里变成两份，两端从此各挂各的。同一对 (issue, label)
-// 已经有行时只把标识对上，不再插一行——联合主键上硬插会撞。要求 17：整个 upsert
+// 已经有行时只把标识对上，不插一行——联合主键上硬插会撞。整个 upsert
 // 是一条语句（`ON CONFLICT (issue_id, label_id) DO UPDATE`，sqlmock 的 MySQL 方言
-// 渲染成 `ON DUPLICATE KEY UPDATE`），不再先 SELECT 一次现状才决定 Create/Update。
+// 渲染成 `ON DUPLICATE KEY UPDATE`），不先 SELECT 一次现状才决定 Create/Update。
 func TestIssueLabelUpsertFromSync(t *testing.T) {
 	t.Run("upserts in one statement carrying the incoming sync id, no preceding SELECT", func(t *testing.T) {
 		ctx, _, mock := testutils.Database(t)

@@ -41,7 +41,7 @@ func isBoardKind(kind string) bool {
 // 缺陷，但它必须说在前面，而不是静默合并。
 //
 // 只写第一次：已经排上队（pending）或已经说过（done）都原样不动，说明因此至多
-// 出现一次。写失败不回传——同步不因一条提示而中断（R8 的同一口径）。
+// 出现一次。写失败不回传——同步不因一条提示而中断。
 func (s *service) markBoardJoinNotice(ctx context.Context) {
 	row, err := app_setting_repo.AppSetting().Get(ctx, boardJoinNoticeKey)
 	if err == nil && (row == nil || row.Value == "") {

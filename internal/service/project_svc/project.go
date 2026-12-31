@@ -44,7 +44,7 @@ type ProjectSvc interface {
 	Get(ctx context.Context, id int64) (*ProjectDetail, error)
 	ListTree(ctx context.Context) ([]*ProjectNode, error)
 	// SetLocalPath 就地指定「本机未配置路径」项目的本机路径，解除该状态；
-	// 路径必须存在。指定之后这个项目与本机创建的项目无任何差别（R10 末段）。
+	// 路径必须存在。指定之后这个项目与本机创建的项目无任何差别。
 	SetLocalPath(ctx context.Context, id int64, path string) (*project_entity.Project, error)
 	// ClearLocalPath 把这个项目打回「本机未配置路径」：
 	// 清掉本机路径并置上该状态。**机器上的目录一个字节都不动**，去掉的只是
@@ -154,7 +154,7 @@ func (s *projectSvc) Create(ctx context.Context, req *CreateProjectRequest) (*pr
 		return nil, err
 	}
 	// 路径必须存在 —— 避免用户填错路径后 cwd 解析时才发现。「本机未配置路径」
-	// (LocalPathMissing)的项目行没有路径可校验，跳过这一步(R11 读取点)；
+	// (LocalPathMissing)的项目行没有路径可校验，跳过这一步；
 	// Check() 已保证此时 Path 非空，两者互斥。
 	if !p.LocalPathMissing {
 		if _, err := os.Stat(p.Path); err != nil {
@@ -244,7 +244,7 @@ func (s *projectSvc) Update(ctx context.Context, req *UpdateProjectRequest) (*pr
 	return existing, nil
 }
 
-// Move 改父项目，含环检测（规格 2026-08-22 B 段「基本」里的「父项目」那一格）。
+// Move 改父项目，含环检测。
 //
 // 形状照部门那份 `department_svc.Move`：父级存在 + active + 环检测。同一条判据不该
 // 在两棵树上长出两个样子。
@@ -583,7 +583,7 @@ func (s *projectSvc) detachSessionsAndDeleteRow(
 ) ([]sync_svc.LocalChange, error) {
 	// 名下幸存的（idle / error）会话改挂成自由会话，而不是留下指向已删项目的悬空
 	// project_id。ReassignProject 刻意不带 status / purpose 过滤（见 chat_repo 那边
-	// 的注释），软删会话与子 agent 委派会话一并摘干净，与 R11a 合并同一条要求。
+	// 的注释），软删会话与子 agent 委派会话一并摘干净，与合并同一条要求。
 	//
 	// 顺序是「先摘引用、再删项目行」：中途失败时项目还在，用户可以重试；反过来会
 	// 留下一批指向不存在项目的会话。失败即整体失败，不留半个状态。
@@ -691,7 +691,7 @@ func (s *projectSvc) RemoveMember(ctx context.Context, projectID, agentID int64)
 	if projectID <= 0 || agentID <= 0 {
 		return i18n.NewError(ctx, code.InvalidParameter)
 	}
-	// 成员关系是硬删：同步标识必须在行消失之前读出来（R6 的墓碑靠它上行）。
+	// 成员关系是硬删：同步标识必须在行消失之前读出来（墓碑靠它上行）。
 	meta := memberSyncMeta(ctx, projectID, agentID)
 	if err := project_repo.ProjectAgent().Remove(ctx, projectID, agentID); err != nil {
 		return err

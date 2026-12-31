@@ -360,7 +360,7 @@ func TestLLMProviderRepo_UpsertFromSync_GivenSetNewKeyFails_ThenNoKeyIsLeft(t *t
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-// 空 key 与今天一致：成功后清掉槽位。
+// 空 key：成功后清掉槽位。
 func TestLLMProviderRepo_UpsertFromSync_GivenEmptyKey_ThenClearsSlot(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
 	kc := keychain.NewMemory()

@@ -26,8 +26,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// 本文件锁住「会话落在哪台机器、在那里的工作目录、能不能对话」这几个判定（session_place.go）：
-// 它们与执行目标域一起从 exec_target_svc 搬进 chat_svc，规则本身不变。
+// 本文件锁住「会话落在哪台机器、在那里的工作目录、能不能对话」这几个判定（session_place.go）。
 
 // ── 工作目录 ────────────────────────────────────────────────────────────────
 

@@ -52,7 +52,7 @@ func (s *service) pull(ctx context.Context, accountID int64) (bool, error) {
 	return s.pullFrom(ctx, accountID, st.Cursor)
 }
 
-// pullFrom 从给定游标开始翻页下行；cursor = 0 就是一份全量快照（R6a 的重同步）。
+// pullFrom 从给定游标开始翻页下行；cursor = 0 就是一份全量快照（超窗口后的重同步）。
 //
 // 每一页落地完就推进游标：中途失败下次从这里继续，已经落地的行不会再来一遍
 // （即便来了也被版本守卫挡掉）。
@@ -117,7 +117,7 @@ func (s *service) pullPages(
 				}
 				// 单条隔离：一行落不了地不该把整页连同游标一起卡住，否则下一轮
 				// 从同一个游标拉回同一页、在同一行再断一次，那台机器从此收不到
-				// 任何下行。留进暂缓队列：下一轮照常重试，30 天等不到就按 R2a
+				// 任何下行。留进暂缓队列：下一轮照常重试，30 天等不到就
 				// 进「没能同步的改动」，一行也不会被悄悄丢掉（带密钥的行另有规矩，见 keyed.go）。
 				if derr := s.deferFailed(ctx, accountID, in, err); derr != nil {
 					return false, losses, derr
@@ -152,8 +152,8 @@ func (s *service) pullPages(
 	return false, losses, nil
 }
 
-// naturalKeyed 是「账号内除同步标识之外还有一个自然键」的对象类型——今天只有
-// 路径记录（项目同步标识, agentred 指纹）。R4b 的合并落败判定要问它：
+// naturalKeyed 是「账号内除同步标识之外还有一个自然键」的对象类型——只有
+// 路径记录（项目同步标识, agentred 指纹）。合并落败判定要问它：
 // 这个自然键上现在站着的是哪一个同步标识。
 type naturalKeyed interface {
 	syncIDAtNaturalKey(ctx context.Context, in *inbound) (string, error)
@@ -192,9 +192,9 @@ func (s *service) captureMergeLoss(ctx context.Context, in *inbound) (*mergeLoss
 	}, nil
 }
 
-// recordMergeLosses 落实 R4b 在**落败方**这一端的那一半：整轮下行结束后，如果那个
+// recordMergeLosses 落实自然键合并在**落败方**这一端的那一半：整轮下行结束后，如果那个
 // 自然键上站着的已经是**另一个**同步标识的活行，本端刚被删掉的这一份就是被合并
-// 掉的，按 R5 记一条「被覆盖」。
+// 掉的，记一条「被覆盖」。
 //
 // 判定放在整轮之后而不是逐条：server 一次合并写两行——墓碑拿较小版本、胜者拿较大
 // 版本，胜者可能落在下一页。自然键上没有别人站着就只是一次普通的远端删除，什么都
@@ -368,7 +368,7 @@ func (s *service) landTombstone(
 	// 删除不过引用守卫：adapter.remove 只按同步标识找本机那一行，一个引用也
 	// 不写（resolved 它根本不收）。让它等引用目标到达，等于本机没配对那台
 	// agentred 时一条 backend 的墓碑要在暂缓队列里空等 30 天再被当成「引用
-	// 丢失」丢掉——那一行在本机永远删不掉，而 R6 说删除必须到达各端。
+	// 丢失」丢掉——那一行在本机永远删不掉，而删除必须到达各端。
 	if err := ad.remove(ctx, in); err != nil {
 		return landingUnchanged, "", err
 	}
@@ -386,7 +386,7 @@ func (s *service) saveInboundMeta(ctx context.Context, accountID int64, in *inbo
 		SyncVersion:           in.Version,
 		SyncUpdatedAt:         in.UpdatedAt,
 		SyncOriginFingerprint: in.OriginFingerprint,
-		// 删除时刻由发起端记下、随下行原样到达：server 不再把墓碑压成布尔，
+		// 删除时刻由发起端记下、随下行原样到达：server 不把墓碑压成布尔，
 		// 本端也就不必在落地时另编一个「现在」。
 		SyncDeletedAt: in.DeletedAt,
 	})
@@ -475,7 +475,7 @@ func (s *service) replayDeferred(ctx context.Context, accountID int64, landed ap
 
 // deferFailed 把一条落不了地的下行行留进暂缓队列，让整页的其余部分继续。
 //
-// 不是「丢掉」：下一轮 replayDeferred 照常重试，30 天还落不了地就按 R2a 进
+// 不是「丢掉」：下一轮 replayDeferred 照常重试，30 天还落不了地就进
 // 「没能同步的改动」——用户看得见，一行也没有被悄悄吞掉。带密钥的行只留标记、由
 // retryHeld 重新取正文，也不按 30 天回收（见 keyed.go）。
 func (s *service) deferFailed(ctx context.Context, accountID int64, in *inbound, cause error) error {
@@ -485,8 +485,8 @@ func (s *service) deferFailed(ctx context.Context, accountID int64, in *inbound,
 	return s.defer_(ctx, accountID, in, "")
 }
 
-// gcDeferred 超过 30 天仍然等不到引用目标的行整行丢弃，并以「引用丢失」进 R5 的
-// 列表。
+// gcDeferred 超过 30 天仍然等不到引用目标的行整行丢弃，并以「引用丢失」进
+// 「没能同步的改动」列表。
 //
 // 只读到期的行；丢失记录与出队交给仓储在一个事务里同进同退（DiscardToLostChanges）：
 // 记录落不下去时一行都不出队，下一轮整批再来——一行也不会被悄悄丢掉；出队失败时

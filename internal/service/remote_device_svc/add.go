@@ -23,7 +23,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// pairingCodeLen 与 spec §4.3 一致 — base32 6 字符。
+// pairingCodeLen — base32 6 字符。
 const pairingCodeLen = 6
 
 func nowMs() int64 { return time.Now().UnixMilli() }

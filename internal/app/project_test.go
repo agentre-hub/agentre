@@ -109,9 +109,8 @@ func registerLocalPathRecordingProjects(t *testing.T, rec *localPathRecordingPro
 	t.Cleanup(func() { project_svc.SetDefault(prev) })
 }
 
-// 本机路径此前在界面上只进不出：唯一的绑定 ProjectSetLocalPath 走的是
-// project_svc.SetLocalPath，而它按设计拒绝空路径（ProjectInvalidPath）。服务层早就有
-// ClearLocalPath，缺的是把它交给前端的这一个绑定。
+// ProjectSetLocalPath 走的是 project_svc.SetLocalPath，而它按设计拒绝空路径
+// （ProjectInvalidPath），所以清空本机路径要有这一个单独的绑定。
 //
 // 清掉路径走的必须是 ClearLocalPath，不是「SetLocalPath 传空串」——空路径在那一条上
 // 仍然是一个错误。
@@ -164,7 +163,7 @@ func (r *mergePreviewRecordingProjects) MergePreview(_ context.Context, sourceID
 	return r.preview, r.err
 }
 
-// S4：合并对话框的「合并后保留 / 并入后消失」由这一个只读绑定给出，前端不猜。
+// 合并对话框的「合并后保留 / 并入后消失」由这一个只读绑定给出，前端不猜。
 // 绑定把两个 id 原样交给服务，再把两边的摘要（名称、父路径、是否账号侧）透给前端。
 func TestProjectMergePreview_MapsBothSides(t *testing.T) {
 	rec := &mergePreviewRecordingProjects{preview: &project_svc.MergePreview{
@@ -229,7 +228,7 @@ func (f *codedFailingProjects) MergePreview(context.Context, int64, int64) (*pro
 	return nil, f.err
 }
 
-// S5：项目页按错误类别给出口（「项目已经不在了」与「还有活跃会话」出路不同），
+// 项目页按错误类别给出口（「项目已经不在了」与「还有活跃会话」出路不同），
 // 前端只能凭码分得开 —— 而 cago 的 Error() 只剩文案。项目类写绑定的失败要带着
 // `agentre-code:<码>` 过桥，与 coded_error.go 那条契约同形。
 func TestProjectBindings_CarryTheBusinessCode(t *testing.T) {

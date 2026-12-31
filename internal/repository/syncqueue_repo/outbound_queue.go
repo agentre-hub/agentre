@@ -14,7 +14,7 @@ import (
 type OutboundQueueRepo interface {
 	// CreateMany 一条语句写一批(超过 CreateManyBatchSize 自动分批,整体仍在一个
 	// 事务里)。一次入队(改动本身 + 从属行)与一轮认领/补齐同一 kind 的多行都走它:
-	// 逐行 INSERT 每行一次 BEGIN IMMEDIATE,与流式落库抢同一把 SQLite 写锁（要求 15）。
+	// 逐行 INSERT 每行一次 BEGIN IMMEDIATE,与流式落库抢同一把 SQLite 写锁。
 	CreateMany(ctx context.Context, rows []*syncqueue_entity.OutboundQueueItem) error
 	ListByAccount(ctx context.Context, accountID int64) ([]*syncqueue_entity.OutboundQueueItem, error)
 	// DeleteMany 一条语句删一批(超过 DeleteManyChunkSize 自动分批)。
@@ -22,9 +22,8 @@ type OutboundQueueRepo interface {
 	// 就要取 871 次 SQLite 写锁,而这把锁与流式落库是同一把。
 	DeleteMany(ctx context.Context, ids []int64) error
 	// ReassignAccount 把账号 from 名下的存活行整体改记到 to 名下(一条 UPDATE)。
-	// 用于匿名出站队列认领(account 0 → 当前账号):此前是先读整批行、再逐行
-	// Create + Delete,M 行就是 1 次读 + 2M 次写事务且这一对不是原子的；改成集合
-	// UPDATE 后原行的 id/EntitySyncID/Op/QueuedAt 都不变,只有归属换了（要求 15）。
+	// 用于匿名出站队列认领(account 0 → 当前账号):原行的 id/EntitySyncID/Op/QueuedAt 都不变,只
+	// 有归属换了。
 	ReassignAccount(ctx context.Context, from, to int64) error
 }
 

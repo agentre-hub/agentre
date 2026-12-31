@@ -70,7 +70,7 @@ type ConnectArgs struct {
 
 // AccountArgs 是直连 auth.account 的入参。Credential 是账号签发的访问凭据，
 // daemon 用缓存的公钥本地验签（零网络往返）并从中取出本端身份（因此
-// 这里不再有 DeviceFingerprint 可报）；ExpectedDaemonFingerprint 必填，与
+// 这里没有 DeviceFingerprint 可报）；ExpectedDaemonFingerprint 必填，与
 // auth.connect 一样把连接钉死在本地登记的那台 daemon 上。
 type AccountArgs struct {
 	URL                       string
@@ -105,8 +105,8 @@ type AccountCredentialPort interface {
 	//
 	// 它在这里，是因为**凭据会过期而握手会重做**：access token 只活 15 分钟，而它
 	// 的刷新一直是被动的（撞上 HTTP 401 才刷，见 server_svc.withAuth），平时靠下行
-	// 轮询养着。轮询停了（正是「server 够不着」那一段，也正是 R3 这条路径存在的
-	// 理由），token 十几分钟后就过期，daemon 回 -32001「account credential expired」
+	// 轮询养着。轮询停了（正是「server 够不着」那一段），
+	// token 十几分钟后就过期，daemon 回 -32001「account credential expired」
 	// —— 与「凭据被撤销」同一个码。分不开这两件事，一次必然自愈的过期会被判成
 	// 「重试也没用」，重连循环当场放弃。
 	//
@@ -122,8 +122,8 @@ type KeychainPort interface {
 }
 
 // AccountDirectRecorderPort 接收一次 auth.account 握手带回的自动直连下发内容
-// （task 9），按这次借用已经解析出的 daemon 指纹落地。真实现是
-// RemoteDeviceSvc.RecordAccountDirect（task 8）；ConnPool 依赖这个窄接口而不是
+// ，按这次借用已经解析出的 daemon 指纹落地。真实现是
+// RemoteDeviceSvc.RecordAccountDirect；ConnPool 依赖这个窄接口而不是
 // 直接调 Default(),既保住 DIP,也让 pool 自身的单测能注入一个假记录器——生产
 // 装配不需要显式接线,New()拿到已构造好的 pool 后会把 service 自己接进去
 // (impl.go,pool 与 service 的构造顺序由 bootstrap.InitRemoteDevice 决定)。

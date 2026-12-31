@@ -16,7 +16,7 @@ import (
 //  3. 自身命中的归 direct；其余归 inherited，去重时按 (agent_id) 优先保留更"近"的来源
 //     —— 即较深层级的；如果同一 agent 既是直接成员又被祖先包含，仍只算 direct（不重复）。
 //
-// 算法复杂度：O(depth) 次 Find + 1 次 ListByProjects；不入库继承字段（spec §3.3 决议 3）。
+// 算法复杂度：O(depth) 次 Find + 1 次 ListByProjects；不入库继承字段。
 func (s *projectSvc) aggregateMembers(
 	ctx context.Context,
 	p *project_entity.Project,

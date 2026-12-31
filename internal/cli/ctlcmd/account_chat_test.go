@@ -207,7 +207,7 @@ func TestAccountSend_GivenASessionThenItContinuesUnderItsOriginPeer(t *testing.T
 	assert.Empty(t, w.savedBodies(), "continuing does not save again")
 }
 
-// Given 一条会话上已经钉着模型、CLI 模型与思考力度（此前的覆盖、或控制台换过）When 不带覆盖
+// Given 一条会话上已经钉着模型、CLI 模型与思考力度（上一轮的覆盖、或控制台换过）When 不带覆盖
 // 继续它 Then 这一轮照会话记下的设置跑（与控制台每轮
 // 带上会话有效设置同一条）；带了覆盖的那一项以覆盖为准。
 func TestAccountSend_GivenPinnedSettingsThenALaterTurnRunsWithThem(t *testing.T) {

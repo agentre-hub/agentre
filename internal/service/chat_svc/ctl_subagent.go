@@ -28,8 +28,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 )
 
-// ctl_subagent.go 把 `agrctl send` 建出的子会话挂到父转录里(spec 2026-10-27
-// 「agrctl send 子代理卡」的「Binding」「Card lifecycle」;2026-12-04 起带不带 --wait 都挂):
+// ctl_subagent.go 把 `agrctl send` 建出的子会话挂到父转录里(带不带 --wait 都挂):
 // 父 agent 跑 send 的那条外层 shell 调用原地升级成子代理卡,子会话的工具调用 / 结果实时
 // 镜像成卡片的嵌套步骤,进度、模型、用量跟着子会话走。--wait 的终态在 serveSend 写响应
 // (即 shell 调用拿到结果)之前落定;异步 send 的终态跟着子轮,在响应之后落定。
@@ -402,8 +401,8 @@ const (
 // 匹配与升级都在父轮的 t.mu 下:与事件循环、工具审批互斥,匹配时看到的开放调用不会
 // 在升级前变化。此刻还没有候选时绑定挂在父轮上待定(turnRun.resolveCtlSends)。
 //
-// 后台(run_in_background)调用同样绑定:它的结果会立刻返回,与 send 请求谁先到是竞争的
-// (Design 9)。--wait 的后台卡保留 local_bash(binding.Kind),后台面板、停止按钮与轮结束
+// 后台(run_in_background)调用同样绑定:它的结果会立刻返回,与 send 请求谁先到是竞争的。
+// --wait 的后台卡保留 local_bash(binding.Kind),后台面板、停止按钮与轮结束
 // 保护照常;它的状态归 CLI,注入方只写子会话带来的内容(handlers.ApplyAgrctlInfo)。
 // 异步 send 的卡一律是 agrctl_async:后台与否都不改它,状态只归注入方。
 //
@@ -1075,7 +1074,7 @@ func earlierCardOf(acc *turn.Accumulator, ev agentruntime.Event) string {
 //
 // 原消息若正是另一轮还没收尾的当前那一行(父轮在 agentred 上已结束,桌面端那一轮还在
 // finalize),先等它整条落库再按落库后的那一份写 —— 收尾那一发整条保存,会把先写进去的
-// 改动覆盖回去(r2 报告 R4)。本机那一路同理等 persistedSignal(ctlSendBinding.underTurn)。
+// 改动覆盖回去。本机那一路同理等 persistedSignal(ctlSendBinding.underTurn)。
 // 那一轮还没把卡落过库时查不到它,同样等 —— 当成「没有这张卡」会连它后面的帧一起丢掉。
 func (c *durableCards) writeBackEarlierCard(ctx context.Context, toolCallID string, ev agentruntime.Event) bool {
 	active := c.svc.activeTurn(c.sessionID) // 先取再查库:查完它才收尾也不会错过
@@ -1263,8 +1262,8 @@ func (s *chatSvc) ctlSendHold(ctx context.Context, sessionID int64) (func(), err
 }
 
 // bindCtlSendRemote 远端父会话的绑定:父转录归 agentred,匹配也由它在转发 send 时做完,
-// 这里只采信它附来的 shell 调用(spec「Remote sessions」第 1 条、Design 12)。没有附来、父会话
-// 并不在 agentred 上执行、或此刻连不上它时不绑定 —— 宁可不升级,也不挂错卡。
+// 这里只采信它附来的 shell 调用。没有附来、父会话并不在 agentred 上执行、或此刻连不上它时不绑
+// 定 —— 宁可不升级,也不挂错卡。
 func (s *chatSvc) bindCtlSendRemote(ctx context.Context, child int64, req CtlSendBindRequest, port ctlSendRemotePort) (*ctlSendRemote, string) {
 	if req.HostToolCallID == "" {
 		return nil, ctlSendNoHostBinding

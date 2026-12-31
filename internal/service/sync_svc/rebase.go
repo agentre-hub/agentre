@@ -19,10 +19,10 @@ import (
 // 本文件只处置一种失效：**server 不认识本端的下行游标**（internal/pkg/syncwire.ErrCursorUnknown）。
 //
 // 它发生在账号的版本序列被从头开始的时候——服务端数据库被重建，或用户换了一套自建
-// 服务端。这与 R6a 的「离线超窗口」是**相反**的两件事，因此走两条不同的路：
+// 服务端。这与「离线超窗口」是**相反**的两件事，因此走两条不同的路：
 //
-//   - R6a（上行被拒）：server 的历史是全的、本端的不全。以快照为准，队列里基版本
-//     对不上的一律拦下并进 R5 列表（reevaluateAfterResync）——那正是防止一台陈旧的
+//   - 超窗口（上行被拒）：server 的历史是全的、本端的不全。以快照为准，队列里基版本
+//     对不上的一律拦下并进「没能同步的改动」（reevaluateAfterResync）——那正是防止一台陈旧的
 //     机器把已被回收的删除推回来的那道闸。**不重推。**
 //   - 本文件（下行被拒）：server 的历史没了、本端的才是全的。不重推的话，那些「以为
 //     自己同步过了」的行会静默留在本机：出站队列是空的，界面上待同步是 0、没有任何
@@ -153,7 +153,7 @@ func (s *service) clearRebasePending(ctx context.Context) error {
 
 // forgetServerVersions 清掉本机**存活**行的同步版本号，不分账号。
 //
-// 它们是**上一套序列**里的值：既比不了大小（R4 的胜负判据要求同一个序列），也会把
+// 它们是**上一套序列**里的值：既比不了大小（胜负判据要求同一个序列），也会把
 // 新序列的全量快照整个挡在版本守卫外面。墓碑标记不清——清掉它等于让已经删掉的行
 // 重新变成一条待上行的新建。
 //
@@ -163,7 +163,7 @@ func (s *service) clearRebasePending(ctx context.Context) error {
 // 账号那份覆盖上去（守卫见 applyInbound，它读的 FindVersion 不带账号条件）。
 //
 // 软删行的版本号仓储那一侧刻意不清：那是「server 见过这一行」这条事实本身，
-// ListUnsyncedTombstones 靠它找出没送达的删除（R6 的本机兜底）。
+// ListUnsyncedTombstones 靠它找出没送达的删除。
 func (s *service) forgetServerVersions(ctx context.Context) error {
 	for _, kind := range syncKinds {
 		if err := syncstate_repo.SyncState().ResetVersions(ctx, kind); err != nil {
@@ -173,7 +173,7 @@ func (s *service) forgetServerVersions(ctx context.Context) error {
 	return nil
 }
 
-// forgetLocalPathReport 清掉本机路径上报的进度（R16 的内容指纹）。
+// forgetLocalPathReport 清掉本机路径上报的进度（内容指纹）。
 //
 // 那份指纹同样是一份「相对上一套 server」的缓存：内容没变就不发，而新库那边一条
 // 都没有。不清掉它，web 端会把每个项目永远显示成「本机未配置路径」——同一个根因
@@ -186,11 +186,11 @@ func (s *service) forgetLocalPathReport(ctx context.Context, accountID int64) er
 //
 // 判据是「同步版本号仍为 0」——版本号只由 server 在受理上行时分配，快照刚刚给它认识
 // 的每一行都盖上了新序列的版本号，剩下还是 0 的就是它不认识的那些。基版本一并为 0：
-// 按 R4a 这是一次新建，新库确实从没见过这个标识。
+// 这是一次新建，新库确实从没见过这个标识。
 //
 // **墓碑不在其中。** 存活判据（ListUnversioned）排除了本机软删的行与墓碑，而快照里
 // 那些窗口内的删除刚刚在上一步落了地——被删的行此刻要么已经不存在，要么已经带着
-// 墓碑标记，两种都挑不到。这是 R6「删除不会被复活」在这条路径上的落点。
+// 墓碑标记，两种都挑不到。「删除不会被复活」在这条路径上就靠它。
 //
 // savedOnly 的类型不直接重推：server 换过历史，会话还在不在账号里要重新问，所以退回未归属、
 // 交给 claimSaved。

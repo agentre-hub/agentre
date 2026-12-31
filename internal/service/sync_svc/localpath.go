@@ -192,7 +192,7 @@ func (s *service) reportLocalPathsOnce(ctx context.Context) error {
 		return nil
 	}
 
-	// 路径本身绝不进日志（决策：路径含个人信息，不得写日志）——这里只报条数。
+	// 路径本身绝不进日志（路径含个人信息）——这里只报条数。
 	if err := transport.ReportLocalPaths(ctx, items); err != nil {
 		logger.Ctx(ctx).Debug("sync_svc.reportLocalPathsOnce: report failed, keeping previous snapshot",
 			zap.Int("itemCount", len(items)), zap.Error(err))

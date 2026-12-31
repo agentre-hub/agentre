@@ -264,7 +264,7 @@ func NewChat(emitter Emitter) ChatSvc {
 }
 
 // RegisterGateway 由 bootstrap 注入 httpgateway 单例；
-// 没有注入时（早期单测、headless 启动）走 CLI 自身 login 路径。
+// 没有注入时（单测、headless 启动）走 CLI 自身 login 路径。
 //
 // 要的是 TokenRouter 而不是 TokenIssuer：chat flow 的 token 按会话 effective provider
 // 路由，且会话中途换供应商时要能在**不换 token 字符串**的前提下改它的路由目标。
@@ -498,8 +498,8 @@ func (s *chatSvc) ListAgents(ctx context.Context, _ *ListAgentsRequest) (*ListAg
 		return nil, operationFailedWithCause(ctx, err)
 	}
 	// 批量取每个 agent 最近 5 条 / 关注 20 条会话,避免逐 agent 各发一次查询的
-	// N+1(要求 18 / A14):SQL 条数与 agent 数无关。口径不变,只是把循环体里的
-	// ListByAgent / ListAttentionByAgent 换成批量版本,提前在循环外查完。
+	// N+1:SQL 条数与 agent 数无关。口径与 ListByAgent / ListAttentionByAgent 一致,
+	// 只是提前在循环外查完。
 	recentByAgent, err := chat_repo.Session().ListRecentByAgents(ctx, agentIDs, 5)
 	if err != nil {
 		return nil, operationFailedWithCause(ctx, err)
@@ -880,7 +880,7 @@ func (s *chatSvc) LoadSession(ctx context.Context, req *LoadSessionRequest) (*Lo
 	_, activeTurn := s.activeCancels.Load(sess.ID)
 	// 自主续轮不占轮次锁、不进 activeCancels,它开着与否只记在开轮登记里(anyTurnOpen)。
 	// 只看 activeCancels 会让中途打开的前端拿不到它的流,这一轮之后的内容与审批卡全收
-	// 不到(sess-5405)。
+	// 不到。
 	activeTurn = activeTurn || s.anyTurnOpen(sess.ID)
 	// ActiveStream 让中途打开本会话的前端重挂到 per-turn 实时流(子 agent 调用轮 / 自主轮等
 	// 非前端发起的 turn 没有 Send 响应入口)。无活跃 turn 时为空,前端不重挂。
@@ -1148,7 +1148,7 @@ func (s *chatSvc) GetLaunchCommand(ctx context.Context, req *LaunchCommandReques
 		return nil, operationFailedWithCause(ctx, err)
 	}
 	// 执行侧配置（EffectiveLLMConfig v1 seam）：--model 用解析出的 ModelID，
-	// 不再读 Provider 旧单模型字段。modelKey 与 turn 同一口径（sessionModelKeyFor），
+	// modelKey 与 turn 同一口径（sessionModelKeyFor），
 	// 保证复制出去的启动命令与这条会话实际执行用的模型一致（复制启动命令与执行同一解析结果）。
 	cfg, err := s.effectiveLLMForTurn(ctx, prov, sessionModelKeyFor(sess, be, prov))
 	if err != nil {
@@ -1225,8 +1225,7 @@ func (s *chatSvc) Compact(ctx context.Context, req *CompactRequest) (*CompactRes
 		return nil, err
 	}
 	// 会话 provider_key 优先于 agent 绑定解析，与 send / Regenerate / Edit
-	// 同源：Compact 也是本地 turn 入口，#26 时代经 prepareTurnRun 的 ModelOverride 走
-	// 会话级模型覆盖，override 移除后这里必须补上同款解析，否则带 provider_key 的会话
+	// 同源：Compact 也是本地 turn 入口，少了这步带 provider_key 的会话
 	// 在 compact 轮会悄悄退回 agent 绑定。provider-default 所选供应商缺失/停用/禁用/不兼容
 	// → 回退 agent 绑定并追加一条持久 notice（随 turnExtras 携带）；fixed-model
 	// 目标失效 → 严格阻止本轮。远端 backend 在这里只检查可用性——用哪家由
@@ -1386,7 +1385,7 @@ func (s *chatSvc) send(ctx context.Context, req *SendRequest, opts sendOptions) 
 			return nil, err
 		}
 	}
-	// 指向本机指纹的档（R13 认领后本机 backend 的 DeviceID == 本机指纹）按本机处理：
+	// 指向本机指纹的档（认领后本机 backend 的 DeviceID == 本机指纹）按本机处理：
 	// 图片能力校验同样适用于它——它跑在本地 runtime 上，缺 CapImageInput 时也该早退
 	// EngineProfileTypeUnsupported，而不是绕过校验把图喂给不支持的 runtime。
 	if len(imageBlocks) > 0 && !backendTargetsRemote(be) {
@@ -1470,7 +1469,7 @@ func (s *chatSvc) send(ctx context.Context, req *SendRequest, opts sendOptions) 
 	// 已有会话：会话 provider_key 优先于 agent 绑定解析；所选供应商缺失/停用/
 	// 不兼容 → 回退 agent 绑定并追加一条持久 notice。新建会话已在校验后落库,
 	// 无需再走覆盖。
-	// 远端 backend 在这里只检查可用性：用哪家由 daemon 按透传的 key 自解（task 2）。
+	// 远端 backend 在这里只检查可用性：用哪家由 daemon 按透传的 key 自解。
 	if req.SessionID > 0 {
 		prov, extras.providerFallbackNotice, err = s.resolveSessionProvider(ctx, sess, be, prov)
 		if err != nil {
@@ -1981,9 +1980,9 @@ func (s *chatSvc) resolveSessionProvider(
 	return effective, notice, nil
 }
 
-// sessionProviderOverride 应用「会话 provider_key > agent 绑定」的供应商优先级
-// （spec 决策 3 + 2026-08-11 决策 7 的失败语义）。sessKey 为空时原样返回 baseProv（无会话
-// 覆盖）。sessModelKey 用于区分 provider-default 与 fixed-model：
+// sessionProviderOverride 应用「会话 provider_key > agent 绑定」的供应商优先级。
+// sessKey 为空时原样返回 baseProv（无会话覆盖）。sessModelKey 用于区分
+// provider-default 与 fixed-model：
 //
 //   - provider-default（sessModelKey 空）：会话所选供应商缺失 / 停用（enabled=0）/
 //     软删除 / 与后端 kind 不兼容 → 回退 agent 绑定（baseProv）并返回一条持久 notice，provider_key
@@ -2017,7 +2016,7 @@ func (s *chatSvc) sessionProviderOverride(
 		kind.ProviderTypeMatch(llm_provider_entity.ProviderType(prov.Type)) {
 		return prov, nil, nil
 	}
-	// fixed-model：严格阻止下一轮，绝不回退（spec 2026-08-11 决策 7 / Failure）。
+	// fixed-model：严格阻止下一轮，绝不回退。
 	if strings.TrimSpace(sessModelKey) != "" {
 		if reason.Code != dispatch.ReasonNone {
 			return nil, nil, providerBlockedError(ctx, reason)
@@ -2239,7 +2238,7 @@ func (s *chatSvc) ChangeQueuedMode(ctx context.Context, req *ChangeQueuedModeReq
 	return enqueueResponse(sess.ID, req.QueuedID, receipt), nil
 }
 
-// 权限模式状态机已迁到 chat_svc/ipc(ipc.PermissionModeController + 一组自由函数),
+// 权限模式状态机在 chat_svc/ipc(ipc.PermissionModeController + 一组自由函数),
 // 这里只留会话/后端解析与 DTO 边界。permissionModes() 惰性构造控制器:不少单测直接
 // 字面量构造 chatSvc,拿不到 NewChat 的构造时机。
 func (s *chatSvc) permissionModes() *ipc.PermissionModeController {
@@ -2636,7 +2635,7 @@ type turnExtras struct {
 	emitTurnStartedBypass bool
 	// providerFallbackNotice:会话 provider_key 指向的供应商缺失/停用/不兼容,本轮回退
 	// agent 绑定时由 send 填充;runTurn 把它追加成一条持久 transcript notice。
-	// 随自动续轮一路携带 —— 回退期间每轮都提示,与 #26 偏离提示"每次发生都提示"先例一致。
+	// 随自动续轮一路携带 —— 回退期间每轮都提示。
 	providerFallbackNotice *blocks.NoticeBlock
 	// pin 是这一轮派发出来的设备与引擎配置（会话早已钉住时为 nil）；startTurn /
 	// startCompactTurn 在这一轮产生任何副作用之前写进会话行（pinTurn），同一份再来一次不再写。
@@ -2925,13 +2924,11 @@ func (s *chatSvc) markSessionRunning(ctx context.Context, sess *chat_entity.Sess
 }
 
 // persistSessionStatus 持久化 turn 收尾的 session 状态翻转(idle/error/waiting)：
-// 写失败时重试一次,仍失败则把错误返回出来 —— 不再像旧的 `_ = Update` 那样静默吞掉。
+// 写失败时重试一次,仍失败则把错误返回出来,不静默吞掉。
 //
-// 背景:状态写丢失会让会话永久停在 running(turn 其实已 finalize 成 idle),
-// 唯一兜底是下次启动 ResetActiveSessions 把残留 running 翻成 error。session 162
-// 正是 abort finalize 成 idle 后这一刀写库失败被 `_` 吞掉,结果 DB 卡在 running、
-// updatetime 停在写丢失之前。这里做到「重试 + 不静默」,并把真实失败原因(锁竞争 /
-// 收尾期连接关闭等)暴露到日志,便于后续定位根因。
+// 状态写丢失会让会话永久停在 running(turn 其实已 finalize 成 idle),
+// 唯一兜底是下次启动 ResetActiveSessions 把残留 running 翻成 error。
+// 真实失败原因(锁竞争 / 收尾期连接关闭等)因此必须暴露到日志。
 func (s *chatSvc) persistSessionStatus(ctx context.Context, sess *chat_entity.Session) error {
 	if sess == nil {
 		return nil
@@ -3105,14 +3102,13 @@ func (s *chatSvc) selectTurnRunner(
 	return runner, release, nil
 }
 
-// effectiveBackendForSession 是「有效力度的合成边界」（spec 2026-09-01 硬不变量 2）
-// 的唯一实现:有效力度 = 会话行上的值非空则用它,否则用后端配置的值,写在返回的
-// backend **副本**上。buildRunRequest 与 GetLaunchCommand 是仅有的两个把 Backend
-// 交给 agentruntime 的地方,都经它合成 —— 下游 launchIdentity、四个 runtime、
-// BuildLaunchCommand 一字不改,继续只读 Backend.ReasoningEffort 一个字段。
+// effectiveBackendForSession 是「有效力度的合成边界」的唯一实现:有效力度 = 会话行上的
+// 值非空则用它,否则用后端配置的值,写在返回的 backend **副本**上。buildRunRequest 与
+// GetLaunchCommand 是仅有的两个把 Backend 交给 agentruntime 的地方,都经它合成 —— 下游
+// launchIdentity、四个 runtime、BuildLaunchCommand 只读 Backend.ReasoningEffort 一个字段。
 //
-// 否决在各 runtime 里读会话行:agentruntime 不依赖 chat 域,且会变成四份重复判断。
-// 否决就地改 be:be 是本轮解析出的实体,写脏了会让它在别的读路径(如
+// 不在各 runtime 里读会话行:agentruntime 不依赖 chat 域,且会变成四份重复判断。
+// 不就地改 be:be 是本轮解析出的实体,写脏了会让它在别的读路径(如
 // LoadSession/GetLaunchCommand 之外别的调用)上带上这条会话专属的值。
 func effectiveBackendForSession(sess *chat_entity.Session, be *engine_profile_entity.Backend) *engine_profile_entity.Backend {
 	if be == nil || sess == nil {
@@ -3202,7 +3198,7 @@ func (s *chatSvc) buildRunRequest(
 		ProjectSyncID:     projectSyncID,
 		SystemPrompt:      sysPrompt,
 		ProviderSessionID: sess.ProviderSessionID,
-		// 挂账修复:本地没有可续的原生会话(regenerate 无锚点 / provider 会话
+		// 本地没有可续的原生会话(regenerate 无锚点 / provider 会话
 		// 失效恢复 / 首轮)时声明 freshSession,远端 daemon 据此不拿落库旧 id 续话。
 		FreshSession:   strings.TrimSpace(sess.ProviderSessionID) == "",
 		Compact:        compact,
@@ -3778,7 +3774,7 @@ var mentionXMLRe = regexp.MustCompile(`<(agent|project|device)\b[^>]*>([\s\S]*?)
 
 // ── RemoteRuntime cache (Pool-backed) ────────────────────────────────────────
 //
-// 缓存本体已迁到 chat_svc/remotepool,接线见 remote_pool.go;这里只留 selectRunner ——
+// 缓存本体在 chat_svc/remotepool,接线见 remote_pool.go;这里只留 selectRunner ——
 // 「本地注册表还是远端租约」这条分叉是 turn 侧的选择,不属于池。
 
 // selectRunner 选取本地 / 远端 runner 并把它包装成统一接口。
@@ -3796,7 +3792,7 @@ func (s *chatSvc) selectRunner(ctx context.Context, be *engine_profile_entity.Ba
 		return nil, i18n.NewError(ctx, code.EngineProfileNotFound)
 	}
 	// 指向本机的档（DeviceID == 本机指纹）就是本地 CLI / 内置 runtime，不走远端
-	// borrow——R14 把自己排到第一之后，派发到「自己」必须在本机跑起来。
+	// borrow——派发到「自己」必须在本机跑起来。
 	if !backendTargetsRemote(be) {
 		r := agentruntime.RuntimeFor(engine_profile_entity.BackendType(be.Type))
 		if r == nil {

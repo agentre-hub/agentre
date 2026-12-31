@@ -53,8 +53,8 @@ func (s *chatSvc) Stop(ctx context.Context, req *StopRequest) (*StopResponse, er
 		//   (b)「重启遗孤」:app crash / wails dev 热重载 / 第二实例 让 turn goroutine
 		//      死了,但 DB agent_status 还停在 running/waiting(ResetActiveSessions
 		//      只在主实例 Startup 后才扫,这些路径漏网),而 activeCancels(内存)已空。
-		//      此时前端按 DB 状态把「停止」按钮亮着可点,旧逻辑直接返 ChatStopNoActive
-		//      被前端静默吞掉 → 会话永远停不掉。这里 reconcile 回 idle 让停止生效。
+		//      此时前端按 DB 状态把「停止」按钮亮着可点,直接返 ChatStopNoActive
+		//      会被前端静默吞掉 → 会话永远停不掉。所以 reconcile 回 idle 让停止生效。
 		resp, err := s.reconcileOrphanStop(ctx, req.SessionID)
 		if err != nil {
 			undoCtlSendStop()
@@ -145,7 +145,7 @@ func (s *chatSvc) reconcileOrphanStop(ctx context.Context, sessionID int64) (*St
 		//   - 自主续轮 → driveAutonomousTurn 收尾时自己写(idle/error),这里落库就是抢写。
 		//   - subagent 活动轮 → driveSubagentActivity 不写会话状态,由这里接管翻 idle。
 		//   - 用户轮 → 走到这里就意味着它**不在** activeCancels 里,那条 runTurn
-		//     goroutine 已经不在了(sess-4051:卡死的 /compact 轮被上一次 Stop 摘走
+		//     goroutine 已经不在了(例如卡死的 /compact 轮被上一次 Stop 摘走
 		//     control 后没能收尾,runtime 侧还挂着 inTurn),没有任何人会再写状态 ——
 		//     同样由这里接管,否则每次点停止都回报成功而会话永远停在 running。
 		if outcome.TurnKind != agentruntime.TurnKindAutonomous {
@@ -193,8 +193,8 @@ func (s *chatSvc) reconcileSessionToIdle(ctx context.Context, sess *chat_entity.
 // 中断成功 = 确有一轮被中断,会话仍在跑,调用方不能再把它当遗孤 reconcile 成 idle(那会
 // 在 CLI 还在产帧时谎报 idle);ErrNoActiveTurn / 解析不出 runner = 内存里真的什么
 // 都没有,交回遗孤路径。被中断轮的类型由 reconcileOrphanStop 拿来分流:自主轮留给它
-// 自己收尾,subagent 活动轮则由 Stop 接管翻 idle。turnToken 固定传 0(中断
-// 当前活跃的带外轮,等价旧行为)。
+// 自己收尾,subagent 活动轮则由 Stop 接管翻 idle。turnToken 固定传 0:
+// 中断当前活跃的带外轮。
 func (s *chatSvc) abortOutOfBandTurn(ctx context.Context, sess *chat_entity.Session) (agentruntime.AbortOutcome, bool) {
 	_, be, _, err := s.resolveBackend(ctx, sess, sess.AgentID, sess.ProjectID)
 	if err != nil || be == nil {
@@ -261,8 +261,7 @@ func (s *chatSvc) requestRuntimeAbort(ctx context.Context, be *engine_profile_en
 //  3. 定位 CLI task_id:**先问 runtime**(BackgroundTaskResolver,活着的子进程报过的
 //     task_started 绑定),拿不到才退回 overlay 里那一个;
 //  4. 两边都定位不到 → ChatStopBgTaskUnknown。这里**不能**返回 Stopped:true —— overlay
-//     没写(帧丢了:sess-3797 有 20 个 tool_use 完全没有 overlay)不等于任务已停,
-//     谎报成功会让子任务照跑而按钮变灰;
+//     没写(帧丢了)不等于任务已停,谎报成功会让子任务照跑而按钮变灰;
 //  5. 下发 stop_task;子进程已 evict(ErrNoActiveTurn)→ 任务随之消失,幂等成功;
 //  6. 成功后主动把块 flip 成 "canceled" —— 前端 reload 立即显示「已停止」;CLI 停任务后
 //     另发的 task_notification(canceled/failed)经既有自主轮再幂等收敛一次。
@@ -295,8 +294,8 @@ func (s *chatSvc) StopBackgroundTask(ctx context.Context, req *StopBackgroundTas
 	if rerr != nil {
 		return nil, rerr
 	}
-	// 定位在「后端支持不支持停」之前判,保持与旧实现同一优先级:定位不到就是
-	// ChatStopBgTaskUnknown,不因为顺序调整改成 ChatStopBgUnsupported。
+	// 定位在「后端支持不支持停」之前判:定位不到就是 ChatStopBgTaskUnknown,不是
+	// ChatStopBgUnsupported。
 	taskID := s.resolveBackgroundTaskID(ctx, runner, req.SessionID, req.ToolCallID, overlayTaskID)
 	local := !backendTargetsRemote(be)
 	if taskID == "" {
@@ -373,8 +372,7 @@ func (s *chatSvc) settleStoppedGoneAgent(ctx context.Context, req *StopBackgroun
 //  1. **runtime**(BackgroundTaskResolver):活着的子进程自己报过的 task_started 绑定,
 //     是「此刻真能停什么」的第一手来源 —— overlay 可能压根没写,也可能是上个子进程的旧值;
 //  2. **overlay**:持久化 subagent_state 里记着的 task_id。runner 不实现反查端口
-//     (codex / builtin / remote)、或它明确表示不认识这个 tool_use 时走这条,行为与
-//     引入该端口之前完全一致。
+//     (codex / builtin / remote)、或它明确表示不认识这个 tool_use 时走这条。
 //
 // 两条都空 = 定位不到,调用方据此报 ChatStopBgTaskUnknown,绝不当成「已停」。
 func (s *chatSvc) resolveBackgroundTaskID(ctx context.Context, runner agentruntime.Runtime, sessionID int64, toolCallID, overlayTaskID string) string {

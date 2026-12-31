@@ -15,11 +15,11 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// 审阅模块的五个适配器（契约 0.4.0）。引用方向是 review → project/agent/issue，
+// 审阅模块的五个适配器。引用方向是 review → project/agent/issue，
 // review_activity / review_thread / review_mark → review，
 // review_comment → review + 可选 thread（空表示概览普通评论）。
 //
-// 两类引用的处理不一样，这是规格要求的：
+// 两类引用的处理不一样：
 //   - 项目 / 审阅 / 非空对话串是**阻塞**引用：父行先要落地，否则本行暂缓。
 //   - Agent（发起者、审阅者、修改者、被请审阅者、@ 对象、对话答复者）与任务是**软**引用：
 //     本机不认识时照常落地并原样保留同步标识，推送时不会把账号里的引用擦成空串。

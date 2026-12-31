@@ -506,7 +506,7 @@ func TestGitState_LocalUsesLeafPackage(t *testing.T) {
 }
 
 // TestGitState_RootOverridesSessionCwd 验证显式 root 覆盖会话解析出的默认
-// cwd——这是任务 2「多工作根」要消费的口子:调用方可以问"另一个已认领 root
+// cwd——这是「多工作根」要消费的口子:调用方可以问"另一个已认领 root
 // 的 git 状态",而不是永远只能问会话自己的 cwd。覆盖的取值范围与 ListDir
 // 一致(已认领的工作根集合),越界的那一半由
 // TestRootParam_OutsideClaimedSetRefused 守着。
@@ -766,10 +766,8 @@ func TestReadFile_ErrorMapping(t *testing.T) {
 			assert.Equal(t, i18n.NewError(r.ctx, code.WorkspaceFsPathRefused).Error(), err.Error())
 		})
 
-		// 「借不到租约」原本在这里断言成 WorkspaceFsDeviceOffline 错误。
-		// spec docs/specs/2026-09-07-preview-failure-classification.md 决策 1 把它
-		// 改成视图态(前端要据此给重试按钮),断言因此搬到
-		// TestReadFile_UnavailableReasonIsAViewField —— 它不再是一条错误映射。
+		// 「借不到租约」不是一条错误映射,而是视图态(前端要据此给重试按钮),断言在
+		// TestReadFile_UnavailableReasonIsAViewField。
 		// GitFileContent 等共用路径仍旧报这个错误,那一条也在同一个测试里锚着。
 	})
 }

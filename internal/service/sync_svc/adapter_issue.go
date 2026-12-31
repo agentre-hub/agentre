@@ -17,8 +17,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// 看板的三个适配器（规格 2026-08-27-issues-board-project-scope「数据与迁移 ›
-// 同步（跨仓）」）。任务随账号走：标签目录、任务本身与它们之间的关联各是一个
+// 看板的三个适配器。任务随账号走：标签目录、任务本身与它们之间的关联各是一个
 // 账号级同步对象，引用方向是 label ← issue_label → issue。
 
 // ── 标签目录 ────────────────────────────────────────────────────────────────
@@ -267,7 +266,7 @@ func (issueAdapter) cascadeLocal(ctx context.Context, syncID string) ([]relatedR
 // 没有这一步，server 与别的机器上会留下一批指向已删任务的活关联行：本机这一侧
 // issue_repo.Issue().Delete 只把 issues.status 置 DELETE、不摘关联，对端的 remove
 // 同样不摘，而 server 收到一条任务墓碑也不会去清关联行（它的级联只长在 web 的写
-// 通道上）。那些孤儿行在新设备全量拉取时两个引用都解析不出，按 R2a 暂缓 30 天后
+// 通道上）。那些孤儿行在新设备全量拉取时两个引用都解析不出，暂缓 30 天后
 // 以「引用丢失」进「没能同步的改动」——用户看到一批自己从没动过的失败记录。
 //
 // 墓碑凭**关联行自己的**同步标识上行，LocalID 交 0：关联表是联合主键，本地 ID 在

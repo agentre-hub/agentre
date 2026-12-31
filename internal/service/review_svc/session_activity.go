@@ -96,7 +96,7 @@ type sessionActivityDetail struct {
 //   - waiting 且当前轮 assistant 消息里还有待回答的块 → 提出问题的这一刻；
 //   - 其余情形 → 这一轮开跑的时刻（见 sessionTurnStart）。
 //
-// 读取或解码失败时记一次 warn 并返回空串，让活动行按规格降级展示基础状态。
+// 读取或解码失败时记一次 warn 并返回空串，让活动行降级展示基础状态。
 func lookupSessionActivityDetail(ctx context.Context, sessionID int64, agentStatus string) sessionActivityDetail {
 	var out sessionActivityDetail
 	msgRepo := transcript_repo.Message()

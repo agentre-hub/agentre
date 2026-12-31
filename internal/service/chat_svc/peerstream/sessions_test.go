@@ -155,7 +155,7 @@ func TestListPeerSessions_GivenDesktopSessions_ThenReturnsCompleteNonDegradedSum
 	assert.False(t, got.Sessions[2].WaitingForInput)
 	assert.Equal(t, int64(1710000002000), got.Sessions[2].LastMessageAt)
 
-	// Guard R5: desktop rows must never become the round-A unnamed fallback.
+	// Desktop rows must never become an unnamed fallback.
 	assert.NotEmpty(t, got.Sessions[0].Title, "title must be the stored desktop title, not a placeholder")
 	assert.NotEmpty(t, got.Sessions[0].AgentSyncID, "AgentSyncID lets the peer resolve the stored name and avatar")
 	assert.NotEqual(t, "Unnamed", got.Sessions[0].Title)
@@ -391,9 +391,9 @@ func TestAttachPeerSession_GivenInvalidOrMissingSession_ThenRejects(t *testing.T
 // 桌面端的会话清单要把**它自己知道的项目归属**说出来。
 //
 // 这条对话属于哪个项目，在这台电脑上是一个明写在库里的事实（chat_sessions.project_id）。
-// 但它此前没有出口：清单只交出标题 / Agent / 后端 / 生命周期，server 那边于是只剩
-// 一条判法——拿 (指纹, cwd) 去比账号里 agentred 配的项目路径。桌面端的本机路径不在
-// 那份名单里，报了 cwd 也配不上，于是从这台机器保存进账号的每一条对话，在控制台项目轴上都掉进「随手对话」。
+// 清单若只交出标题 / Agent / 后端 / 生命周期，server 那边就只剩一条判法——拿
+// (指纹, cwd) 去比账号里 agentred 配的项目路径。桌面端的本机路径不在那份名单里，
+// 报了 cwd 也配不上，从这台机器保存进账号的每一条对话在控制台项目轴上都会掉进「随手对话」。
 //
 // 交出去的是**项目的同步标识**而不是本地自增主键：那是账号里跨机通用的那个名字，
 // 也正是 server 项目树上的键。
@@ -421,7 +421,7 @@ func TestListPeerSessions_GivenSessionInAProject_ThenNamesTheProjectSyncID(t *te
 	assert.Empty(t, got.Sessions[1].ProjectSyncID, "自由会话不属于任何项目，如实留空")
 }
 
-// 项目还没拿到同步标识（未登录时建的行，R12a 认领之前）就如实留空，不拿本地主键
+// 项目还没拿到同步标识（未登录时建的行，认领之前）就如实留空，不拿本地主键
 // 凑一个：那个数字在账号里谁也不认识，server 会照它建出一个永远配不上真项目的幽灵组。
 func TestListPeerSessions_GivenProjectWithoutSyncID_ThenLeavesItBlank(t *testing.T) {
 	deps := setupPeerSessionTest(t)
@@ -548,8 +548,8 @@ func peerListFilter(keyword string) chat_repo.SessionIndexFilter {
 
 // ── 清单的关键词收窄 ────────────────────────────────────────────────────────
 //
-// 桌面端是 session.list 的服务方之一(浏览器的机器轴打到它)。此前它把库里每个 agent
-// 的**全部**会话整份投影出去 —— 这台机器 3500 条会话就是 3500 份摘要过线。关键词
+// 桌面端是 session.list 的服务方之一(浏览器的机器轴打到它)。库里每个 agent 的**全部**
+// 会话整份投影出去,3500 条会话就是 3500 份摘要过线。关键词
 // 因此下推到查询,而不是取回来再筛:后者省的只是带宽,库还是白读一遍。
 func TestListPeerSessions_NarrowsByKeyword(t *testing.T) {
 	deps := setupPeerSessionTest(t)
@@ -663,8 +663,8 @@ func TestListPeerSessions_RejectsABadCursor(t *testing.T) {
 
 // ── 按对话身份收窄 ──────────────────────────────────────────────────────────
 //
-// 调用方已经知道自己要哪几条时(详情页要一条摘要、账号要它保存过的那些),此前只能
-// 把整台机器的清单翻一遍去找 —— 详情页每跑完一轮就翻一次。
+// 调用方已经知道自己要哪几条时(详情页要一条摘要、账号要它保存过的那些),不该把整台
+// 机器的清单翻一遍去找。
 
 // Given 调用方点名了几条对话，When 它要清单，Then 查询按这几条收窄，不翻整份。
 func TestListPeerSessions_NarrowsByConversationIDs(t *testing.T) {
@@ -707,7 +707,7 @@ func TestListPeerSessions_RejectsTooManyConversationIDs(t *testing.T) {
 // ── 会话计数 ────────────────────────────────────────────────────────────────
 
 // Given 账号对端只想知道这台机器忙不忙，When 它问计数，Then 三个数各走一条 COUNT，
-// 一条会话摘要都不投影 —— 设备卡片此前是把整份清单拉过去自己数的。
+// 一条会话摘要都不投影。
 func TestCountPeerSessions_AnswersWithCountsNotAList(t *testing.T) {
 	deps := setupPeerSessionTest(t)
 	ctx := context.Background()

@@ -178,10 +178,9 @@ func TestGetSessionGitState_RemoteBackend_UnpairedDegradesToNotARepo(t *testing.
 	})
 }
 
-// TestGetSessionGitState_RemoteBackend_FetchesRealGitState 是本任务的核心断言：
-// 远端 backend 不再恒定降级为 notARepo，而是经 workspacefs.gitState RPC 拿到
-// 真实的分支 / worktree / dirty / ahead·behind 快照（硬不变量 5：本地与远端会话
-// 行为一致）。
+// TestGetSessionGitState_RemoteBackend_FetchesRealGitState：
+// 远端 backend 不降级为 notARepo，而是经 workspacefs.gitState RPC 拿到
+// 真实的分支 / worktree / dirty / ahead·behind 快照（本地与远端会话行为一致）。
 func TestGetSessionGitState_RemoteBackend_FetchesRealGitState(t *testing.T) {
 	Convey("Given a remote-backend session paired to a device with a real git repo", t, func() {
 		ctrl := gomock.NewController(t)

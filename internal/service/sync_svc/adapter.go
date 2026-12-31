@@ -21,7 +21,7 @@ var errRefMissing = errors.New("sync: referenced object has not arrived yet")
 //     （本机没有配对它时解析不出）。
 //
 // Optional 标记「解析不出也要把本行落下来」的软引用：审阅引用的 Agent 与任务就是
-// 这一类——本机不认识那个 Agent，不代表账号里没有它，把整条审阅按 R2a 暂缓反而让
+// 这一类——本机不认识那个 Agent，不代表账号里没有它，把整条审阅暂缓反而让
 // 用户看不到本该能读的审阅；原样保留的同步标识让下一次推送不会把引用擦成空串。
 type ref struct {
 	Kind        string
@@ -68,10 +68,10 @@ type adapter interface {
 // localCascader 是删除路径的另一半：children 决定哪些墓碑要上行，cascadeLocal 决定
 // 本机这一侧哪些行随之消失或断链。两者分开是因为本机删除与远端墓碑到达走的是两条
 // 路——远端墓碑在 remove 里自己级联，本地删除没有任何域服务会替同步层做这件事
-// （审阅模块在这一轮里还没有服务层），而「删了项目，名下审阅还留在界面上」不是可以
+// （审阅模块没有服务层），而「删了项目，名下审阅还留在界面上」不是可以
 // 留给下一次同步去收拾的状态。
 //
-// 它不属于同步：未登录时本机删除同样要跑它（R12 说的是不上云，不是不清理）。
+// 它不属于同步：未登录时本机删除同样要跑它（未登录只是不上云，不是不清理）。
 // 返回的 updated 是本机级联改写了同步内容、因此需要以 OpUpdate 推回账号的关联行
 // （例如本机删任务清掉了审阅的 issue_sync_id，账号副本不能继续指着已删任务）。
 type localCascader interface {
@@ -128,7 +128,7 @@ func defaultAdapters(avatar avatarTransport) map[string]adapter {
 // ── 引用解析的共用件 ────────────────────────────────────────────────────────
 
 // resolveRefs 解析一份载荷的全部引用；任何一个解析不出就报 errRefMissing，
-// 由调用方按 R2a 暂缓落地。
+// 由调用方暂缓落地。
 func resolveRefs(ctx context.Context, refs []ref) (map[string]int64, ref, error) {
 	out := make(map[string]int64, len(refs))
 	for _, r := range refs {
@@ -185,10 +185,10 @@ func resolvedID(resolved map[string]int64, r ref) int64 {
 }
 
 // syncKinds 是同步组的全部对象类型，按「被引用者在前」排列——认领与任何
-// 需要遍历全部类型的地方都按它走，父行因此先入队、先落地（R2a 的暂缓少绕一圈）。
+// 需要遍历全部类型的地方都按它走，父行因此先入队、先落地（暂缓少绕一圈）。
 //
 // 词表与次序归契约所有（syncwire.Kinds）：两端各枚举一遍的话，漏掉一个新
-// kind 就是那一端整类静默不同步。这个名字只是本地别名，调用点因此不用改。
+// kind 就是那一端整类静默不同步。这个名字只是本地别名。
 var syncKinds = syncwire.Kinds
 
 // kindKnown 报告某个对象类型是否属于同步组。

@@ -149,7 +149,7 @@ func TestRunStatusHelpers(t *testing.T) {
 	assert.False(t, automation_entity.IsActiveRunStatus(""), "未知状态不算活跃")
 }
 
-// 触发来源词表与 spec / 跨端契约一致。
+// 触发来源词表与跨端契约一致。
 func TestTriggerSources(t *testing.T) {
 	for _, source := range []string{
 		automation_entity.TriggerSchedule, automation_entity.TriggerManual,
@@ -160,8 +160,8 @@ func TestTriggerSources(t *testing.T) {
 	assert.False(t, automation_entity.IsKnownTriggerSource("timer"))
 }
 
-// 模板三变量与 spec「提示词模板」逐条一致：列表、可选的 payload 代码块、条目数、
-// 自动化时区下的日期；未知变量原样保留，替换结果不再被扫描。
+// 模板三变量：列表、可选的 payload 代码块、条目数、自动化时区下的日期；未知变量原样保留，替换
+// 结果不再被扫描。
 func TestRenderPrompt(t *testing.T) {
 	tz := "Asia/Shanghai"
 	// 30 UTC = 2026-12-10 00:30 Asia/Shanghai。

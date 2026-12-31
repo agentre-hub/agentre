@@ -21,14 +21,12 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/server_svc"
 )
 
-// Hard invariant 1:未登录 / 没有 server 配置时,新建并跑一条对话全程**一个网络
-// 请求都不发**。
+// 未登录 / 没有 server 配置时,新建并跑一条对话全程**一个网络请求都不发**。
 //
-// 这是 spec 2026-08-31 决策 1 的守卫。conversation_id 由发起端在建档那一刻本地
-// 铸号(UUIDv7 无需任何协调),被拒的方案是「server 发号」—— 那会让新建对话需要
-// 联网 + 登录。真改成那样时这个用例立刻红,而不是等到有人离线开会话才发现。
+// conversation_id 由发起端在建档那一刻本地铸号(UUIDv7 无需任何协调)。改成「server
+// 发号」会让新建对话需要联网 + 登录,这个用例会立刻红。
 //
-// 探针形态照抄 server_svc/sync_test.go:108 那条「未登录时一个网络请求都不发」:
+// 探针形态同 server_svc/sync_test.go 那条「未登录时一个网络请求都不发」:
 // 起一个 httptest 当账号服务端、把 server_svc 指过去、只翻一个 called 标志。
 func TestSend_GivenNoLoggedInAccount_ThenCreatesAndRunsAConversationWithoutAnyNetworkCall(t *testing.T) {
 	called := false

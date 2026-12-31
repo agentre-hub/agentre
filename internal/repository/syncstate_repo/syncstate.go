@@ -57,10 +57,10 @@ type SyncStateRepo interface {
 	//     标识本该在行创建时生成，这一路只兜住没有的那几行。
 	//   - 属于**别的**账号的行。这一类的同步版本号一并
 	//     清零：那是上一个账号那套序列里的坐标，在这个账号里既不可比、也不能当基
-	//     版本用（拿它上行是撒谎），清零后按 R4a 当新建。
+	//     版本用（拿它上行是撒谎），清零后当新建。
 	//
 	// 两类共用「存活」判据：本机已软删的行与墓碑一律不收——给一个账号推它从没有过
-	// 的墓碑会按 R6 永久占掉那个同步标识，那个对象在这个账号里再也建不回来。
+	// 的墓碑会永久占掉那个同步标识，那个对象在这个账号里再也建不回来。
 	// 带界面的插件也不收，见 withoutPluginUI。
 	//
 	// exceptSyncIDs 里的行这一次不收，归属原样留着。
@@ -379,7 +379,7 @@ func (r *syncStateRepo) ClaimForAccount(
 			map[string]any{"sync_account_id": accountID}); err != nil {
 			return err
 		}
-		// 上一个账号那套序列里的坐标：清零，并按 0 交回去当基版本（R4a 新建）。
+		// 上一个账号那套序列里的坐标：清零，并按 0 交回去当基版本（当新建）。
 		if err := claimLocalIDsInBatches(tx, table, fromOtherAccount,
 			map[string]any{"sync_account_id": accountID, "sync_version": 0}); err != nil {
 			return err
@@ -460,7 +460,7 @@ func (r *syncStateRepo) ResetVersions(ctx context.Context, kind string) error {
 	//
 	// 但只清**存活**的行（与 ClaimForAccount 同一套判据）。软删行上的版本号不是一个
 	// 待重建的坐标，而是「server 见过这一行」这条事实本身——ListUnsyncedTombstones
-	// 正是靠 sync_version != 0 找出「本机已删、这条删除却从没送达」的那些行（R6 的
+	// 正是靠 sync_version != 0 找出「本机已删、这条删除却从没送达」的那些行（删除的
 	// 本机兜底）。把它一并清掉，等于在换账号时静默擦掉上一个账号欠着的每一条删除，
 	// 登回那个账号时再也没有任何取数会看见它们，server 上于是永远留着用户删过的对象。
 	query := db.Ctx(ctx).Table(table).

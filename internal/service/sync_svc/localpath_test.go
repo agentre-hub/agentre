@@ -36,7 +36,7 @@ func projectRow(syncID, path string, localPathMissing bool) *project_entity.Proj
 	}
 }
 
-// projectRowForAccount 造一个已归属某个账号的项目行，用来验 R13a 的换账号边界。
+// projectRowForAccount 造一个已归属某个账号的项目行，用来验换账号边界。
 func projectRowForAccount(syncID, path string, accountID int64) *project_entity.Project {
 	return &project_entity.Project{
 		Path: path,
@@ -56,7 +56,7 @@ func TestReportLocalPathsOnce_GivenRowsOfAnotherAccount_ThenExcludedFromSnapshot
 	registerProjects(t, []*project_entity.Project{
 		projectRowForAccount("mine", "/Users/me/mine", 7),
 		projectRowForAccount("theirs", "/Users/me/secret-other-account", 99),
-		projectRowForAccount("unclaimed", "/Users/me/unclaimed", 0), // R12a：尚未认领，照常上报
+		projectRowForAccount("unclaimed", "/Users/me/unclaimed", 0), // 尚未认领，照常上报
 	})
 
 	require.NoError(t, h.svc.reportLocalPathsOnce(context.Background()))
@@ -68,7 +68,7 @@ func TestReportLocalPathsOnce_GivenRowsOfAnotherAccount_ThenExcludedFromSnapshot
 	}, h.transport.localPathReports[0])
 }
 
-// TestReportLocalPathsOnce_GivenSnapshot_ThenServerListMatchesLocal R16：本地
+// TestReportLocalPathsOnce_GivenSnapshot_ThenServerListMatchesLocal：本地
 // 增删改后下一次上报使服务端清单与本地一致——已配置路径的项目进快照，未配置
 // 路径 / 空路径的项目被过滤掉（对服务端而言就是「没有这一条」）。
 func TestReportLocalPathsOnce_GivenSnapshot_ThenServerListMatchesLocal(t *testing.T) {
@@ -115,7 +115,7 @@ func TestReportLocalPathsOnce_GivenSnapshotChanges_ThenReportsAgain(t *testing.T
 	assert.Len(t, h.transport.localPathReports, 2, "快照变了，必须再发一次")
 }
 
-// TestReportLocalPathsOnce_NeverWritesProjectRepo R17：上报过程不写本地库。
+// TestReportLocalPathsOnce_NeverWritesProjectRepo：上报过程不写本地库。
 // registerProjects 只给 project_repo 桩装配了 List 的期望；gomock 是严格 mock，
 // 任何未预期的 Create/Update/Delete 调用都会让测试直接失败——这就是这条规则的
 // 机械守卫,不是靠肉眼检查实现代码。
@@ -128,7 +128,7 @@ func TestReportLocalPathsOnce_NeverWritesProjectRepo(t *testing.T) {
 }
 
 // TestNotifyLocalChange_DoesNotTriggerLocalPathReport 本地编辑不即时触发上报
-// （R16 与 R3 刻意不同）：编辑一个账号级对象走 NotifyLocalChange → 当场 SyncOnce，
+// （两条路径刻意不同）：编辑一个账号级对象走 NotifyLocalChange → 当场 SyncOnce，
 // 但本机路径上报只挂在 30 秒轮询 ticker 上，不该被这条路径捎带触发。
 func TestNotifyLocalChange_DoesNotTriggerLocalPathReport(t *testing.T) {
 	h := newHarness(t, true)
@@ -160,7 +160,7 @@ func TestReportLocalPathsOnce_GivenReportFails_KeepsPreviousFingerprintForRetry(
 	assert.Len(t, h.transport.localPathReports, 1, "下一轮内容指纹依旧不同，自然重试")
 }
 
-// TestReportLocalPathsOnce_GivenLoggedOut_DoesNothing R12 的自然延伸：未登录时
+// TestReportLocalPathsOnce_GivenLoggedOut_DoesNothing：未登录时
 // 不发任何上报请求。
 func TestReportLocalPathsOnce_GivenLoggedOut_DoesNothing(t *testing.T) {
 	h := newHarness(t, false)
@@ -169,7 +169,7 @@ func TestReportLocalPathsOnce_GivenLoggedOut_DoesNothing(t *testing.T) {
 	assert.Empty(t, h.transport.localPathReports)
 }
 
-// ReportLocalPathsNow 是「刚刚有人从 web 改了本机路径，别等 30 秒」那一下。它与 R16 的轮询共用同一
+// ReportLocalPathsNow 是「刚刚有人从 web 改了本机路径，别等 30 秒」那一下。它与 30 秒轮询共用同一
 // 条上报路径与同一枚内容指纹，只是
 // 触发时机不同——web 上写完那一刻界面就要能读到新值，等一轮轮询会让人以为没生效。
 

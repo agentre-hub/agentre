@@ -86,9 +86,9 @@ func LastTurnAssistantIndex(msgs []*chat_entity.Message) int {
 //     ProviderKey 是切换后的会话级 key,**空串表示改回跟随 agent 绑定 / CLI 登录态** ——
 //     所以这一种不能靠 "ProviderKey 非空" 判定负载有效,kind 字段本身才是判据。
 //
-// ProviderName / ModelName 是展示名(2026-08-10 显示缺陷修复决策 1/2):后端按当前解析到
-// 的实体填入,查不到(供应商已删)时留空 —— 前端优先渲染它,为空则回退到 key。名字只有
-// 产出 notice 的后端手里有,不能让前端按 key 反查(供应商列表可能未拉/已缺项)。
+// ProviderName / ModelName 是展示名:后端按当前解析到的实体填入,查不到(供应商已删)时留空 —— 前
+// 端优先渲染它,为空则回退到 key。名字只有产出 notice 的后端手里有,不能让前端按 key 反查(供应
+// 商列表可能未拉/已缺项)。
 type ProviderNotice struct {
 	ProviderKey  string `json:"providerKey,omitempty"`
 	ProviderName string `json:"providerName,omitempty"`
@@ -168,8 +168,8 @@ func EncodeCLIModelSwitch(mode, value string) string {
 }
 
 // DecodeProviderNotice 把 NoticeBlock.Text 还原成结构化负载。
-// ok=false 表示文本不是本功能产出的结构化负载(其它来源的 notice 或纯文本),调用方
-// 应原样渲染 Text。
+// ok=false 表示文本不是 ProviderNotice 的结构化负载(其它来源的 notice 或纯文本),
+// 调用方应原样渲染 Text。
 func DecodeProviderNotice(text string) (payload ProviderNotice, ok bool) {
 	var p ProviderNotice
 	if err := json.Unmarshal([]byte(text), &p); err != nil {

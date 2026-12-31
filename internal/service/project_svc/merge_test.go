@@ -23,7 +23,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// 本文件锁住 R11a「合并到已有项目」：合并后只剩一个项目，沿用账号侧的同步标识
+// 本文件锁住「合并到已有项目」：合并后只剩一个项目，沿用账号侧的同步标识
 // （两边都没有时沿用先创建的那个的），保留本机项目的本机路径；chat_sessions /
 // project_agents / projects.parent_id / issues / project_locations 五类引用
 // 全部改挂到保留下来的那一行，另一行随后被软删——合并后不允许留下任何指向
@@ -106,7 +106,7 @@ func expectCleanDelete(ctx context.Context, m *mergeMocks, dropID int64, drop *p
 func TestProjectSvcMerge_GivenAccountSideAndLocalOnlySide_ThenKeepsAccountIdentityAndLocalPath(t *testing.T) {
 	ctx, m, svc := setupMergeTest(t)
 
-	// target(2)：账号侧已认领、但本机未配置路径（决策 21 的典型触发场景）。
+	// target(2)：账号侧已认领、但本机未配置路径（典型触发场景）。
 	target := &project_entity.Project{
 		ID: 2, Name: "agentre-hub", LocalPathMissing: true, Createtime: 200,
 		SyncMeta: syncmeta_entity.SyncMeta{SyncID: "sync-2", SyncAccountID: 7},
@@ -198,9 +198,9 @@ func TestProjectSvcMerge_GivenLocationsCollideOnSameFingerprint_ThenLoserLocatio
 	m.issue.EXPECT().ReassignProject(ctx, int64(21), int64(20)).Return(nil)
 
 	// drop(21) 与 keep(20) 都对同一台 agentred(指纹 "fp-1") 有一行——不能两行并存,
-	// 必须择一(此处保留 keep 已有的那行), drop 的那行被删除而不是改挂。落败那行按
-	// R5 记录的断言在 merge_dangling_test.go；这里的行未认领(SyncAccountID=0),
-	// 按 R12 不写同步侧任何一行。
+	// 必须择一(此处保留 keep 已有的那行), drop 的那行被删除而不是改挂。落败那行
+	// 记录的断言在 merge_dangling_test.go；这里的行未认领(SyncAccountID=0),
+	// 不写同步侧任何一行。
 	m.location.EXPECT().ListByProject(ctx, int64(21)).Return([]*project_location_entity.ProjectLocation{
 		{ID: 71, ProjectID: 21, DeviceFingerprint: "fp-1", Path: "/loser"},
 	}, nil)
@@ -218,7 +218,7 @@ func TestProjectSvcMerge_GivenLocationsCollideOnSameFingerprint_ThenLoserLocatio
 func TestProjectSvcMerge_GivenKeepIsChildOfDrop_ThenReparentedToDropsOwnParent(t *testing.T) {
 	ctx, m, svc := setupMergeTest(t)
 
-	// keep(30) 今天挂在 drop(31) 底下；drop 本身挂在 99 底下。合并后 drop 消失，
+	// keep(30) 挂在 drop(31) 底下；drop 本身挂在 99 底下。合并后 drop 消失，
 	// keep 必须改挂到 99，不能继续指向一个已经消失的 parent_id。
 	keep := &project_entity.Project{ID: 30, ParentID: 31, Createtime: 100, SyncMeta: syncmeta_entity.SyncMeta{SyncAccountID: 1}}
 	drop := &project_entity.Project{ID: 31, ParentID: 99, Createtime: 50}

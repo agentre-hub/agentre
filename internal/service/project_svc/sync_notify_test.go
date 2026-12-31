@@ -45,7 +45,7 @@ func registerRecordingSync(t *testing.T) *recordingSync {
 	return rec
 }
 
-// TestProjectCreate_NotifiesSyncOnce R3：编辑当场触发上行——项目落库成功后，同步层
+// TestProjectCreate_NotifiesSyncOnce：编辑当场触发上行——项目落库成功后，同步层
 // 拿到这一行的同步标识。
 func TestProjectCreate_NotifiesSyncOnce(t *testing.T) {
 	ctx, mp, _, _, svc := setupProjectSvc(t)
@@ -69,7 +69,7 @@ func TestProjectCreate_NotifiesSyncOnce(t *testing.T) {
 	assert.Equal(t, int64(42), rec.changes[0].LocalID)
 }
 
-// TestProjectCreate_GivenServerUnreachable_StillSucceeds R8：同步不阻塞本地操作。
+// TestProjectCreate_GivenServerUnreachable_StillSucceeds：同步不阻塞本地操作。
 // server 不可达时，本地新建照常返回成功、照常落库，改动留在出站队列里等联网补齐，一次也不回滚。
 func TestProjectCreate_GivenServerUnreachable_StillSucceeds(t *testing.T) {
 	ctx, mp, _, _, svc := setupProjectSvc(t)
@@ -161,7 +161,7 @@ func (q *countingOutboundQueue) ListByAccount(context.Context, int64) ([]*syncqu
 
 func (q *countingOutboundQueue) DeleteMany(context.Context, []int64) error { return nil }
 
-// CreateMany 是入队的唯一写入口(要求 15)：计数 + 记行,本文件里「改动留在出站队列里」
+// CreateMany 是入队的唯一写入口：计数 + 记行,本文件里「改动留在出站队列里」
 // 的断言读的就是这两样。
 func (q *countingOutboundQueue) CreateMany(_ context.Context, rows []*syncqueue_entity.OutboundQueueItem) error {
 	q.mu.Lock()

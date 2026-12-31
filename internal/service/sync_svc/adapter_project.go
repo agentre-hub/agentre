@@ -140,7 +140,7 @@ func (projectAdapter) cascadeLocal(ctx context.Context, syncID string) ([]relate
 	return nil, review_repo.Review().DeleteByProject(ctx, id)
 }
 
-// dependentsOnClaim 项目刚拿到身份（R12a 认领）时，把**引用它的那些行**一并重发一次：
+// dependentsOnClaim 项目刚拿到身份（认领）时，把**引用它的那些行**一并重发一次：
 // 成员关系、它在各台 agentred 上的路径记录，以及**它的子项目**。
 //
 // 它们在这之前上行时，项目还没有同步标识，引用只能写成空串：成员关系在 server 上
@@ -236,7 +236,7 @@ func (projectAgentAdapter) load(ctx context.Context, syncID string) (*outbound, 
 		return nil, err
 	}
 	// 两端之一在本机**表达不出跨机引用**就算数：行不在了，或行还在、却还没有同步
-	// 标识（R12a 的认领失效时，本机的项目行就盖着空标识）。照发是一条引用为空串的
+	// 标识（认领失效时，本机的项目行就盖着空标识）。照发是一条引用为空串的
 	// 成员关系——它在 server 上不属于任何项目、也不会再被认领（它已经是那个账号的
 	// 行），只会在那边占着一个标识。得等这一行拿到标识（dependentsOnClaim 那时会
 	// 把它重发一次），这里一条都不发。
@@ -349,7 +349,7 @@ func (projectLocationAdapter) load(ctx context.Context, syncID string) (*outboun
 }
 
 // refs 路径记录只依赖项目。它指向的 agentred **不**作为引用要求本机已配对：
-// R2b 明说本机没配对那台机器时这一行照常留着，只是不参与解析、不呈现——
+// 本机没配对那台机器时这一行照常留着，只是不参与解析、不呈现——
 // device_id 缓存留空就是那个状态。
 func (projectLocationAdapter) refs(in *inbound) []ref {
 	return []ref{{Kind: syncwire.KindProject, SyncID: in.ScopeSyncID}}
@@ -371,7 +371,7 @@ func (projectLocationAdapter) apply(ctx context.Context, in *inbound, resolved m
 	}
 	// device_id 是「由指纹解析出的本地缓存」，**落地当场就解析**：本机
 	// 配对了那台 agentred 就填上，没配对留空（行与 path 照常留着，只是不参与
-	// 解析、不呈现）。留给「用户点开位置页签时再回填」是不够的——决策 34 的逐档
+	// 解析、不呈现）。留给「用户点开位置页签时再回填」是不够的——逐档
 	// 可用性判定与两个 cwd 解析点都按 device_id 查行，缓存空着它们一律判成「这台
 	// 机器上没配这个项目的路径」。
 	localID, err := localIDOfFingerprint(ctx, in.AgentredFingerprint)
@@ -429,8 +429,7 @@ func findLocationAtNaturalKey(
 }
 
 // syncIDAtNaturalKey 报告（项目同步标识, agentred 指纹）这个自然键上现在站着的是
-// 哪一行；没有活行时返回空串。R4b 的合并落败判定用它，见
-// downlink.recordMergeLosses。
+// 哪一行；没有活行时返回空串。合并落败判定用它，见 downlink.recordMergeLosses。
 func (projectLocationAdapter) syncIDAtNaturalKey(ctx context.Context, in *inbound) (string, error) {
 	if in.ScopeSyncID == "" || in.AgentredFingerprint == "" {
 		return "", nil

@@ -25,7 +25,7 @@ type avatarTransport interface {
 
 // avatarUploaded 记下本进程已经成功推给对端的头像哈希（「接收方尚未持有该
 // 哈希时才单独取一次那份正文」）。同一份内容只推一次——改个 Agent 名字就把几 MB
-// 的正文重发一遍，正是决策 28 把正文挪出载荷要避免的那个代价。
+// 的正文重发一遍是白付的代价。
 //
 // 只活在进程内：重启后每份头像最多多推一次，而 server 侧按哈希幂等落库，代价是
 // 一次冗余上传、不会写坏任何东西。为它建一张持久表换不来什么。
@@ -62,7 +62,7 @@ func (u *avatarUploaded) forget(hash string) {
 }
 
 // avatarHash 是头像内容的哈希——同步载荷里只出现它，从不出现 AvatarDataURL 正文
-// 本身（R16a、守卫见 syncwire.GuardPayload）。空字符串的哈希是空字符串：没有
+// 本身（守卫见 syncwire.GuardPayload）。空字符串的哈希是空字符串：没有
 // 自定义头像时载荷里的 avatar_hash 就是空，接收端据此清空本地头像。
 func avatarHash(dataURL string) string {
 	if dataURL == "" {

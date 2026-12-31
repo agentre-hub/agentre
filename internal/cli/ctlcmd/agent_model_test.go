@@ -109,7 +109,7 @@ func TestGetAgent_GivenMemberOverridesThenModelAndEffortShowTheRunningValueAndWh
 		{"drifted", "openrouter/openai/gpt-5.1", "not-applicable", "default", "engine"},
 		// 成员选了提供方默认：写出那个默认模型。
 		{"defaulter", "openrouter/openai/gpt-5.1 (provider default)", "member", "default", "engine"},
-		// CLI 登录、跟随 CLI 默认：写出执行者解析出的实际型号（V33）。
+		// CLI 登录、跟随 CLI 默认：写出执行者解析出的实际型号。
 		{"cli-opus", "Opus (CLI default)", "engine", "default", "engine"},
 		{"cli-chose-default", "Opus (CLI default)", "member", "default", "engine"},
 		// 解析不出：CLI default 加上执行者给的简短原因；执行者什么都没报（旧版本）时也照实说。

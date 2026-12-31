@@ -140,8 +140,8 @@ func TestSend_NewSession_PersistsAndValidatesProviderKey(t *testing.T) {
 	}
 }
 
-// TestSend_NewSession_FixedModelPersistsAndDrivesTurn 钉死 spec 2026-08-11「新建与已有
-// 会话流程」：新会话 SendRequest 带 ProviderKey + ModelKey（fixed-model）时，模型随首条
+// TestSend_NewSession_FixedModelPersistsAndDrivesTurn 钉死：
+// 新会话 SendRequest 带 ProviderKey + ModelKey（fixed-model）时，模型随首条
 // 消息与 Session 一起校验并落库，本轮就用该固定模型解析（EffectiveLLMConfig v1）—— 不是
 // 只落 provider 再等下一轮才生效。
 func TestSend_NewSession_FixedModelPersistsAndDrivesTurn(t *testing.T) {
@@ -236,8 +236,8 @@ func TestSend_NewSession_RejectsUnusableFixedModel(t *testing.T) {
 	}
 }
 
-// TestSend_ExistingSession_ProviderKeyOverridesAgentBinding 钉死决策 3：已有会话解析
-// provider_key > agent 绑定。SendRequest.ProviderKey 对已有会话被忽略（B：不可事后改）。
+// TestSend_ExistingSession_ProviderKeyOverridesAgentBinding 钉死：已有会话解析
+// provider_key > agent 绑定。SendRequest.ProviderKey 对已有会话被忽略（不可事后改）。
 func TestSend_ExistingSession_ProviderKeyOverridesAgentBinding(t *testing.T) {
 	m := setupChatTest(t)
 	ctx := m.ctx
@@ -291,7 +291,7 @@ func TestSend_ExistingSession_ProviderKeyOverridesAgentBinding(t *testing.T) {
 }
 
 // TestSend_ExistingSession_NoProviderKeyUsesAgentBinding 钉死：无 provider_key 的会话
-// 行为完全不变,仍按 agent 绑定解析(决策 1 硬不变式)。
+// 按 agent 绑定解析。
 func TestSend_ExistingSession_NoProviderKeyUsesAgentBinding(t *testing.T) {
 	m := setupChatTest(t)
 	ctx := m.ctx
@@ -340,7 +340,7 @@ func TestSend_ExistingSession_NoProviderKeyUsesAgentBinding(t *testing.T) {
 	}
 }
 
-// TestRegenerate_ExistingSession_ProviderKeyOverridesAgentBinding 钉死决策 3：已有会话
+// TestRegenerate_ExistingSession_ProviderKeyOverridesAgentBinding 钉死：已有会话
 // 的 Regenerate 重跑也必须按「会话 provider_key > agent 绑定」解析 prov —— 否则会话
 // 选了供应商 X，重新生成的一轮却悄悄用 agent 绑定供应商，行为不一致。
 func TestRegenerate_ExistingSession_ProviderKeyOverridesAgentBinding(t *testing.T) {
@@ -406,7 +406,7 @@ func TestRegenerate_ExistingSession_ProviderKeyOverridesAgentBinding(t *testing.
 	}
 }
 
-// TestSend_ExistingSession_MissingSessionProviderFallsBackWithNotice 钉死决策 8：会话
+// TestSend_ExistingSession_MissingSessionProviderFallsBackWithNotice 钉死：会话
 // provider_key 指向的供应商缺失 → 本轮回退 agent 绑定,并追加一条持久 transcript notice;
 // provider_key 不清除。
 func TestSend_ExistingSession_MissingSessionProviderFallsBackWithNotice(t *testing.T) {
@@ -481,9 +481,9 @@ func TestSend_ExistingSession_MissingSessionProviderFallsBackWithNotice(t *testi
 	assert.True(t, noticeFound, "回退时 transcript 必须追加一条持久 notice,携带被回退的 provider_key")
 }
 
-// TestSend_ExistingSession_DisabledProviderDefaultsFallsBack 钉死 spec 2026-08-11
+// TestSend_ExistingSession_DisabledProviderDefaultsFallsBack 钉死：
 // enabled 是独立于软删除 status 的「可运行状态」。provider-default 会话钉的
-// 供应商被**禁用**（enabled=false、status=ACTIVE）时，与 #39 同款回退语义 —— 本轮回退
+// 供应商被**禁用**（enabled=false、status=ACTIVE）时，与缺失同款回退语义 —— 本轮回退
 // agent 绑定并追加持久 notice（不是配置损坏，不阻止；只有「Provider 存在但默认模型非法」
 // 才阻止）。
 func TestSend_ExistingSession_DisabledProviderDefaultsFallsBack(t *testing.T) {

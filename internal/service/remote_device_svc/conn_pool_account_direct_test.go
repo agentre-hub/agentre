@@ -18,7 +18,7 @@ import (
 
 var accountDirectURLs = []string{"wss://10.0.0.5:7456/rpc", "wss://192.168.1.9:7456/rpc"}
 
-// asAccountDirect 把 fixture 的设备行改成「来自账号的直连」行(task 8):地址位是下发
+// asAccountDirect 把 fixture 的设备行改成「来自账号的直连」行:地址位是下发
 // 列表的第一个、证书固定,本地直连凭据住在与配对令牌同一个钥匙串槽里。
 func (f *poolFixture) asAccountDirect() {
 	f.device.Origin = "account"
@@ -69,7 +69,7 @@ func TestPool_Borrow_AccountDirectRow_RacesAuthDirectAgainstTheRelay_AndRecordsT
 		f.repo.EXPECT().Get(gomock.Any(), int64(42)).Return(f.device, nil)
 		var got remote_device_svc.DirectArgs
 		// Open / OpenAccount 没有 EXPECT:钥匙串槽里的直连凭据若被当成配对令牌或走了
-		// auth.account,gomock 当场判失败 —— 那正是 task 8 context 点名的回归。
+		// auth.account,gomock 当场判失败。
 		f.dial.EXPECT().OpenDirect(gomock.Any(), gomock.Any()).
 			DoAndReturn(func(_ context.Context, args remote_device_svc.DirectArgs) (client.ProtobufConnection, string, error) {
 				got = args
@@ -110,7 +110,7 @@ func TestPool_Borrow_AccountDirectRow_DirectFails_RelayWins_NoAddressRecorded(t 
 	})
 }
 
-// server 不可达且直连也不可达 —— 与今天仅中转设备一样是一次可重试的失败,
+// server 不可达且直连也不可达 —— 与仅中转设备一样是一次可重试的失败,
 // 两条路径的原因都在,不是「重试也没用」。
 func TestPool_Borrow_AccountDirectRow_BothPathsFail_IsARetryableFailure(t *testing.T) {
 	Convey("both paths fail: retryable error naming both reasons", t, func() {
@@ -197,7 +197,7 @@ func TestPool_Borrow_LoggedOut_DoesNotRecordTheDelivery(t *testing.T) {
 	})
 }
 
-// H3(调用侧):「账号服务不可达」-32007 不是凭据被拒 —— 直连与中转两条路径上都不换票、
+// 调用侧:「账号服务不可达」-32007 不是凭据被拒 —— 直连与中转两条路径上都不换票、
 // 不判终止,交回可重试的失败。
 func TestPool_Borrow_AccountServerUnreachable_NeitherRefreshesNorIsTerminal(t *testing.T) {
 	Convey("account-direct row: auth.direct and relay both answer -32007", t, func() {

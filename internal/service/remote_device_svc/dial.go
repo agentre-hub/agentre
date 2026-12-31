@@ -275,7 +275,7 @@ func translateConnectRPCError(err error) error {
 //
 // -32007 (account server unreachable) deliberately passes through untouched:
 // the credential was never rejected, so it must neither trigger a credential
-// refresh nor read as "retrying is pointless" (spec H3).
+// refresh nor read as "retrying is pointless".
 func translateAccountRPCError(err error) error {
 	if protocolErr := translateProtocolError(err); protocolErr != err {
 		return protocolErr

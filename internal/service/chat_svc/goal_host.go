@@ -18,7 +18,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/projectsync"
 )
 
-// 目标(codex goal)链路已迁到 chat_svc/goal;这里只留 DTO 边界与惰性装配。
+// 目标(codex goal)链路在 chat_svc/goal;这里只留 DTO 边界与惰性装配。
 func (s *chatSvc) goals() *goal.Controller {
 	s.goalsOnce.Do(func() { s.goalsImpl = goal.New(chatGoalHost{s: s}) })
 	return s.goalsImpl

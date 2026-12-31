@@ -278,7 +278,7 @@ func (h *ctlHandler) serveSend(w http.ResponseWriter, r *http.Request, cred cred
 			writeExtErr(w, err)
 			return
 		}
-		// 插件回复运行中的会话时按规格自动排队，不要求插件显式传 --steer。
+		// 插件回复运行中的会话时自动排队，不要求插件显式传 --steer。
 		if cred.subject.Kind == extidentity.KindPlugin && req.continuing() && len(req.Images) == 0 {
 			req.Steer = true
 		}
@@ -671,7 +671,7 @@ func (h *ctlHandler) afterTurnStarted(
 		outcomeDTO: outcomeDTO{Status: string(chat_svc.CtlStatusRunning)},
 	}
 
-	// 绑定以起轮成功为准(spec「Binding」规则 4)。不绑定时句柄的后续操作都是空操作。
+	// 绑定以起轮成功为准。不绑定时句柄的后续操作都是空操作。
 	// 异步 send 也在写响应之前判定:shell 调用拿到结果时,已绑上的那条已经是子代理卡;
 	// 父轮里还没有那条调用时绑定保持待定,不等它(Bind 不阻塞响应)。
 	follow.card.Bind(r.Context(), chat_svc.CtlSendBindRequest{

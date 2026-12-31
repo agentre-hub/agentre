@@ -89,8 +89,8 @@ func (a *App) RemoteDeviceListProviders(id int64) []remote_device_svc.ProviderSu
 	return nil
 }
 
-// RemoteDeviceUpgrade 触发远程一键升级 RPC。渠道不再由
-// 前端传入——桌面端发送自己的构建渠道,Dev 在 service 层借连接之前就会拒绝;force 越过活跃轮次闸门,必
+// RemoteDeviceUpgrade 触发远程一键升级 RPC。桌面端发送
+// 自己的构建渠道,Dev 在 service 层借连接之前就会拒绝;force 越过活跃轮次闸门,必
 // 须由前端在拿到 UpgradeRejectActiveTurns
 // 之后经用户显式二次确认才置真。应答只回受理结果,前端从版本号变化
 // 推断升级中→成功/超时失败。

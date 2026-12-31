@@ -28,7 +28,7 @@ type ProjectRepo interface {
 	ListByParent(ctx context.Context, parentID int64) ([]*project_entity.Project, error)
 	NextSortOrder(ctx context.Context, parentID int64) (int, error)
 	ReorderSiblings(ctx context.Context, parentID int64, orderedIDs []int64) error
-	// ReassignParent 把 parent_id 从 fromParentID 整批改挂到 toParentID（R11a 的
+	// ReassignParent 把 parent_id 从 fromParentID 整批改挂到 toParentID（项目
 	// 合并）。WHERE 里**只有 parent_id**，刻意不带 status —— 合并后不允许留下任何
 	// 指向已消失项目的引用，软删的子项目也算。
 	ReassignParent(ctx context.Context, fromParentID, toParentID int64) error

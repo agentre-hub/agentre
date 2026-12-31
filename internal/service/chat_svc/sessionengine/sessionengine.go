@@ -177,8 +177,8 @@ func withMemberModel(
 
 // MemberModel 是成员覆盖落到 p（调用方已确认是成员生效的那份）之后这一轮实际跑的值：哪一项
 // 适用由共享规则判定（agent_entity.MemberModelFor → dispatch.ApplyMemberOverride）；模型覆盖
-// 指向的固定模型已被停用 / 删除 / 不再属于该供应商时，这一轮的模型回落到跟随（规格「不适用的
-// 判定」末段：不把失效的 key 交给这一轮去硬失败），ModelOverridden 为 false、模型取 p 的，
+// 指向的固定模型已被停用 / 删除 / 不再属于该供应商时，这一轮的模型回落到跟随（不把失效的
+// key 交给这一轮去硬失败），ModelOverridden 为 false、模型取 p 的，
 // 力度覆盖照用。轮次入口与所有「跟随」显示（会话列表、新会话草稿）都走这一份，显示的就是
 // 下一轮会跑的值。
 func MemberModel(

@@ -233,7 +233,7 @@ func (s *chatSvc) failSessionsNotLiveOnDaemon(ctx context.Context, all, live []i
 // 两者**不是**同一种东西:自主续轮恒是一轮没有 user 行的 assistant,
 // 而补齐重放的一轮既可能带着发起方标记(要落用户行),也可能正是本端自己派发过、
 // 本地已经建了一行 assistant 的那一轮(要续写那一行,见 adoptInFlightAssistant)。
-// 消费方据 Trigger 与本地状态分路,判据在 spec 2026-09-07「补齐与本地在飞的那一轮」。
+// 消费方据 Trigger 与本地状态分路。
 //
 // 解析不出后端就跳过这条会话:没有后端就没法落库,补齐它只会把内容重放进一个没人收的
 // channel。

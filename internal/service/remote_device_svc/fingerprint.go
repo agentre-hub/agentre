@@ -7,13 +7,12 @@ import (
 )
 
 // IsSelfDevice reports whether deviceID is this installation's own canonical
-// device fingerprint (the agentre-device-fingerprint keychain account, R5 —
-// shared with LAN pairing and account login). After R13 canonicalization a
-// local backend's DeviceID is the desktop's own fingerprint, so every branch
-// that once keyed off be.IsLocal()/be.IsRemote() must also treat a self
-// fingerprint as local. Only sha256:-prefixed named fingerprints can match;
-// anything else short-circuits without a keychain read. Safe to call before
-// bootstrap (returns false).
+// device fingerprint (the agentre-device-fingerprint keychain account,
+// shared with LAN pairing and account login). A claimed local backend's DeviceID
+// is the desktop's own fingerprint, so every branch keyed off
+// be.IsLocal()/be.IsRemote() must also treat a self fingerprint as local. Only
+// sha256:-prefixed named fingerprints can match; anything else short-circuits without a
+// keychain read. Safe to call before bootstrap (returns false).
 func IsSelfDevice(deviceID devicefp.Carrier) bool {
 	if !strings.HasPrefix(string(deviceID), "sha256:") {
 		return false
@@ -31,10 +30,10 @@ func IsSelfDevice(deviceID devicefp.Carrier) bool {
 // TargetsAnotherMachine reports whether deviceID names a machine that is not this
 // one — the question almost every caller actually has when it reaches for
 // Backend.IsRemote(). IsRemote() only asks "is DeviceID non-empty", and since
-// R13 canonicalization a local backend carries this desktop's own fingerprint, so
+// a claimed local backend carries this desktop's own fingerprint,
 // IsRemote() alone is true for the local machine too. Every dispatch, discovery and
 // view boundary must therefore ask this instead; asking IsRemote() and forgetting
-// the self check is the single recurring defect this predicate exists to prevent.
+// the self check is the defect this predicate exists to prevent.
 //
 // Empty (never claimed) and the self fingerprint both mean "here"; anything else —
 // a paired agentred, another desktop, or a fingerprint this installation has never
@@ -47,8 +46,8 @@ func TargetsAnotherMachine(deviceID devicefp.Carrier) bool {
 // ExternalDeviceID is the outward-facing reading of a backend's DeviceID, for every
 // boundary that hands the value to something outside this installation's dispatch
 // layer — view DTOs and portable export bundles alike. The empty string means "this
-// machine", and after R13 canonicalization so does this installation's own
-// fingerprint, so both collapse to empty on the way out.
+// machine", and so does this installation's own fingerprint, so both collapse to empty on the
+// way out.
 //
 // Leaking a self fingerprint outward breaks whoever receives it, because nothing on
 // the outside can resolve it: a view mapper looks it up in paired_agentreds (a

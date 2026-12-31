@@ -55,7 +55,7 @@ func TestDispatcherEmitter_Chunk(t *testing.T) {
 }
 
 // output_activity 是纯计时信号:没有任何附加字段,但必须转发 —— 前端的 live
-// 「首 token」就靠它记表(sess-3241)。落在 default 分支被丢弃 = 修了后端没修前端。
+// 「首 token」就靠它记表,不能落在 default 分支被丢弃。
 func TestDispatcherEmitter_OutputActivity(t *testing.T) {
 	Convey("kind=output_activity → ChatStreamEvent{Kind:output_activity}", t, func() {
 		de, em := newTestDispatcherEmitter()
@@ -79,7 +79,7 @@ func TestDispatcherEmitter_ToolUse_PassthroughWithoutCanonical(t *testing.T) {
 		So(ev.Kind, ShouldEqual, StreamToolUse)
 		So(ev.ToolCallID, ShouldEqual, "tu-1")
 		So(ev.ToolName, ShouldEqual, "Write")
-		So(ev.Canonical, ShouldBeNil) // 没有 canonical key → 不再用 toolUseToChatBlock 兜底
+		So(ev.Canonical, ShouldBeNil) // 没有 canonical key → 不用 toolUseToChatBlock 兜底
 	})
 }
 
@@ -155,10 +155,9 @@ func TestDispatcherEmitter_AskUserQuestion_AttachesCanonicalUserAsk(t *testing.T
 	})
 }
 
-// TestDispatcherEmitter_AskUserQuestion_CanonicalPreservesAnswered 回归
-// "提交后 UserAskCard 还显示 WAITING" 的根因 #1: dispatcher_emitter 构造
-// canonical.UserAsk 字面量时漏了 Answered 字段,resolved 帧到前端时
-// canonical.userAsk.answered 永远 false → UserAskCard 状态徽章翻不到 ANSWERED。
+// TestDispatcherEmitter_AskUserQuestion_CanonicalPreservesAnswered：dispatcher_emitter
+// 构造 canonical.UserAsk 时必须带上 Answered 字段。漏了它,resolved 帧到前端时
+// canonical.userAsk.answered 永远 false → 提交后 UserAskCard 状态徽章翻不到 ANSWERED。
 // Questions 也必须保留,否则 markAskUserQuestionAnswered 把 existing canonical
 // 整体覆盖成 questions=null,UserAskCard 直接消失。
 func TestDispatcherEmitter_AskUserQuestion_CanonicalPreservesAnswered(t *testing.T) {

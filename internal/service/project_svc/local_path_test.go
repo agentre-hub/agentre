@@ -10,7 +10,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
 )
 
-// 本文件锁住 R10 的写口：「本机未配置路径」的项目可以就地指定路径解除该状态
+// 本文件锁住写口：「本机未配置路径」的项目可以就地指定路径解除该状态
 // （project_svc.SetLocalPath），指定之后与本机创建的项目无任何差别。
 
 func TestProjectSvcSetLocalPath_GivenUnconfiguredProject_ThenClearsMissingFlag(t *testing.T) {
