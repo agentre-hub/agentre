@@ -36,7 +36,6 @@ func (c *Client) QueryModels(ctx context.Context) (ModelCatalog, error) {
 	query.systemPrompt = ""
 	query.session = ""
 	query.noSession = false
-	query.sessionDir = ""
 	query.extensions = nil
 	proc, err := query.startRPC(ctx)
 	if err != nil {

@@ -77,7 +77,7 @@ func TestDesktopToolApprovalAnswer_GivenAPendingApproval_WhenTheConsoleAnswers_T
 	registerToolApprovalChat(t, chat)
 
 	err := callToolApprovalAnswer(t, true, &agentrewire.ToolApprovalAnswerRequest{
-		ConversationId: convID(1), RequestId: "ctl-1", Allow: true,
+		ConversationId: convID(1), RequestId: "ctl-1", Decision: "once",
 	})
 
 	require.NoError(t, err)
@@ -112,7 +112,7 @@ func TestDesktopToolApprovalAnswer_GivenADeny_ThenTheWaiterReceivesFalse(t *test
 	registerToolApprovalChat(t, &approvalChat{waiters: map[string]chan agenttool.Decision{"org-1": waiter}})
 
 	err := callToolApprovalAnswer(t, true, &agentrewire.ToolApprovalAnswerRequest{
-		ConversationId: convID(1), RequestId: "org-1", Allow: false,
+		ConversationId: convID(1), RequestId: "org-1", Decision: "deny",
 	})
 
 	require.NoError(t, err)
@@ -125,7 +125,7 @@ func TestDesktopToolApprovalAnswer_GivenAStaleRequestID_ThenAnswersNoPendingAppr
 	registerToolApprovalChat(t, chat_svc.NewChat(chat_svc.NoopEmitter{}))
 
 	err := callToolApprovalAnswer(t, true, &agentrewire.ToolApprovalAnswerRequest{
-		ConversationId: convID(1), RequestId: "gone", Allow: true,
+		ConversationId: convID(1), RequestId: "gone", Decision: "once",
 	})
 
 	requirePeerWireError(t, err, protorpc.CodeInvalidParams, `no pending tool approval "gone" in this session`)
@@ -136,7 +136,7 @@ func TestDesktopToolApprovalAnswer_GivenAnUnknownConversation_ThenAnswersSession
 	registerToolApprovalChat(t, chat)
 
 	err := callToolApprovalAnswer(t, true, &agentrewire.ToolApprovalAnswerRequest{
-		ConversationId: convID(404), RequestId: "ctl-1", Allow: true,
+		ConversationId: convID(404), RequestId: "ctl-1", Decision: "once",
 	})
 
 	requirePeerWireError(t, err, -32002, chat_svc.ErrPeerSessionNotFound.Error())
@@ -147,7 +147,7 @@ func TestDesktopToolApprovalAnswer_GivenAMalformedConversationID_ThenAnswersInva
 	registerToolApprovalChat(t, &approvalChat{waiters: map[string]chan agenttool.Decision{}})
 
 	err := callToolApprovalAnswer(t, true, &agentrewire.ToolApprovalAnswerRequest{
-		ConversationId: "not-a-conversation", RequestId: "ctl-1", Allow: true,
+		ConversationId: "not-a-conversation", RequestId: "ctl-1", Decision: "once",
 	})
 
 	requirePeerWireError(t, err, protorpc.CodeInvalidParams, "invalid conversation id")
@@ -158,7 +158,7 @@ func TestDesktopToolApprovalAnswer_GivenNoAuth_ThenAnswersLowercaseUnauthorized(
 	registerToolApprovalChat(t, chat)
 
 	err := callToolApprovalAnswer(t, false, &agentrewire.ToolApprovalAnswerRequest{
-		ConversationId: convID(1), RequestId: "ctl-1", Allow: true,
+		ConversationId: convID(1), RequestId: "ctl-1", Decision: "once",
 	})
 
 	requirePeerWireError(t, err, -32001, "unauthorized")
@@ -215,7 +215,7 @@ func TestDesktopToolApprovalAnswer_AnsweredByRoundTrip(t *testing.T) {
 				&agentrewire.ToolApprovalAnswerRequest{
 					ConversationId: convID(1),
 					RequestId:      "ctl-ans",
-					Allow:          true,
+					Decision:       "once",
 					AnsweredBy:     tc.answeredBy,
 				}, &agentrewire.ToolApprovalAnswerResponse{})
 			require.NoError(t, err)

@@ -207,7 +207,7 @@ func TestDaemonScope_GivenAChatToken_WhenItApproves_ThenRefusedNamingApprove(t *
 	err := rig.call(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_SUBMIT_TOOL_PERMISSION, &agentrewire.RuntimeSubmitToolPermissionRequest{ConversationId: convID(1), RequestId: "tool-1", Allow: true}, &agentrewire.PeerSessionControlResponse{})
 	requireCode(t, err, rpcerror.CodeScopeDenied, "token lacks scope approve")
 
-	err = rig.call(agentrewire.RpcMethod_RPC_METHOD_TOOL_APPROVAL_ANSWER, &agentrewire.ToolApprovalAnswerRequest{ConversationId: convID(1), RequestId: "tool-1", Allow: true}, &agentrewire.ToolApprovalAnswerResponse{})
+	err = rig.call(agentrewire.RpcMethod_RPC_METHOD_TOOL_APPROVAL_ANSWER, &agentrewire.ToolApprovalAnswerRequest{ConversationId: convID(1), RequestId: "tool-1", Decision: "once"}, &agentrewire.ToolApprovalAnswerResponse{})
 	requireCode(t, err, rpcerror.CodeScopeDenied, "token lacks scope approve")
 }
 
@@ -220,10 +220,10 @@ func TestDaemonScope_GivenAnApproveToken_WhenItAnswersAnApprovalCard_ThenOnlyIts
 	seedSession(t, rig.ctx, rig.daemon.sessionStore, devicefp.Initiator(patFingerprint), own, "idle")
 	seedSession(t, rig.ctx, rig.daemon.sessionStore, devicefp.Initiator(otherInitiator), foreign, "idle")
 
-	err := rig.call(agentrewire.RpcMethod_RPC_METHOD_TOOL_APPROVAL_ANSWER, &agentrewire.ToolApprovalAnswerRequest{ConversationId: own, RequestId: "tool-1", Allow: true}, &agentrewire.ToolApprovalAnswerResponse{})
+	err := rig.call(agentrewire.RpcMethod_RPC_METHOD_TOOL_APPROVAL_ANSWER, &agentrewire.ToolApprovalAnswerRequest{ConversationId: own, RequestId: "tool-1", Decision: "once"}, &agentrewire.ToolApprovalAnswerResponse{})
 	requireCode(t, err, rpcerror.CodeInvalidParams, `no pending tool approval "tool-1" in this session`)
 
-	err = rig.call(agentrewire.RpcMethod_RPC_METHOD_TOOL_APPROVAL_ANSWER, &agentrewire.ToolApprovalAnswerRequest{ConversationId: foreign, RequestId: "tool-1", Allow: true}, &agentrewire.ToolApprovalAnswerResponse{})
+	err = rig.call(agentrewire.RpcMethod_RPC_METHOD_TOOL_APPROVAL_ANSWER, &agentrewire.ToolApprovalAnswerRequest{ConversationId: foreign, RequestId: "tool-1", Decision: "once"}, &agentrewire.ToolApprovalAnswerResponse{})
 	requireCode(t, err, rpcerror.CodeScopeDenied, "token may only act on sessions it started")
 }
 

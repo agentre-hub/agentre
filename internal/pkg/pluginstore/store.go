@@ -146,24 +146,6 @@ func WithClock(now func() time.Time) Option {
 	}
 }
 
-// WithCatalogTTL 覆盖市场目录缓存有效期（默认 1 小时）。
-func WithCatalogTTL(d time.Duration) Option {
-	return func(s *Store) {
-		if d > 0 {
-			s.catalogTTL = d
-		}
-	}
-}
-
-// WithGitTimeout 覆盖单次 git 操作的超时上限（默认 2 分钟）。
-func WithGitTimeout(d time.Duration) Option {
-	return func(s *Store) {
-		if d > 0 {
-			s.gitTimeout = d
-		}
-	}
-}
-
 // Store 负责插件/应用文件的获取、校验、版本目录管理与市场目录缓存。
 type Store struct {
 	root               string

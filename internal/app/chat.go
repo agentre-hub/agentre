@@ -284,7 +284,7 @@ func (a *App) AnswerToolApproval(req *chat_svc.AnswerToolApprovalRequest) (*chat
 	if req == nil {
 		return nil, i18n.NewError(a.ctx, code.InvalidParameter)
 	}
-	kind, err := agenttool.ParseDecision(req.Decision, req.Allow)
+	kind, err := agenttool.ParseDecision(req.Decision)
 	if err != nil {
 		return nil, i18n.NewError(a.ctx, code.InvalidParameter)
 	}

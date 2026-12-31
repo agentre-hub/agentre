@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -137,11 +138,10 @@ func (s *Service) localPacks(ctx context.Context, d agentskill.Discoverer, h *ho
 
 // catalogOf 把「发现到的包 + 这份授权」合并成目录 DTO。
 // Claude Code 的 Agentre 技能包在终端里默认关闭、在 Agentre 会话内默认启用，因此目录里
-// 按默认启用展示，并把旧版 agrctl@agentre=false 视作对新包的显式关闭。
+// 按默认启用展示。
 func catalogOf(runtime string, packs []agentskill.SkillPack, authorized []agent_entity.AgentSkillItem) []SkillPackDTO {
 	if runtime == string(engine_profile_entity.TypeClaudeCode) {
 		packs = markAgentrePackDefaultOn(packs)
-		authorized = normalizeAgentrePackGrants(authorized)
 	}
 	entries := agentskill.MergeCatalog(agentskill.RecommendedFor(engine_profile_entity.BackendType(runtime)), packs, authorized)
 	dto := make([]SkillPackDTO, 0, len(entries))
@@ -174,41 +174,13 @@ func markAgentrePackDefaultOn(packs []agentskill.SkillPack) []agentskill.SkillPa
 	return out
 }
 
-// normalizeAgentrePackGrants 把旧版 agrctl@agentre=false 折算成 agentre@agentre=false
-// （已有显式 agentre@agentre 时以新键为准），同时去掉已失效的旧键。
-func normalizeAgentrePackGrants(items []agent_entity.AgentSkillItem) []agent_entity.AgentSkillItem {
-	hasNew := false
-	legacyOff := false
-	for _, it := range items {
-		if it.ID == ctlskill.PluginID {
-			hasNew = true
-		} else if it.ID == ctlskill.LegacyPluginID && !it.Enabled {
-			legacyOff = true
-		}
-	}
-	out := make([]agent_entity.AgentSkillItem, 0, len(items)+1)
-	for _, it := range items {
-		if it.ID == ctlskill.LegacyPluginID {
-			continue
-		}
-		out = append(out, it)
-	}
-	if !hasNew && legacyOff {
-		out = append(out, agent_entity.AgentSkillItem{ID: ctlskill.PluginID, Enabled: false})
-	}
-	return out
-}
-
-// withDefaultAgentrePackGrant 供命令发现使用：在 normalizeAgentrePackGrants 基础上，
-// 若未显式覆盖 agentre@agentre，补上默认启用条目，使本地与 agentred 两侧命令发现一致。
+// withDefaultAgentrePackGrant 供命令发现使用：未显式覆盖 agentre@agentre 时补上默认启用条目，
+// 使本地与 agentred 两侧命令发现一致。
 func withDefaultAgentrePackGrant(items []agent_entity.AgentSkillItem) []agent_entity.AgentSkillItem {
-	normalized := normalizeAgentrePackGrants(items)
-	for _, it := range normalized {
-		if it.ID == ctlskill.PluginID {
-			return normalized
-		}
+	if slices.ContainsFunc(items, func(it agent_entity.AgentSkillItem) bool { return it.ID == ctlskill.PluginID }) {
+		return items
 	}
-	return append(normalized, agent_entity.AgentSkillItem{ID: ctlskill.PluginID, Enabled: true})
+	return append(slices.Clone(items), agent_entity.AgentSkillItem{ID: ctlskill.PluginID, Enabled: true})
 }
 
 // MemberSkillCatalog 成员详情「技能」一块:合并推荐 + 发现 + 授权,并标出失效授权与缺包
@@ -360,7 +332,7 @@ func (s *Service) discoverCommands(
 }
 
 // EnabledPluginsMapFor 一轮注入的技能包覆盖 map：授权取成员上的那份，按这一轮运行时校验；
-// Claude Code 上 Agentre 技能包默认启用，除非该成员显式关闭（含旧版 agrctl@agentre=false）。
+// Claude Code 上 Agentre 技能包默认启用，除非该成员显式关闭。
 // runtimeType 为空时按成员生效的引擎配置的运行时取。
 func (s *Service) EnabledPluginsMapFor(ctx context.Context, a *agent_entity.Agent, runtimeType string) (map[string]bool, error) {
 	if a == nil {

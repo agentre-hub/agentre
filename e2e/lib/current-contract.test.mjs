@@ -159,65 +159,6 @@ function sourceWithoutGuardLiteralPatternDefinitions(modulePath, source) {
   return `${source.slice(0, start)}${source.slice(end + endMarker.length)}`;
 }
 
-const legacyPaths = [
-  "e2e/playwright.scratch.config.ts",
-  "e2e/playwright.sync.config.ts",
-  "e2e/run-e2e-sync.mjs",
-  "e2e/scratch/README.md",
-  "e2e/sync",
-  "e2e/fixtures/git-repo.ts",
-  "e2e/fixtures/sync.ts",
-  "e2e/fakes/remote.go",
-];
-
-const currentGuidesAndEntries = [
-  "AGENTS.md",
-  "Makefile",
-  "docs/architecture.md",
-  "docs/develop.md",
-  "docs/testing.md",
-  "docs/verification.md",
-  "docs/documentation.md",
-  "docs/references/verification-report-template.md",
-  "e2e/README.md",
-  "e2e/package.json",
-  "e2e/verify.mjs",
-  "e2e/drive.mjs",
-];
-
-const legacyBuildTagDocs = [
-  "internal/bootstrap/keychain.go",
-  "internal/bootstrap/keychain_test.go",
-];
-
-const forbiddenCurrentFacts = [
-  "--flavor",
-  "FLAVOR=",
-  "AGENTRE_VERIFY_FLAVOR",
-  "AGENTRE_E2E_REUSE",
-  "e2e-scratch",
-  "e2e-sync",
-  "test:scratch",
-  "test:sync",
-  "-tags e2e",
-  "WindowHide",
-];
-
-test("Given the unified harness, when current entries and guides are inspected, then no legacy harness contract remains", () => {
-  for (const path of legacyPaths) {
-    assert.equal(existsSync(join(REPO_ROOT, path)), false, `${path} must be deleted`);
-  }
-  for (const path of currentGuidesAndEntries) {
-    const source = read(path);
-    for (const fact of forbiddenCurrentFacts) {
-      assert.equal(source.includes(fact), false, `${path} still contains legacy fact ${fact}`);
-    }
-  }
-  for (const path of legacyBuildTagDocs) {
-    assert.equal(read(path).includes("-tags e2e"), false, `${path} still documents the deleted E2E build tag`);
-  }
-});
-
 test("Given the automated E2E runner entry and guard roots, when their complete local module graph is inspected, then no module can discover installed or development data roots", () => {
   const entryPath = join(REPO_ROOT, "e2e", "run-e2e.mjs");
   const automatedGuardPaths = guardSuite.AUTOMATED_GUARD_TESTS.map((path) =>

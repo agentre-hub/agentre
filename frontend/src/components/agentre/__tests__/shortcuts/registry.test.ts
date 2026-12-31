@@ -15,7 +15,6 @@ import {
   SYSTEM_RESERVED,
   getDefaultBindings,
 } from "../../shortcuts/registry";
-import { STORAGE_KEY, loadShortcutsState } from "../../shortcuts/storage";
 
 describe("shortcut registry", () => {
   it("defines rebindable global navigation and command actions, nine fixed session-chip actions, and ten fixed tabs actions", () => {
@@ -155,25 +154,5 @@ describe("shortcut registry", () => {
   it("does not duplicate ids", () => {
     const ids = REGISTRY.map((def) => def.id);
     expect(new Set(ids).size).toBe(ids.length);
-  });
-
-  it("migrates legacy persisted custom shortcut binding to nav.automations", () => {
-    const legacyId = ["nav", "hooks"].join(".");
-    localStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify({
-        version: 1,
-        bindings: { [legacyId]: { mod: "primary", key: "K" } },
-      }),
-    );
-    try {
-      const state = loadShortcutsState();
-      expect(state.bindings.get("nav.automations")).toEqual({
-        mod: "primary",
-        key: "K",
-      });
-    } finally {
-      localStorage.removeItem(STORAGE_KEY);
-    }
   });
 });

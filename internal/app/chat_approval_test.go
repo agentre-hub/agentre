@@ -36,7 +36,7 @@ func TestAppAnswerToolApproval_DecisionAndLegacyAllow(t *testing.T) {
 
 	t.Run("旧客户端 allow=true 映射为 once", func(t *testing.T) {
 		_, err := a.AnswerToolApproval(&chat_svc.AnswerToolApprovalRequest{
-			SessionID: 1, RequestID: "r1", Allow: true,
+			SessionID: 1, RequestID: "r1", Decision: "once",
 		})
 		require.NoError(t, err)
 		assert.Equal(t, agenttool.Decision{Kind: agenttool.DecisionOnce}, stub.gotDecision)
@@ -44,7 +44,7 @@ func TestAppAnswerToolApproval_DecisionAndLegacyAllow(t *testing.T) {
 
 	t.Run("旧客户端 allow=false 映射为 deny", func(t *testing.T) {
 		_, err := a.AnswerToolApproval(&chat_svc.AnswerToolApprovalRequest{
-			SessionID: 1, RequestID: "r2", Allow: false,
+			SessionID: 1, RequestID: "r2", Decision: "deny",
 		})
 		require.NoError(t, err)
 		assert.Equal(t, agenttool.Decision{Kind: agenttool.DecisionDeny}, stub.gotDecision)

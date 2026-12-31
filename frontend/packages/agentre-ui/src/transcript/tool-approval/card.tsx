@@ -100,18 +100,18 @@ export const ToolApprovalCard: React.FC<{
     approval.toolKey === "plugin",
   );
 
-  const answer = async (allow: boolean, decision?: ToolApprovalDecisionDTO) => {
+  const answer = async (decision: ToolApprovalDecisionDTO) => {
     if (!approval.requestId || submitting) return;
     setError(null);
     setSubmitting(true);
     try {
       // 所有内置写工具与插件审批统一走同一个端口,按 requestId 路由唤醒;
       // 接到哪个后端(桌面端 chat_svc / server 端 relay)由宿主决定。
-      await ports.answerToolApproval(
-        decision
-          ? { sessionId, requestId: approval.requestId, allow, decision }
-          : { sessionId, requestId: approval.requestId, allow },
-      );
+      await ports.answerToolApproval({
+        sessionId,
+        requestId: approval.requestId,
+        decision,
+      });
     } catch {
       // 应答失败:切回可重试态并把错误文案露出来(对齐 tool-permission 卡的内联 error
       // 呈现,不用 toast)。决议落库与唤醒挂起 MCP 调用由后端保证。
@@ -124,8 +124,8 @@ export const ToolApprovalCard: React.FC<{
   const { allowRef, cardProps } = useApprovalKeys({
     pending: isPending && isPluginApproval,
     busy: submitting,
-    onAllow: () => void answer(true, hasMultiOffer ? "once" : undefined),
-    onDeny: () => void answer(false, hasMultiOffer ? "deny" : undefined),
+    onAllow: () => void answer("once"),
+    onDeny: () => void answer("deny"),
   });
 
   // toolKey="ctl" 分派给方案 B「变更清单卡」(spec 2026-09-22 决策 6)。
@@ -272,7 +272,7 @@ export const ToolApprovalCard: React.FC<{
                   ref={allowRef}
                   size="sm"
                   disabled={submitting}
-                  onClick={() => answer(true, "once")}
+                  onClick={() => answer("once")}
                 >
                   <Check className="mr-1 h-3.5 w-3.5" />
                   {t("canonical.toolPermission.allowOnce")}
@@ -286,7 +286,7 @@ export const ToolApprovalCard: React.FC<{
                   size="sm"
                   variant="outline"
                   disabled={submitting}
-                  onClick={() => answer(true, "session")}
+                  onClick={() => answer("session")}
                 >
                   {t("canonical.toolPermission.allowSession")}
                 </Button>
@@ -296,7 +296,7 @@ export const ToolApprovalCard: React.FC<{
                   size="sm"
                   variant="outline"
                   disabled={submitting}
-                  onClick={() => answer(true, "always")}
+                  onClick={() => answer("always")}
                 >
                   {t("toolApproval.allowAlways")}
                 </Button>
@@ -306,7 +306,7 @@ export const ToolApprovalCard: React.FC<{
                 variant="ghost"
                 className="text-destructive-text"
                 disabled={submitting}
-                onClick={() => answer(false, "deny")}
+                onClick={() => answer("deny")}
               >
                 <X className="mr-1 h-3.5 w-3.5" />
                 {t("toolApproval.deny")}
@@ -319,7 +319,7 @@ export const ToolApprovalCard: React.FC<{
                 ref={allowRef}
                 size="sm"
                 disabled={submitting}
-                onClick={() => answer(true)}
+                onClick={() => answer("once")}
               >
                 <Check className="mr-1 h-3.5 w-3.5" />
                 {isPluginApproval ? (
@@ -336,7 +336,7 @@ export const ToolApprovalCard: React.FC<{
                 variant="ghost"
                 className="text-destructive-text"
                 disabled={submitting}
-                onClick={() => answer(false)}
+                onClick={() => answer("deny")}
               >
                 <X className="mr-1 h-3.5 w-3.5" />
                 {t("toolApproval.deny")}

@@ -66,7 +66,7 @@ func TestTokenRegistry_RejectInvalidBackend(t *testing.T) {
 }
 
 // TestTokenRegistry_IssueWithoutProvider 守护 CLI 登录模式（backend 没绑 LLM
-// provider）：token 仍能发出来，给 PostToolUse hook 子进程访问 /hook/v1/inbox
+// provider）：token 仍能发出来，给 PostToolUse hook 子进程访问 /hook/v1/location
 // 用。LLM 转发端点会因 ResolveModel→"" 自然失败（gateway handle 里 lookup
 // provider 返回 nil → 502），不会被误用作 LLM bypass。
 func TestTokenRegistry_IssueWithoutProvider(t *testing.T) {

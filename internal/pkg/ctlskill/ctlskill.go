@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -30,14 +31,10 @@ import (
 const (
 	// pluginName 插件名。
 	pluginName = "agentre"
-	// legacyPluginName 旧版单独的 agrctl 插件名，升级安装时清理。
-	legacyPluginName = "agrctl"
 	// marketplaceName 承载该插件的本地 marketplace 名。
 	marketplaceName = "agentre"
 	// PluginID Claude Code 用来标识 Agentre 技能包的 `<plugin>@<marketplace>` 键。
 	PluginID = pluginName + "@" + marketplaceName
-	// LegacyPluginID 旧版 agrctl 插件的 `<plugin>@<marketplace>` 键，供升级清理与旧授权兼容。
-	LegacyPluginID = legacyPluginName + "@" + marketplaceName
 	// pluginID 包内别名，保持内部代码简洁。
 	pluginID = PluginID
 	// stampName 版本标记文件名，落在每种形态的根目录下。
@@ -74,11 +71,6 @@ func marketplaceDir(home string) string {
 // pluginDir 插件根 ~/.claude/plugins/marketplaces/agentre/agentre。
 func pluginDir(home string) string {
 	return filepath.Join(marketplaceDir(home), pluginName)
-}
-
-// legacyPluginDir 旧版插件根 ~/.claude/plugins/marketplaces/agentre/agrctl。
-func legacyPluginDir(home string) string {
-	return filepath.Join(marketplaceDir(home), legacyPluginName)
 }
 
 // universalDir 通用技能根目录 ~/.agents/skills。
@@ -205,7 +197,7 @@ func installUniversal(home string, opts Options) error {
 	return nil
 }
 
-// installPlugin 写 marketplace 清单 + 插件根，清理旧 agrctl 插件目录，再把插件登记进三份用户级 JSON。
+// installPlugin 写 marketplace 清单 + 插件根，再把插件登记进三份用户级 JSON。
 func installPlugin(home string, opts Options) error {
 	marketplace := marketplaceDir(home)
 	root := pluginDir(home)
@@ -215,9 +207,8 @@ func installPlugin(home string, opts Options) error {
 			zap.String("path", root))
 		return nil
 	}
-	legacy := legacyPluginDir(home)
-	// 只有「树是当前版本」「内容齐全」「注册表完好且无旧键」「旧 agrctl 目录已清理」才算装好了。
-	if stampCurrent(root, opts) && pluginContentComplete(home) && registryComplete(home) && !fileExists(legacy) {
+	// 只有「树是当前版本」「内容齐全」「注册表完好」才算装好了。
+	if stampCurrent(root, opts) && pluginContentComplete(home) && registryComplete(home) {
 		return nil
 	}
 	files := map[string]string{
@@ -235,13 +226,10 @@ func installPlugin(home string, opts Options) error {
 	if err := registerPlugin(home, opts); err != nil {
 		return err
 	}
-	if err := removeOwnedDir(home, legacy, legacyPluginName); err != nil {
-		return err
-	}
 	return writeStamp(root, opts)
 }
 
-// Uninstall 删掉两棵已铺的树，并从三份注册文件里只摘掉本插件/旧插件/本 marketplace 的键。
+// Uninstall 删掉两棵已铺的树，并从三份注册文件里只摘掉本插件/本 marketplace 的键。
 // 用户已有的成员授权（agents 的 skill_grants_json）不由这里处理。
 func Uninstall(home string) error {
 	home = strings.TrimSpace(home)
@@ -276,24 +264,11 @@ func Status(home string) Info {
 }
 
 // ApplyDefaultEnabledPlugins 把 Agentre 技能包的默认启用规则叠加到 Claude Code 的
-// EnabledPlugins 映射上：默认启用 agentre@agentre；若显式设过 agentre@agentre 则原样保留；
-// 若仅存在旧版 agrctl@agentre=false，则映射为 agentre@agentre=false 并摘除旧键。
-// 返回新 map，不修改入参。
+// EnabledPlugins 映射上：没显式设过 agentre@agentre 就启用它。返回新 map，不修改入参。
 func ApplyDefaultEnabledPlugins(explicit map[string]bool) map[string]bool {
 	out := make(map[string]bool, len(explicit)+1)
-	for k, v := range explicit {
-		if k == LegacyPluginID {
-			continue
-		}
-		out[k] = v
-	}
-	if _, hasNew := explicit[PluginID]; !hasNew {
-		if legacyVal, hasLegacy := explicit[LegacyPluginID]; hasLegacy && !legacyVal {
-			out[PluginID] = false
-		} else {
-			out[PluginID] = true
-		}
-	}
+	out[PluginID] = true
+	maps.Copy(out, explicit)
 	return out
 }
 

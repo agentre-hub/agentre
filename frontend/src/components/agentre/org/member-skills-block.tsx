@@ -19,8 +19,6 @@ import { FailureBody } from "../failure-body";
 import { failureDescription } from "../failure-toast";
 
 import {
-  AGENTRE_SKILL_PACK_ID,
-  LEGACY_AGRCTL_SKILL_PACK_ID,
   skillPackDisplayName,
   skillPacksToCatalog,
 } from "./skill-catalog";
@@ -75,18 +73,10 @@ export function MemberSkillsBlock({
   const stateOf = (id: string): TriState => {
     const g = grants.find((x) => x.id === id);
     if (g) return g.enabled ? "on" : "off";
-    if (id === AGENTRE_SKILL_PACK_ID) {
-      const legacy = grants.find((x) => x.id === LEGACY_AGRCTL_SKILL_PACK_ID);
-      if (legacy && !legacy.enabled) return "off";
-    }
     return "inherit";
   };
   const setState = (id: string, next: TriState) => {
-    const rest = grants.filter(
-      (g) =>
-        g.id !== id &&
-        !(id === AGENTRE_SKILL_PACK_ID && g.id === LEGACY_AGRCTL_SKILL_PACK_ID),
-    );
+    const rest = grants.filter((g) => g.id !== id);
     onChange(
       next === "inherit" ? rest : [...rest, { id, enabled: next === "on" }],
     );

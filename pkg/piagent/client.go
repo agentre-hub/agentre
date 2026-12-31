@@ -39,9 +39,6 @@ type Client struct {
 	systemPrompt string
 	// noSession 使用 Pi 的临时 Session 模式（--no-session），不写入 JSONL。
 	noSession bool
-	// sessionDir 是 Pi session JSONL 的存储目录（--session-dir）。和 cwd（工具
-	// 工作目录）分开，避免把 session 文件写进用户项目里。
-	sessionDir string
 	// session 非空时透传 --session <path|id>，恢复指定 Pi 原生会话。
 	session string
 	// extensions 透传给 pi 的 --extension（可多次）。Agentre 用它加载内嵌的

@@ -2079,48 +2079,6 @@ public nonisolated struct Agentre_Wire_ClaudeCodeRateLimits: Sendable {
   /// Clears the value of `weeklyResetsAtMs`. Subsequent reads from it will return its default value.
   public mutating func clearWeeklyResetsAtMs() {self._weeklyResetsAtMs = nil}
 
-  /// Deprecated: superseded by model_weekly and no longer set.
-  ///
-  /// NOTE: This field was marked as deprecated in the .proto file.
-  public var sonnetWeeklyPercent: Double {
-    get {_sonnetWeeklyPercent ?? 0}
-    set {_sonnetWeeklyPercent = newValue}
-  }
-  /// Returns true if `sonnetWeeklyPercent` has been explicitly set.
-  public var hasSonnetWeeklyPercent: Bool {self._sonnetWeeklyPercent != nil}
-  /// Clears the value of `sonnetWeeklyPercent`. Subsequent reads from it will return its default value.
-  public mutating func clearSonnetWeeklyPercent() {self._sonnetWeeklyPercent = nil}
-
-  /// NOTE: This field was marked as deprecated in the .proto file.
-  public var sonnetWeeklyResetsAtMs: Int64 {
-    get {_sonnetWeeklyResetsAtMs ?? 0}
-    set {_sonnetWeeklyResetsAtMs = newValue}
-  }
-  /// Returns true if `sonnetWeeklyResetsAtMs` has been explicitly set.
-  public var hasSonnetWeeklyResetsAtMs: Bool {self._sonnetWeeklyResetsAtMs != nil}
-  /// Clears the value of `sonnetWeeklyResetsAtMs`. Subsequent reads from it will return its default value.
-  public mutating func clearSonnetWeeklyResetsAtMs() {self._sonnetWeeklyResetsAtMs = nil}
-
-  /// NOTE: This field was marked as deprecated in the .proto file.
-  public var opusWeeklyPercent: Double {
-    get {_opusWeeklyPercent ?? 0}
-    set {_opusWeeklyPercent = newValue}
-  }
-  /// Returns true if `opusWeeklyPercent` has been explicitly set.
-  public var hasOpusWeeklyPercent: Bool {self._opusWeeklyPercent != nil}
-  /// Clears the value of `opusWeeklyPercent`. Subsequent reads from it will return its default value.
-  public mutating func clearOpusWeeklyPercent() {self._opusWeeklyPercent = nil}
-
-  /// NOTE: This field was marked as deprecated in the .proto file.
-  public var opusWeeklyResetsAtMs: Int64 {
-    get {_opusWeeklyResetsAtMs ?? 0}
-    set {_opusWeeklyResetsAtMs = newValue}
-  }
-  /// Returns true if `opusWeeklyResetsAtMs` has been explicitly set.
-  public var hasOpusWeeklyResetsAtMs: Bool {self._opusWeeklyResetsAtMs != nil}
-  /// Clears the value of `opusWeeklyResetsAtMs`. Subsequent reads from it will return its default value.
-  public mutating func clearOpusWeeklyResetsAtMs() {self._opusWeeklyResetsAtMs = nil}
-
   /// Weekly quotas that count only one model (Fable, Opus, Sonnet, ...), in the
   /// order Anthropic lists them. Empty when the account has none.
   public var modelWeekly: [Agentre_Wire_ClaudeCodeModelWeeklyLimit] = []
@@ -2128,7 +2086,6 @@ public nonisolated struct Agentre_Wire_ClaudeCodeRateLimits: Sendable {
   /// Set when Anthropic reported no 5-hour window for the account; five_hour_percent
   /// and five_hour_resets_at_ms then carry nothing. five_hour_percent cannot gain
   /// explicit presence (that would change its cardinality), so absence travels here.
-  /// Daemons that predate this field never set it, which keeps their 5-hour value.
   public var fiveHourAbsent: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -2137,10 +2094,6 @@ public nonisolated struct Agentre_Wire_ClaudeCodeRateLimits: Sendable {
 
   fileprivate var _fiveHourResetsAtMs: Int64? = nil
   fileprivate var _weeklyResetsAtMs: Int64? = nil
-  fileprivate var _sonnetWeeklyPercent: Double? = nil
-  fileprivate var _sonnetWeeklyResetsAtMs: Int64? = nil
-  fileprivate var _opusWeeklyPercent: Double? = nil
-  fileprivate var _opusWeeklyResetsAtMs: Int64? = nil
 }
 
 /// One model-scoped weekly quota. model is Anthropic's display name, passed
@@ -3767,8 +3720,7 @@ public nonisolated struct Agentre_Wire_PeerSessionControlResponse: Sendable {
 /// ToolApprovalAnswerRequest 答一张挂起的 tool_approval 卡（内置写工具与插件工具共用）。
 /// 会话按 conversation_id 指代，卡按 request_id 指代；会话不在这台机器上、
 /// 或这张卡已经不再挂起（答过、超时、那一轮结束），都是明确的错误，不是空成功。
-/// decision 取 "once" | "session" | "always" | "deny"；旧客户端留空时退回 allow
-/// （true 视作 "once"，false 视作 "deny"）。
+/// decision 取 "once" | "session" | "always" | "deny"，其余值（含留空）一律拒绝。
 /// answered_by 供插件代答另一台设备上的审批卡时填写回答者展示名（如「<插件> · <人>」）；
 /// 人类从桌面端或控制台作答留空，接收方按对端设备名兜底。仅作展示文案，不参与鉴权。
 public nonisolated struct Agentre_Wire_ToolApprovalAnswerRequest: Sendable {
@@ -3779,8 +3731,6 @@ public nonisolated struct Agentre_Wire_ToolApprovalAnswerRequest: Sendable {
   public var conversationID: String = String()
 
   public var requestID: String = String()
-
-  public var allow: Bool = false
 
   public var decision: String = String()
 
@@ -14480,7 +14430,7 @@ nonisolated extension Agentre_Wire_ClaudeCodeUsageRequest: SwiftProtobuf.Message
 
 nonisolated extension Agentre_Wire_ClaudeCodeRateLimits: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ClaudeCodeRateLimits"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}five_hour_percent\0\u{3}weekly_percent\0\u{3}five_hour_resets_at_ms\0\u{3}weekly_resets_at_ms\0\u{3}sonnet_weekly_percent\0\u{3}sonnet_weekly_resets_at_ms\0\u{3}opus_weekly_percent\0\u{3}opus_weekly_resets_at_ms\0\u{3}model_weekly\0\u{3}five_hour_absent\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}five_hour_percent\0\u{3}weekly_percent\0\u{3}five_hour_resets_at_ms\0\u{3}weekly_resets_at_ms\0\u{3}model_weekly\0\u{3}five_hour_absent\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -14492,12 +14442,8 @@ nonisolated extension Agentre_Wire_ClaudeCodeRateLimits: SwiftProtobuf.Message, 
       case 2: try { try decoder.decodeSingularDoubleField(value: &self.weeklyPercent) }()
       case 3: try { try decoder.decodeSingularInt64Field(value: &self._fiveHourResetsAtMs) }()
       case 4: try { try decoder.decodeSingularInt64Field(value: &self._weeklyResetsAtMs) }()
-      case 5: try { try decoder.decodeSingularDoubleField(value: &self._sonnetWeeklyPercent) }()
-      case 6: try { try decoder.decodeSingularInt64Field(value: &self._sonnetWeeklyResetsAtMs) }()
-      case 7: try { try decoder.decodeSingularDoubleField(value: &self._opusWeeklyPercent) }()
-      case 8: try { try decoder.decodeSingularInt64Field(value: &self._opusWeeklyResetsAtMs) }()
-      case 9: try { try decoder.decodeRepeatedMessageField(value: &self.modelWeekly) }()
-      case 10: try { try decoder.decodeSingularBoolField(value: &self.fiveHourAbsent) }()
+      case 5: try { try decoder.decodeRepeatedMessageField(value: &self.modelWeekly) }()
+      case 6: try { try decoder.decodeSingularBoolField(value: &self.fiveHourAbsent) }()
       default: break
       }
     }
@@ -14520,23 +14466,11 @@ nonisolated extension Agentre_Wire_ClaudeCodeRateLimits: SwiftProtobuf.Message, 
     try { if let v = self._weeklyResetsAtMs {
       try visitor.visitSingularInt64Field(value: v, fieldNumber: 4)
     } }()
-    try { if let v = self._sonnetWeeklyPercent {
-      try visitor.visitSingularDoubleField(value: v, fieldNumber: 5)
-    } }()
-    try { if let v = self._sonnetWeeklyResetsAtMs {
-      try visitor.visitSingularInt64Field(value: v, fieldNumber: 6)
-    } }()
-    try { if let v = self._opusWeeklyPercent {
-      try visitor.visitSingularDoubleField(value: v, fieldNumber: 7)
-    } }()
-    try { if let v = self._opusWeeklyResetsAtMs {
-      try visitor.visitSingularInt64Field(value: v, fieldNumber: 8)
-    } }()
     if !self.modelWeekly.isEmpty {
-      try visitor.visitRepeatedMessageField(value: self.modelWeekly, fieldNumber: 9)
+      try visitor.visitRepeatedMessageField(value: self.modelWeekly, fieldNumber: 5)
     }
     if self.fiveHourAbsent != false {
-      try visitor.visitSingularBoolField(value: self.fiveHourAbsent, fieldNumber: 10)
+      try visitor.visitSingularBoolField(value: self.fiveHourAbsent, fieldNumber: 6)
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -14546,10 +14480,6 @@ nonisolated extension Agentre_Wire_ClaudeCodeRateLimits: SwiftProtobuf.Message, 
     if lhs.weeklyPercent != rhs.weeklyPercent {return false}
     if lhs._fiveHourResetsAtMs != rhs._fiveHourResetsAtMs {return false}
     if lhs._weeklyResetsAtMs != rhs._weeklyResetsAtMs {return false}
-    if lhs._sonnetWeeklyPercent != rhs._sonnetWeeklyPercent {return false}
-    if lhs._sonnetWeeklyResetsAtMs != rhs._sonnetWeeklyResetsAtMs {return false}
-    if lhs._opusWeeklyPercent != rhs._opusWeeklyPercent {return false}
-    if lhs._opusWeeklyResetsAtMs != rhs._opusWeeklyResetsAtMs {return false}
     if lhs.modelWeekly != rhs.modelWeekly {return false}
     if lhs.fiveHourAbsent != rhs.fiveHourAbsent {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
@@ -17630,7 +17560,7 @@ nonisolated extension Agentre_Wire_PeerSessionControlResponse: SwiftProtobuf.Mes
 
 nonisolated extension Agentre_Wire_ToolApprovalAnswerRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ToolApprovalAnswerRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}conversation_id\0\u{3}request_id\0\u{1}allow\0\u{1}decision\0\u{3}answered_by\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}conversation_id\0\u{3}request_id\0\u{1}decision\0\u{3}answered_by\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -17640,9 +17570,8 @@ nonisolated extension Agentre_Wire_ToolApprovalAnswerRequest: SwiftProtobuf.Mess
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self.conversationID) }()
       case 2: try { try decoder.decodeSingularStringField(value: &self.requestID) }()
-      case 3: try { try decoder.decodeSingularBoolField(value: &self.allow) }()
-      case 4: try { try decoder.decodeSingularStringField(value: &self.decision) }()
-      case 5: try { try decoder.decodeSingularStringField(value: &self.answeredBy) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.decision) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.answeredBy) }()
       default: break
       }
     }
@@ -17655,14 +17584,11 @@ nonisolated extension Agentre_Wire_ToolApprovalAnswerRequest: SwiftProtobuf.Mess
     if !self.requestID.isEmpty {
       try visitor.visitSingularStringField(value: self.requestID, fieldNumber: 2)
     }
-    if self.allow != false {
-      try visitor.visitSingularBoolField(value: self.allow, fieldNumber: 3)
-    }
     if !self.decision.isEmpty {
-      try visitor.visitSingularStringField(value: self.decision, fieldNumber: 4)
+      try visitor.visitSingularStringField(value: self.decision, fieldNumber: 3)
     }
     if !self.answeredBy.isEmpty {
-      try visitor.visitSingularStringField(value: self.answeredBy, fieldNumber: 5)
+      try visitor.visitSingularStringField(value: self.answeredBy, fieldNumber: 4)
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -17670,7 +17596,6 @@ nonisolated extension Agentre_Wire_ToolApprovalAnswerRequest: SwiftProtobuf.Mess
   public static func ==(lhs: Agentre_Wire_ToolApprovalAnswerRequest, rhs: Agentre_Wire_ToolApprovalAnswerRequest) -> Bool {
     if lhs.conversationID != rhs.conversationID {return false}
     if lhs.requestID != rhs.requestID {return false}
-    if lhs.allow != rhs.allow {return false}
     if lhs.decision != rhs.decision {return false}
     if lhs.answeredBy != rhs.answeredBy {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}

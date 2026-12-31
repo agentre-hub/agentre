@@ -29,7 +29,7 @@ type CLIDeps struct {
 	// 调用方没有会话级覆盖信息可报（见下）。
 	//
 	// 只用于 claudecode 的 ANTHROPIC_BASE_URL/AUTH_TOKEN 门控（spec 2026-08-10 决策 6）：
-	// Token/GatewayURL 是否非空只代表「hook 子进程能不能访问 /hook/v1/inbox」——
+	// Token/GatewayURL 是否非空只代表「hook 子进程能不能访问 /hook/v1/location」——
 	// Claude Code 无论是否绑 provider 都会拿到它俩（PostToolUse hook 需要），不能拿它俩
 	// 当「这一轮要不要把 LLM 流量指向网关」的信号，必须单独看 ProviderKey。
 	//
@@ -56,7 +56,7 @@ type CLIDeps struct {
 //
 //   - **AGENTRE_GATEWAY_URL / AGENTRE_GATEWAY_TOKEN**：deps 非空时一律设置。
 //     PostToolUse hook 子进程（agrctl claudecode hook post-tool）用它向
-//     /hook/v1/inbox 上报工具跑完之后的目录。不走 ANTHROPIC_*，避免被 claude CLI 当成「替
+//     /hook/v1/location 上报工具跑完之后的目录。不走 ANTHROPIC_*，避免被 claude CLI 当成「替
 //     OAuth 把 LLM 路由到 gateway」的开关（CLI 登录模式下我们没 provider 转
 //     发，会直接挂 LLM）。
 //   - **ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN**：只在本轮有 effective provider 时设

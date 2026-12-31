@@ -141,9 +141,6 @@ func buildRPCArgs(c *Client) []string {
 	if c.noSession {
 		args = append(args, "--no-session")
 	}
-	if strings.TrimSpace(c.sessionDir) != "" {
-		args = append(args, "--session-dir", strings.TrimSpace(c.sessionDir))
-	}
 	if strings.TrimSpace(c.session) != "" {
 		args = append(args, "--session", strings.TrimSpace(c.session))
 	}

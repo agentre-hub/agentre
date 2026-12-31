@@ -207,7 +207,7 @@ describe("CtlApprovalCard (toolKey=ctl change-list card)", () => {
       expect(answerToolApproval).toHaveBeenCalledWith({
         sessionId: 7,
         requestId: "ctl-1",
-        allow: true,
+        decision: "once",
       });
     });
   });

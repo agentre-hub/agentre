@@ -244,7 +244,6 @@ describe("typed protobuf RPC methods", () => {
     const answer = encodeRpcMethodRequest(2n, rpcMethods.toolApprovalAnswer, {
       conversationId: CONVERSATION_ID,
       requestId: "req-1",
-      allow: true,
       decision: "session",
       answeredBy: "Telegram · Alice",
     });
@@ -253,7 +252,6 @@ describe("typed protobuf RPC methods", () => {
       method: "toolApprovalAnswer",
       value: {
         requestId: "req-1",
-        allow: true,
         decision: "session",
         answeredBy: "Telegram · Alice",
       },
@@ -606,7 +604,7 @@ describe("typed protobuf RPC methods", () => {
     const encoded = encodeRpcMethodRequest(7n, rpcMethods.toolApprovalAnswer, {
       conversationId: CONVERSATION_ID,
       requestId: "ctl-1",
-      allow: true,
+      decision: "once",
     });
     expect(ProtobufRpcCodec.decode(encoded).body).toMatchObject({
       case: "typedMethodRequest",
@@ -615,7 +613,7 @@ describe("typed protobuf RPC methods", () => {
       value: expect.objectContaining({
         conversationId: CONVERSATION_ID,
         requestId: "ctl-1",
-        allow: true,
+        decision: "once",
       }),
     });
   });

@@ -3597,7 +3597,7 @@ func settleCardStatuses(t *testing.T, gdb *gorm.DB, messageID int64) map[string]
 	return out
 }
 
-// Given 上一个 agentred 进程留下没有结果的原生卡(子代理、命令、旧状态 stopped)、已完成的卡和
+// Given 上一个 agentred 进程留下没有结果的原生卡(子代理、命令)、已完成的卡和
 // agrctl 卡,且没有任何对端在线;When 新进程启动(接受连接之前);Then 原生卡按共用规则收尾,
 // 其余不变,改过的卡取到新的持久序号(重连的桌面端从台账补得到),第二次启动什么都不再变。
 func TestDaemon_GivenUnfinishedNativeCards_WhenStarting_ThenSettledWithDurableSeqsAndIdempotent(t *testing.T) {
@@ -3607,13 +3607,12 @@ func TestDaemon_GivenUnfinishedNativeCards_WhenStarting_ThenSettledWithDurableSe
 	cards := map[string]*transcriptblocks.SubagentStateBlock{
 		"agent":   {ParentToolCallID: "agent", Kind: "local_agent", Status: "running", TaskID: "t-agent"},
 		"bash":    {ParentToolCallID: "bash", Kind: "local_bash", Status: "running", TaskID: "t-bash"},
-		"legacy":  {ParentToolCallID: "legacy", Kind: "local_bash", Status: "stopped"},
 		"done":    {ParentToolCallID: "done", Kind: "local_agent", Status: "completed"},
 		"agrctl":  {ParentToolCallID: "agrctl", Status: "running", Origin: agentruntime.SubagentOriginAgrctl},
 		"waiting": {ParentToolCallID: "waiting", Kind: "local_agent", Status: "waiting"},
 	}
 	sessionID, messageID := seedSettleCards(t, first.db, "conv-settle", cards,
-		[]string{"agent", "bash", "legacy", "done", "agrctl", "waiting"})
+		[]string{"agent", "bash", "done", "agrctl", "waiting"})
 	closeDB(first.db)
 
 	second, err := New(Options{DataDir: dir})
@@ -3621,7 +3620,7 @@ func TestDaemon_GivenUnfinishedNativeCards_WhenStarting_ThenSettledWithDurableSe
 	t.Cleanup(func() { closeDB(second.db) })
 
 	assert.Equal(t, map[string]string{
-		"agent": "canceled", "bash": "unknown", "legacy": "canceled",
+		"agent": "canceled", "bash": "unknown",
 		"done": "completed", "agrctl": "running", "waiting": "canceled",
 	}, settleCardStatuses(t, second.db, messageID))
 	ctx := dbpkg.WithContextDB(context.Background(), second.db)

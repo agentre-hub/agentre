@@ -1208,12 +1208,6 @@ func TestRuntime_Run_DefaultAgentreSkillPackForClaudeCode(t *testing.T) {
 			want:      map[string]bool{"agentre@agentre": false},
 		},
 		{
-			name:      "legacy agrctl@agentre=false turns off agentre@agentre",
-			backend:   engine_profile_entity.TypeClaudeCode,
-			requested: map[string]bool{"agrctl@agentre": false},
-			want:      map[string]bool{"agentre@agentre": false},
-		},
-		{
 			name:      "non-Claude backend does not inject agentre@agentre",
 			backend:   engine_profile_entity.TypeCodex,
 			requested: nil,

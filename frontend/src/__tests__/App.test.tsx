@@ -12,7 +12,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "../App";
 import { AppRoot } from "../app-root";
-import * as appRouting from "@/lib/app-routing";
 import { useChatAgentsStore, type AgentSlim } from "@/stores/chat-agents-store";
 import { useChatTabsStore } from "@/stores/chat-tabs-store";
 import { useSessionLocateStore } from "@/stores/session-locate-store";
@@ -1170,42 +1169,6 @@ describe("App", () => {
     expect(screen.getByText("RSS advisories")).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Settings" })).toBeInTheDocument();
     expect(localStorage.getItem(lastPathStorageKey)).toBe("/automations");
-  });
-
-  it("redirects a remembered /hooks lastPath to /automations on startup", async () => {
-    mockAutomations();
-    localStorage.setItem(lastPathStorageKey, "/hooks");
-
-    render(<App />);
-
-    expect((await screen.findAllByText("Jira urgent")).length).toBeGreaterThan(
-      0,
-    );
-    expect(screen.getByRole("button", { name: "Automations" })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
-    expect(localStorage.getItem(lastPathStorageKey)).toBe("/automations");
-  });
-
-  it("redirects direct /hooks route navigation to /automations", async () => {
-    mockAutomations();
-    const spy = vi
-      .spyOn(appRouting, "getInitialPath")
-      .mockReturnValueOnce("/hooks");
-    try {
-      render(<App />);
-
-      expect(
-        (await screen.findAllByText("Jira urgent")).length,
-      ).toBeGreaterThan(0);
-      expect(
-        screen.getByRole("button", { name: "Automations" }),
-      ).toHaveAttribute("aria-current", "page");
-      expect(localStorage.getItem(lastPathStorageKey)).toBe("/automations");
-    } finally {
-      spy.mockRestore();
-    }
   });
 
   it("loads and lists departments + agents on the organization page", async () => {

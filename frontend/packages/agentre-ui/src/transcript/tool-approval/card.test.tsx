@@ -69,7 +69,7 @@ describe("ToolApprovalCard", () => {
     expect(screen.queryByRole("button", { name: "Expand all" })).toBeNull();
   });
 
-  it("calls the answerToolApproval port with allow:true when approve is clicked", async () => {
+  it("calls the answerToolApproval port with once when approve is clicked", async () => {
     const user = userEvent.setup();
     renderCard(pending());
     await user.click(screen.getByText("Approve"));
@@ -79,11 +79,11 @@ describe("ToolApprovalCard", () => {
     expect(answerToolApproval).toHaveBeenCalledWith({
       sessionId: 42,
       requestId: "org-1",
-      allow: true,
+      decision: "once",
     });
   });
 
-  it("calls the answerToolApproval port with allow:false when reject is clicked", async () => {
+  it("calls the answerToolApproval port with deny when reject is clicked", async () => {
     const user = userEvent.setup();
     renderCard(pending());
     await user.click(screen.getByText("Reject"));
@@ -93,7 +93,7 @@ describe("ToolApprovalCard", () => {
     expect(answerToolApproval).toHaveBeenCalledWith({
       sessionId: 42,
       requestId: "org-1",
-      allow: false,
+      decision: "deny",
     });
   });
 

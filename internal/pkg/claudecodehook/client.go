@@ -14,10 +14,6 @@ import (
 	"strings"
 )
 
-// LocationSessionPrefix 加在上报的会话号前面。旧版应用在同一个地址上发排队消息,按裸会话号认
-// 收件箱;带上前缀它就什么都不会取走 —— 取走了也没人送达。
-const LocationSessionPrefix = "location:"
-
 // hookPayload subsets the JSON claude writes to the hook stdin. Only the
 // fields we read are decoded; ignoring everything else keeps us resilient to
 // CLI schema growth.
@@ -47,15 +43,14 @@ func parsePayload(r io.Reader) (hookPayload, error) {
 	return p, nil
 }
 
-// reportLocation calls GET <base>/hook/v1/inbox with bearer auth. The answer
-// carries nothing for the hook.
+// reportLocation calls GET <base>/hook/v1/location with bearer auth.
 func reportLocation(ctx context.Context, base, token string, p hookPayload) error {
-	u, err := url.Parse(strings.TrimRight(base, "/") + "/hook/v1/inbox")
+	u, err := url.Parse(strings.TrimRight(base, "/") + "/hook/v1/location")
 	if err != nil {
 		return fmt.Errorf("claudecodehook: parse base url: %w", err)
 	}
 	q := u.Query()
-	q.Set("session_id", LocationSessionPrefix+p.SessionID)
+	q.Set("session_id", p.SessionID)
 	q.Set("tool_use_id", p.ToolUseID)
 	q.Set("cwd", p.Cwd)
 	if p.AgentID != "" {

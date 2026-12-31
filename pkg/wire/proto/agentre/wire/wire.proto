@@ -41,7 +41,7 @@ extend google.protobuf.FileOptions {
   string protocol_version = 60002;
 }
 
-option (agentre.wire.protocol_version) = "0.15.0";
+option (agentre.wire.protocol_version) = "0.1.0";
 
 enum RpcMethod {
   RPC_METHOD_UNSPECIFIED = 0;
@@ -601,19 +601,13 @@ message ClaudeCodeRateLimits {
   double weekly_percent = 2;
   optional int64 five_hour_resets_at_ms = 3;
   optional int64 weekly_resets_at_ms = 4;
-  // Deprecated: superseded by model_weekly and no longer set.
-  optional double sonnet_weekly_percent = 5 [deprecated = true];
-  optional int64 sonnet_weekly_resets_at_ms = 6 [deprecated = true];
-  optional double opus_weekly_percent = 7 [deprecated = true];
-  optional int64 opus_weekly_resets_at_ms = 8 [deprecated = true];
   // Weekly quotas that count only one model (Fable, Opus, Sonnet, ...), in the
   // order Anthropic lists them. Empty when the account has none.
-  repeated ClaudeCodeModelWeeklyLimit model_weekly = 9;
+  repeated ClaudeCodeModelWeeklyLimit model_weekly = 5;
   // Set when Anthropic reported no 5-hour window for the account; five_hour_percent
   // and five_hour_resets_at_ms then carry nothing. five_hour_percent cannot gain
   // explicit presence (that would change its cardinality), so absence travels here.
-  // Daemons that predate this field never set it, which keeps their 5-hour value.
-  bool five_hour_absent = 10;
+  bool five_hour_absent = 6;
 }
 // One model-scoped weekly quota. model is Anthropic's display name, passed
 // through as-is.
@@ -1238,16 +1232,14 @@ message PeerSessionControlResponse { bool already_handled = 1; }
 // ToolApprovalAnswerRequest 答一张挂起的 tool_approval 卡（内置写工具与插件工具共用）。
 // 会话按 conversation_id 指代，卡按 request_id 指代；会话不在这台机器上、
 // 或这张卡已经不再挂起（答过、超时、那一轮结束），都是明确的错误，不是空成功。
-// decision 取 "once" | "session" | "always" | "deny"；旧客户端留空时退回 allow
-// （true 视作 "once"，false 视作 "deny"）。
+// decision 取 "once" | "session" | "always" | "deny"，其余值（含留空）一律拒绝。
 // answered_by 供插件代答另一台设备上的审批卡时填写回答者展示名（如「<插件> · <人>」）；
 // 人类从桌面端或控制台作答留空，接收方按对端设备名兜底。仅作展示文案，不参与鉴权。
 message ToolApprovalAnswerRequest {
   string conversation_id = 1;
   string request_id = 2;
-  bool allow = 3;
-  string decision = 4;
-  string answered_by = 5;
+  string decision = 3;
+  string answered_by = 4;
 }
 message ToolApprovalAnswerResponse {}
 

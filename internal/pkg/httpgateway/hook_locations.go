@@ -10,7 +10,7 @@ type HookLocation struct {
 	AgentID string
 }
 
-// HookLocations 记下 hook 子进程经 GET /hook/v1/inbox 报来的每个工具调用之后的目录,
+// HookLocations 记下 hook 子进程经 GET /hook/v1/location 报来的每个工具调用之后的目录,
 // 按 tool_use_id 取。claudecode runtime 在处理同一 tool_use_id 的 tool_result 帧时
 // Take 它,盖到 ToolResult.Cwd 上。
 //

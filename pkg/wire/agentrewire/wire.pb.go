@@ -4487,24 +4487,13 @@ type ClaudeCodeRateLimits struct {
 	WeeklyPercent      float64                `protobuf:"fixed64,2,opt,name=weekly_percent,json=weeklyPercent,proto3" json:"weekly_percent,omitempty"`
 	FiveHourResetsAtMs *int64                 `protobuf:"varint,3,opt,name=five_hour_resets_at_ms,json=fiveHourResetsAtMs,proto3,oneof" json:"five_hour_resets_at_ms,omitempty"`
 	WeeklyResetsAtMs   *int64                 `protobuf:"varint,4,opt,name=weekly_resets_at_ms,json=weeklyResetsAtMs,proto3,oneof" json:"weekly_resets_at_ms,omitempty"`
-	// Deprecated: superseded by model_weekly and no longer set.
-	//
-	// Deprecated: Marked as deprecated in agentre/wire/wire.proto.
-	SonnetWeeklyPercent *float64 `protobuf:"fixed64,5,opt,name=sonnet_weekly_percent,json=sonnetWeeklyPercent,proto3,oneof" json:"sonnet_weekly_percent,omitempty"`
-	// Deprecated: Marked as deprecated in agentre/wire/wire.proto.
-	SonnetWeeklyResetsAtMs *int64 `protobuf:"varint,6,opt,name=sonnet_weekly_resets_at_ms,json=sonnetWeeklyResetsAtMs,proto3,oneof" json:"sonnet_weekly_resets_at_ms,omitempty"`
-	// Deprecated: Marked as deprecated in agentre/wire/wire.proto.
-	OpusWeeklyPercent *float64 `protobuf:"fixed64,7,opt,name=opus_weekly_percent,json=opusWeeklyPercent,proto3,oneof" json:"opus_weekly_percent,omitempty"`
-	// Deprecated: Marked as deprecated in agentre/wire/wire.proto.
-	OpusWeeklyResetsAtMs *int64 `protobuf:"varint,8,opt,name=opus_weekly_resets_at_ms,json=opusWeeklyResetsAtMs,proto3,oneof" json:"opus_weekly_resets_at_ms,omitempty"`
 	// Weekly quotas that count only one model (Fable, Opus, Sonnet, ...), in the
 	// order Anthropic lists them. Empty when the account has none.
-	ModelWeekly []*ClaudeCodeModelWeeklyLimit `protobuf:"bytes,9,rep,name=model_weekly,json=modelWeekly,proto3" json:"model_weekly,omitempty"`
+	ModelWeekly []*ClaudeCodeModelWeeklyLimit `protobuf:"bytes,5,rep,name=model_weekly,json=modelWeekly,proto3" json:"model_weekly,omitempty"`
 	// Set when Anthropic reported no 5-hour window for the account; five_hour_percent
 	// and five_hour_resets_at_ms then carry nothing. five_hour_percent cannot gain
 	// explicit presence (that would change its cardinality), so absence travels here.
-	// Daemons that predate this field never set it, which keeps their 5-hour value.
-	FiveHourAbsent bool `protobuf:"varint,10,opt,name=five_hour_absent,json=fiveHourAbsent,proto3" json:"five_hour_absent,omitempty"`
+	FiveHourAbsent bool `protobuf:"varint,6,opt,name=five_hour_absent,json=fiveHourAbsent,proto3" json:"five_hour_absent,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -4563,38 +4552,6 @@ func (x *ClaudeCodeRateLimits) GetFiveHourResetsAtMs() int64 {
 func (x *ClaudeCodeRateLimits) GetWeeklyResetsAtMs() int64 {
 	if x != nil && x.WeeklyResetsAtMs != nil {
 		return *x.WeeklyResetsAtMs
-	}
-	return 0
-}
-
-// Deprecated: Marked as deprecated in agentre/wire/wire.proto.
-func (x *ClaudeCodeRateLimits) GetSonnetWeeklyPercent() float64 {
-	if x != nil && x.SonnetWeeklyPercent != nil {
-		return *x.SonnetWeeklyPercent
-	}
-	return 0
-}
-
-// Deprecated: Marked as deprecated in agentre/wire/wire.proto.
-func (x *ClaudeCodeRateLimits) GetSonnetWeeklyResetsAtMs() int64 {
-	if x != nil && x.SonnetWeeklyResetsAtMs != nil {
-		return *x.SonnetWeeklyResetsAtMs
-	}
-	return 0
-}
-
-// Deprecated: Marked as deprecated in agentre/wire/wire.proto.
-func (x *ClaudeCodeRateLimits) GetOpusWeeklyPercent() float64 {
-	if x != nil && x.OpusWeeklyPercent != nil {
-		return *x.OpusWeeklyPercent
-	}
-	return 0
-}
-
-// Deprecated: Marked as deprecated in agentre/wire/wire.proto.
-func (x *ClaudeCodeRateLimits) GetOpusWeeklyResetsAtMs() int64 {
-	if x != nil && x.OpusWeeklyResetsAtMs != nil {
-		return *x.OpusWeeklyResetsAtMs
 	}
 	return 0
 }
@@ -9277,17 +9234,15 @@ func (x *PeerSessionControlResponse) GetAlreadyHandled() bool {
 // ToolApprovalAnswerRequest 答一张挂起的 tool_approval 卡（内置写工具与插件工具共用）。
 // 会话按 conversation_id 指代，卡按 request_id 指代；会话不在这台机器上、
 // 或这张卡已经不再挂起（答过、超时、那一轮结束），都是明确的错误，不是空成功。
-// decision 取 "once" | "session" | "always" | "deny"；旧客户端留空时退回 allow
-// （true 视作 "once"，false 视作 "deny"）。
+// decision 取 "once" | "session" | "always" | "deny"，其余值（含留空）一律拒绝。
 // answered_by 供插件代答另一台设备上的审批卡时填写回答者展示名（如「<插件> · <人>」）；
 // 人类从桌面端或控制台作答留空，接收方按对端设备名兜底。仅作展示文案，不参与鉴权。
 type ToolApprovalAnswerRequest struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	ConversationId string                 `protobuf:"bytes,1,opt,name=conversation_id,json=conversationId,proto3" json:"conversation_id,omitempty"`
 	RequestId      string                 `protobuf:"bytes,2,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
-	Allow          bool                   `protobuf:"varint,3,opt,name=allow,proto3" json:"allow,omitempty"`
-	Decision       string                 `protobuf:"bytes,4,opt,name=decision,proto3" json:"decision,omitempty"`
-	AnsweredBy     string                 `protobuf:"bytes,5,opt,name=answered_by,json=answeredBy,proto3" json:"answered_by,omitempty"`
+	Decision       string                 `protobuf:"bytes,3,opt,name=decision,proto3" json:"decision,omitempty"`
+	AnsweredBy     string                 `protobuf:"bytes,4,opt,name=answered_by,json=answeredBy,proto3" json:"answered_by,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -9334,13 +9289,6 @@ func (x *ToolApprovalAnswerRequest) GetRequestId() string {
 		return x.RequestId
 	}
 	return ""
-}
-
-func (x *ToolApprovalAnswerRequest) GetAllow() bool {
-	if x != nil {
-		return x.Allow
-	}
-	return false
 }
 
 func (x *ToolApprovalAnswerRequest) GetDecision() string {
@@ -32123,25 +32071,16 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\amessage\x18\x03 \x01(\tR\amessage\x12!\n" +
 	"\factive_turns\x18\x04 \x01(\x05R\vactiveTurns\x12%\n" +
 	"\x0etarget_version\x18\x05 \x01(\tR\rtargetVersion\"\x18\n" +
-	"\x16ClaudeCodeUsageRequest\"\xea\x05\n" +
+	"\x16ClaudeCodeUsageRequest\"\x80\x03\n" +
 	"\x14ClaudeCodeRateLimits\x12*\n" +
 	"\x11five_hour_percent\x18\x01 \x01(\x01R\x0ffiveHourPercent\x12%\n" +
 	"\x0eweekly_percent\x18\x02 \x01(\x01R\rweeklyPercent\x127\n" +
 	"\x16five_hour_resets_at_ms\x18\x03 \x01(\x03H\x00R\x12fiveHourResetsAtMs\x88\x01\x01\x122\n" +
-	"\x13weekly_resets_at_ms\x18\x04 \x01(\x03H\x01R\x10weeklyResetsAtMs\x88\x01\x01\x12;\n" +
-	"\x15sonnet_weekly_percent\x18\x05 \x01(\x01B\x02\x18\x01H\x02R\x13sonnetWeeklyPercent\x88\x01\x01\x12C\n" +
-	"\x1asonnet_weekly_resets_at_ms\x18\x06 \x01(\x03B\x02\x18\x01H\x03R\x16sonnetWeeklyResetsAtMs\x88\x01\x01\x127\n" +
-	"\x13opus_weekly_percent\x18\a \x01(\x01B\x02\x18\x01H\x04R\x11opusWeeklyPercent\x88\x01\x01\x12?\n" +
-	"\x18opus_weekly_resets_at_ms\x18\b \x01(\x03B\x02\x18\x01H\x05R\x14opusWeeklyResetsAtMs\x88\x01\x01\x12K\n" +
-	"\fmodel_weekly\x18\t \x03(\v2(.agentre.wire.ClaudeCodeModelWeeklyLimitR\vmodelWeekly\x12(\n" +
-	"\x10five_hour_absent\x18\n" +
-	" \x01(\bR\x0efiveHourAbsentB\x19\n" +
+	"\x13weekly_resets_at_ms\x18\x04 \x01(\x03H\x01R\x10weeklyResetsAtMs\x88\x01\x01\x12K\n" +
+	"\fmodel_weekly\x18\x05 \x03(\v2(.agentre.wire.ClaudeCodeModelWeeklyLimitR\vmodelWeekly\x12(\n" +
+	"\x10five_hour_absent\x18\x06 \x01(\bR\x0efiveHourAbsentB\x19\n" +
 	"\x17_five_hour_resets_at_msB\x16\n" +
-	"\x14_weekly_resets_at_msB\x18\n" +
-	"\x16_sonnet_weekly_percentB\x1d\n" +
-	"\x1b_sonnet_weekly_resets_at_msB\x16\n" +
-	"\x14_opus_weekly_percentB\x1b\n" +
-	"\x19_opus_weekly_resets_at_ms\"\x84\x01\n" +
+	"\x14_weekly_resets_at_ms\"\x84\x01\n" +
 	"\x1aClaudeCodeModelWeeklyLimit\x12\x14\n" +
 	"\x05model\x18\x01 \x01(\tR\x05model\x12\x18\n" +
 	"\apercent\x18\x02 \x01(\x01R\apercent\x12%\n" +
@@ -32487,14 +32426,13 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\vdeny_reason\x18\x06 \x01(\tR\n" +
 	"denyReason\"E\n" +
 	"\x1aPeerSessionControlResponse\x12'\n" +
-	"\x0falready_handled\x18\x01 \x01(\bR\x0ealreadyHandled\"\xb6\x01\n" +
+	"\x0falready_handled\x18\x01 \x01(\bR\x0ealreadyHandled\"\xa0\x01\n" +
 	"\x19ToolApprovalAnswerRequest\x12'\n" +
 	"\x0fconversation_id\x18\x01 \x01(\tR\x0econversationId\x12\x1d\n" +
 	"\n" +
-	"request_id\x18\x02 \x01(\tR\trequestId\x12\x14\n" +
-	"\x05allow\x18\x03 \x01(\bR\x05allow\x12\x1a\n" +
-	"\bdecision\x18\x04 \x01(\tR\bdecision\x12\x1f\n" +
-	"\vanswered_by\x18\x05 \x01(\tR\n" +
+	"request_id\x18\x02 \x01(\tR\trequestId\x12\x1a\n" +
+	"\bdecision\x18\x03 \x01(\tR\bdecision\x12\x1f\n" +
+	"\vanswered_by\x18\x04 \x01(\tR\n" +
 	"answeredBy\"\x1c\n" +
 	"\x1aToolApprovalAnswerResponse\"\xe6\x03\n" +
 	"\rEngineProfile\x12\x0e\n" +
@@ -34532,7 +34470,7 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\x10CTL_CALLER_HUMAN\x10\x03:>\n" +
 	"\n" +
 	"event_kind\x12\x1d.google.protobuf.FieldOptions\x18\xe1\xd4\x03 \x01(\tR\teventKind:I\n" +
-	"\x10protocol_version\x12\x1c.google.protobuf.FileOptions\x18\xe2\xd4\x03 \x01(\tR\x0fprotocolVersionBK\x92\xa6\x1d\x060.15.0Z?github.com/agentre-hub/agentre/pkg/wire/agentrewire;agentrewireb\x06proto3"
+	"\x10protocol_version\x12\x1c.google.protobuf.FileOptions\x18\xe2\xd4\x03 \x01(\tR\x0fprotocolVersionBJ\x92\xa6\x1d\x050.1.0Z?github.com/agentre-hub/agentre/pkg/wire/agentrewire;agentrewireb\x06proto3"
 
 var (
 	file_agentre_wire_wire_proto_rawDescOnce sync.Once

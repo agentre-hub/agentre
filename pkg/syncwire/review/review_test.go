@@ -821,24 +821,9 @@ func TestHelpers_TextAnchorableAndAttachmentID(t *testing.T) {
 		assert.False(t, review.IsTextAnchorable("image/svg+xml", []byte("<svg/>")))
 	})
 
-	t.Run("AttachmentID and ResolveAttachmentID", func(t *testing.T) {
+	t.Run("AttachmentID", func(t *testing.T) {
 		a1 := review.Attachment{SHA256: "abcdef0123456789" + strings.Repeat("0", 48), Name: "a.txt"}
-		a2 := review.Attachment{SHA256: "abcdef0199999999" + strings.Repeat("0", 48), Name: "b.txt"}
 		assert.Equal(t, "abcdef012345", review.AttachmentID(strings.ToUpper(a1.SHA256)))
-
-		got, err := review.ResolveAttachmentID([]review.Attachment{a1, a2}, "ABCDEF012345")
-		require.NoError(t, err)
-		assert.Equal(t, a1.Name, got.Name)
-
-		_, err = review.ResolveAttachmentID([]review.Attachment{a1, a2}, "abcdef01")
-		require.ErrorIs(t, err, review.ErrAmbiguousID)
-
-		_, err = review.ResolveAttachmentID([]review.Attachment{a1, a2}, "abcdef0")
-		require.ErrorIs(t, err, review.ErrNotFound)
-
-		got, err = review.ResolveAttachmentID([]review.Attachment{a1, a2}, a2.SHA256)
-		require.NoError(t, err)
-		assert.Equal(t, a2.Name, got.Name)
 	})
 }
 

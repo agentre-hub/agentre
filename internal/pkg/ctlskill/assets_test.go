@@ -12,9 +12,6 @@ func TestAssets_ManifestsMatchConstants(t *testing.T) {
 	if PluginID != "agentre@agentre" {
 		t.Fatalf("PluginID = %q, want %q", PluginID, "agentre@agentre")
 	}
-	if LegacyPluginID != "agrctl@agentre" {
-		t.Fatalf("LegacyPluginID = %q, want %q", LegacyPluginID, "agrctl@agentre")
-	}
 	var plugin struct {
 		Name    string `json:"name"`
 		Version string `json:"version"`

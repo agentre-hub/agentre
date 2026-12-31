@@ -85,7 +85,7 @@ var errInvalidBackend = errors.New("httpgateway: invalid backend for token issue
 // 选了供应商却打到 agent 绑定那家」的成因。
 //
 // providerKey == ""（CLI 登录模式，没绑 provider）也允许发 token：
-// 这种 token 在 /hook/v1/inbox 上正常用（gateway handler 只 Resolve 不看
+// 这种 token 在 /hook/v1/location 上正常用（gateway handler 只 Resolve 不看
 // provider），LLM 转发端点会因 ResolveModel→"" 找不到 provider 自然 502，
 // 互不干扰。**不允许**会让 hook 子进程在 CLI 登录模式下永远拿不到 token，
 // 排队消息没法 mid-turn 注入。

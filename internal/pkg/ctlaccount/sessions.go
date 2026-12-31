@@ -698,10 +698,14 @@ func (a *Client) Answer(ctx context.Context, in AnswerInput) (string, error) {
 		if in.Message != "" {
 			return "", Usagef("an approval card takes no --message")
 		}
+		kind := "deny"
+		if in.Allow {
+			kind = "once"
+		}
 		_, err := wirecall.ToolApprovalAnswer(ctx, h.conn, &agentrewire.ToolApprovalAnswerRequest{
 			ConversationId: in.Session,
 			RequestId:      in.Item,
-			Allow:          in.Allow,
+			Decision:       kind,
 			AnsweredBy:     in.AnsweredBy,
 		})
 		return "approval", a.answerErr(err, h, in)

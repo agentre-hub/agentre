@@ -466,10 +466,6 @@ function App() {
               <Route path="/issues" element={<IssuesPage />} />
               <Route path="/reviews/*" element={<ReviewsPage />} />
               <Route path="/automations" element={<AutomationsPage />} />
-              <Route
-                path="/hooks"
-                element={<Navigate to="/automations" replace />}
-              />
               <Route path="/memory" element={<MemoryPage />} />
               <Route path="/plugins/:pluginSyncId?" element={<PluginsPage />} />
               <Route path="/apps" element={<AppsPage />} />

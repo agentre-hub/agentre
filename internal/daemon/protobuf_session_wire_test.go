@@ -213,7 +213,7 @@ func sessionWireCases() []sessionWireCase {
 			// 账号调用方答一张不挂起的卡时的「no pending tool approval」原文由 CtlSessions
 			// 的用例钉住。
 			name: "toolApproval.answer", method: agentrewire.RpcMethod_RPC_METHOD_TOOL_APPROVAL_ANSWER,
-			request:     &agentrewire.ToolApprovalAnswerRequest{ConversationId: missing, RequestId: "tool-1", Allow: true},
+			request:     &agentrewire.ToolApprovalAnswerRequest{ConversationId: missing, RequestId: "tool-1", Decision: "once"},
 			newResponse: func() proto.Message { return &agentrewire.ToolApprovalAnswerResponse{} },
 			assert: func(t *testing.T, _ proto.Message, err error) {
 				requireWireError(t, err, -32001, "Unauthorized")

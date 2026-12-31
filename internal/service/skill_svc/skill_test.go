@@ -220,25 +220,11 @@ func TestMemberSkillCatalog_Grants(t *testing.T) {
 			So(m, ShouldResemble, map[string]bool{"agentre@agentre": true})
 		})
 
-		Convey("显式关闭 agentre@agentre 或旧版 agrctl@agentre 的成员关闭整个包", func() {
+		Convey("显式关闭 agentre@agentre 的成员关闭整个包", func() {
 			f.grant("claudecode", agent_entity.AgentSkillItem{ID: "agentre@agentre", Enabled: false})
 			m, err := f.svc.EnabledPluginsMapFor(ctx, f.agent, "claudecode")
 			So(err, ShouldBeNil)
 			So(m, ShouldResemble, map[string]bool{"agentre@agentre": false})
-
-			f.grant("claudecode", agent_entity.AgentSkillItem{ID: "agrctl@agentre", Enabled: false})
-			m, err = f.svc.EnabledPluginsMapFor(ctx, f.agent, "claudecode")
-			So(err, ShouldBeNil)
-			So(m, ShouldResemble, map[string]bool{"agentre@agentre": false})
-
-			// 既有旧关闭又有新显式开启时，新键优先。
-			f.grant("claudecode",
-				agent_entity.AgentSkillItem{ID: "agrctl@agentre", Enabled: false},
-				agent_entity.AgentSkillItem{ID: "agentre@agentre", Enabled: true},
-			)
-			m, err = f.svc.EnabledPluginsMapFor(ctx, f.agent, "claudecode")
-			So(err, ShouldBeNil)
-			So(m, ShouldResemble, map[string]bool{"agentre@agentre": true})
 		})
 
 		Convey("没给运行时：按成员生效的引擎配置的运行时取", func() {
@@ -378,7 +364,7 @@ func TestListAgentSkillCommands_RemoteDeviceAnswers(t *testing.T) {
 		So(byID["agentre@agentre"].GloballyEnabled, ShouldBeTrue)
 		So(byID["agentre@agentre"].EffectiveEnabled, ShouldBeTrue)
 
-		f.grant("claudecode", agent_entity.AgentSkillItem{ID: "agrctl@agentre", Enabled: false})
+		f.grant("claudecode", agent_entity.AgentSkillItem{ID: "agentre@agentre", Enabled: false})
 		cat, err = f.svc.MemberSkillCatalog(context.Background(), 1, false)
 		So(err, ShouldBeNil)
 		So(packsByID(cat)["agentre@agentre"].EffectiveEnabled, ShouldBeFalse)

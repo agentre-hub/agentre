@@ -392,17 +392,17 @@ export function CtlApprovalCard({
   const isApproved = approval.status === "approved";
   const isAutomationRun = isCtlAutomationRun(input.changes);
 
-  const answer = async (allow: boolean) => {
+  const answer = async (decision: "once" | "deny") => {
     if (!approval.requestId || submitting) return;
     setError(null);
     setSubmitting(true);
     try {
-      // 同一个端口,和旧 JSON 卡走的是同一套唤醒机制,按 requestId 路由;
+      // 同一个端口,和其他审批卡走的是同一套唤醒机制,按 requestId 路由;
       // 接到哪个后端(桌面端 chat_svc / server 端 relay)由宿主决定。
       await ports.answerToolApproval({
         sessionId,
         requestId: approval.requestId,
-        allow,
+        decision,
       });
     } catch {
       setError(t("toolApproval.submitFailed"));
@@ -457,7 +457,7 @@ export function CtlApprovalCard({
 
       {isPending ? (
         <TranscriptCardBody className="flex flex-wrap items-center gap-2">
-          <Button size="sm" disabled={submitting} onClick={() => answer(true)}>
+          <Button size="sm" disabled={submitting} onClick={() => answer("once")}>
             <Check className="mr-1 h-3.5 w-3.5" />
             {t("toolApproval.approve")}
           </Button>
@@ -465,7 +465,7 @@ export function CtlApprovalCard({
             size="sm"
             variant="outline"
             disabled={submitting}
-            onClick={() => answer(false)}
+            onClick={() => answer("deny")}
           >
             <X className="mr-1 h-3.5 w-3.5" />
             {t("toolApproval.deny")}

@@ -97,7 +97,7 @@ func TestBuildLaunchCommand_ClaudeCodePlaceholderToken(t *testing.T) {
 // （backend 没绑 LLM provider）下的 launch-command 形态：
 //   - **不**写 ANTHROPIC_BASE_URL / AUTH_TOKEN —— 设了会让 claude CLI 用 Bearer
 //     覆盖 OAuth 走 gateway，CLI 登录态下我们没 provider 转发，LLM 直接挂；
-//   - 但仍写 AGENTRE_GATEWAY_URL / TOKEN —— hook 子进程靠它访问 /hook/v1/inbox
+//   - 但仍写 AGENTRE_GATEWAY_URL / TOKEN —— hook 子进程靠它访问 /hook/v1/location
 //     拉排队消息（mid-turn 插入用户消息的关键路径）。
 func TestBuildLaunchCommand_ClaudeCodeNoProviderWithGateway(t *testing.T) {
 	_ = agentCwdFor(t, 33)

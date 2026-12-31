@@ -44,7 +44,7 @@ func setupPluginTurn(t *testing.T) (*CtlSessions, *turnTranscript, *memTranscrip
 }
 
 // Given agentred 正在跑一轮会话，插件发起审批请求，
-// When  外部经 ToolApprovalAnswerRequest 以四选 / 旧 allow / 非法值 / 重复作答，
+// When  外部经 ToolApprovalAnswerRequest 以四选 / 非法值 / 重复作答，
 // Then  首次回答生效、未开放的 session/always 降级为 once、二次回答报错、持久帧带 decision/offers/answered_by。
 func TestCtlSessions_RequestPluginApproval_FourChoicesAndWireFrames(t *testing.T) {
 	for _, tc := range []struct {
@@ -67,14 +67,14 @@ func TestCtlSessions_RequestPluginApproval_FourChoicesAndWireFrames(t *testing.T
 			wantStatus: "approved",
 		},
 		{
-			name:       "旧客户端 allow=true 映射为 once",
-			req:        &agentrewire.ToolApprovalAnswerRequest{ConversationId: ctlTestConversation, RequestId: "p-1", Allow: true},
+			name:       "四选 once",
+			req:        &agentrewire.ToolApprovalAnswerRequest{ConversationId: ctlTestConversation, RequestId: "p-1", Decision: "once"},
 			wantKind:   agenttool.DecisionOnce,
 			wantStatus: "approved",
 		},
 		{
-			name:       "旧客户端 allow=false 映射为 deny",
-			req:        &agentrewire.ToolApprovalAnswerRequest{ConversationId: ctlTestConversation, RequestId: "p-1", Allow: false},
+			name:       "四选 deny",
+			req:        &agentrewire.ToolApprovalAnswerRequest{ConversationId: ctlTestConversation, RequestId: "p-1", Decision: "deny"},
 			wantKind:   agenttool.DecisionDeny,
 			wantStatus: "denied",
 		},
@@ -339,7 +339,7 @@ func TestCtlSessions_AnswerToolApproval_AnsweredByRoundTrip(t *testing.T) {
 				&agentrewire.ToolApprovalAnswerRequest{
 					ConversationId: ctlTestConversation,
 					RequestId:      "p-ans",
-					Allow:          true,
+					Decision:       "once",
 					AnsweredBy:     tc.answeredBy,
 				}, &agentrewire.ToolApprovalAnswerResponse{})
 			require.NoError(t, err)

@@ -486,7 +486,7 @@ func TestAccountAnswer_GivenEachCardKindThenItGoesToTheMatchingMethodWithTheOrig
 	require.Equal(t, exitOK, ok.code, ok.stderr)
 	appr := w.box.answered().approvals[0]
 	assert.Equal(t, sessA, appr.GetConversationId())
-	assert.True(t, appr.GetAllow())
+	assert.True(t, (appr.GetDecision() == "once"))
 }
 
 func TestAccountAnswer_GivenTheWrongAnswerFormOrAGoneItemThenItFailsWithoutCallingAnything(t *testing.T) {

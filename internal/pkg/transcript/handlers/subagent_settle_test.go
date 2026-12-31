@@ -53,26 +53,14 @@ func TestSettleUnfinishedSubagent(t *testing.T) {
 			So(b.Status, ShouldEqual, "unknown")
 		})
 
-		Convey("When its type cannot be recognized (legacy card without kind, or a kind we do not know), Then it becomes unknown", func() {
-			legacy := &blocks.SubagentStateBlock{ParentToolCallID: "tu-x", Status: "running"}
-			So(SettleUnfinishedSubagent(legacy), ShouldBeTrue)
-			So(legacy.Status, ShouldEqual, "unknown")
+		Convey("When its type cannot be recognized (no kind, or a kind we do not know), Then it becomes unknown", func() {
+			untyped := &blocks.SubagentStateBlock{ParentToolCallID: "tu-x", Status: "running"}
+			So(SettleUnfinishedSubagent(untyped), ShouldBeTrue)
+			So(untyped.Status, ShouldEqual, "unknown")
 
 			other := &blocks.SubagentStateBlock{ParentToolCallID: "tu-y", Kind: "remote_agent", Status: "waiting"}
 			So(SettleUnfinishedSubagent(other), ShouldBeTrue)
 			So(other.Status, ShouldEqual, "unknown")
-		})
-
-		Convey("When it carries the legacy status stopped, Then it becomes canceled whatever its type", func() {
-			for _, kind := range []string{agentruntime.SubagentKindLocalBash, agentruntime.SubagentKindLocalAgent, "", "remote_agent"} {
-				b := &blocks.SubagentStateBlock{ParentToolCallID: "tu-s", Kind: kind, Status: "stopped",
-					Runs: []agentruntime.SubagentRun{{ID: "r1", Status: "stopped"}, {ID: "r2", Status: "running"}, {ID: "r3", Status: "completed"}}}
-				So(SettleUnfinishedSubagent(b), ShouldBeTrue)
-				So(b.Status, ShouldEqual, "canceled")
-				So(b.Runs[0].Status, ShouldEqual, "canceled")
-				So(b.Runs[1].Status, ShouldEqual, "canceled")
-				So(b.Runs[2].Status, ShouldEqual, "completed")
-			}
 		})
 
 		Convey("When it already has a result, Then nothing changes, even a run left running inside it", func() {
@@ -86,7 +74,7 @@ func TestSettleUnfinishedSubagent(t *testing.T) {
 		})
 
 		Convey("When it is an agrctl card, Then it keeps its own rule and is left alone", func() {
-			for _, status := range []string{"running", "waiting", "stopped"} {
+			for _, status := range []string{"running", "waiting"} {
 				b := &blocks.SubagentStateBlock{ParentToolCallID: "sh-1", Kind: agentruntime.SubagentKindAgrctl,
 					Origin: agentruntime.SubagentOriginAgrctl, Status: status}
 				So(SettleUnfinishedSubagent(b), ShouldBeFalse)

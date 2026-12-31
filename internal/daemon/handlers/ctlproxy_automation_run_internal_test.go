@@ -142,7 +142,7 @@ func TestCtlProxy_GivenConsoleOwnedSession_WhenRunningAnAutomation_ThenTheCardSh
 	assert.Contains(t, reads, `"kind":"CTL_KIND_ENGINE"`, "the engine name is the server's")
 
 	_, err = c.AnswerToolApproval(context.Background(), &agentrewire.ToolApprovalAnswerRequest{
-		ConversationId: ctlTestConversation, RequestId: requestID, Allow: true,
+		ConversationId: ctlTestConversation, RequestId: requestID, Decision: "once",
 	})
 	require.NoError(t, err)
 
@@ -164,7 +164,7 @@ func TestCtlProxy_GivenConsoleOwnedSession_WhenTheRunStarts_ThenTheCardSaysItSta
 	go func() { done <- ctlPost(t, srv.URL+ctlAutomationRunPath, tok, automationRunBody) }()
 	requestID := awaitAutomationCard(t, sink)
 	_, err := c.AnswerToolApproval(context.Background(), &agentrewire.ToolApprovalAnswerRequest{
-		ConversationId: ctlTestConversation, RequestId: requestID, Allow: true,
+		ConversationId: ctlTestConversation, RequestId: requestID, Decision: "once",
 	})
 	require.NoError(t, err)
 
@@ -235,7 +235,7 @@ func TestCtlProxy_GivenConsoleOwnedSession_WhenTheRunIsRejected_Then403AndNothin
 	requestID := awaitAutomationCard(t, sink)
 
 	_, err := c.AnswerToolApproval(context.Background(), &agentrewire.ToolApprovalAnswerRequest{
-		ConversationId: ctlTestConversation, RequestId: requestID, Allow: false,
+		ConversationId: ctlTestConversation, RequestId: requestID, Decision: "deny",
 	})
 	require.NoError(t, err)
 

@@ -29,7 +29,7 @@ import (
 
 // shouldSignChatGateway 决定本轮要不要给 CLI 子进程签一个 gateway token（spec
 // 2026-08-10 决策 6）。Claude Code local 无论是否有 provider 都要签——PostToolUse
-// hook 子进程访问 /hook/v1/inbox 靠它，与 LLM 是否走网关无关（网关路由那半独立由
+// hook 子进程访问 /hook/v1/location 靠它，与 LLM 是否走网关无关（网关路由那半独立由
 // BuildClaudeCodeEnv 按 effective provider 门控）。Codex local 没有 hook，只有本轮
 // 存在 effective provider（prov 非 nil：会话 provider_key 覆盖 agent 绑定后解析出的
 // 那家，已过缺失/停用回退）时才该签，否则会把它自身的 CLI 登录态误打到本地网关
@@ -65,7 +65,7 @@ func remoteProviderNotConfiguredError(ctx context.Context, providerKey string) e
 // signChatTokenFor 为需要 gateway 的 CLI 后端签一个 **会话级常驻** token。
 // 返回 (gatewayURL, token)，任意一者为空时调用方按"不签"处理（CLI 走自身 login）。
 //
-// Claude Code local 会使用 token 访问 /hook/v1/inbox；绑定了 LLM provider 的
+// Claude Code local 会使用 token 访问 /hook/v1/location；绑定了 LLM provider 的
 // Claude Code / Codex 会用它走 LLM 转发。Codex local 不应调用这里。
 //
 // 关键不变量:同一 session 跨轮返回 **同一个永久 token**。该 token 在首轮 spawn 时
@@ -78,7 +78,7 @@ func remoteProviderNotConfiguredError(ctx context.Context, providerKey string) e
 // providerKey 是**本轮真正要跑的那家供应商**(turn 入口按会话 provider_key 覆盖解析后的
 // prov;回退过的话就是回退目标),token 按它路由。会话中途换了 target 时,下一轮走
 // SetTokenTarget 改既有 token 的路由目标而**不重签** —— 见上面那条不变量,重签等于
-// 让在跑的子进程手里那个立刻失效。空串 = CLI 自身登录态(token 只用于 hook inbox)。
+// 让在跑的子进程手里那个立刻失效。空串 = CLI 自身登录态(token 只用于 hook 上报位置)。
 func (s *chatSvc) signChatTokenFor(
 	ctx context.Context, be *engine_profile_entity.Backend, sessionID int64, providerKey, modelKey string,
 ) (string, string) {

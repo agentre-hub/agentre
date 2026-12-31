@@ -48,9 +48,7 @@ export type ToolApprovalDecision = "once" | "session" | "always" | "deny";
 export interface AnswerToolApprovalInput {
   sessionId: number;
   requestId: string;
-  allow: boolean;
-  /** 四选审批的明确决议；缺省时由旧端按 allow 视作 once / deny。 */
-  decision?: ToolApprovalDecision;
+  decision: ToolApprovalDecision;
 }
 
 export interface FillComposerInput {

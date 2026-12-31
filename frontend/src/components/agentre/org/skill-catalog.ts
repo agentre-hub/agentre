@@ -4,7 +4,6 @@ import type { CatalogItem } from "../capability/catalog";
 import type { skill_svc } from "../../../../wailsjs/go/models";
 
 export const AGENTRE_SKILL_PACK_ID = "agentre@agentre";
-export const LEGACY_AGRCTL_SKILL_PACK_ID = "agrctl@agentre";
 
 export function skillPackDisplayName(
   pack: Pick<skill_svc.SkillPackDTO, "id" | "name">,

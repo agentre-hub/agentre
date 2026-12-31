@@ -447,7 +447,7 @@ func TestCtlProxy_GivenConsoleOwnedWrite_WhenApproved_ThenCardShowsServerPreview
 	assert.True(t, input.Changes[0].Fields[1].Secret)
 
 	_, err = c.AnswerToolApproval(context.Background(), &agentrewire.ToolApprovalAnswerRequest{
-		ConversationId: ctlTestConversation, RequestId: requestID, Allow: true,
+		ConversationId: ctlTestConversation, RequestId: requestID, Decision: "once",
 	})
 	require.NoError(t, err)
 
@@ -460,7 +460,7 @@ func TestCtlProxy_GivenConsoleOwnedWrite_WhenApproved_ThenCardShowsServerPreview
 	assert.Equal(t, []resolvedApproval{{requestID, "approved", "已更新 provider openrouter"}}, resolved)
 
 	_, err = c.AnswerToolApproval(context.Background(), &agentrewire.ToolApprovalAnswerRequest{
-		ConversationId: ctlTestConversation, RequestId: requestID, Allow: true,
+		ConversationId: ctlTestConversation, RequestId: requestID, Decision: "once",
 	})
 	assert.Error(t, err, "an answered card is no longer pending")
 }
@@ -491,7 +491,7 @@ func TestCtlProxy_GivenCallerGoneAfterApproval_ThenCommitIsNotCanceled(t *testin
 	go func() {
 		requestID := <-sink.begunC
 		_, _ = c.AnswerToolApproval(context.Background(), &agentrewire.ToolApprovalAnswerRequest{
-			ConversationId: ctlTestConversation, RequestId: requestID, Allow: true,
+			ConversationId: ctlTestConversation, RequestId: requestID, Decision: "once",
 		})
 		<-entered
 		cancel()
@@ -515,7 +515,7 @@ func TestCtlProxy_GivenApprovedWriteFails_ThenCardSaysSoAndErrorIsRelayed(t *tes
 	go func() { done <- ctlPost(t, srv.URL+"/ctl/v1/resources", tok, writeBody(t)) }()
 	requestID := <-sink.begunC
 	_, err := c.AnswerToolApproval(context.Background(), &agentrewire.ToolApprovalAnswerRequest{
-		ConversationId: ctlTestConversation, RequestId: requestID, Allow: true,
+		ConversationId: ctlTestConversation, RequestId: requestID, Decision: "once",
 	})
 	require.NoError(t, err)
 
@@ -534,7 +534,7 @@ func TestCtlProxy_GivenConsoleOwnedWrite_WhenRejected_Then403AndCardDenied(t *te
 	go func() { done <- ctlPost(t, srv.URL+"/ctl/v1/resources", tok, writeBody(t)) }()
 	requestID := <-sink.begunC
 	_, err := c.AnswerToolApproval(context.Background(), &agentrewire.ToolApprovalAnswerRequest{
-		ConversationId: ctlTestConversation, RequestId: requestID, Allow: false,
+		ConversationId: ctlTestConversation, RequestId: requestID, Decision: "deny",
 	})
 	require.NoError(t, err)
 
@@ -596,7 +596,7 @@ func TestCtlProxy_GivenTurnEndsWhileCardPending_ThenConflictAndLateAnswerIsRejec
 
 	sink.endTurn()
 	_, err := c.AnswerToolApproval(context.Background(), &agentrewire.ToolApprovalAnswerRequest{
-		ConversationId: ctlTestConversation, RequestId: requestID, Allow: true,
+		ConversationId: ctlTestConversation, RequestId: requestID, Decision: "once",
 	})
 	assert.Error(t, err, "a card of a finished turn cannot be answered")
 
@@ -648,19 +648,19 @@ func TestCtlSessions_GivenUnknownOrForeignCard_WhenAnswered_ThenNoPendingError(t
 	ch := c.beginWait(ctlTestConversation, &transcriptblocks.ToolApprovalBlock{RequestID: "req-1"}, nil)
 
 	_, err := c.AnswerToolApproval(context.Background(), &agentrewire.ToolApprovalAnswerRequest{
-		ConversationId: ctlTestConversation, RequestId: "req-unknown", Allow: true,
+		ConversationId: ctlTestConversation, RequestId: "req-unknown", Decision: "once",
 	})
 	var perr *protorpc.Error
 	require.True(t, errors.As(err, &perr))
 	assert.Contains(t, perr.Message, "no pending tool approval")
 
 	_, err = c.AnswerToolApproval(context.Background(), &agentrewire.ToolApprovalAnswerRequest{
-		ConversationId: "00000000-0000-7000-8000-000000000999", RequestId: "req-1", Allow: true,
+		ConversationId: "00000000-0000-7000-8000-000000000999", RequestId: "req-1", Decision: "once",
 	})
 	require.Error(t, err, "a card is answered only within its own session")
 
 	_, err = c.AnswerToolApproval(context.Background(), &agentrewire.ToolApprovalAnswerRequest{
-		ConversationId: ctlTestConversation, RequestId: "req-1", Allow: false,
+		ConversationId: ctlTestConversation, RequestId: "req-1", Decision: "deny",
 	})
 	require.NoError(t, err)
 	assert.Equal(t, agenttool.DecisionDeny, (<-ch).Kind)
@@ -673,7 +673,7 @@ func TestCtlSessions_GivenUnauthorizedCaller_WhenAnswering_ThenRefusedAndCardSta
 	c := NewCtlSessions(func() string { return "http://gw" }).WithAnswerAuth(func(context.Context) error { return deny })
 	ch := c.beginWait(ctlTestConversation, &transcriptblocks.ToolApprovalBlock{RequestID: "req-1"}, nil)
 	_, err := c.AnswerToolApproval(context.Background(), &agentrewire.ToolApprovalAnswerRequest{
-		ConversationId: ctlTestConversation, RequestId: "req-1", Allow: true,
+		ConversationId: ctlTestConversation, RequestId: "req-1", Decision: "once",
 	})
 	require.ErrorIs(t, err, deny)
 	select {
@@ -685,7 +685,7 @@ func TestCtlSessions_GivenUnauthorizedCaller_WhenAnswering_ThenRefusedAndCardSta
 	unwired := NewCtlSessions(func() string { return "http://gw" })
 	unwired.beginWait(ctlTestConversation, &transcriptblocks.ToolApprovalBlock{RequestID: "req-2"}, nil)
 	_, err = unwired.AnswerToolApproval(context.Background(), &agentrewire.ToolApprovalAnswerRequest{
-		ConversationId: ctlTestConversation, RequestId: "req-2", Allow: true,
+		ConversationId: ctlTestConversation, RequestId: "req-2", Decision: "once",
 	})
 	assert.Error(t, err, "no gate wired = no answers (fail closed)")
 }
@@ -851,7 +851,7 @@ func TestCtlProxy_GivenConsoleOwnedCascadeDelete_ThenCardStatesCascadeCounts(t *
 
 	// 审批不会自行过期:拒绝掉这张卡,让挂着的请求收尾。
 	_, err = c.AnswerToolApproval(context.Background(), &agentrewire.ToolApprovalAnswerRequest{
-		ConversationId: ctlTestConversation, RequestId: requestID, Allow: false,
+		ConversationId: ctlTestConversation, RequestId: requestID, Decision: "deny",
 	})
 	require.NoError(t, err)
 	<-done
@@ -891,7 +891,7 @@ func TestCtlSessions_GivenOpenApprovalCard_WhenListed_ThenCarriesFieldsAndDropsA
 	assert.Empty(t, c.PendingApprovals("00000000-0000-7000-8000-000000000001"), "another conversation sees nothing")
 
 	_, err := c.AnswerToolApproval(context.Background(), &agentrewire.ToolApprovalAnswerRequest{
-		ConversationId: ctlTestConversation, RequestId: requestID, Allow: true,
+		ConversationId: ctlTestConversation, RequestId: requestID, Decision: "once",
 	})
 	require.NoError(t, err)
 	<-done
@@ -929,7 +929,7 @@ func TestCtlProxy_GivenSessionToken_WhenAnsweringItsOwnApproval_ThenRefusedAndCa
 
 	// 审批不会自行过期:由控制台拒绝掉,让挂着的请求收尾。
 	_, err := c.AnswerToolApproval(context.Background(), &agentrewire.ToolApprovalAnswerRequest{
-		ConversationId: ctlTestConversation, RequestId: requestID, Allow: false,
+		ConversationId: ctlTestConversation, RequestId: requestID, Decision: "deny",
 	})
 	require.NoError(t, err)
 	<-done
@@ -938,7 +938,7 @@ func TestCtlProxy_GivenSessionToken_WhenAnsweringItsOwnApproval_ThenRefusedAndCa
 func TestCtlSessions_GivenGoneRequest_WhenAnswered_ThenNotFoundError(t *testing.T) {
 	c := NewCtlSessions(func() string { return "http://gw" }).WithAnswerAuth(anyCaller)
 	_, err := c.AnswerToolApproval(context.Background(), &agentrewire.ToolApprovalAnswerRequest{
-		ConversationId: ctlTestConversation, RequestId: "gone", Allow: true,
+		ConversationId: ctlTestConversation, RequestId: "gone", Decision: "once",
 	})
 	assert.Equal(t, wireinbound.NoPendingToolApprovalError("gone"), err)
 }

@@ -142,7 +142,7 @@ func TestAnswer_GivenAnsweredBy_ThenForwardsOnWireAndEmptyLeavesEmpty(t *testing
 
 	require.Len(t, gotReqs, 2)
 	assert.Equal(t, "Telegram · Alice", gotReqs[0].GetAnsweredBy())
-	assert.True(t, gotReqs[0].GetAllow())
+	assert.True(t, (gotReqs[0].GetDecision() == "once"))
 	assert.Empty(t, gotReqs[1].GetAnsweredBy())
-	assert.False(t, gotReqs[1].GetAllow())
+	assert.False(t, (gotReqs[1].GetDecision() == "once"))
 }

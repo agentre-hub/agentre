@@ -468,7 +468,7 @@ func peerSessionPorts(deps ProtobufInboundDeps) wireinbound.SessionPorts {
 			if err := conversationid.Validate(request.GetConversationId()); err != nil {
 				return nil, &protorpc.Error{Code: protorpc.CodeInvalidParams, Message: "invalid conversation id"}
 			}
-			kind, err := agenttool.ParseDecision(request.GetDecision(), request.GetAllow())
+			kind, err := agenttool.ParseDecision(request.GetDecision())
 			if err != nil {
 				return nil, &protorpc.Error{Code: protorpc.CodeInvalidParams, Message: err.Error()}
 			}

@@ -209,12 +209,11 @@ func (s *chatSvc) activeTurn(sessionID int64) *turnRun {
 
 // AnswerToolApprovalRequest 前端审批入口(wails binding)。org / hook / 插件工具的
 // 审批决策统一走此请求(按 requestID 路由,SessionID 仅作前端上下文)。
-// 旧前端只传 Allow（Decision 为空时 true → once，false → deny）；新前端传四选 Decision。
+// Decision 取 once / session / always / deny。
 type AnswerToolApprovalRequest struct {
 	SessionID  int64  `json:"sessionId"`
 	RequestID  string `json:"requestId"`
-	Allow      bool   `json:"allow"`
-	Decision   string `json:"decision,omitempty"`
+	Decision   string `json:"decision"`
 	AnsweredBy string `json:"answeredBy,omitempty"`
 }
 
@@ -228,8 +227,8 @@ func (s *chatSvc) AnswerToolApproval(_ context.Context, sessionID int64, request
 	if requestID == "" {
 		return fmt.Errorf("chat_svc.AnswerToolApproval: empty requestID")
 	}
-	kind, err := agenttool.ParseDecision(string(decision.Kind), false)
-	if err != nil || decision.Kind == "" {
+	kind, err := agenttool.ParseDecision(string(decision.Kind))
+	if err != nil {
 		return fmt.Errorf("chat_svc.AnswerToolApproval: invalid decision %q", decision.Kind)
 	}
 	if sessionID > 0 && !s.toolApprovalInSession(sessionID, requestID) {

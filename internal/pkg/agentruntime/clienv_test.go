@@ -33,7 +33,7 @@ func TestBuildClaudeCodeEnv_Basic(t *testing.T) {
 	})
 	t.Run(`CLI 登录模式（deps.ProviderKey==""）：只注入 AGENTRE_GATEWAY_*，不动 ANTHROPIC_*`, func(t *testing.T) {
 		// 这是修复「mid-turn chip 不消除」的核心契约：CLI 登录模式下我们
-		// 仍要让 hook 子进程能访问 /hook/v1/inbox，但不能让 claude CLI 用
+		// 仍要让 hook 子进程能访问 /hook/v1/location，但不能让 claude CLI 用
 		// Bearer 覆盖 OAuth 走 LLM 转发（gateway 没 provider，会直接挂）。
 		b := &engine_profile_entity.Backend{
 			EngineProfile: engine_profile_entity.EngineProfile{
