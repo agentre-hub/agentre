@@ -217,12 +217,10 @@
   --overlay-shadow: 0 24px 64px -12px rgba(0, 0, 0, 0.18);
   --overlay-scrim: rgba(15, 23, 42, 0.4);
   /* 设置对话框的遮罩：设置几乎铺满窗口，底下那一页只需要退后、不需要被抹掉，所以
-     比表单弹窗的 --overlay-scrim 轻，且是中性黑。见 docs/specs/2026-10-15-borderless-ui.md
-     「设置对话框 · 外观」。 */
+     比表单弹窗的 --overlay-scrim 轻，且是中性黑。 */
   --settings-scrim: rgba(0, 0, 0, 0.32);
   /* 图片查看器：浅色主题下也是深色遮罩（看图工具的通行做法，截图边缘在深底上才
-     看得清），所以只在这里声明一次，.dark 不覆盖。前景是遮罩上的文件名、按钮与提示。
-     见 docs/specs/2026-11-06-image-viewer-and-copy.md 决策 2。 */
+     看得清），所以只在这里声明一次，.dark 不覆盖。前景是遮罩上的文件名、按钮与提示。 */
   --media-scrim: rgba(0, 0, 0, 0.88);
   --media-foreground: #ffffff;
 

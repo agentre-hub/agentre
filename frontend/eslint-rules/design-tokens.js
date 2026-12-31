@@ -8,14 +8,9 @@
  * 两组规则：颜色与字号。两者的正则源都与 agentre-server 的同名模块**逐字一致** ——
  * 两端共用同一套 token 与同一套阶梯，规则分叉了就等于约定分叉了。
  *
- * 颜色这组是后补的：本仓此前一条 no-restricted-syntax 都没有，Dialog 遮罩里那句
- * bg-slate-900/25 能活到今天正是因为这个。
- *
  * 其后四组管的是「token 用对了角色没有」：软底上的同族文字、焦点环、身份色当文字、
- * 拿静止表面色做悬停。最后一组管结构线（无边框改版之后，分隔线色、divide-*、
+ * 拿静止表面色做悬停。最后一组管结构线（分隔线色、divide-*、
  * 字段与 outline 按钮的边一律不许出现）。
- * 它们是本仓先加的，agentre-server 的同名模块里还没有——那边钉上带这些工具类的
- * 共享包之后要一并补上，否则同一套 token 两端各执一词。
  */
 
 /** 任意变体前缀，如 sm: / dark: / hover: / group-hover: */
@@ -242,7 +237,7 @@ const STRUCTURAL_LINE_HINT =
   "卡片、代码块、设置分组靠填充（bg-button-fill、bg-field-fill 一族）。" +
   " 允许出现的线只有焦点环、复选框 / 单选 / 开关的边（border-control-border）、状态色条与拖放落点。" +
   " 确属保留项而类名表认不出时，就地写 // eslint-disable-next-line no-restricted-syntax -- <理由>。" +
-  " 见 docs/design.md §3.4 与 docs/specs/2026-10-15-borderless-ui.md「结构线」。";
+  " 见 docs/design.md §3.4。";
 
 const FIELD_EDGE_HINT =
   "字段（输入框、文本域、下拉、搜索框）与 outline 按钮都没有边：字段静止态 bg-field-fill、" +

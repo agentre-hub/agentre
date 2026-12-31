@@ -53,28 +53,14 @@ Move facts to their owning document and cross-link instead of copying them.
 
 ## Checklist 2 — Fact-Checking (When a Doc States Concrete Content)
 
-Verify **every** concrete assertion against the code. Common assertion types and how to check them:
+Verify **every** concrete assertion against the code. The script in [One-Shot Verification](#one-shot-verification) lists the packages, binaries, migrations, locales and keys the docs name. For the rest:
 
 | Assertion in the doc | What to verify it with |
 | --- | --- |
-| The three binaries exist (`agentre` / `agentred` / `agrctl`) | `git cat-file -e "$VERIFY_TREE":main.go` (repeat for `cmd/agentred/main.go` / `cmd/agrctl/main.go`) |
-| service domain package list | `git ls-tree --name-only -d "$VERIFY_TREE" internal/service/` |
-| repository / entity package list | `git ls-tree --name-only -d "$VERIFY_TREE" internal/repository/ internal/model/entity/` |
-| `internal/pkg/` cross-cutting package list (**#1 drift source**) | `git ls-tree --name-only -d "$VERIFY_TREE" internal/pkg/` |
-| external `pkg/` list | `git ls-tree --name-only -d "$VERIFY_TREE" pkg/` |
-| `internal/daemon/` subpackages | `git ls-tree --name-only -d "$VERIFY_TREE" internal/daemon/` |
-| Wails binding "one file per domain" | `git ls-tree -r --name-only "$VERIFY_TREE" internal/app/` (exclude `*_test.go`) |
-| Some interface / identifier exists **under this exact name** (renames are the #1 source of drift) | `git grep "type Xxx interface" "$VERIFY_TREE" -- internal` / `git grep "func RegisterXxx" "$VERIFY_TREE" -- internal/repository` |
-| repository uses the `Register` / accessor pattern | `git grep -n "^func Register" "$VERIFY_TREE" -- internal/repository` |
-| migration count / naming prefix (`YYYYMMDDNNNN`) | `git ls-tree -r --name-only "$VERIFY_TREE" migrations/` + `git grep -oE "migration[0-9]{12}" "$VERIFY_TREE" -- migrations/migrations.go` |
-| Counts ("N migrations", "N languages", "N tables") | Enumerate from the canonical list — don't trust prose, don't trust memory |
-| i18n locale language count / module split | `git ls-tree -r --name-only "$VERIFY_TREE" frontend/src/i18n/locales/` (one `index.ts` barrel per language — `zh-CN` + `en` — each next to the same set of domain `*.json` modules) |
-| frontend path alias | `git show "$VERIFY_TREE":frontend/components.json` → the `aliases` block |
-| localStorage keys (`agentre.theme` / `windowSize` / `lastPath`) | `git grep -n -e 'agentre.theme' -e 'agentre.windowSize' -e 'agentre.lastPath' "$VERIFY_TREE" -- frontend/src` |
-| `AppDataDir` paths / database table names | Cross-check `migrations/` + the entity's GORM tags; for table structure use the live DB `.schema` (see [debugging.md](./debugging.md)), don't go from memory |
-| `.golangci.yml` settings / `//nolint` | `git show "$VERIFY_TREE":.golangci.yml` + `git grep -n "nolint:" "$VERIFY_TREE" -- internal` |
-| cago framework import path | `git grep "github.com/cago-frame/cago" "$VERIFY_TREE" -- go.mod` |
-| Signatures / constructors / switch branches | Open the file and compare parameter by parameter; don't guess |
+| An interface / identifier exists **under this exact name** (renames are the #1 source of drift) | `git grep "type Xxx interface" "$VERIFY_TREE" -- internal` / `git grep "func RegisterXxx" "$VERIFY_TREE" -- internal/repository` |
+| Counts ("N languages", "N tables") | Enumerate from the canonical list — don't trust prose, don't trust memory |
+| `AppDataDir` paths / database table names | Cross-check `migrations/` + the entity's GORM tags; for table structure use the live DB `.schema` (see [debugging.md](./debugging.md)) |
+| Signatures / constructors / switch branches | Open the file and compare parameter by parameter |
 
 Generated files are not a source of truth. `frontend/wailsjs/` is generated and ignored; tracked MockGen output lives under `internal/**/mock_*/`, `internal/**/mocks/`, or occasional co-located `mock_*_test.go`. Verify the owning interface or generator directive; see [Generated / self-managed files](./architecture.md#generated--self-managed-files).
 

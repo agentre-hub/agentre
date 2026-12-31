@@ -13,7 +13,7 @@ React 19 + TS + Vite + Tailwind v4. Wails bindings are generated from `internal/
 
 **Rationale:** theme color / dark mode / accessibility / keyboard interaction are all handled uniformly in one primitive layer; native tags bypass the design tokens and end up producing two visual styles on the same page.
 
-There is no `frontend/src/components/ui/` directory any more: every primitive lives in `frontend/packages/agentre-ui/src/ui/` and is imported from `"@agentre-hub/agentre-ui"`, so the desktop and the `agentre-server` web frontend render the same component rather than two copies that drift. `components.json` still points shadcn's `ui` alias at `@/components/ui` because that is where `shadcn add` scaffolds — **move a freshly added primitive into the package and export it from `src/index.ts` before using it**, and delete the scaffolded file.
+There is no `frontend/src/components/ui/` directory: every primitive lives in `frontend/packages/agentre-ui/src/ui/` and is imported from `"@agentre-hub/agentre-ui"`, so the desktop and the `agentre-server` web frontend render the same component rather than two copies that drift. `components.json` still points shadcn's `ui` alias at `@/components/ui` because that is where `shadcn add` scaffolds — **move a freshly added primitive into the package and export it from `src/index.ts` before using it**, and delete the scaffolded file.
 
 Before adding a component, check whether `frontend/packages/agentre-ui/src/ui` and `frontend/src/components/agentre` already have a primitive.
 
