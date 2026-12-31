@@ -724,10 +724,7 @@ func TestSeedCEOAgent(t *testing.T) {
 		t.Fatalf("departments count = %d, want 0 (no default seed)", deptCount)
 	}
 
-	// 全仓时间戳统一 UnixMilli，202612010102 的 CEO agent 种子却用
-	// strftime('%s','now')（秒），直接读会被解释成 1970 年附近。补丁迁移把
-	// < 1e11 的种子时间戳换算成毫秒；在全新库上跑完整条迁移链后，这一行应当
-	// 已经是毫秒量级（> 1e11，即公元 1973 年之后）而不是秒量级。
+	// 全仓时间戳统一 UnixMilli。种子行若写成秒，会被解释成 1970 年附近。
 	const millisecondFloor = 100_000_000_000
 	var ceoCreatetime, ceoUpdatetime int64
 	if err := gdb.Table("agents").Where("system_badge = ?", "DEFAULT").
@@ -735,11 +732,11 @@ func TestSeedCEOAgent(t *testing.T) {
 		t.Fatalf("scan CEO agent timestamps: %v", err)
 	}
 	if ceoCreatetime < millisecondFloor {
-		t.Fatalf("CEO agent createtime = %d, want a millisecond epoch (> %d); seconds-to-milliseconds patch migration did not run",
+		t.Fatalf("CEO agent createtime = %d, want a millisecond epoch (> %d)",
 			ceoCreatetime, millisecondFloor)
 	}
 	if ceoUpdatetime < millisecondFloor {
-		t.Fatalf("CEO agent updatetime = %d, want a millisecond epoch (> %d); seconds-to-milliseconds patch migration did not run",
+		t.Fatalf("CEO agent updatetime = %d, want a millisecond epoch (> %d)",
 			ceoUpdatetime, millisecondFloor)
 	}
 }

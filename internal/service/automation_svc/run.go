@@ -227,8 +227,7 @@ func (s *automationSvc) deferRun(ctx context.Context, a *automation_entity.Autom
 // 上限按合并后的整份数组算（记录里已有的 + 这次的），所以一条快满的记录不会被一个事件写成
 // 无限大；数组只序列化这一次，合并与上限量的是同一份字节。
 func queueEvents(pending, incoming []TriggerEvent) (string, bool) {
-	// 没有新事件（本机手动 / MCP / agrctl 的触发）不会让数组变大，也就不算合并：
-	// 旧版本写下的、已经超出上限的排队记录也照样让这些触发继续。
+	// 没有新事件（本机手动 / MCP / agrctl 的触发）不会让数组变大，也就不算合并，不受上限约束。
 	if len(incoming) == 0 {
 		return string(marshalEvents(pending)), true
 	}

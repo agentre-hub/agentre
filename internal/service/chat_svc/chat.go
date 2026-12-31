@@ -2377,7 +2377,7 @@ func (s *chatSvc) withdrawQueued(
 //   - builtin: history 每轮从 chat_messages 重建，删 DB 即足够。
 //   - claudecode: 透传 ForkAnchor 给 runner，由 CLI fork 到新 session。
 //   - codex: 根据目标 user 到末尾的 user 消息数计算 thread/rollback 的 numTurns。
-//   - piagent: 透传持久化的精确 user entry ID；旧空 anchor 显式拒绝。
+//   - piagent: 透传持久化的精确 user entry ID；空 anchor 显式拒绝。
 func (s *chatSvc) Regenerate(ctx context.Context, req *RegenerateRequest) (*SendResponse, error) {
 	// 退出应用的收尾开始后不再开新一轮:在碰会话行与转录之前拒掉。
 	if err := agentruntime.AdmitTurn(); err != nil {

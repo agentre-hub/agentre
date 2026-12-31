@@ -356,7 +356,7 @@ type ChatBlock struct {
 	// notice 块专用:供应商回退提示的会话所选 provider_key,
 	// 或供应商切换提示切换后的会话级 key（空串 = 改回跟随 agent 绑定）。
 	// 持久化时编码进 cago blocks.NoticeBlock.Text 的小 JSON,投影(noticeBlockToChatBlock)
-	// 解回这里;非结构化旧 notice 无此字段,前端回退到 Text 原样渲染。
+	// 解回这里;纯文本的 notice 无此字段,前端回退到 Text 原样渲染。
 	ProviderKey string `json:"providerKey,omitempty"`
 	// ProviderName 是 ProviderKey 对应供应商的展示名:
 	// 后端产出 notice 时按当前解析到的供应商实体填入,查不到(供应商已删)时留空。前端

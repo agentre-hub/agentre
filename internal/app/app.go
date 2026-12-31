@@ -454,7 +454,7 @@ func (a *App) runStartupRecovery(ctx context.Context, registerChat func()) {
 			logger.Ctx(ctx).Warn("app.Startup: settle orphaned agrctl cards", zap.Error(err))
 		}
 	}()
-	// 上一个进程留下的、没有结果的原生任务卡(子代理、命令、旧状态 stopped)同样再没人收尾。
+	// 上一个进程留下的、没有结果的原生任务卡(子代理、命令)同样再没人收尾。
 	// 只在主实例上做:第二个实例的任务归属表是空的,它会把主实例正在跑的卡当成遗留改掉。
 	// 跑在后台,不挡聊天功能;单张卡失败只记日志,下次启动再试。
 	go func() {

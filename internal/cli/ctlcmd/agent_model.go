@@ -254,7 +254,7 @@ func (c *catalog) effectiveModel(e *agentrewire.CtlEngine, a *agentrewire.CtlAge
 }
 
 // cliDefaultValue 是跟随 CLI 默认时的那一项：执行者（账号模式下是 agrctl 自己）解析出的实际
-// 型号；解析不出时写 CLI default 与简短原因，执行者什么都没报（旧版本）时也照实说。
+// 型号；解析不出时写 CLI default 与简短原因，执行者什么都没报时也照实说。
 func cliDefaultValue(a *agentrewire.CtlAgent) string {
 	if m := a.GetCliDefaultModel(); m != "" {
 		return m + " (CLI default)"

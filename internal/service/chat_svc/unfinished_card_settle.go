@@ -18,7 +18,7 @@ import (
 //
 // 上一个桌面进程(连同它的 agent 进程)已经不在,它留下的、没有结果的原生卡再没有谁会给它
 // 写终态:按 handlers.SettleUnfinishedSubagent 收尾(子代理已停止,命令与认不出的任务结果
-// 未知,旧状态 stopped 改为已停止)。只处理本机会话里、宿主消息建于 cutoff(这次启动的时刻)
+// 未知)。只处理本机会话里、宿主消息建于 cutoff(这次启动的时刻)
 // 之前的卡;远端会话的卡归 agentred,agrctl 卡按它自己的规则(SettleOrphanedAgrctlCards)。
 // 这次运行里已有进程认领(开始或重新叫起)的任务一律不动,判断与写入在同一次
 // taskowner.WriteIfUnclaimed 里完成。

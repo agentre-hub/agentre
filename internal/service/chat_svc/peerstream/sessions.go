@@ -33,7 +33,7 @@ var (
 	// ErrPeerSessionMetadata means a corrupt local row cannot safely be exposed
 	// as an unnamed fallback.
 	ErrPeerSessionMetadata = errors.New("desktop peer session is missing required metadata")
-	// ErrPeerSessionInvalidID 线上给来的不是一条合法的 conversation_id(空、旧的裸
+	// ErrPeerSessionInvalidID 线上给来的不是一条合法的 conversation_id(空、裸
 	// 数字会话号、畸形 uuid)。与"这条对话不在本机"分开:前者是调用方参数错了,
 	// 在 RPC 边界上要给出一个能分辨的错误码。
 	ErrPeerSessionInvalidID = errors.New("invalid conversation id")
@@ -394,7 +394,7 @@ func (s *Publisher) SubscriberCount(sessionID int64) int {
 
 // ResolvePeerConversation 把线上的 conversation_id 翻回本机 chat_sessions.id。
 //
-// 非法取值(空、旧的裸数字会话号、畸形 uuid)在碰库之前就被挡下并给出明确错误 ——
+// 非法取值(空、裸数字会话号、畸形 uuid)在碰库之前就被挡下并给出明确错误 ——
 // 它是 RPC 边界上「这不是一条对话身份」与「这条对话不在本机」的分界。
 func ResolvePeerConversation(ctx context.Context, conversationID string) (int64, error) {
 	if err := conversationid.Validate(conversationID); err != nil {
