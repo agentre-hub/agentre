@@ -105,7 +105,7 @@ export type IndexGroupRowProps = {
    * agent id → 名称 / 颜色 / 完整身份（图标 key 与上传图片）。**不能只读
    * meta.agentName** —— 索引 RPC 的载荷里没有这些字段（只有 agentId），只有
    * ListChatAgents 那条路会顺带写。凡是落在某个 agent 前 5 条窗口之外的会话，
-   * 读 meta 会拿到空名字 + 默认色，正好把决策 4 的行首字形与决策 5 的第二行打空。
+   * 读 meta 会拿到空名字 + 默认色，正好把行首字形与第二行打空。
    * 图标与上传图片同理：meta 里根本没有它们。
    */
   agentInfoOf: (agentID: number) => {
@@ -143,7 +143,7 @@ export function IndexGroupRow({
   const { t: uiT } = useUiTranslation();
 
   // 常规列表只铺「最近会话」（agent 轴 = 前 5 条，recentIDs）；attention 池单独喂气泡。
-  // 否则池里已读的 error 会漏进常规列表（sess-1819 那类：读过也永远挂着）。
+  // 否则池里已读的 error 会漏进常规列表（读过也永远挂着）。
   // 若当前对话不在本组已加载行里，由宿主通过 extraSessionID 追加在常规列表末尾，
   // 不改写 group.total；若已在气泡里，SessionGroup 会自动按 attentionIds 去重。
   const sessionIDs = React.useMemo(() => {
@@ -287,8 +287,8 @@ export function IndexGroupRow({
     [subtree.attentionSessions, decorate, applyRevealed],
   );
   // 计数与取色都含后代 —— 折叠的父项目也要显示子项目里有几条在等你、是哪一档。
-  // 两者同一个集合：数出来是 3 却按另一批行取色，就是此前「绿色的 3 下面全是琥珀点」
-  // 那种对不上。`selected` 不是需要关注的理由，只是个锚点，两边都排除它。
+  // 两者同一个集合：数出来是 3 却按另一批行取色，就会「绿色的 3 下面全是琥珀点」。
+  // `selected` 不是需要关注的理由，只是个锚点，两边都排除它。
   const attentionRows = React.useMemo(
     () =>
       subtree.attentionSessions.filter((s) => s.attentionRank !== "selected"),
@@ -303,8 +303,7 @@ export function IndexGroupRow({
   // 翻页拉回来的是未过滤的下一页，混进过滤后的列表只会让人以为筛选漏了。
   //
   // 搜索不在此列：关键词是取数 scope 的一部分，翻页拿回来的下一页同样是命中项，
-  // group.total 也是命中总数。此前搜索时一并藏掉这个入口，等于把首屏窗口之外的
-  // 命中彻底锁死。
+  // group.total 也是命中总数，藏掉这个入口等于把首屏窗口之外的命中彻底锁死。
   const overflow =
     !visibleSessionIDs && group.total > group.sessionIDs.length
       ? group.total
@@ -377,7 +376,7 @@ export function IndexGroupRow({
             onImport={
               handlers.onImportLocalSession
                 ? // Agent 组头预选导入目标：backend / provider / model 跟着它定，
-                  // 底部那一步只剩 cwd 要确认（板 E3）。
+                  // 底部那一步只剩 cwd 要确认。
                   () =>
                     handlers.onImportLocalSession?.({
                       scopeLabel: agent.name,
@@ -503,8 +502,8 @@ export function IndexGroupRow({
   return (
     <ProjectSessionGroup
       persistenceKey={group.kind === "flat" ? undefined : group.key}
-      // 项目 / 随手对话 / 时间轴默认展开 —— 合并前项目页就是展开的，改成折叠等于
-      // 首次启动看到一棵全关的文件夹树。只有 Agent 组保持折叠（对话页的旧行为）。
+      // 项目 / 随手对话 / 时间轴默认展开 —— 折叠等于首次启动看到一棵全关的文件夹树。
+      // 只有 Agent 组默认折叠。
       defaultExpanded
       renderHeader={renderHeader}
       selectedSessionId={selectedSessionIDStr}

@@ -10,7 +10,7 @@ import {
 import { PROTOCOL_VERSION } from "../protocol-version";
 
 // 本包既被自己的 vitest 跑,也被宿主 app 的 vitest 一并收走,cwd 不同 ——
-// public-boundary.test.ts 已经踩过同一个坑,这里沿用它的解析方式。
+// 解析方式与 public-boundary.test.ts 一致。
 function locateManifest(): string {
   const found = [
     resolve(process.cwd(), "packages/agentre-wire/package.json"),
@@ -33,7 +33,7 @@ describe("PROTOCOL_VERSION", () => {
 
   it("given the package manifest only restates that version, when the two are compared, then they are byte identical", () => {
     // 本包是个真的 npm 包,消费方按 `version` pin,所以那一格不能凭空消失 —— 但它
-    // 现在只是 schema 上那一格的复述,方向是 schema → package.json。抬版本时先改
+    // 只是 schema 上那一格的复述,方向是 schema → package.json。抬版本时先改
     // `.proto` 再重新生成,`package.json` 跟着抬;漏抬就在这里判红。
     const manifest = JSON.parse(readFileSync(locateManifest(), "utf8")) as {
       name?: string;

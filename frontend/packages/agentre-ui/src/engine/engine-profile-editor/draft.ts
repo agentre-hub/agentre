@@ -163,8 +163,8 @@ export function hermesProbeErrorMessage(
 }
 
 // 一次失败的测试连接说哪句话,只在这里判一次。列表行那颗「测试连接」与编辑器里
-// 那颗问的是同一件事,答案必须是同一句;从前两边各写一份三元表达式,列表行漏掉了
-// OpenClaw 这一支,把 Gateway 的协议原文原样递给了用户。
+// 那颗问的是同一件事,答案必须是同一句。OpenClaw 要单独一支,
+// 否则会把 Gateway 的协议原文原样递给用户。
 export function engineProfileTestErrorMessage(
   backendType: string,
   code: string,
@@ -235,9 +235,7 @@ export type EngineProfileDraftFields = {
 export function buildEngineProfileDraft(
   f: EngineProfileDraftFields,
 ): EngineProfileDraft {
-  // 六档词表全后端统一：codex 不再在保存时
-  // 把 max 二次兜底降档——此前这里与 REASONING_EFFORTS_CODEX 配对制造「保存了 max
-  // 实际存的是 high」的迷惑，前提已不成立。
+  // 六档词表全后端统一：codex 保存时不把 max 降档。
   const effort: ReasoningEffortValue = supportsReasoningEffort(f.type)
     ? f.reasoningEffort
     : "";

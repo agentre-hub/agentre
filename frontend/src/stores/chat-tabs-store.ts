@@ -168,7 +168,7 @@ export const __setNextIdFactoryForTesting = (fn: () => string) => {
 
 // 新建对话标签页的插入位置端口。
 // 本 store 不认识设置、会话 meta 与项目树；由 new-tab-placement-wiring 在启动时装上。
-// 未装时（或卸下后）追加到最右，即今天的行为。返回值会被夹到 [0, tabs.length]。
+// 未装时（或卸下后）追加到最右。返回值会被夹到 [0, tabs.length]。
 export type NewTabPlacement = (tabs: ChatTab[], projectId: number) => number;
 let newTabPlacement: NewTabPlacement | null = null;
 export const setNewTabPlacement = (fn: NewTabPlacement | null) => {

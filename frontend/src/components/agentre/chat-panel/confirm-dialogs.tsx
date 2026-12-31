@@ -146,7 +146,7 @@ function ChatPanelConfirmDialogs({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      {/* Rename Dialog 取代旧 window.prompt：把 draft 提到 state 上，
+      {/* Rename Dialog：把 draft 提到 state 上，
           DialogClose 由 onOpenChange 统一管理（× / Esc / 取消 都走同一 setter）。 */}
       <Dialog
         open={pendingRename !== null}

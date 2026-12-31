@@ -97,7 +97,7 @@ function fetchTree(): Promise<ProjectTreeNode[]> {
       return commit(requestID, (await ProjectListTree()) ?? []);
     } catch {
       // 取数失败保留已有的树: 一次网络抖动不该让侧栏整块塌掉。首屏就失败时
-      // cache.tree 本来就是空的, 与旧行为一致(loaded 置真, 不转圈)。
+      // cache.tree 本来就是空的(loaded 置真, 不转圈)。
       return commit(requestID, cache.tree, !cache.loaded || cache.failed);
     }
   })();

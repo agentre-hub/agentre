@@ -65,7 +65,7 @@ function settingsNav() {
   return screen.getByRole("complementary", { name: "Settings" });
 }
 
-describe("Settings setup guidance (task 7)", () => {
+describe("Settings setup guidance", () => {
   beforeEach(() => {
     useSettingsDialogStore.setState({ open: false, page: "appearance" });
     useChatAgentsStore.getState().__reset();

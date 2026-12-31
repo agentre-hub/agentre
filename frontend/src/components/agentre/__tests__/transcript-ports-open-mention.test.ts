@@ -37,8 +37,8 @@ beforeEach(() => {
   });
 });
 
-// 每种 @ 提及都有自己的去处。设备曾经会落进「不是 agent 就是项目」的 else 分支,
-// 于是点一台机器会把人送到项目页 —— 这个用例守的就是那一步。
+// 每种 @ 提及都有自己的去处。设备不能落进「不是 agent 就是项目」的 else 分支,
+// 否则点一台机器会把人送到项目页。
 describe("useDesktopTranscriptPorts 的 openMention", () => {
   it.each([
     ["agent", "/org"],

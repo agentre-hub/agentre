@@ -151,7 +151,7 @@ describe("NewAgentDialog settings entry", () => {
   });
 });
 
-// B3 / B1 弹窗半边 / B7：提交中不可关、不重复；失败留窗、页脚说事实；有草稿时点遮罩不关。
+// 提交中不可关、不重复；失败留窗、页脚说事实；有草稿时点遮罩不关。
 describe("NewAgentDialog submit", () => {
   async function pointerDownOnOverlay() {
     await new Promise((resolve) => setTimeout(resolve, 0));

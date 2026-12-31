@@ -360,7 +360,7 @@ describe("OrgPlacementField 的部门记号", () => {
     return user;
   }
 
-  it("部门选了预设，选中项与下拉里的那一格都画预设图，不再是一块纯色片", async () => {
+  it("部门选了预设，选中项与下拉里的那一格都画预设图，不是一块纯色片", async () => {
     const preset = presetForKey("preset:team-dev");
     await openFieldWithMarks();
 

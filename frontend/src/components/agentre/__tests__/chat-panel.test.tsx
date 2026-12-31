@@ -1,5 +1,5 @@
 /**
- * chat-panel.test.tsx — ChatPanel 内部派生行为测试（T17 breadcrumb + T18 worktree merge）。
+ * chat-panel.test.tsx — ChatPanel 内部派生行为测试（breadcrumb + worktree merge）。
  *
  * 策略：mock 掉所有 wailsjs RPC、heavy child components（ChatComposer / ChatTranscript /
  * ProjectMergeDialog），以及 use-project-tree / use-chat-session，保持 ChatPanel
@@ -219,7 +219,7 @@ const mockSessionStore: {
   error: null,
 };
 
-// setMessagesSpy 允许断言 setMessages 是否被调用（T29 subagent_activity_started）
+// setMessagesSpy 允许断言 setMessages 是否被调用（subagent_activity_started）
 const setMessagesSpy = vi.hoisted(() => vi.fn());
 // reloadSpy 允许断言点「停止」后是否主动 reload 会话（重启遗孤 reconcile 后收回按钮）
 const reloadSpy = vi.hoisted(() => vi.fn(() => Promise.resolve()));
@@ -316,7 +316,7 @@ vi.mock("../chat", async () => {
   };
 });
 
-// ProjectMergeDialog：只渲染一个可识别的占位 span，供 T18 断言用。
+// ProjectMergeDialog：只渲染一个可识别的占位 span，供断言用。
 vi.mock("../project-merge-dialog", () => ({
   ProjectMergeDialog: ({ sessionID }: { sessionID: number }) =>
     sessionID > 0
@@ -455,7 +455,7 @@ vi.mock("../task-progress/derive", () => ({
   deriveTaskProgress: () => ({ total: 0, done: 0 }),
 }));
 
-// 本地命令卡片里的只读输出终端已随卡片搬进共享包,没法再按宿主路径桩掉。
+// 本地命令卡片里的只读输出终端在共享包里,没法按宿主路径桩掉。
 // 桩掉 xterm 三件套即可:这些用例盯的是卡片外壳与停止/移除动作,终端渲染由
 // 包里的 output-terminal.test.tsx 覆盖。
 vi.mock("@xterm/xterm", () => ({
@@ -949,9 +949,9 @@ function makeSession(overrides: Record<string, unknown>) {
   };
 }
 
-// ─── T17: breadcrumb 派生 ─────────────────────────────────────────────────────
+// ─── breadcrumb 派生 ──────────────────────────────────────────────────────────
 
-describe("ChatPanel · T17 breadcrumb 派生", () => {
+describe("ChatPanel · breadcrumb 派生", () => {
   it("长会话标题在顶带里只占一行，全文留在悬停 title 里", () => {
     resetStore();
     const longTitle =
@@ -1170,12 +1170,12 @@ describe("ChatPanel · 会话位置", () => {
   });
 });
 
-// ─── R13:断连活信号的接线 ────────────────────────────────────────────────────
+// ─── 断连活信号的接线 ───────────────────────────────────────────────────────
 //
 // 两端各有用例(ChatStreamsHost 把 chat:conn:<sid> 写进 store、TranscriptRowView
 // 按 prop 换形态),中间这一段 ——「按**本**会话读连接态并派给转录流」—— 没有。
 // 把它错接成另一条会话、错读成 "lost"、或干脆写死 false,整套用例仍然全绿,而用户
-// 在断连期间看到的是打字指示器,也就是 R13 要消除的那个困惑本身。
+// 在断连期间看到的是打字指示器。
 describe("ChatPanel · 断连活信号接线", () => {
   it("Given the session's channel is reconnecting, When the transcript renders, Then it is told to swap in the disconnected form", () => {
     resetStore();
@@ -1213,11 +1213,11 @@ describe("ChatPanel · 断连活信号接线", () => {
   });
 });
 
-// ─── R14:补齐静默落定 + 底部跳转控件 ─────────────────────────────────────────
+// ─── 补齐静默落定 + 底部跳转控件 ─────────────────────────────────────────────
 //
 // 断线期间攒下的通知在重连后一次性重放,转录区会突然长出一大截。用户如果正在翻
 // 历史,位置被夺走就是最刺人的那种打扰;但内容真的多了,他也需要一条回去的路。
-// 下面每条用例各钉一句 R14:位置不动 / 非贴底且有新增才浮出 / 条数与待处理项数
+// 下面每条用例各钉一句:位置不动 / 非贴底且有新增才浮出 / 条数与待处理项数
 // 正确且是文字(色点不能是唯一载体)/ 点击跳到最新 / 本就贴底则照旧跟随、不出控件。
 describe("ChatPanel · 补齐落定与跳转控件", () => {
   function messagesBatch(n: number) {
@@ -1387,8 +1387,7 @@ describe("ChatPanel · 补齐落定与跳转控件", () => {
   });
 
   // 从不断连的会话走的是同一枚控件的另一档文案:没有未看的补齐 = 药丸写「回到底部」。
-  // 2026-08-24 之前这一档是一颗只有 ↓ 的圆钮,话全藏在 tooltip 里;现在两档同形,
-  // 标签与跳转这两件事仍然得有人钉住,否则接错 onJump / 丢了文案也照样全绿。
+  // 两档同形,标签与跳转这两件事都得有人钉住,否则接错 onJump / 丢了文案也照样全绿。
   it("Given a session that never disconnected, When the user scrolls up, Then the plain back-to-bottom control keeps its label and returns to the bottom on click", () => {
     resetStore();
     mockSessionStore.session = makeSession({ id: 42 });
@@ -1410,13 +1409,13 @@ describe("ChatPanel · 补齐落定与跳转控件", () => {
   });
 });
 
-// ─── R14 修复轮:控件的计量单位是转录行,不是通知条数 ─────────────────────────
+// ─── 控件的计量单位是转录行,不是通知条数 ─────────────────────────────────────
 //
-// 「N 条新内容」里的 N 早先取的是 daemon 重放的**通知**条数 —— daemon 对每个
+// 「N 条新内容」里的 N 不能取 daemon 重放的**通知**条数 —— daemon 对每个
 // agentruntime 事件都落一行日志(TextDelta / ThinkingDelta / UsageUpdate 全在内)。
-// 断网两分钟、期间 agent 流式吐一条长回复,重连后控件写着「1206 条新内容」,而用户
+// 断网两分钟、期间 agent 流式吐一条长回复,重连后控件会写「1206 条新内容」,而用户
 // 只多了一条助手消息。用户嘴里的「一条」是转录区里的一行,下面把计量单位钉在行上。
-describe("ChatPanel · 跳转控件按转录行计数 (R14 修复轮)", () => {
+describe("ChatPanel · 跳转控件按转录行计数", () => {
   /** 控件文案里的数字。只比数字,免得把 zh/en 文案模板抄进断言。 */
   function digitsIn(el: HTMLElement): string {
     return (el.textContent ?? "").replace(/\D+/g, "");
@@ -1482,7 +1481,7 @@ describe("ChatPanel · 跳转控件按转录行计数 (R14 修复轮)", () => {
   });
 
   // 补齐可以只是把内容追加进**已经存在**的那一行(还在流的助手消息吃掉全部 delta)。
-  // R14 说的是「补齐产生了新内容」,不是「产生了新行」——控件照常给一条回去的路,
+  // 控件要说的是「补齐产生了新内容」,不是「产生了新行」——控件照常给一条回去的路,
   // 但一个数不出来的数字不能编。
   it("Given the catch-up only grew a row that was already there, When it lands, Then the control still surfaces and states no count", () => {
     resetStore();
@@ -2972,9 +2971,8 @@ describe("ChatPanel · local command scope and execution", () => {
   });
 });
 
-// 「回到底部」药丸此前只在断连补齐之后报得出数字;平时往回翻,它只写「回到底部」,
-// 说不出用户落后了多少。这一组钉的是常显的那个数:轮数从视口下沿那条消息之后开始数,
-// 数不出边界时不猜。
+// 平时往回翻,「回到底部」药丸也要报得出用户落后了多少。这一组钉的是常显的那个数:
+// 轮数从视口下沿那条消息之后开始数,数不出边界时不猜。
 describe("ChatPanel · 未贴底时报出落后的轮数", () => {
   function turnMessages() {
     // 三轮:1/2、3/4、5/6。轮由 user 消息开启,紧跟的 assistant 属于同一轮。
@@ -3536,10 +3534,9 @@ describe("ChatPanel · transcript scroll restoration", () => {
   });
 });
 
-// QuotaMeter 路由回归: 新建会话(sessionId=0)还没首发前, quotaDeviceKey 不能
+// QuotaMeter 路由: 新建会话(sessionId=0)还没首发前, quotaDeviceKey 不能
 // 一律落到 "local" —— 远端 agent 起的新对话必须取 newSessionAgent.deviceID 作为
-// "remote:<id>", 否则前端会把本机 5h/7d 配额错画在远端 chat 上(bug repro: 用户
-// 用远端 agent 新建会话, agentred 那台没登录, 但 HUD 显示桌面本机的配额数字)。
+// "remote:<id>", 否则前端会把本机 5h/7d 配额错画在远端 chat 上。
 describe("ChatPanel · 新对话 QuotaMeter 路由", () => {
   it("Given 新会话设备芯片选中一台远端设备, When 还没首发, Then useCCUsage 用 remote:<id> 而不是 local", () => {
     resetStore();
@@ -3939,7 +3936,7 @@ describe("ChatPanel · Claude 配额只跟随 Claude 账号登录", () => {
 });
 
 describe("ChatPanel · 新对话 PermissionModePill", () => {
-  it("sessionId=0 + newSessionAgent 是 claudecode 时,按 backend caps 渲染 pill (回归: 此前因 caps 永为 null 而隐藏)", async () => {
+  it("sessionId=0 + newSessionAgent 是 claudecode 时,按 backend caps 渲染 pill", async () => {
     resetStore();
     mockSessionStore.session = null;
     render(
@@ -5117,10 +5114,9 @@ describe("ChatPanel · Codex collaboration mode", () => {
   // backend 端 plan_action_test.go 验证 actionId → Send 的入参映射。
 });
 
-// ─── 回归: SendChatMessage 失败需在 UI 上 inline 显示, 不能被 void 吞掉 ─────
+// ─── SendChatMessage 失败需在 UI 上 inline 显示, 不能被 void 吞掉 ────────────
 // doSend 的所有调用点 (新建会话首发 / 已有会话续发) 都是 void doSend(...) fire-and-forget,
-// 历史上整个函数没有 try/catch, 失败时 Promise rejection 进 console 都未必到,
-// UI 完全无声, 用户体感"发出去有错误但没任何报错信息出来"。
+// doSend 自己不接住失败的话, UI 会完全无声。
 describe("ChatPanel · doSend error surfacing", () => {
   it("shows an inline error notice when SendChatMessage rejects on a new chat", async () => {
     resetStore();
@@ -5379,9 +5375,9 @@ describe("ChatPanel · mark-read gated by active prop", () => {
   });
 });
 
-// ─── T26: 会话内终端 toggle 已移除 ───────────────────────────────────────────
+// ─── 会话内没有终端 toggle ───────────────────────────────────────────────
 
-describe("chat-panel · 终端 toggle 已移除", () => {
+describe("chat-panel · 没有终端 toggle", () => {
   it("渲染后不存在 title 含「终端」的 toggle 按钮", () => {
     resetStore();
     mockSessionStore.session = makeSession({ id: 7 });
@@ -5391,12 +5387,12 @@ describe("chat-panel · 终端 toggle 已移除", () => {
     expect(screen.queryByTitle(/终端/)).not.toBeInTheDocument();
   });
 
-  it("⌘` 快捷键不再触发任何 terminal 动作", () => {
+  it("⌘` 快捷键不触发任何 terminal 动作", () => {
     resetStore();
     mockSessionStore.session = makeSession({ id: 7 });
 
     render(<ChatPanel sessionId={7} />);
-    // 触发原来的快捷键，不应抛错也不应改变任何可观测状态
+    // 按下 ⌘`，不应抛错也不应改变任何可观测状态
     fireEvent.keyDown(window, { key: "`", metaKey: true });
 
     // 只要不报错且 TerminalPanel 不出现即为通过
@@ -5484,11 +5480,11 @@ describe("ChatPanel · 会话级流上的后台运行标记", () => {
   });
 });
 
-// ─── T29: subagent_activity_started 旁路事件 ─────────────────────────────────
+// ─── subagent_activity_started 旁路事件 ─────────────────────────────────
 // 后台 subagent 开始产生内部活动时，后端经 "chat:autonomous:<sessionId>" 推
 // subagent_activity_started 事件。前端必须仅调 openStream（指向发起消息），
 // 不插入新消息行，不将 session 标记为 running。
-describe("ChatPanel · T29 subagent_activity_started 旁路订阅", () => {
+describe("ChatPanel · subagent_activity_started 旁路订阅", () => {
   /**
    * 找 EventsOn 中注册在 "chat:autonomous:<sessionId>" 信道上的 handler。
    * useChatStream 调 EventsOn(stream, handler) —— 我们从 mock.calls 里找对应条目。
@@ -5599,7 +5595,7 @@ describe("ChatPanel · T29 subagent_activity_started 旁路订阅", () => {
   // 后台 subagent 的活动流与用户轮共用同一条 assistant 消息时,后端两边发的流名
   // 都是 StreamName(sid, launchMsgID) —— 完全一致。此时再 openStream 只会把在跑
   // 那一轮已经流到屏幕、还没落库的 liveBlocks(以及计时 / 用量)整段清零,转录靠
-  // 「持久化正文 ++ liveBlocks」拼出来的这一轮当场少掉一大段(sess-3396)。
+  // 「持久化正文 ++ liveBlocks」拼出来的这一轮当场少掉一大段。
   it("Given a live stream already open on the launch message, When subagent_activity_started arrives, Then the running turn's liveBlocks survive", async () => {
     resetStore();
     mockSessionStore.session = makeSession({ id: 1 });
@@ -5646,7 +5642,7 @@ describe("ChatPanel · T29 subagent_activity_started 旁路订阅", () => {
 
   // 主轮早已收尾、只剩后台 subagent 在发起消息上继续干活:这条活动流只是把内层工具
   // 调用实时画进派遣卡,不是一轮在跑 —— 不能挂「正在输出」指示器、不能把那条消息的
-  // 页脚换成实时计时(token / 复制都没了)、也不能让回车走排队(sess-4932)。
+  // 页脚换成实时计时(token / 复制都没了)、也不能让回车走排队。
   async function openBackgroundActivity() {
     resetStore();
     mockSessionStore.session = makeSession({ id: 1, agentStatus: "idle" });
@@ -5728,12 +5724,12 @@ describe("ChatPanel · T29 subagent_activity_started 旁路订阅", () => {
   });
 });
 
-// ─── T30: 后台任务完成翻转 ────────────────────────────────────────────────────
+// ─── 后台任务完成翻转 ────────────────────────────────────────────────────
 // 后台任务(run_in_background bash / subagent)的完成是跨轮的:主轮结束后,发起它的
 // tool_use block 已从 liveBlocks 落进 messages。autonomous_started 携带 completedTask
 // 到达时,只翻 liveBlocks(mergeSubagentMeta)翻不到那条块 —— 必须同时翻 messages,
 // 否则后台任务面板胶囊 + 行内 pill 永远 spin(bug #2)。
-describe("ChatPanel · T30 后台任务完成翻转 messages", () => {
+describe("ChatPanel · 后台任务完成翻转 messages", () => {
   function getAutonomousHandler(
     sessionId: number,
   ): ((ev: import("@/hooks/use-chat-stream").ChatStreamEvent) => void) | null {
@@ -5799,13 +5795,13 @@ describe("ChatPanel · T30 后台任务完成翻转 messages", () => {
   });
 });
 
-// ─── T31: R18 —— 浏览器「开新一轮」的 user 行随 autonomous_started 插入 ────────
+// ─── 浏览器「开新一轮」的 user 行随 autonomous_started 插入 ──────────────────
 // 浏览器在空闲会话上发消息,daemon 把这一轮作为带 user_message 标记的补齐轮扇出。
 // 前端收到 autonomous_started 时,必须先插 user 行再插 assistant 行,否则桌面端看到的
-// 又是「没有提问的回复」。来源标识在 user 消息 DTO 上(transcript 渲染层复用
+// 是「没有提问的回复」。来源标识在 user 消息 DTO 上(transcript 渲染层复用
 // chat.message.fromDevice 的 inline pill;本机消息无 sourceDevice,零变化)。
 
-describe("ChatPanel · T31 R18 浏览器开新轮的 user 行插入", () => {
+describe("ChatPanel · 浏览器开新轮的 user 行插入", () => {
   function getAutonomousHandler(
     sessionId: number,
   ): ((ev: import("@/hooks/use-chat-stream").ChatStreamEvent) => void) | null {
@@ -5899,12 +5895,12 @@ describe("ChatPanel · T31 R18 浏览器开新轮的 user 行插入", () => {
   });
 });
 
-// ─── T30b: 空闲态后台 subagent 的进度回写 messages(sess-2275)──────────────────
+// ─── 空闲态后台 subagent 的进度回写 messages ─────────────────────────────────
 // 后台 subagent 在会话空闲态一直跑,CLI 每次工具调用都吐 task_progress。派遣卡的
 // tool_use block 早已从 liveBlocks 落进 messages —— store 的 mergeSubagentMeta 只翻
 // liveBlocks,合并落空,卡片上的工具数 / token 会一直停在派遣那一刻不动。会话级流上
 // 镜像的那份 subagent_progress 必须同时合并进 messages。
-describe("ChatPanel · T30b 空闲后台 subagent 进度回写", () => {
+describe("ChatPanel · 空闲后台 subagent 进度回写", () => {
   function getAutonomousHandler(
     sessionId: number,
   ): ((ev: import("@/hooks/use-chat-stream").ChatStreamEvent) => void) | null {
@@ -5979,11 +5975,11 @@ describe("ChatPanel · T30b 空闲后台 subagent 进度回写", () => {
   });
 });
 
-// ─── T30c: 空闲态后台 subagent 的模型回写 messages ────────────────────────────
+// ─── 空闲态后台 subagent 的模型回写 messages ────────────────────────────
 // subagent_model 后端只带 toolUseId + model(不复用整份 Subagent 快照),避免浅合并
 // 把已累计的 toolUses/totalTokens/status 覆盖成空值。派遣卡的 tool_use block
 // 早已从 liveBlocks 落进 messages 时,会话级流上镜像的这份事件同样要合并进 messages。
-describe("ChatPanel · T30c 空闲后台 subagent 模型回写", () => {
+describe("ChatPanel · 空闲后台 subagent 模型回写", () => {
   function getAutonomousHandler(
     sessionId: number,
   ): ((ev: import("@/hooks/use-chat-stream").ChatStreamEvent) => void) | null {
@@ -6054,7 +6050,7 @@ describe("ChatPanel · T30c 空闲后台 subagent 模型回写", () => {
   });
 });
 
-// ─── T31: 自主续轮进行中用户又发消息(sess-1950)────────────────────────────────
+// ─── 自主续轮进行中用户又发消息 ──────────────────────────────────────────────
 // 后台任务完成 → 自主续轮正在流式输出。此时用户在输入框再发一条消息:
 //   1. streaming=true(自主轮已 openStream)→ 走 doEnqueue;
 //   2. 后端 Steer 只认 user turn 的 inTurn 标记,自主轮不置该标记 → 返
@@ -6062,10 +6058,10 @@ describe("ChatPanel · T30c 空闲后台 subagent 模型回写", () => {
 //   3. doSend 拿到新 assistant 行后调 openStream —— 而 chat-streams-store 的
 //      LiveStream 是 **按 sessionId 单槽位** 的,新 openStream 直接覆盖整条 entry:
 //      自主续轮已经流到屏幕上、但还没落库的 liveDelta / liveBlocks 全部丢失,
-//      transcript 回退到该消息的持久化态(sess-1950 里就是稀疏 checkpoint),
+//      transcript 回退到该消息的持久化态(可能只是稀疏 checkpoint),
 //      同时 ChatStreamsHost 的订阅也从自主轮流名切走,自主轮后续事件无人接收。
 // 用户可见症状:「已经输出的内容清空回退」。
-describe("ChatPanel · T31 自主续轮流式中再发消息", () => {
+describe("ChatPanel · 自主续轮流式中再发消息", () => {
   function getAutonomousHandler(
     sessionId: number,
   ): ((ev: import("@/hooks/use-chat-stream").ChatStreamEvent) => void) | null {
@@ -6150,15 +6146,15 @@ describe("ChatPanel · T31 自主续轮流式中再发消息", () => {
   });
 });
 
-// ─── T32: 自主轮/后台活动轮的 per-turn 终态被漏(sess-2146)──────────────────────
+// ─── 自主轮/后台活动轮的 per-turn 终态被漏 ───────────────────────────────────
 // per-turn 流的 openStream(ChatPanel 收到 autonomous_started 才调)与 EventsOn 订阅
 // (ChatStreamsHost 下一 render 才挂)跨 render 解耦。短轮的 per-turn done/closed 可能
 // 赶在订阅注册前发完、被 fire-and-forget 事件丢掉 → LiveStream 永远留在 store →
 // streaming 卡死:输入框被逼走 doEnqueue 发不出、自主轮那条空 assistant 行也不 reload
 // 回填内容(用户可见症状:「发不出消息 + 有结果也不显示」)。
-// 修复:收尾在**会话级**流(ChatPanel 挂载即订阅、无此 race)补发 autonomous_finished,
+// 所以收尾还要在**会话级**流(ChatPanel 挂载即订阅、无此 race)补发 autonomous_finished,
 // 前端据 launchMessageId 兜底 finishStream(幂等)→ streaming 解卡 + doneTick 触发 reload。
-describe("ChatPanel · T32 会话级 autonomous_finished 兜底漏掉的 per-turn 终态", () => {
+describe("ChatPanel · 会话级 autonomous_finished 兜底漏掉的 per-turn 终态", () => {
   function getAutonomousHandler(
     sessionId: number,
   ): ((ev: import("@/hooks/use-chat-stream").ChatStreamEvent) => void) | null {
@@ -6261,14 +6257,14 @@ describe("ChatPanel · T32 会话级 autonomous_finished 兜底漏掉的 per-tur
   });
 });
 
-// ─── T33: 自主续轮落库失败的会话级错误事件 ─────────────────────────────────────
+// ─── 自主续轮落库失败的会话级错误事件 ─────────────────────────────────────
 // 自主续轮的 assistant 消息落库最终失败时,后端把会话翻 error、经**会话级**流推一条
 // error 事件、中断 CLI 这一轮,再抽干事件。
 // 这一轮压根没有 assistant 行 —— 失败的正是建那一行的写事务,per-turn 流也从未开过,
 // ChatStreamsHost 按 assistantMessageId 收口的 error 路径接不住。会话级 handler 必须
 // 自己把它渲染出来:否则用户在会话里什么都看不到,状态胶囊还停在上一态(规范
 // 「用户故事 1:立刻在会话里看到出错而不是永久转圈」)。
-describe("ChatPanel · T33 自主续轮落库失败的会话级错误事件", () => {
+describe("ChatPanel · 自主续轮落库失败的会话级错误事件", () => {
   function getAutonomousHandler(
     sessionId: number,
   ): ((ev: import("@/hooks/use-chat-stream").ChatStreamEvent) => void) | null {
@@ -6488,12 +6484,10 @@ describe("ChatPanel · notice 错误详情", () => {
 
 // ─── 新会话 tab：能不能发只由设备方案决定 ─────────────────────────────────────
 //
-// 旧的「不可对话 Agent」内联引导块（读 ChatAgentItem.chattable）已被新会话设备芯片与
-// 「无处可跑」空态取代：成员列表上的 chattable 不再在新会话
-// tab 里拦输入框。ChatComposer 在本文件被 mock 成桩，props 记录在
-// componentMocks.chatComposerProps。
-describe("ChatPanel · 新会话 tab 不再读成员的 chattable", () => {
-  it("Given 成员列表把 Agent 标成不可对话, When 它的新 tab 渲染, Then 没有旧引导块，输入框不因 chattable 被禁用或改占位", () => {
+// 成员列表上的 chattable 不在新会话 tab 里拦输入框，拦不拦由新会话设备芯片与「无处可跑」
+// 空态说。ChatComposer 在本文件被 mock 成桩，props 记录在 componentMocks.chatComposerProps。
+describe("ChatPanel · 新会话 tab 不读成员的 chattable", () => {
+  it("Given 成员列表把 Agent 标成不可对话, When 它的新 tab 渲染, Then 没有引导块，输入框不因 chattable 被禁用或改占位", () => {
     resetStore();
     mockSessionStore.session = null;
     render(
@@ -6729,8 +6723,7 @@ describe("ChatPanel · session load failure UX", () => {
     mockSessionStore.error = null;
     const view = render(<ChatPanel active sessionId={42} />);
 
-    // 骨架本身对读屏隐身，「下面还会变」改由滚动带的
-    // aria-busy 说 —— 此前这里是骨架自己顶着 role=status + aria-label。
+    // 骨架本身对读屏隐身，「下面还会变」由滚动带的 aria-busy 说。
     expect(screen.getByTestId("transcript-skeleton")).toBeInTheDocument();
     expect(view.container.querySelector("section")).toHaveAttribute(
       "aria-busy",
@@ -6863,15 +6856,13 @@ describe("ChatPanel · send failure draft restore", () => {
   });
 });
 
-// ─── R15b: 会话所在机器离线 ───────────────────────────────────────────────────
+// ─── 会话所在机器离线 ────────────────────────────────────────────────────────
 //
-// 这一档从桌面端本地的 `SessionOfflineBanner` 换成了共享包的 `MachineOfflineBanner`
-// （两端唯一都成立、也都各画过一份的一档）。此前两端说的不是同一件事：桌面端讲
-// 「为什么不会自动换机器」，agentre-server 讲「历史还读得到、消息不会排队」——
-// 同一个用户在两端遇到同一件事得到两种解释。正文因此取并集，住进包里。
+// 这一档是共享包的 `MachineOfflineBanner`，两端同一套解释：为什么不会自动换机器、
+// 历史还读得到、消息不会排队。
 //
 // 桌面端在这里保留的只有「按下去往哪走」：就地开一条同项目同 Agent 的新会话。
-describe("ChatPanel · R15b 会话所在机器离线", () => {
+describe("ChatPanel · 会话所在机器离线", () => {
   function offlineSession() {
     return makeSession({
       id: 42,
@@ -7003,7 +6994,7 @@ describe("ChatPanel · 界面插件此刻能不能发消息", () => {
   );
 });
 
-// ─── spec 2026-11-30 · 会话所在设备已移除 ──────────────────────────────────────
+// ─── 会话所在设备已移除 ──────────────────────────────────────────────────────
 //
 // 设备被移除之后，会话头与提示条要说「已移除」，并显示它最后的名称；没有名称时显示
 // 指纹前 12 位、悬停看全指纹。两处都不许再说「离线」「等它上线」——那是「还在、只是
@@ -7080,7 +7071,7 @@ describe("ChatPanel · 会话所在设备已移除", () => {
     expect(openNewSession).toHaveBeenCalledWith(2, 7, "");
   });
 
-  it("Given 设备没有移除、只是离线, When 渲染, Then 头部与提示条与今天完全一致", () => {
+  it("Given 设备没有移除、只是离线, When 渲染, Then 头部与提示条说离线，不说已移除", () => {
     resetStore();
     mockSessionStore.session = removedSession({
       deviceRemoved: false,
@@ -7130,7 +7121,7 @@ describe("ChatPanel · 会话所在设备已移除", () => {
   });
 });
 
-// ─── 2026-08-23 对话页外壳收口 · 头部 ─────────────────────────────────────────
+// ─── 对话页外壳 · 头部 ───────────────────────────────────────────────────────
 
 describe("ChatPanel · 头部在三态都在位且恒高", () => {
   /** 渲染一次、取头部的 className、再卸载 —— 用来横比四种会话情形。 */
@@ -7141,7 +7132,7 @@ describe("ChatPanel · 头部在三态都在位且恒高", () => {
     return cls;
   }
 
-  it("Given 已有会话, When 渲染, Then 头部高度写死 56px、不再是 min-height", () => {
+  it("Given 已有会话, When 渲染, Then 头部高度写死 56px、不是 min-height", () => {
     resetStore();
     mockSessionStore.session = makeSession({ id: 42 });
 
@@ -7319,7 +7310,7 @@ describe("ChatPanel · 头部在三态都在位且恒高", () => {
   });
 });
 
-// ─── 2026-08-23 对话页外壳收口 · 转录列与输入带 ───────────────────────────────
+// ─── 对话页外壳 · 转录列与输入带 ─────────────────────────────────────────────
 
 describe("ChatPanel · 输入框与对话流同列、输入带边界跟随贴底", () => {
   it("Given 转录与输入框, When 渲染, Then 两者的左右内边距同一个值、内容让出同一条头像列并封顶同一测量宽度", () => {
@@ -7340,7 +7331,7 @@ describe("ChatPanel · 输入框与对话流同列、输入带边界跟随贴底
     expect(column.className).toMatch(/(^|\s)max-w-measure(\s|$)/);
   });
 
-  it("Given 转录贴底, When 渲染, Then 末条消息与输入框之间只留一段间距 —— 转录不再另加底部内边距", () => {
+  it("Given 转录贴底, When 渲染, Then 末条消息与输入框之间只留一段间距 —— 转录不另加底部内边距", () => {
     resetStore();
     mockSessionStore.session = makeSession({ id: 42 });
 
@@ -7402,7 +7393,7 @@ describe("ChatPanel · 输入框与对话流同列、输入带边界跟随贴底
   });
 });
 
-// ─── 2026-08-23 对话页外壳收口 · 加载与失败 ───────────────────────────────────
+// ─── 对话页外壳 · 加载与失败 ─────────────────────────────────────────────────
 
 describe("ChatPanel · 加载骨架与失败态改用共享呈现件", () => {
   it("Given 会话还在加载, When 渲染, Then 转录位是共享骨架，滚动带说自己 busy", () => {
@@ -7685,15 +7676,14 @@ describe("ChatPanel · 会话级思考力度控件（trailing 侧）", () => {
 
     // select() 一点即关弹层,失败原因要重新打开才看得到。
     await user.click(pill);
-    // A2：弹层只说本地化事实，原话进失败 toast 的折叠详情。
+    // 弹层只说本地化事实，原话进失败 toast 的折叠详情。
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "The last switch didn't go through",
     );
   });
 });
 
-// ─── 2026-10-15 无边框改版 · 对话页是一张内容页，右侧落在外框上（P1） ───────────
-// ─── 2026-11-24 右侧栏换成工具窗骨架（图标条 + 槽位），标题栏的侧栏开关移除 ─────
+// ─── 对话页是一张内容页，右侧的工具窗（图标条 + 槽位）落在外框上 ─────────────
 
 describe("ChatPanel · 工具窗渲染在聊天内容页之外", () => {
   function showOutlineOnly() {
@@ -7752,7 +7742,7 @@ describe("ChatPanel · 工具窗渲染在聊天内容页之外", () => {
     expect(row.lastElementChild).toBe(strip());
   });
 
-  it("Given 对话标题栏, When 渲染, Then 不再有「显示 / 隐藏侧栏」按钮", () => {
+  it("Given 对话标题栏, When 渲染, Then 没有「显示 / 隐藏侧栏」按钮", () => {
     resetStore();
     showOutlineOnly();
     mockSessionStore.session = makeSession({ id: 42 });
@@ -7859,10 +7849,9 @@ describe("ChatPanel · 工具窗渲染在聊天内容页之外", () => {
   });
 });
 
-// ─── 2026-11-02 预置头像 · 决策 17：聊天 header 的 Agent 记号 ──────────────────
+// ─── 聊天 header 的 Agent 记号 ───────────────────────────────────────────────
 //
-// 这枚记号此前只画首字母 + 颜色；会话 meta 里没有图标 key 与上传图片，完整身份
-// 只能从 chat-agents-store 按 agentId 补齐。
+// 会话 meta 里没有图标 key 与上传图片，完整身份只能从 chat-agents-store 按 agentId 补齐。
 describe("ChatPanel · 头部 Agent 记号按完整身份显示", () => {
   function renderHeaderMark(identity: {
     avatarIcon?: string;

@@ -101,7 +101,7 @@ function useMessageActions({
   const [pendingDeleteId, setPendingDeleteId] = React.useState<number | null>(
     null,
   );
-  // pendingRename 取代旧 window.prompt：null = 未弹窗；非空 = 显示 Dialog + Input。
+  // pendingRename：null = 未弹窗；非空 = 显示 Dialog + Input。
   // draft 跟随用户在 Input 里的输入；提交时调 RenameChatSession，关闭时清空。
   const [pendingRename, setPendingRename] =
     React.useState<PendingRename | null>(null);

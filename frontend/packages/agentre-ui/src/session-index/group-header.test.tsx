@@ -34,8 +34,8 @@ describe("IndexGroupHeader", () => {
   });
 
   /**
-   * 回归：宿主手抄显形类里的组名，组头换外壳时就断了——agentre-server
-   * 的 ＋/⋮ 在组头切进共享包后因 `group-hover/header` 对不上 `group/group-header`
+   * 宿主手抄显形类里的组名的话，组头换外壳就断了：＋/⋮ 会因
+   * `group-hover/header` 对不上 `group/group-header`
    * 永远隐身。所以显形类从这儿导出、和标记同源；守卫也按**配对**写：常量里的组名
    * 必须是外壳真挂出来的那一枚，改名才不会静默分家。
    */

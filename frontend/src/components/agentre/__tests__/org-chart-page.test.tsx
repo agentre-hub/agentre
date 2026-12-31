@@ -165,7 +165,7 @@ describe("OrgChartPage 一屏之内", () => {
       screen.getByRole("button", { name: "New Department" }),
     ).toBeInTheDocument();
 
-    // 顶栏只摆一个筛选入口（决策 12 否决了常驻两个下拉），两维在里面各是一组。
+    // 顶栏只摆一个筛选入口（不常驻两个下拉），两维在里面各是一组。
     await user.click(screen.getByLabelText("Filter agents"));
     expect(
       await screen.findByText("Filter by engine profile"),
@@ -230,7 +230,7 @@ describe("OrgChartPage 一屏之内", () => {
 });
 
 describe("OrgChartPage 三种落点发出的写操作", () => {
-  it("落在组头上 → moveAgent，入参与今天一模一样", async () => {
+  it("落在组头上 → moveAgent，带目标部门、清空上级", async () => {
     const data = orgData();
     mocks.useOrgData.mockReturnValue(data);
     const user = userEvent.setup();
@@ -415,7 +415,7 @@ describe("OrgChartPage navigation intents", () => {
   });
 });
 
-// B1：写失败时页面内容保持；拖拽 / 排序失败用 toast 说事实；只有首次加载失败才整页
+// 写失败时页面内容保持；拖拽 / 排序失败用 toast 说事实；只有首次加载失败才整页
 // 换成失败态，而且不贴机器原话。
 describe("OrgChartPage 写失败与加载失败", () => {
   const rejected = () =>
@@ -564,7 +564,7 @@ describe("OrgChartPage 写失败与加载失败", () => {
   });
 });
 
-// B3：建成之后新节点被选中（索引负责展开祖先、滚到可见，见 org-index.test.tsx）。
+// 建成之后新节点被选中（索引负责展开祖先、滚到可见，见 org-index.test.tsx）。
 describe("OrgChartPage 新建成功", () => {
   it("Given 新建 Agent 成功, When 提交, Then 对话框关上并选中新 Agent", async () => {
     const setSelected = vi.fn();

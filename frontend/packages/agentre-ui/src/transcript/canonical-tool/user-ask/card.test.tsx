@@ -736,8 +736,8 @@ describe("UserAskCard borderless", () => {
 });
 
 /**
- * 控制台手机形态（agentre-server 规格 2026-11-05「对话页 · 触屏输入」：所有输入框字号不低于
- * 16px）：提问照旧在转录里作答，那一格自填答案若是 14px，iOS 聚焦时会把整个视口放大。
+ * 手机形态下所有输入框字号不低于
+ * 16px：提问在转录里作答，那一格自填答案若是 14px，iOS 聚焦时会把整个视口放大。
  * 口径同包内 `<Input>`：移动端 16px、md 及以上回到原字号（桌面最小窗宽 860，逐像素不变）。
  */
 describe("UserAskCard 自填答案的字号", () => {
@@ -909,7 +909,7 @@ describe("UserAskCard via CanonicalToolRouter and DecisionCardEnvProvider", () =
   });
 });
 
-describe("UserAskCard feedback when the host opts in (F1)", () => {
+describe("UserAskCard feedback when the host opts in", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     __resetChatPanelScrollStateForTesting();

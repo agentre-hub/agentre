@@ -250,7 +250,7 @@ describe("newChatSource.renderItem — shows 'New chat with <name>' label", () =
     );
     expect(container.textContent).toContain("Start a new chat with");
     expect(container.textContent).toContain("CEO");
-    // 原因行复用 task 2 的文案（no-backend.short）
+    // 原因行复用 no-backend.short 的文案
     expect(container.textContent).toContain("No engine profile yet");
     // 「未配置」徽标
     expect(container.textContent).toContain("Not configured");

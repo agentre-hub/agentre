@@ -345,7 +345,7 @@ function ActivityRowBody({
     const write = canonical.fileWrite;
     return (
       <Section label={t("activity.row.sections.content")}>
-        {/* 复用 FileWriteCard 今天的正文渲染器(行号 / 横向滚动 / 截断条),
+        {/* 复用 file.write 的正文渲染器(行号 / 横向滚动 / 截断条),
             换成一段裸代码块就丢掉了「这段内容被截断过」和「复制完整内容」。 */}
         <div data-testid="activity-file-write" className="min-w-0">
           <FileWriteContent write={write} />

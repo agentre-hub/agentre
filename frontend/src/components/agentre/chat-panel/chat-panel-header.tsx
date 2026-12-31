@@ -66,7 +66,7 @@ type ChatPanelHeaderProps = {
    改变它。
    单行 meta：breadcrumb · dot+agent · relativeTime · 工作根胶囊 · device；
    状态文案 (RUNNING/WAITING) 由裸 dot 与 agent 名的颜色携带。
-   工作目录由工作根胶囊说（它的 title 是当前根的完整路径），不再挂在 DeviceTag 上。
+   工作目录由工作根胶囊说（它的 title 是当前根的完整路径），不挂在 DeviceTag 上。
    窄档不折行，改按 @container/header 分档收起：先机器名（DeviceTag 本来
    就有 tooltip 兜底），再项目/分支（标题与侧栏都还说得出它在哪）。 */
 function ChatPanelHeader({
@@ -176,8 +176,8 @@ function ChatPanelHeader({
       ),
     });
   }
-  /* 身份缩成 meta 行里的一枚小头像（顶带不再有 32px 方块，那副样子和转录里每条消息
-     一模一样）；状态点挂在它右下角，空闲维持「没有记号」。 */
+  /* 身份缩成 meta 行里的一枚小头像（顶带不画 32px 方块，那和转录里每条消息的
+     头像一模一样）；状态点挂在它右下角，空闲维持「没有记号」。 */
   const identityColor =
     (identity?.color as AgentColor) ||
     (session?.agentColor as AgentColor) ||
@@ -223,8 +223,8 @@ function ChatPanelHeader({
       ),
     });
   }
-  /* 机器 chip 守卫：远端会话今天就显示；
-     能派发到多台设备的 Agent（execTargetCount > 1），本机会话也总是
+  /* 机器 chip 守卫：远端会话总是显示；
+     能派发到多台设备的 Agent（execTargetCount > 1），本机会话也
      显示——本机走 DeviceTag 的 deviceId === "" 分支。只能派发到一台
      设备时，本机会话不显示。 */
   if (session && (session.deviceID || session.execTargetCount > 1)) {
@@ -269,8 +269,7 @@ function ChatPanelHeader({
         }
         meta={metaParts}
         actions={
-          /* role="toolbar" 只包这一组控件；标题与 meta 是内容，不在其中（决策 9 之外
-           的可及性修正：工具栏语义此前罩住了标题文本）。 */
+          /* role="toolbar" 只包这一组控件；标题与 meta 是内容，不在其中。 */
           <div
             role="toolbar"
             aria-label={t("chatPanel.toolbar.aria")}

@@ -3,7 +3,7 @@ import type { ProjectWriteFailure } from "@agentre-hub/agentre-ui";
 import { splitErrorDetail } from "./error-detail";
 
 /**
- * 管理页的错误分类（规格 2026-11-05 S5）：页面按 kind 决定说哪句中文事实、给不给出口。
+ * 管理页的错误分类：页面按 kind 决定说哪句中文事实、给不给出口。
  *
  * 判据只有一条：`internal/app/coded_error.go` 写在过桥错误前面的
  * `agentre-code:<码> <后端本地化文案>`。不按文案反猜 —— 那一改文案就静默失灵。

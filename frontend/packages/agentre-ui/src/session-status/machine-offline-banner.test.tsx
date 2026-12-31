@@ -6,17 +6,11 @@ import { MachineOfflineBanner } from "./machine-offline-banner";
 import { StatusBanner } from "./status-banner";
 
 /**
- * 「这条对话钉住的机器离线了」——两端唯一都成立、且都已经各画过一份的那一档。
+ * 「这条对话钉住的机器离线了」——两端共用的一档。
  *
- * 合并之前两端说的不是同一件事：
- *   - 桌面端 `SessionOfflineBanner`：「{{name}} 当前离线 / 上下文都在那台机器上，
- *     不会改派。等它上线，或用同样的开头新建一个会话。」+ 一个「新建一个会话」
- *   - agentre-server `SessionStatusBanner` 的 machineOffline 档：「{{machine}} 离线 /
- *     历史照常读。消息不排队——等它回来再发。」+「最后在线 X」+ 一个「查看设备」
- *
- * 两句都不错，强调的东西完全不同：一句讲「为什么不会自动换机器」，一句讲「历史还
- * 读得到、消息不会排队」。同一个用户在两端遇到同一件事，得到两种解释——这才是这
- * 一轮要消掉的东西。文案因此取并集，并住进包里（宿主不再各留一份）。
+ * 正文是两层意思的并集：「为什么不会自动换机器」（上下文都在那台机器上，不会改派）与
+ * 「历史还读得到、消息不会排队」。文案住进包里，宿主不各留一份，否则同一个用户在两端
+ * 遇到同一件事会得到两种解释。
  *
  * 出口统一成「新建一个会话」：两端都有「去看设备」与「新建对话」两种能力（桌面端
  * 有 settings:remote-devices，web 有 chat.startNew），所以差异不是能力差异。而
@@ -39,9 +33,9 @@ describe("MachineOfflineBanner", () => {
     expect(screen.getByText("This machine is offline")).toBeTruthy();
   });
 
-  it("Given 渲染, When 读正文, Then 两端此前各说一半的话都在", () => {
-    // 并集：server 那半（历史照常读 / 消息不排队）与桌面端那半（上下文在那台
-    // 机器上、不会改派 / 等它上线或用同样的开头新建）。少哪一半都是回归。
+  it("Given 渲染, When 读正文, Then 历史、排队、改派、新建四句都在", () => {
+    // 历史照常读 / 消息不排队 / 上下文在那台机器上、不会改派 / 用同样的开头新建，
+    // 一句都不能少。
     render(<MachineOfflineBanner machineName="m1" onStartNew={() => {}} />);
     const body = screen.getByTestId("status-banner-body").textContent ?? "";
     expect(body).toContain("History still reads");

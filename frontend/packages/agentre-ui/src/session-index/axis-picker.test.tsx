@@ -71,7 +71,7 @@ describe("AxisPicker", () => {
     );
   });
 
-  it("菜单里有「分组方式」这个标题 —— 那里不在 288px 的行上，决策 3 不与它为难", async () => {
+  it("菜单里有「分组方式」这个标题 —— 那里不在 288px 的行上，放得下", async () => {
     const user = setupUser();
     render(
       <AxisPicker value="project" axes={DESKTOP_AXES} onChange={vi.fn()} />,
@@ -96,7 +96,7 @@ describe("AxisPicker", () => {
   });
 
   it("光键盘也走得完：开菜单、方向键挪、回车选中", async () => {
-    // 这是「用 radix 的菜单而不是自己摞几个按钮」换来的东西 —— 手搓的那版看起来
+    // 这是「用 radix 的菜单而不是自己摞几个按钮」换来的东西 —— 手搓的看起来
     // 一样，按方向键没反应。
     const user = setupUser();
     const onChange = vi.fn();

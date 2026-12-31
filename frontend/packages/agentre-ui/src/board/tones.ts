@@ -5,7 +5,7 @@ import { ISSUE_TONES, type IssueTone } from "./types";
 export { ISSUE_TONES };
 
 /**
- * 8 档色调**全部落在既有 token 上**，本轮不新增任何颜色 token —— `tokens.css:176`
+ * 8 档色调**全部落在既有 token 上** —— `tokens.css:176`
  * 那段注释说得很清楚：只有 `--tone-blue-*` 与 `--tone-violet-*` 是为了把十枚标签
  * 分开才单独存在的，其余各档复用 destructive / primary / status 三个家族。写
  * `--tone-red-*` / `--tone-orange-*` 这类没定义的 token，Tailwind 解不出类，标签

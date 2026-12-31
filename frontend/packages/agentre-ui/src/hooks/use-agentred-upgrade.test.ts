@@ -171,8 +171,8 @@ describe("useAgentredUpgrade", () => {
   /**
    * 拒绝原因是 daemon 给的**结构化枚举**，必须一路留到呈现层。
    *
-   * 此前这里把它丢了（除 active_turns 外一律塌成 `{kind:"failed", message}`），于是
-   * 两端界面上唯一说得出原因的东西只剩 daemon 那句英文 —— 中文界面上出现
+   * 丢掉它（除 active_turns 外一律塌成 `{kind:"failed", message}`）的话，
+   * 界面上唯一说得出原因的东西只剩 daemon 那句英文 —— 中文界面上出现
    * 「cannot replace /usr/local/bin/agentred: permission denied; re-run with…」。
    * 枚举在，宿主才说得出人话；message 退居技术细节。
    */

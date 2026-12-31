@@ -15,13 +15,11 @@ import { IndexGroupHeader } from "./group-header";
  * 「未归项目」：前者是一个正当的去处，后者读起来像分类失败的残留。
  *
  * 组头有 `＋`（直接开一条不带项目上下文的会话）。设置 / 子项目 / 合并 / 删除这几样
- * 它一样都没有 —— 虚拟组上摆那份菜单是骗人。宿主真的有别的动作要挂（规格
- * 2026-08-26 的「导入本地会话…」就是一条，四条轴共用同一份定义），从 `actions`
+ * 它一样都没有 —— 虚拟组上摆那份菜单是骗人。宿主真的有别的动作要挂（
+ * 「导入本地会话…」就是一条，四条轴共用同一份定义），从 `actions`
  * 递进来，与 `＋` 并排。
  *
- * 外壳走 `IndexGroupHeader`：此前 agentre-server 那边照着
- * 这一件手画了一份，画丢了那格 24px 的中性面，于是同一个组头在两端一个有底框一个
- * 光秃一枚图标。
+ * 外壳走 `IndexGroupHeader`，那格 24px 的中性面两端同一份。
  */
 export type FreeGroupHeaderProps = {
   expanded: boolean;
@@ -39,15 +37,15 @@ export type FreeGroupHeaderProps = {
    */
   attentionTone: AgentStatus | null;
   /**
-   * 开一条不带项目上下文的会话。**可以不给**：决策 6 说的是「按项目轴下必须有这个
-   * 入口」，而 agentre-server 的控制台把发起收在页面自己的发起区里，组头上再挂一枚
+   * 开一条不带项目上下文的会话。**可以不给**：按项目轴下必须有这个
+   * 入口，而 agentre-server 的控制台把发起收在页面自己的发起区里，组头上再挂一枚
    * ＋ 是第二个入口。不给就不摆——不摆一个点了没反应的按钮。
    */
   onNewSession?: () => void;
   /** 宿主自己的角标（跟着名字走）。 */
   badges?: React.ReactNode;
   /**
-   * 折叠按钮之外、`＋` 之后的动作。与 `＋` 并排而不是替换它 —— 决策 6 的那个入口
+   * 折叠按钮之外、`＋` 之后的动作。与 `＋` 并排而不是替换它 —— 那个入口
    * 不因为多挂了一件东西就消失。
    */
   actions?: React.ReactNode;
@@ -98,8 +96,7 @@ export function FreeGroupHeader({
         onNewSession || actions ? (
           <>
             {onNewSession ? (
-              // 常驻可见（不像项目组头那样 hover 才现身）：决策 6 要的正是
-              // 「入口一直在」。
+              // 常驻可见（不像项目组头那样 hover 才现身）：入口要一直在。
               <button
                 type="button"
                 data-testid={`${testId}-plus`}

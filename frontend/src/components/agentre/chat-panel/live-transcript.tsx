@@ -5,8 +5,7 @@
 // 订阅、摊成「assistant 消息 id → 流式内容」喂给 ChatTranscript —— 于是每个 delta 只
 // 重渲染这一层与它下面的行。
 //
-// 贴底跟随原本挂在面板的 liveRevision 上(面板随每个 delta 重渲染,effect 跟着跑);
-// 面板不再重渲染之后,改由这一层在新内容提交进 DOM 后调 onLiveContentCommitted
+// 面板不随 delta 重渲染,贴底跟随由这一层在新内容提交进 DOM 后调 onLiveContentCommitted
 // (= useTranscriptScroll 的 followLiveContent),每个 delta 一次。
 
 import * as React from "react";
@@ -75,7 +74,7 @@ export const LiveChatTranscript = React.forwardRef<
   const sessionStreams = usePanelSessionStreams(liveSessionId, liveActive);
   // 逐条 assistant 消息的流式内容表 —— 多条流并存时各渲各的。不能只喂主流:后台任务
   // 完成的自主续轮与用户轮会重叠,只喂一条会让另一条瞬间掉回持久化态(用户可见症状:
-  // 「已输出内容清空回退」,sess-1950)。
+  // 「已输出内容清空回退」)。
   const liveByMessageId = React.useMemo(
     () => liveContentByMessageId(sessionStreams),
     [sessionStreams],

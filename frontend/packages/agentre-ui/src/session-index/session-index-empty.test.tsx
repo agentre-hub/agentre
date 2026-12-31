@@ -98,7 +98,7 @@ describe("SessionIndexEmpty", () => {
   });
 });
 
-describe("SessionIndexEmpty 触屏档（F20/I3）", () => {
+describe("SessionIndexEmpty 触屏档", () => {
   it("不传 touch：「清除搜索」仍是 24px 的小按钮", () => {
     render(
       <SessionIndexEmpty filter="all" searching onClearSearch={vi.fn()} />,

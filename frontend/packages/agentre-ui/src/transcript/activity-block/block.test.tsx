@@ -232,7 +232,7 @@ describe("ActivityBlock 组头(折叠态)", () => {
     );
   });
 
-  it("Given 折叠态, Then 组内步骤的结果文本不进 DOM(行级虚拟化/懒挂载不回归)", () => {
+  it("Given 折叠态, Then 组内步骤的结果文本不进 DOM(行级虚拟化/懒挂载)", () => {
     renderBlock({ steps: [readStep, commandStep] });
 
     expect(screen.queryByTestId("activity-row")).toBeNull();
@@ -409,7 +409,7 @@ describe("ActivityBlock 活动行(展开态)", () => {
     const writeBody = within(
       screen.getByTestId("activity-row-body"),
     ).getByTestId("activity-file-write");
-    // 「既有的文件内容渲染」= FileWriteCard 今天的带行号内容区,不是一段裸代码块。
+    // 「既有的文件内容渲染」= content-renderer 的带行号内容区,不是一段裸代码块。
     const content = within(writeBody).getByTestId("file-write-content-scroll");
     expect(content).toHaveTextContent("line two");
     expect(within(content).getByText("2")).toBeInTheDocument();
@@ -463,7 +463,7 @@ describe("ActivityBlock 活动行(展开态)", () => {
     expect(screen.queryByText("boom")).toBeNull();
   });
 
-  // 「没有标记 = 成功」的前提是所有没成功的步骤都带标记。命令失败的判据一直是
+  // 「没有标记 = 成功」的前提是所有没成功的步骤都带标记。命令失败的判据是
   // RawToolCard 的那一条(退出码非零 / status 是 failed|error|interrupted),
   // 只看 isError 会让一条 tsc 报错的命令与成功的一步完全同形。
   it("Given 一步命令以非零退出码结束、结果却没标 isError, Then 该行仍按失败呈现", () => {

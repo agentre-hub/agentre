@@ -52,7 +52,7 @@ export function restoreClipboardEnv() {
  * 顺序记下每次真正会被复制走的内容。
  *
  * 断言必须打在它上面，不能打在返回值上：Chromium 在**什么都没选中**时
- * `execCommand("copy")` 照样返回 `true`（2026-09-02 在真 Chromium 上实测）。
+ * `execCommand("copy")` 照样返回 `true`（在真 Chromium 上实测）。
  * 所以这个替身也恒返回 `true` —— 只有「真的会复制到什么」才说明问题。
  */
 export function installCopyCommandModel(): string[] {

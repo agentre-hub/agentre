@@ -46,7 +46,7 @@ export function mergeSubagentMetaInMessages(
 ): chat_svc.ChatMessage[] {
   if (!toolUseId || !meta) return messages;
 
-  // agrctl 升级事件可能落在还没有 overlay 的 shell 块上(后台调用早已落库、此前从没有
+  // agrctl 升级事件可能落在还没有 overlay 的 shell 块上(后台调用早已落库、从没有
   // 过 task 帧):此时按 toolUseId 命中即原地升级;其它事件仍要求块已有 overlay。
   const upgrade = isAgrctlSubagentMeta(meta);
   const hosts: { mi: number; bi: number }[] = [];

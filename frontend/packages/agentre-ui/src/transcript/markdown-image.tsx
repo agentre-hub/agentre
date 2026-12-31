@@ -116,8 +116,8 @@ export function classifyMarkdownImage(
 
   if (localPath !== null) {
     const basename = basenameOf(localPath);
-    // 无会话上下文时本地图片维持现状:相对路径剥空(今天被 urlTransform 剥掉);
-    // 绝对/file:// 路径原样保留 src(今天的破图行为不变)。
+    // 无会话上下文时本地图片:相对路径剥空(urlTransform 会剥掉它);
+    // 绝对/file:// 路径原样保留 src(显示为破图)。
     if (opts.sessionId === undefined || opts.sessionId <= 0) {
       const relative =
         !ABS_POSIX.test(src) &&

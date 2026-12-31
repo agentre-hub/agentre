@@ -77,8 +77,8 @@ export function OrgPlacementField(props: OrgPlacementFieldProps) {
 
   const glyphOf = (department: OrgDepartmentModel | undefined) =>
     props.renderDepartmentGlyph?.(department) ??
-    // 部门那一枚与 Agent / 项目同一个记号（预设 ▸ 图标 ▸ 首字）：此前这里是一块
-    // 纯色片，部门选了预设也看不出来。部门缺席时连身份都没有，退回中性占位。
+    // 部门那一枚与 Agent / 项目同一个记号（预设 ▸ 图标 ▸ 首字），不是一块纯色片。
+    // 部门缺席时连身份都没有，退回中性占位。
     (department ? (
       <DepartmentMark
         name={department.name}

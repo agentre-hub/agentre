@@ -14,7 +14,7 @@ type SessionFilterChipsProps<V extends string = SessionFilterValue> = {
   value: V;
   /** 不传 `items` 时「未读」胶囊上的计数；传了 `items` 以各项的 `count` 为准。 */
   unreadCount?: number;
-  /** 自定义筛选项列表（含「需要你」）。不传就是今天的全部 / 运行中 / 未读三枚。 */
+  /** 自定义筛选项列表（含「需要你」）。不传就是全部 / 运行中 / 未读三枚。 */
   items?: readonly SessionFilterItem<V>[];
   /** `touch`：44px 命中区，给手机用。 */
   size?: "default" | "touch";

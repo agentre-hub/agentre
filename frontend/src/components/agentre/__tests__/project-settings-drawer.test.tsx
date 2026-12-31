@@ -54,7 +54,7 @@ import { useChatAgentsStore } from "@/stores/chat-agents-store";
 import { ProjectSettingsDrawer } from "../project-settings-drawer";
 
 /**
- * 桌面端这一侧的**接缝**（规格 2026-08-22 B 段）。
+ * 桌面端这一侧的**接缝**。
  *
  * 弹窗本身住在共享包里、在那边测过了；这里只问一件事：wails 那几个绑定翻成
  * `ProjectSettingsPorts` 有没有翻对。包的测试全绿证明不了宿主接对了
@@ -359,7 +359,7 @@ describe("本机那一行", () => {
     expect(appMocks.ProjectSetLocalPath).not.toHaveBeenCalled();
   });
 
-  it("「选择…」走系统原生对话框，挑完**立刻落库**（即时保存，不再等一颗「保存」）", async () => {
+  it("「选择…」走系统原生对话框，挑完**立刻落库**（即时保存，不等一颗「保存」）", async () => {
     mockProject({ path: "", localPathMissing: true });
     appMocks.SelectDirectory.mockResolvedValue("/Users/me/Code/agentre-hub");
     appMocks.ProjectSetLocalPath.mockResolvedValue({ id: 1 });
@@ -741,7 +741,7 @@ describe("Agentre 托管接缝", () => {
     delete window.go;
   });
 
-  // 规格「停用托管：只停止同步与新审阅使用托管，不删除仓库；删除仓库需要在设置里单独确认」
+  // 停用托管只停止同步与新审阅使用托管，不删除仓库；删除仓库需要在设置里单独确认。
   it("停用后仓库还在时带回上游地址并可删除仓库", async () => {
     mockProject();
     hostingBindings.ProjectHostingGet.mockResolvedValue({

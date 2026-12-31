@@ -160,8 +160,8 @@ describe("protobuf rpc envelope", () => {
     expect(RpcMethod.SKILLS_LIST).toBe(49);
   });
 
-  // 迁移自 oneof 分支时代的同名用例:钉的仍是「跨语言字节稳定」,只是搬到了生产
-  // 唯一在走的 method_id + encoded_payload 路径上。Go 侧发同一帧必须逐字节一致,
+  // 钉的是「跨语言字节稳定」,走生产唯一在走的
+  // method_id + encoded_payload 路径。Go 侧发同一帧必须逐字节一致,
   // 所以这里写死字节而不是只做往返。
   it("given auth.account, when encoded by method ID, then the request has stable cross-language bytes", () => {
     const payload = encodeRpcMethodRequest(1n, rpcMethods.authAccount, {
@@ -852,7 +852,7 @@ describe("wire 编解码:与 Go 侧黄金样本逐字段同构", () => {
     expect(p.clientNote).toBe("来自浏览器的自定义字段");
   });
 
-  it("RunParams 解出 freshSession(挂账修复:regenerate 无锚点 / 会话失效恢复的显式全新信号)", () => {
+  it("RunParams 解出 freshSession(regenerate 无锚点 / 会话失效恢复的显式全新信号)", () => {
     const p = assertRoundTrip(
       decodeRunParams,
       encodeRunParams,

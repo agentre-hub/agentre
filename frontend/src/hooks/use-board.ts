@@ -78,7 +78,7 @@ const EMPTY_RESPONSE = {
 const DELETE_UNDO_MS = 6000;
 
 /**
- * 看板失败的呈现形状（S5）：`title` 是 i18n key 之外的中文事实句已经渲染好的文本，
+ * 看板失败的呈现形状：`title` 是 i18n key 之外的中文事实句已经渲染好的文本，
  * `message` 是后端按语言渲染的那句业务文案（可能为空），`detail` 是机器原话，
  * 页面只把它放进默认折叠的「详情」。
  */

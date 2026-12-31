@@ -30,7 +30,7 @@ import type {
 
 // buildRenderItems 是 renderMessageBlocks 状态机的纯函数抽取。这些单测把配对 /
 // 合并 / skip / FIFO / 归集 / 合成顺序 / uiStateKey 字面量逐一钉死 —— 行级虚拟化
-// 重构(把每个 RenderItem 拆成独立虚拟行)的逻辑根基全在这里。
+// (每个 RenderItem 是独立虚拟行)的逻辑根基全在这里。
 
 function toolUse(
   toolUseId: string | undefined,
@@ -292,7 +292,7 @@ describe("buildRenderItems", () => {
     });
   });
 
-  it("agent.spawn 归集 parentToolUseId 子块到 childBlocks,子块不再上顶层", () => {
+  it("agent.spawn 归集 parentToolUseId 子块到 childBlocks,子块不上顶层", () => {
     const items = buildRenderItems({
       messageId: 1,
       blocks: [
@@ -316,7 +316,7 @@ describe("buildRenderItems", () => {
     expect(children?.byRun.size).toBe(0);
   });
 
-  it("agrctl 升级的 shell 调用按子代理卡处理：嵌套子块归集进 childBlocks，不再上顶层", () => {
+  it("agrctl 升级的 shell 调用按子代理卡处理：嵌套子块归集进 childBlocks，不上顶层", () => {
     const items = buildRenderItems({
       messageId: 1,
       blocks: [
@@ -464,7 +464,7 @@ describe("buildRenderItems", () => {
     expect(activityAt(settled, 0).growing).toBeUndefined();
   });
 
-  it("工具循环里后一轮 thinking 穿插在 tool_result 之后,不再全堆最顶", () => {
+  it("工具循环里后一轮 thinking 穿插在 tool_result 之后,不全堆最顶", () => {
     const items = buildRenderItems({
       messageId: 1,
       // liveBlocks 已含 round1 冻结段(thinking/text/tool_use/tool_result)
@@ -629,8 +629,8 @@ describe("buildTranscriptRows source device", () => {
   });
 });
 
-describe("buildSourceByMessageId (R17 caller side)", () => {
-  it("应用或插件发来的消息已有自己的来源标记，不再重复标执行它的设备", () => {
+describe("buildSourceByMessageId (caller side)", () => {
+  it("应用或插件发来的消息已有自己的来源标记，不重复标执行它的设备", () => {
     const out = buildSourceByMessageId(
       [
         {
@@ -972,9 +972,9 @@ describe("buildTranscriptRows", () => {
 // estimateRowSize:虚拟化 estimateSize 的估值表。这组测试是**分析性**校准的执行
 // 断言,不是布局测试 —— jsdom 没有真实排版引擎,测不出这些数字是否等于组件实际
 // 渲染高度(那部分只能靠 `make dev` 里的人工滚动观察验证)。这里只钉死两件事:
-// ①估值确实按 Task 10 校准比例(25.5/22.75,对话流正文 14×1.625→15×1.7)从旧值
-// 缩放而来,不是随手改的数;②每一档都严格大于重构前的旧值,防止"只改了兜底、
-// 漏了某个 case"的回归 —— 那正是本任务存在的理由(虚拟化行高系统性偏小)。
+// ①估值确实按校准比例(25.5/22.75,对话流正文 14×1.625→15×1.7)从基准值
+// 缩放而来,不是随手改的数;②每一档都严格大于基准值,防止"只改了兜底、
+// 漏了某个 case"(虚拟化行高会系统性偏小)。
 describe("estimateRowSize", () => {
   const ROW_SIZE_SCALE = 25.5 / 22.75;
 
@@ -989,8 +989,8 @@ describe("estimateRowSize", () => {
     };
   }
 
-  // [item.type, 重构前(旧字号 14/1.625)的估值] —— 旧值来自 git 历史
-  // (transcript-rows.ts 改动前),用来断言"新值 = 旧值 × 比例"而非凭空数字。
+  // [item.type, 缩放前(字号 14/1.625)的基准估值],
+  // 用来断言"估值 = 基准 × 比例"而非凭空数字。
   const PRE_CALIBRATION_BASELINE: [TranscriptRowItem["type"], number][] = [
     ["text", 132],
     ["placeholder", 132],
@@ -1045,14 +1045,14 @@ describe("estimateRowSize", () => {
     }
   }
 
-  it("每一档都等于旧值(重构前)按 25.5/22.75 的比例缩放并四舍五入", () => {
+  it("每一档都等于基准值按 25.5/22.75 的比例缩放并四舍五入", () => {
     for (const [type, before] of PRE_CALIBRATION_BASELINE) {
       const expected = Math.round(before * ROW_SIZE_SCALE);
       expect(estimateRowSize(row(makeItem(type)))).toBe(expected);
     }
   });
 
-  it("新估值严格大于重构前的旧估值(防止漏改某个 case 导致的系统性偏小)", () => {
+  it("估值严格大于基准值(防止漏掉某个 case 导致的系统性偏小)", () => {
     for (const [type, before] of PRE_CALIBRATION_BASELINE) {
       expect(estimateRowSize(row(makeItem(type)))).toBeGreaterThan(before);
     }
@@ -1064,12 +1064,12 @@ describe("estimateRowSize", () => {
   });
 });
 
-// estimateRowSizeWithSpacing / isLastRowOfMessage:复审对 Task 10 提出的 Important
-// 缺口 —— 上面的 estimateRowSize 只做了字号/间距的乘法缩放(ROW_SIZE_SCALE),没处理
-// 行间距 padding 的加法部分:消息末行 padding pb-5→pb-7(20→28px),消息内
-// 分片行 padding pb-2→pb-2.5(8→10px)。这两档 padding 打在与 measureElement 同一个
-// div 上(跟随 measureElement 一起计入行高),所以上面 estimateRowSize 表里的旧值本就隐含了旧 padding;纯乘法只把它放大到
-// 20×SCALE≈22.4px / 8×SCALE≈8.97px,分别比新值少 ≈5.6px / ≈1px。
+// estimateRowSizeWithSpacing / isLastRowOfMessage:
+// 上面的 estimateRowSize 只做了字号/间距的乘法缩放(ROW_SIZE_SCALE),没处理
+// 行间距 padding 的加法部分:消息末行 padding 20→28px,消息内
+// 分片行 padding 8→10px。这两档 padding 打在与 measureElement 同一个
+// div 上(一起计入行高),estimateRowSize 的基准值本就隐含了 20/8px;纯乘法只把它放大到
+// 20×SCALE≈22.4px / 8×SCALE≈8.97px,分别比实际少 ≈5.6px / ≈1px。
 // estimateRowSizeWithSpacing 在 estimateRowSize 之上,按 isLastRowOfMessage(与
 // transcriptRowPadClass 共用同一份边界判断)补回这段差值。
 describe("estimateRowSizeWithSpacing / isLastRowOfMessage", () => {
@@ -1105,7 +1105,7 @@ describe("estimateRowSizeWithSpacing / isLastRowOfMessage", () => {
     expect(isLastRowOfMessage(rows, 0)).toBe(false);
   });
 
-  it("间距增量常量 = 新 padding - 旧 padding×ROW_SIZE_SCALE:消息末行 ≈5.6px,块内行 ≈1px,末行显著大于块内行", () => {
+  it("间距增量常量 = 实际 padding - 基准 padding×ROW_SIZE_SCALE:消息末行 ≈5.6px,块内行 ≈1px,末行显著大于块内行", () => {
     expect(ROW_END_PADDING_DELTA).toBeCloseTo(28 - 20 * SCALE, 5);
     expect(ROW_MID_PADDING_DELTA).toBeCloseTo(10 - 8 * SCALE, 5);
     expect(ROW_END_PADDING_DELTA).toBeGreaterThan(ROW_MID_PADDING_DELTA);
@@ -1146,13 +1146,13 @@ describe("estimateRowSizeWithSpacing / isLastRowOfMessage", () => {
   });
 });
 
-// ── M3(A) settled/live 拆分 ───────────────────────────────────────────────────
+// ── settled/live 拆分 ────────────────────────────────────────────────────────
 // buildSettledTranscriptRows + applyLiveTranscriptRows 把「messages 稳定、只有 live
 // 内容在变」的流式 chunk 路径拆成两部分:settled(rows + 两张索引图,只依赖 messages,
 // 可在 ChatTranscript 里 memoize)+ live overlay(每 chunk 只重建 live 消息的行组,
 // 复用 settled 的稳定索引)。等价性不变量:applyLive(buildSettled(args), args) 必须与
-// 原来的 buildTranscriptRows(args) 逐字节一致 —— 这一组测试把它钉死。
-describe("buildSettledTranscriptRows + applyLiveTranscriptRows (M3 split)", () => {
+// buildTranscriptRows(args) 逐字节一致 —— 这一组测试把它钉死。
+describe("buildSettledTranscriptRows + applyLiveTranscriptRows", () => {
   const base = {
     displayMessages: [
       message(1, "user", [text("u1")]),
@@ -1615,7 +1615,7 @@ describe("活动块聚合", () => {
 
   // 命令类结果把失败写在结果 JSON 里(exitCode / status),isError 只在 item 自身
   // 失败时才置位 —— 一条 exit 1 的命令 isError 是 false。组头只看 isError 就会
-  // 宣称「零失败」,而同一条结果在 RawToolCard 里一直是按错误渲染的。
+  // 宣称「零失败」,而同一条结果在 RawToolCard 里是按错误渲染的。
   it("命令以非零退出码结束但结果没标 isError 时,仍计进组头失败数", () => {
     const items = buildRenderItems({
       messageId: 1,
@@ -1810,7 +1810,7 @@ describe("活动块聚合", () => {
     ]);
   });
 
-  it("单条不成组:一段活动只有一步时也是活动项(壳由渲染层省掉),不再退回整卡", () => {
+  it("单条不成组:一段活动只有一步时也是活动项(壳由渲染层省掉),不退回整卡", () => {
     const items = buildRenderItems({
       messageId: 5,
       blocks: [

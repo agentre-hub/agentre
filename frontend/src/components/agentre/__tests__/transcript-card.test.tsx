@@ -83,7 +83,7 @@ describe("TranscriptCard", () => {
     expect(screen.getByTestId("b").className).not.toContain("border");
   });
 
-  it("pill 用 text-meta,不再是 9px", () => {
+  it("pill 用 text-meta,不是 9px", () => {
     render(<TranscriptPill data-testid="p">完成</TranscriptPill>);
     const el = screen.getByTestId("p");
     expect(el.className).toContain("text-meta");
@@ -133,10 +133,10 @@ describe("脱离 MessageRow 渲染的块也守 measure", () => {
   });
 });
 
-// ─── R13:断连期间的活信号 ────────────────────────────────────────────────────
+// ─── 断连期间的活信号 ────────────────────────────────────────────────────────
 //
 // 断连指示器是 TypingIndicator / CompactingIndicator 的第三个兄弟:同一组点、
-// 同一 typing-dot 曲线、周期慢一倍 + 断线图形 + 一行内联短标签。它换掉打字指示器,
+// 同一 typing-dot 曲线、周期慢一倍 + 断线图形 + 一行内联短标签。它取代打字指示器,
 // 出现在转录流里同一个位置,恢复连接立刻换回。测试语言是 en(setup.ts 固定)。
 const TYPING_ARIA = "Generating";
 const DISCONNECTED_ARIA = "Connection lost, reconnecting";

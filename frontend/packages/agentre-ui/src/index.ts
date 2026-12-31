@@ -334,8 +334,8 @@ export { StatusDot } from "./ui/status-dot";
 export { StatusMark } from "./ui/status-mark";
 export type { StatusMarkState } from "./ui/status-mark";
 // ── 会话索引 ───────────────────────────────────────────────────────────────
-// 行、分组容器，以及**轴投影本身**（规格 2026-08-18「共享包承载什么」把它收了
-// 进来：组怎么分、怎么排、兜底组摆在哪只该有一份实现）。留在宿主的是各端的取数与
+// 行、分组容器，以及**轴投影本身**（组怎么分、怎么排、兜底组摆在哪只该有一份实现）。
+// 留在宿主的是各端的取数与
 // 装配，以及**可选轴清单**——桌面端三档、server 控制台四档。
 export { SessionGroup } from "./session-index/session-group";
 // 组的展开偏好。宿主要把某一组打开（刚在它下面建了东西、得让人看见）就写这里，
@@ -603,7 +603,7 @@ export {
   AGRCTL_ASYNC_KIND,
   isAsyncAgrctl,
 } from "./transcript/canonical-tool/agrctl";
-// 工作根的显示名：该行、浮窗与预览标签共用一份（AGENTS.md 约束 6）。
+// 工作根的显示名：该行、浮窗与预览标签共用一份。
 export { pathBasename } from "./lib/work-root-path";
 export type { PlanActionStream } from "./transcript/canonical-tool/props";
 // 消息行装配:把行模型装成带外壳(头像/名字/时间戳/元信息)的一条消息。
@@ -648,7 +648,7 @@ export {
   TranscriptCardHeader,
   TranscriptPill,
 } from "./transcript/transcript-card";
-// 变更清单卡的纯展示部分（T5）：桌面端全局审批弹窗（非会话内的外部调用，T6）复用同一份
+// 变更清单卡的纯展示部分：桌面端全局审批弹窗（非会话内的外部调用）复用同一份
 // 渲染，只是外壳换成 DialogShell 而不是 TranscriptCard——只导出这个宿主无关的切片，
 // toolKey=ctl 会话内卡片（CtlApprovalCard）本身仍是包内私有。
 export {
@@ -749,8 +749,8 @@ export type {
   TerminalUnsubscribe,
 } from "./terminal/transport";
 // ── 组织面：部门轴索引 + 主区三栏详情 ─────────────────────────────────────
-// 规格 2026-08-18「server 端的组织管理面」要求两端「索引与详情同形、同一批共享
-// 组件」。所以进来的是**只吃 props** 的那一层：索引投影、落点判据、行与组头、
+// 两端索引与详情同形、同一批共享组件。所以进来的是**只吃 props** 的那一层：
+// 索引投影、落点判据、行与组头、
 // 归属下拉、工具清单。留在宿主的是取数、拖拽传感器与它们的 DnD 装配、
 // store，以及身份怎么画（头像 / 图标注册表，经 slot 注入）。
 export {
@@ -847,12 +847,11 @@ export { OrgMemberAvailability } from "./org/org-member-availability";
 export type { OrgAvailabilityState } from "./org/org-member-availability";
 export { OrgSkillGrants, buildOrgSkillChips } from "./org/org-skill-grants";
 
-// 主题:三态 + 存储端口 + 切换按钮。两个宿主原本各写一份,而 `.dark` 变体本来就
-// 由本包的 tokens.css 定义 —— 契约在包里、实现在宿主的倒挂到此为止。
+// 主题:三态 + 存储端口 + 切换按钮,与 `.dark` 变体(tokens.css)同住本包。
 export { ThemeProvider, ThemeToggle, useTheme } from "./theme";
 export type { AppTheme, AppThemePreference } from "./theme";
 // 图标词表:key 是持久化的 avatar_icon 列值,两个宿主必须同一份;
-// `iconNode` 把 key 解成画好的节点,两端不再各写一份(选择器仍是宿主各画各的)。
+// `iconNode` 把 key 解成画好的节点(选择器仍是宿主各画各的)。
 export {
   ICON_VOCABULARY,
   hasIcon,

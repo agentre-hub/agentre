@@ -7,8 +7,7 @@ import { NeutralGlyph, initialOf } from "./glyph";
  * 「项目」这一维在索引里的**唯一**字形。
  *
  * 项目组头（24px）、「按 Agent」档的行首 14px 槽位、「按时间」档第二行的
- * 项目那半是同一个项目的三种尺寸，必须是同一枚字形。此前行里画的是一枚
- * 通用文件夹 —— 同一个项目在组头上是「橙色方块 · 火箭」、在行里是「橙色文件夹」，
+ * 项目那半是同一个项目的三种尺寸，必须是同一枚字形，否则
  * 既认不出是同一个项目，也认不出是三个项目里的哪一个。
  *
  * 自由会话（`project == null`）给中性面 + 「随手对话」那枚 MessagesSquare：
@@ -19,9 +18,7 @@ import { NeutralGlyph, initialOf } from "./glyph";
  *
  * 项目自己选的图标（`ProjectNode.icon`）就在这里解：词表与预设注册表都在包里
  * （`org/icon-registry` 的 `iconNode`、`presets/preset-registry` 的 `presetForKey`），
- * 宿主只管把 key 带着走。此前这里是一个 `glyph` 插槽 —— 词表已经归包、解 key 却
- * 留在宿主，于是桌面端填了、agentre-server 没填，同一个项目在控制台里永远只是
- * 一个字母。三档优先级：预设 ▸ 图标 ▸ 项目名首字；
+ * 宿主只管把 key 带着走。三档优先级：预设 ▸ 图标 ▸ 项目名首字；
  * 词表与预设表都不认得的 key 退回首字 —— 猜一枚图标比一个字母更糟。
  */
 

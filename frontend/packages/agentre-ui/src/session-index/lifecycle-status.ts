@@ -36,12 +36,6 @@ export interface LifecycleStatusInput {
 /**
  * wire 的会话生命周期 → 展示用的 `AgentStatus`。**两端唯一的一份**。
  *
- * 此前两端各写一份 switch：控制台在 `lib/sessionView.ts`，桌面端在
- * `remote-devices/desktop-device-row.tsx`。同一个判断分成两处的代价 2026-09-04 兑现
- * 了一次 —— 控制台把 `interrupted` 折进出错档，桌面端没有；联调机上 agentred 重启
- * 一次，账号里 29 条对话在同一个 305 毫秒窗口里全变红且永不复原
- * （`Mirror.Revive` 对仍是 interrupted 的刻意不试接入）。
- *
  * 判定顺序不是审美：
  *
  *   - **等你处理压过一切**。挡在那儿等你按的那一轮在 daemon 眼里仍是 running，
@@ -51,7 +45,7 @@ export interface LifecycleStatusInput {
  *   - **红只留给 `failed`。** 它与 `interrupted` 在 wire 上是两件事（见那一族常量
  *     上的说明）：`failed` 是「上一轮的结局是错误」，会话本身完好，接得回实时流、
  *     发得出下一轮；`interrupted` 是「这条会话此刻接不上」的自锁终态，而 daemon
- *     每次启动都按 R10 把全部非终态会话整批标成它 —— 那是重启后的**常态**，不是
+ *     每次启动都把全部非终态会话整批标成它 —— 那是重启后的**常态**，不是
  *     任何一次故障。把常态画成警报，红色就变廉价，真跑挂的那条反而没人当回事。
  *   - **不认识的旧状态归闲置**，不猜。
  *

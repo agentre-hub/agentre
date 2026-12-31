@@ -243,7 +243,7 @@ export function CliModelSection({
 export function InvalidTargetBanner({ targetLabel }: { targetLabel: string }) {
   const { t } = useTranslation();
   return (
-    // mockup 把警示做成 .psearch 里的一张圆角 .banner.warn，不是通栏横条。
+    // 警示是搜索区里的一张圆角横幅，不是通栏横条。
     <div className="p-2">
       <div
         data-testid="invalid-banner"
@@ -278,7 +278,7 @@ export function RemoteDeviceHeader({ deviceLabel }: { deviceLabel: string }) {
   );
 }
 
-/** 搜索框（mockup .psearch > .search）：有边框的输入框，放大镜绝对定位在框内左侧。 */
+/** 搜索框：有边框的输入框，放大镜绝对定位在框内左侧。 */
 export function PickerSearchBox({
   value,
   onChange,

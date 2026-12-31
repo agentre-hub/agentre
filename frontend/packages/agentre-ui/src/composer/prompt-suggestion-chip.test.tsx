@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { ChatComposer } from "./chat-composer";
 
-describe("ChatComposer prompt suggestion (A2 + conservative Tab)", () => {
+describe("ChatComposer prompt suggestion (chip + conservative Tab)", () => {
   it("renders floating suggestion chip above composer when idle and empty", () => {
     render(
       <ChatComposer

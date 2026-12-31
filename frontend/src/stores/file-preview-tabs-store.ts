@@ -64,7 +64,7 @@ export type FilePreviewTab = {
 };
 
 // 每记一次定位目标自增一次。同一条链接被重复点击时 path 与行号都不变，nonce 是
-// 唯一会变的东西，也是「再滚一次」在数据上的全部表达（规格决策 2）。
+// 唯一会变的东西，也是「再滚一次」在数据上的全部表达。
 let revealNonce = 0;
 
 function mintReveal(
@@ -76,7 +76,7 @@ function mintReveal(
 }
 
 // 带行号新开的标签落在哪一档由共享包判（渲染档没有「行」的类型落文本档，与控制台
-// 同一条）；已经开着的标签不动它自己选定的档位（规格决策 4）。
+// 同一条）；已经开着的标签不动它自己选定的档位。
 function initialSegment(
   path: string,
   anchor: PreviewAnchor | undefined,

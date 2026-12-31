@@ -10,7 +10,7 @@ vi.mock("../../../wailsjs/go/app/App", () => appMocks);
 import { createRemoteFsPort } from "./remote-fs-port";
 
 /**
- * 桌面端这一侧的 adapter（规格 2026-08-22 D 段）。
+ * 桌面端这一侧的 adapter。
  *
  * 共用的那份选择器已经在包里测过了；这里只测**接缝**——wails 那两个绑定翻成
  * `ProjectFsPort` 时有没有翻对。包的测试全绿也证明不了这一层接对了

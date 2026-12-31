@@ -36,8 +36,7 @@ export function noteVisibleToken(s: LiveStream, now: number): LiveStream {
 // 与后端 turn/timing.go 的 NoteOutputTokenAt 同口径。
 //
 // 没有它，一跳纯工具调用（一个字都不吐）时首 token 会一路推迟到模型终于开口说正文
-// 那一刻：sess-3241 里 190.1s 的一轮报出 166.6s 的首 token，而在那之前整整 23 跳里
-// 界面上的「首 token」就是一个不断增长的整轮耗时、tok/s 干脆不显示。
+// 那一刻，而在那之前界面上的「首 token」就是一个不断增长的整轮耗时、tok/s 干脆不显示。
 export function noteFirstToken(s: LiveStream, now: number): LiveStream {
   return s.firstTokenAt == null ? { ...s, firstTokenAt: now } : s;
 }

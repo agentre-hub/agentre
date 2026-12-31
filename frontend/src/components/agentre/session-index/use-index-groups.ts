@@ -90,7 +90,6 @@ export function scopesForAxis(
 
 /**
  * agent 行的顺序：置顶优先，同段内按「名下会话的最近活动」倒序，从没活动过的沉底。
- * 与合并前对话页的 agentRowByActivity 同一口径。
  */
 function orderAgents(
   agents: readonly { id: number; pinned?: boolean; sessionIds?: number[] }[],
@@ -141,7 +140,7 @@ export function useIndexGroups(
   tree: app.ProjectTreeNode[],
   /** 机器轴的机器名单（本机 + 配对的 daemon）。别的轴用不到，缺省空。 */
   machines: readonly MachineRosterEntry[] = [],
-  /** 搜索词（已 debounce、已归一）。空串 = 没在搜，取数与渲染都与从前一致。 */
+  /** 搜索词（已 debounce、已归一）。空串 = 没在搜。 */
   keyword = "",
 ): IndexGroup[] {
   const agents = useChatAgentsStore((s) => s.agents);

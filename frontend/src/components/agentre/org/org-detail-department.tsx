@@ -180,7 +180,7 @@ export function OrgDetailDepartment(props: Props) {
         onClose={props.onClose}
       />
 
-      {/* 身份整块搬进 header 后，往下只剩 结构 / 成员 两栏；栏宽同样按**容器**
+      {/* 身份整块在 header 里，往下只剩 结构 / 成员 两栏；栏宽同样按**容器**
           分档，每一栏 min-w-0，长部门名/长描述才不会顶着栏宽不收缩。 */}
       <div className="@container min-h-0 min-w-0 flex-1 overflow-y-auto px-5 py-5">
         <div

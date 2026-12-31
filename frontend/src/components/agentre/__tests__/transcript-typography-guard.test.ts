@@ -7,8 +7,8 @@ import { describe, expect, it } from "vitest";
 //
 // chat 模块的 transcript 与 composer 各自住在 chat/ 下的文件里,规则按文件裁剪。
 const AGENTRE_DIR = path.resolve(__dirname, "..");
-// 对话流组件正在往共享包 @agentre-hub/agentre-ui 搬。护栏必须跟着被守卫的代码走 ——
-// 否则「搬进包」就等于让一个文件悄悄脱离排版护栏。root 指明该文件现在住哪。
+// 对话流组件大多住在共享包 @agentre-hub/agentre-ui 里,护栏必须跟着被守卫的代码走,
+// root 指明该文件住哪。
 const PACKAGE_TRANSCRIPT_DIR = path.resolve(
   __dirname,
   "../../../../packages/agentre-ui/src/transcript",
@@ -32,14 +32,12 @@ const RULES: { group: RuleGroup; pattern: RegExp; why: string }[] = [
   { group: "radius", pattern: /rounded-md/, why: "对话流卡片统一 rounded-lg" },
 ];
 
-// 已知位于对话流链路上、但本轮刻意未纳入护栏的文件及原因(别误当成漏项):
-// - chat-input/mentions/transcript.tsx:正被另一个并发会话大改(@ 提及序列化/
-//   还原),本轮不碰,等它落地后再评估是否收编。
+// 未纳入护栏的对话流文件:chat-input/mentions/transcript.tsx(@ 提及序列化/还原)。
 //
 // SCANNED:对话流渲染链路上的组件。新增 transcript 组件时必须加进来 ——
 // 让「加进对话流」成为一个需要过目排版护栏的动作。
 // skip:该文件豁免的规则组,每一项都要写清理由。
-// root:文件所在的源码根,缺省 "host"(src/components/agentre);已搬进共享包的
+// root:文件所在的源码根,缺省 "host"(src/components/agentre);住在共享包的
 //      写 "package"(packages/agentre-ui/src/transcript)。
 export const SCANNED: {
   file: string;
@@ -69,17 +67,14 @@ export const SCANNED: {
   { file: "activity-block/block.tsx", root: "package" },
   { file: "activity-block/row.tsx", root: "package" },
   { file: "canonical-tool/raw/card.tsx", root: "package" },
-  // file.write / file.edit 的卡壳已随聚合改动删除(它们只会折进活动块,
-  // 路由永远到不了),留下的是给活动行展开体复用的两个正文渲染器 ——
-  // 守卫范围跟着正文走,别把已覆盖的行漏出去。
+  // file.write / file.edit 没有卡壳(它们只会折进活动块),这里是给活动行展开体用的
+  // 两个正文渲染器。
   { file: "canonical-tool/file-edit/hunk-renderer.tsx", root: "package" },
   { file: "canonical-tool/file-write/content-renderer.tsx", root: "package" },
   { file: "canonical-tool/agent-spawn/card.tsx", root: "package" },
   { file: "canonical-tool/plan/card.tsx", root: "package" },
   { file: "tool-approval/card.tsx", root: "package" },
-  // openclaw-exec-approval/card.tsx 一直漏在名单外(与 tool-approval 同为按
-  // block.type 直接路由的审批卡,却从未被登记)。搬进包时补登记 —— 它本来就
-  // 该在这儿,不是新组件。
+  // 与 tool-approval 同为按 block.type 直接路由的审批卡。
   { file: "openclaw-exec-approval/card.tsx", root: "package" },
   { file: "canonical-tool/tool-permission/card.tsx", root: "package" },
   // user-ask/card.tsx 的选项按钮 / “其他”输入行 / 错误横幅是手写交互控件,

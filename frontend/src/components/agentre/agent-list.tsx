@@ -16,7 +16,7 @@ import { AgentAvatar, StatusDot } from "./primitives";
 import type { AgentColor } from "./types";
 
 /**
- * 会话行的展示模型。定义随 `SessionRow` / `SessionGroup` 一起搬进
+ * 会话行的展示模型。定义随 `SessionRow` / `SessionGroup` 住在
  * `@agentre-hub/agentre-ui`（agentre-server 的会话列表要用同一件东西）；
  * 这里保留本地别名，仓库内 40 多个引用点不必逐个改指包。
  *
@@ -64,7 +64,7 @@ type AgentGroupProps = React.ComponentProps<"article"> & {
   // 由父组件提供，避免 agent-list 依赖 chat 业务（依赖反转）。
   renderSessionsPopover?: (close: () => void) => React.ReactNode;
   // 会话行右键菜单（可选）：任一 handler 提供才渲染 ContextMenu；
-  // 不传时 SessionGroup / SessionRow 保持旧行为（项目页等）。ID 是组件的**原始字符串
+  // 不传时 SessionGroup / SessionRow 没有右键菜单。ID 是组件的**原始字符串
   // 身份** —— AgentGroup 只是 SessionGroup 的桌面包装，本地数字主键的转换发生在
   // 调用方（index-group-row 的 rowHandlers）。
   onOpenInNewTab?: (sessionId: string) => void;

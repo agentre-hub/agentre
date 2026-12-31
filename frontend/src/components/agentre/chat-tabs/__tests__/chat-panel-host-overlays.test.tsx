@@ -74,7 +74,7 @@ const host = (shown: boolean) => (
 );
 
 describe("ChatPanelHost — background-task overlays when the panel is hidden", () => {
-  // 真机 V12：悬停开着弹层时点图标栏 Issues。App 把对话区 display:none，按钮锚点
+  // 悬停开着弹层时点图标栏 Issues。App 把对话区 display:none，按钮锚点
   // 没了，正在退场的弹层被挪到窗口左上角，正好压在指针停着的图标栏上；指针「进入」
   // 它不能再排一次打开，否则弹层就留在别的页面上。
   it("Given the panel is hovered open, When the host hides the chat area and the pointer lands on the closing panel, Then it does not open again", () => {

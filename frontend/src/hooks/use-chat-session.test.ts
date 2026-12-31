@@ -46,9 +46,8 @@ describe("useChatSession", () => {
     useChatStreamsStore.setState({ streams: new Map() });
   });
 
-  // Bug: 自主轮/subagent 子轮(及任何非前端发起的 turn)在中途打开会话时,前端没有 per-turn
-  // 流入口 → 看不到"生成中"和流式内容。修复:LoadSession 在有活跃 turn 时回传
-  // activeStream;hook 据此 openStream 重挂实时流。
+  // 自主轮/subagent 子轮(及任何非前端发起的 turn)在中途打开会话时,前端没有 per-turn
+  // 流入口。所以 LoadSession 在有活跃 turn 时回传 activeStream;hook 据此 openStream 重挂实时流。
   it("reattaches live stream on load when activeStream is present", async () => {
     loadChatSession.mockResolvedValueOnce({
       session: {
@@ -111,10 +110,10 @@ describe("useChatSession", () => {
     expect(live?.assistantMessageId).toBe(41);
   });
 
-  // Bug: 中途重开运行中的会话时,pending tool_approval 卡来自 LoadSession overlay
+  // 中途重开运行中的会话时,pending tool_approval 卡来自 LoadSession overlay
   // (后端把内存 pending 块 overlay 进末条 assistant 消息投影 → 渲染走 messages 路径)。
-  // 用户点批准/拒绝后 resolved 事件只反扫 liveBlocks → no-op → 卡片永远 pending。
-  // 修复:reattach 时把 pending tool_approval 块从消息副本剥离并搬进 liveBlocks
+  // 用户点批准/拒绝后 resolved 事件只反扫 liveBlocks,卡片留在 messages 里会永远 pending。
+  // 所以 reattach 时要把 pending tool_approval 块从消息副本剥离并搬进 liveBlocks
   // (单一真相源),resolved 事件自然命中,且不与消息路径双卡。
   it("moves overlay pending tool_approval blocks into liveBlocks on reattach", async () => {
     loadChatSession.mockResolvedValueOnce({
@@ -461,12 +460,12 @@ describe("useChatSession", () => {
     ).toEqual([]);
   });
 
-  // Bug(sess-3396):转录的契约是「持久化正文 ++ liveBlocks」,liveBlocks 只装还没
+  // 转录的契约是「持久化正文 ++ liveBlocks」,liveBlocks 只装还没
   // 落库的尾巴。但后端在轮内就把已发出的块整段 replaceBlocks 落库了,轮中途的一次
   // reload(切走会话再切回来、停子代理、旁路流收尾…)会把 liveBlocks 已经持有的那
-  // 一段又当成持久化正文发回来 —— 整轮画两遍。重复的 tool_use 还会算出同一个
+  // 一段又当成持久化正文发回来 —— 不处理就整轮画两遍。重复的 tool_use 还会算出同一个
   // uiStateKey,虚拟行撞 key 后测量缓存互相覆盖,行位置错乱、中间空出一大片。
-  // 修复:一条消息只要还有活跃 LiveStream,它的持久化正文就冻在开流那一刻。
+  // 所以一条消息只要还有活跃 LiveStream,它的持久化正文就冻在开流那一刻。
   it("freezes a live message's persisted blocks while its stream is open", async () => {
     loadChatSession.mockResolvedValueOnce({
       session: {
@@ -739,13 +738,13 @@ describe("useChatSession", () => {
     );
   });
 
-  // Bug(sess-2916):LoadSession 是异步 DB 快照,自主续轮可能在它在途时起手 ——
+  // LoadSession 是异步 DB 快照,自主续轮可能在它在途时起手 ——
   // chat-panel 的 onAutonomousEvent 收到 autonomous_started 后 setMessages 插入
   // 新 assistant 行,几十毫秒后那份**更旧**的快照 resolve,整表覆盖把行抹掉。
   // 行没了,挂在该 assistantMessageId 上的 liveBlocks 就再没有宿主(transcript-rows
   // 的 buildRows 只遍历 displayMessages),后续到达的审批卡 / 流式正文全部静默丢弃:
   // 会话胶囊翻「审批」(agentStatus 有 normalizeSessionSnapshot 挡旧快照),转录里
-  // 却一张卡都没有。doneTick 守卫只认 turn **结束**,起手这一侧完全没护栏。
+  // 却一张卡都没有。doneTick 守卫只认 turn **结束**,管不到起手这一侧。
   it("Given a session load in flight, When an autonomous turn inserts its assistant row, Then the older snapshot does not drop it", async () => {
     let resolveStale!: (value: unknown) => void;
     const stale = new Promise((resolve) => {
@@ -1103,7 +1102,7 @@ describe("useChatSession", () => {
     expect(useSessionReadStore.getState().overrides.get(11)).toBeUndefined();
   });
 
-  // 兜底回归：现有 agentStatus/needsAttention 的 patch 不带 permissionMode 时，
+  // 现有 agentStatus/needsAttention 的 patch 不带 permissionMode 时，
   // session.permissionMode 保留 detail 上的值，不被空串覆盖。
   it("keeps detail.permissionMode when patch omits permissionMode", async () => {
     loadChatSession.mockResolvedValueOnce({
@@ -1145,7 +1144,7 @@ describe("useChatSession", () => {
 // 后端只随 LoadChatSession 下发最近一个窗口的完整正文,更早的消息先只给元数据。
 // 前端因此要做两件事:①派生视图(后台任务面板 / 大纲 / 变更)要的那几类块,改由后端
 // 按类型点查补齐 —— 它们的数据集合必须与「整条转录都在本地」时逐条相同,否则就是
-// 决策 6 点名的「静默算错」;②用户向上滚动时继续把更早那一段的完整正文取回来。
+// 静默算错;②用户向上滚动时继续把更早那一段的完整正文取回来。
 describe("useChatSession block windowing", () => {
   beforeEach(() => {
     loadChatSession.mockReset();
@@ -1168,9 +1167,9 @@ describe("useChatSession block windowing", () => {
     createtime: 0,
   };
 
-  // 回归 spec 2026-08-27 收尾评审 F4：用户往上翻回窗口外的那些行，正文被
+  // 用户往上翻回窗口外的那些行，正文被
   // retainLoadedBlocks 保住(并把 blocksLoaded 翻成 true)，而 mergeDerivedViewBlocks
-  // 只处理 blocksLoaded===false —— 于是这些行被按类型点查跳过，里面还在跑的后台
+  // 只处理 blocksLoaded===false —— 这些行若被按类型点查跳过，里面还在跑的后台
   // subagent 卡片状态就冻在「翻上去那一刻」，再不更新。
   it("Given a pulled-back row holding a running subagent, When a later reload lands, Then its card takes the fresh state instead of freezing", async () => {
     const pulledBack = {
@@ -1466,8 +1465,8 @@ describe("useChatSession block windowing", () => {
     expect(result.current.hasEarlierBlocks).toBe(false);
   });
 
-  // 派生视图的等价性(决策 6 的落点):后台任务面板与大纲此前遍历「本地整条转录」得出
-  // 结论,现在整条转录已不在本地。它们看得见的东西必须**一条不少** —— 派生视图算错
+  // 派生视图的等价性:后台任务面板与大纲的结论要与遍历「本地整条转录」相同,
+  // 而整条转录并不在本地。它们看得见的东西必须**一条不少** —— 派生视图算错
   // 是静默的(漏一个后台任务、大纲少一轮),不像少一段历史那样一眼看得出来。
   it("keeps the background-task panel and the outline complete across the window edge", async () => {
     loadChatSession.mockResolvedValueOnce({

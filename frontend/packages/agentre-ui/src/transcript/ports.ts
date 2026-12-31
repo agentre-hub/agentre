@@ -2,7 +2,7 @@
  * 对话流的**动作端口** —— 本包与宿主之间唯一的副作用边界。
  *
  * 为什么需要它：转录里的交互卡片（工具审批、回答提问、计划审批、exec 审批）
- * 原本各自直接 import Wails 绑定。桌面端那套接线 agentre-server 永远用不了 ——
+ * 不能各自直接 import Wails 绑定。桌面端那套接线 agentre-server 永远用不了 ——
  * 它的同一批动作要走 relay RPC 打到远端设备上。所以「渲染什么」进包，
  * 「按下去会发生什么」由宿主注入。
  *
@@ -132,7 +132,7 @@ export type ResolvedWorkspacePath = {
 
 /**
  * 对话里记忆卡片的宿主端口。可选：宿主不提供时，记忆写入
- * 退回通用的命令呈现（agentre-server 今天就是这样）。
+ * 退回通用的命令呈现（agentre-server 就是这样）。
  */
 export interface MemoryTranscriptPorts {
   /** 条目现在的样子；条目不存在时为 null。 */
@@ -177,7 +177,7 @@ export interface TranscriptPorts {
   /**
    * 两条路都在时，点击链接默认走哪一条。浮窗据此给出**相反**的那条。设置仍归宿主：包只读这个答案，
    * 不知道设置怎么存。宿主不
-   * 提供时浮窗不出相反按钮，点击按今天的 previewFile 握手分流。
+   * 提供时浮窗不出相反按钮，点击按 previewFile 握手分流。
    */
   fileOpenDefault?(): "preview" | "external";
   /**
@@ -222,16 +222,16 @@ export interface TranscriptPorts {
    * 请宿主接手预览这个文件（`path` 是会话级 relPath，与 `readWorkspaceFile`
    * 同一种形状）。返回 `true` 表示宿主已接手（例如桌面端开/复用了右侧栏预览
    * 标签）；返回 `false` 表示宿主眼下谢绝接手（例如设置为「用外部应用打开」），
-   * 调用方据此退回今天既有的外部打开路线。
+   * 调用方据此退回外部打开路线。
    *
    * 设置读取留在宿主一侧：桌面端的实现自己看 `files.open_action`，包内不需要、
    * 也拿不到这个设置——它是宿主的产品决策。宿主不提供这个端口时（例如未来的
-   * 其他宿主），入口按能力探测的老规矩不渲染，而不是渲染出来点了没反应。
+   * 其他宿主），入口按能力探测不渲染，而不是渲染出来点了没反应。
    */
   previewFile?(
     sessionId: number,
     /**
-     * 字符串 = 会话级 relPath（今天的形状）。`{ root, path }` 只在宿主给了工作根
+     * 字符串 = 会话级 relPath。`{ root, path }` 只在宿主给了工作根
      * （`SessionLocationProvider` 的 `roots`）时出现：`root` 是链接归属的那个根的
      * 绝对路径，`path` 相对它。
      */
@@ -247,7 +247,7 @@ export interface TranscriptPorts {
   /**
    * 用户点了一条不在任何已认领根内的绝对路径：请宿主按自动认领的同一套规则当场
    * 认领（同一仓库的 worktree 才成立），回认领后的**完整**根集合。认领不成立时
-   * 照样回集合（不含它）或 reject，调用方都按今天的外部文件处理。宿主不提供时
+   * 照样回集合（不含它）或 reject，调用方都按外部文件处理。宿主不提供时
    * 不认领。
    */
   claimPath?(sessionId: number, absPath: string): Promise<readonly LinkRoot[]>;

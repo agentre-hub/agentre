@@ -109,7 +109,7 @@ function AccountStatus({
 }
 
 /**
- * 确认类弹窗的一次写入（B4）：进行中确认键为进行态、窗关不掉；成功才关窗；失败留窗，
+ * 确认类弹窗的一次写入：进行中确认键为进行态、窗关不掉；成功才关窗；失败留窗，
  * 在窗里说事实。`run` 返回是否成功，成功后的关窗由调用方做。
  */
 function useDialogWrite() {
@@ -270,7 +270,7 @@ export function RemoteDevicesPanel({
   // 加载中/加载失败在下面提前返回,两种情况都到不了这里。
   //
   // 「有没有设备」要按整页算:账号清单里的桌面端(含本机自己那一行)也是实打实的
-  // 一行。此前只数 LAN 配对行,于是登录后一屏桌面端行摆在那儿、引导却钉死在它们
+  // 一行。只数 LAN 配对行的话,登录后一屏桌面端行摆在那儿、引导却钉死在它们
   // 上面还收不起来。
   const hasDeviceRow = devices.length > 0 || desktopDevices.length > 0;
   const guideOpen = !hasDeviceRow || guideRequested;

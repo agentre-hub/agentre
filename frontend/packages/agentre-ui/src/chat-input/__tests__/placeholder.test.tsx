@@ -9,10 +9,9 @@ import type { SlashCommand } from "../slash/types";
  * 占位文案按**本次真正接上的能力**拼 —— 判据是「这次渲染启用了哪些触发器」，
  * 不是 backendType 查表。
  *
- * 起因：桌面端曾按 backendType 四选一，而 peer-panel 传的正是 `backendType=""`、
- * 没接 `onRunCommand` 也没接 `mentionSources` —— 落到的默认文案许诺 `@ / !` 三样，
- * 它一样都没接。agentre-server 又照抄了第三套。判据换成「接上了什么」之后，
- * 谁少接一样能力就自动少一段，overpromise 在结构上不可能。
+ * 桌面端的 peer-panel 传的是 `backendType=""`、没接 `onRunCommand` 也没接
+ * `mentionSources`，按 backendType 选文案会许诺 `@ / !` 三样它一样都没接的能力。
+ * 按「接上了什么」拼，谁少接一样能力就自动少一段，overpromise 在结构上不可能。
  */
 
 function placeholderOf(container: HTMLElement): string {

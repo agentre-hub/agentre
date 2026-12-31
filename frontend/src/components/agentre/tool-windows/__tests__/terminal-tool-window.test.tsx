@@ -461,8 +461,8 @@ describe("TerminalToolWindow · 隐藏不结束进程", () => {
   });
 });
 
-describe("TerminalToolWindow · 关闭标签与今天一致", () => {
-  // When 点标签上的关闭, Then 这个终端的 PTY 被关掉、标签消失(与今天关终端标签页同)。
+describe("TerminalToolWindow · 关闭标签", () => {
+  // When 点标签上的关闭, Then 这个终端的 PTY 被关掉、标签消失。
   it("closing a tab closes its terminal process", async () => {
     oneRoot();
     const user = userEvent.setup();

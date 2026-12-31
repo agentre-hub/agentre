@@ -13,16 +13,15 @@ import { TranscriptUIStateProvider } from "./transcript-ui-state";
 
 // 「这一轮在不在跑」的判据。
 //
-// 活动块的运行态(自动展开 + 超阈值省略中段)过去由 `liveBlocks !== undefined ||
+// 活动块的运行态(自动展开 + 超阈值省略中段)不能只由 `liveBlocks !== undefined ||
 // liveTail.length > 0` 反推 —— 那是「宿主有没有喂还没落库的内容」,不是「这一轮
-// 在不在跑」。桌面端恰好恒真(store 的 LiveStream 永远带 liveBlocks 数组),所以
-// 它一直是对的;agentre-server 控制台没有「已落库 / 未落库」这条分界(中继事件流
+// 在不在跑」。桌面端恰好恒真(store 的 LiveStream 永远带 liveBlocks 数组);
+// agentre-server 控制台没有「已落库 / 未落库」这条分界(中继事件流
 // 到一条画一条,liveBlocks 恒为 undefined),而正文不在流时 liveTail 也是空 ——
-// 两个条件同时为假,运行态在控制台一次都没生效过。
+// 两个条件同时为假,运行态一次都不会生效。
 //
-// 这里钉住的是新契约:宿主可以直接说出这一轮在不在跑(`turnRunning`),不传时才
-// 退回旧判据(消费方 pin 新版本之前行为不变)。
-
+// 这里钉住的契约:宿主可以直接说出这一轮在不在跑(`turnRunning`),不传时才
+// 退回上面那个反推。
 function toolUse(id: string, path: string): TranscriptBlock {
   return {
     type: "tool_use",
@@ -104,7 +103,7 @@ function renderRow(props: {
 describe("TranscriptRowView 的运行态判据", () => {
   it("Given 控制台的喂法(liveBlocks 未定义、liveTail 为空), When 宿主明说这一轮在跑, Then 活动块自动展开", () => {
     // 这是 agentre-server 控制台的真实形态:它没有未落库那一段可喂,只有一个
-    // 如实的生命周期信号。旧判据下它恒为假,活动块永远收着。
+    // 如实的生命周期信号。只看 live* 内容的话它恒为假,活动块永远收着。
     renderRow({ turnRunning: true });
 
     expect(screen.getByTestId("activity-header")).toHaveAttribute(
@@ -113,7 +112,7 @@ describe("TranscriptRowView 的运行态判据", () => {
     );
   });
 
-  it("Given 宿主明说这一轮已经落定, When 它仍在喂 liveBlocks, Then 活动块收起(如实信号压过旧判据)", () => {
+  it("Given 宿主明说这一轮已经落定, When 它仍在喂 liveBlocks, Then 活动块收起(如实信号压过按 liveBlocks 的推断)", () => {
     // 新入参是「如实」的那一个:它一旦给出,就不再从「有没有未落库内容」反推。
     renderRow({ liveBlocks: [], turnRunning: false });
 

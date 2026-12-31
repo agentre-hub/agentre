@@ -96,8 +96,8 @@ export type FilePreviewPanelProps = {
   /**
    * 正文来自**哪台机器**，以及它此刻在不在线。
    *
-   * 控制台里预览的每一个文件都在别人的机器上，路径条右端因此标出它（设计源
-   * `agentre.pen` 的 `B1` 路径条）。桌面端不传：那里的会话外壳已经有一条带机器
+   * 控制台里预览的每一个文件都在别人的机器上，路径条右端因此标出它。
+   * 桌面端不传：那里的会话外壳已经有一条带机器
    * 名的离线横幅，面板再说一遍只是把同一件事说两遍。不传即不渲染 —— 与
    * `previewFile` 同一套能力探测约定。
    */
@@ -106,8 +106,8 @@ export type FilePreviewPanelProps = {
    * 宿主对「这台机器在不在线」的**声称**。
    *
    * 面板会用自己那次读取的结果覆盖它：读失败在 `offline` 上时一律画成离线 ——
-   * 否则会出现同一屏里内容区说「这台机器现在够不着」、点却还绿着（2026-09-08
-   * 在控制台上实测到的）。两端宿主手里那些设备记录都是慢节奏探测，唯一当场知道
+   * 否则会出现同一屏里内容区说「这台机器现在够不着」、点却还绿着。
+   * 两端宿主手里那些设备记录都是慢节奏探测，唯一当场知道
    * 「此刻读得到读不到」的就是这一次读取本身。
    */
   deviceOnline?: boolean;
@@ -172,7 +172,7 @@ function targetKey(sourceKey: string, path: string): string {
  * 一次重读一次。开着哪些标签、谁是活动标签、动作落到哪个 store，一概由宿主经
  * props 注入（桌面端是 file-preview-tabs-store，控制台是它自己的那份）。
  *
- * 失败按 spec「失败与恢复」分档：`tooLarge` / `binary` / 文件不存在是**终态**，
+ * 失败分档：`tooLarge` / `binary` / 文件不存在是**终态**，
  * 各出各自的说明且不给动作（文件不会自己变小、二进制不会自己变成文本、删掉的
  * 文件不会自己回来）；只有对端离线 / 中继断开那一态给重试。归类不到的失败如实
  * 显示它自己的文案 + 重试。
@@ -257,7 +257,7 @@ export function FilePreviewPanel({
   // readTarget/gitTarget 记录当前 readState/gitState 对应的是**哪个目标**的结果。
   // 切换之后、effect 把状态重置成 loading 之前的那一帧,readState/gitState 还是上
   // 一个目标的内容——若不加这道「结果必须匹配当前目标」的闸门,那一帧会把旧正文
-  // 渲染在新标题之下(一帧错内容,spec 决策 12 的切文件场景)。
+  // 渲染在新标题之下。
   const target = path === undefined ? null : targetKey(sourceKey, path);
   const [readTarget, setReadTarget] = React.useState<string | null>(null);
 

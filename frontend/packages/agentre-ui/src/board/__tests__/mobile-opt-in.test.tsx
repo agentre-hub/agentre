@@ -1,4 +1,4 @@
-// 手机 PWA 整修（J3、F20/I3）：看板卡片可不显示 #N、搜索占位可改、搜索框 44px 且计数带标签。
+// 手机形态：看板卡片可不显示 #N、搜索占位可改、搜索框 44px 且计数带标签。
 // 全部走可选入参 / 触屏档；不传时与桌面一致（每条后面都有一条「不传」的对照）。
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";

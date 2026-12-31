@@ -70,8 +70,8 @@ export function usePickerOptions({
   const listRef = React.useRef<HTMLUListElement>(null);
 
   const specialLabel = t(`modelTargetPicker.special.${scenario}`);
-  // 特殊项图标分场景（mockup）：chat = 跟随 Agent（与 composer pill 同一枚人像），
-  // member = 跟随引擎配置（成员 mockup 沿用同一枚人像），backend = CLI 自身登录态（锁），
+  // 特殊项图标分场景：chat = 跟随 Agent（与 composer pill 同一枚人像），
+  // member = 跟随引擎配置（同一枚人像），backend = CLI 自身登录态（锁），
   // route = 继承主绑定（分支）。
   const SpecialIcon: LucideIcon =
     scenario === "chat" || scenario === "member"

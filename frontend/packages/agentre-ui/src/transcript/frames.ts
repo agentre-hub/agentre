@@ -5,16 +5,7 @@
  * `chat_svc` 落库时把块算好、经 Wails 零转换喂进包；而拿得到的只是 wire 事件流的
  * 那些面（agentre-server 的 relay、桌面端的 Peer Tab）要在浏览器里补上同一次投影。
  *
- * 名字不是新造的 —— `dto.ts` 开头就写着这件事该由 `reduceFrames()` 做。
- *
- * ## 归属：为什么这份实现在包里
- *
- * 同一套归约此前两个宿主各写了一份，而且**更完整的那份在消费方仓库**：
- * agentre-server 的 `lib/transcriptFrames.ts` 归约到本包的 DTO（canonical 工具卡 /
- * plan / exec-approval / compact 边界一应俱全），桌面端 Peer Tab 的
- * `peer-transcript.ts` 只有五种块、其余一律落自造的 `raw` —— 而本包的行模型根本没有
- * `raw` 这一档，那些块最终渲染成一行 `(debug) unimplemented block type: raw`，
- * 载荷连看都看不到。所以合一的方向是反向搬运：实现进包，两个宿主此后只保留各自的
+ * 实现只有这一份，两个宿主只保留各自的
  * **帧来源**（server 的 relay socket、桌面端的 `peer_svc` Wails 事件）。
  *
  * ## 每个 kind 的归宿
@@ -338,7 +329,7 @@ function openAssistant(st: State, sessionId: number): TranscriptMessage {
  *
  * completion / reasoning 是**累加**的：一轮里每个内部 API call 都发一条 usage 帧，
  * 而这两项是那一跳自己的产出，覆盖等于只留最后一跳。桌面端 usageWriterAdapter
- * 用的正是 `+=`，此前这里两个都是覆盖，多跳的一轮在控制台上只报得出最后一跳的
+ * 用的正是 `+=`，两个都覆盖的话，多跳的一轮在控制台上只报得出最后一跳的
  * 接收量。prompt / cached / cacheCreation 相反：它们是「这一跳送进去多少」，取最新。
  *
  * `final` 是终态帧那一次 —— 它带的 usage 是**最后一跳**的值，不是合计，所以此时
@@ -571,8 +562,8 @@ function isBackgroundSubagent(block: TranscriptBlock): boolean {
  * 一轮正常收尾时，把仍挂在 waiting/running 的**前台**派遣翻成 canceled。
  *
  * 只翻前台：后台任务（默认后台的 Agent / run_in_background 的 Bash）本就有权活过
- * 发起它的那一轮，跟着翻会让卡片显示「已停止」而任务其实还在跑（桌面端 sess-3275
- * 就是这个）。不翻的话另一头也不行：等不到 done 的前台卡会永远转下去。
+ * 发起它的那一轮，跟着翻会让卡片显示「已停止」而任务其实还在跑。
+ * 不翻的话另一头也不行：等不到 done 的前台卡会永远转下去。
  */
 function cancelRunningForegroundSubagents(st: State): void {
   for (const msg of st.messages) {
@@ -1236,7 +1227,7 @@ function applyFrame(
     //
     // 这些**不是**「不认识」。桌面端每一条都有 handler，只是落点在会话状态或
     // Composer 上，不在正文。拿 wire 事件的那两个面还没有那层承载面，所以此刻是记而不显 ——
-    // 缺的是显示面，不是数据。把它们铺成 JSON 卡是此前那条老路最响的症状。
+    // 缺的是显示面，不是数据。
     case EventContextWindowUpdated: // → 会话的上下文窗口（桌面端 Composer 进度条）
     case EventRuntimeStatus: // → 过渡态，桌面端 handler 明写「不落 block」
     case EventPermissionModeChanged: // → 会话的 permission_mode
@@ -1333,7 +1324,7 @@ function applyFrame(
     }
 
     case EventImage: {
-      // 取不到的图按 R8 落成 notice，如实说这里本来有一张 —— 没有 dataUrl 的图片块在屏幕
+      // 取不到的图落成 notice，如实说这里本来有一张 —— 没有 dataUrl 的图片块在屏幕
       // 上什么都不是。仍落在用户那条上：取不到的那张也是用户贴的。
       const payload = {
         mediaType: str(ev, "mediaType") ?? "",
@@ -1384,7 +1375,7 @@ function applyFrame(
       //
       // 本包 `unknown` 那一档只渲染一行 `(debug) unimplemented block type: …`，
       // 压根不读 `raw` —— DTO 上有这个字段，渲染层没用它。用 `unknown` 就等于
-      // 把载荷藏了，正是 R8（不识别的如实呈现，不隐藏）要拦的那件事。
+      // 把载荷藏了，而不识别的要如实呈现，不隐藏。
       // `notice` 原样渲染 block.text，宽度 max-w-measure（在对话列内）、底色
       // muted 不抢正文，是此刻唯一能既如实又不出列的落点。
       //
@@ -1649,10 +1640,10 @@ export function interactiveRequestIds(
  * 这一帧会不会让**助手那一条**开口。
  *
  * 「新一轮跑起来了，但对端还一个字都没回」这个空窗要靠一枚占位消息撑住（转录的
- * `pendingAssistant`），而撤掉占位的判据只能是「助手真的开口了」。此前用的判据是
+ * `pendingAssistant`），而撤掉占位的判据只能是「助手真的开口了」。不能用
  * 「这条会话又来帧了」—— 而一轮的**第一帧**恰恰是 daemon 把用户自己那句话回声
  * 回来（agentred 的 run 日志里那一轮的 kinds 就写着 `map[UserMessage:1]`）。占位
- * 因此在对端还没开口时就被撤掉，这一轮再没有别的东西能把三点点亮。
+ * 会在对端还没开口时就被撤掉，这一轮再没有别的东西能把三点点亮。
  *
  * 判据不另立一张 kind 表：直接把这一帧**单独**归约一遍，看它自己能不能长出一条
  * 助手消息。归宿表只有 `applyFrame` 那一份，这里跟着它走，不会各自漂移。

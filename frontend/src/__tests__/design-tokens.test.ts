@@ -84,7 +84,7 @@ describe("design tokens", () => {
 
 // 守卫:源码里的 `status-*` 颜色类必须对应 tokens.css 的 `--color-status-*`。
 // Tailwind v4 不会为未定义的颜色生成 utility 也不报错——类名照样留在 DOM 里,
-// 只是没有任何样式(重试卡曾因 bg-status-warning 无底色而退化成一段灰字)。
+// 只是没有任何样式(例如 bg-status-warning 会让重试卡退化成一段灰字)。
 const STATUS_CLASS_RE =
   /(?<![\w-])(?:bg|text|border|ring|fill|stroke|from|via|to|outline|decoration|divide|accent|caret|shadow)-(status-[a-z]+(?:-[a-z]+)*)(?![\w-])/g;
 

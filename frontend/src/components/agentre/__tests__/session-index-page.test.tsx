@@ -1,10 +1,8 @@
 // frontend/src/components/agentre/__tests__/session-index-page.test.tsx
 //
 // 单一会话索引的**页面级**测试。
-// 合并自已删除的 chat-page.test.tsx + project-page.test.tsx，两份里对同一行为的重复
-// 断言在这里只剩一份。
 //
-// **这里不重复测的东西**（各自有更窄的家，别再搬回来）：
+// **这里不重复测的东西**（各自有更窄的家）：
 //   - 行投影（标题退化 / 尾标 / rank 键）      → index-row-model.test.ts
 //   - 组装配、agent 排序、按需拉取的 scope      → use-index-groups.test.tsx
 //   - 组内行、attention 气泡排序、选中锚点      → use-group-rows.test.tsx
@@ -14,7 +12,7 @@
 //
 // 留在这里的是**只有整页装起来才成立**的事：三个轴换出来的列表结构、搜索与 chips 的
 // 组合、拖拽只在项目轴开、对话框接线、`?focus=` 深链、命令面板上下文桥接，以及三条
-// 规格明写的守卫（无轮询 / 只剩一处 computeAttention / 320px 下 chips 不换行）。
+// 守卫（无轮询 / 只剩一处 computeAttention / 320px 下 chips 不换行）。
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
@@ -65,7 +63,7 @@ vi.mock("../../../../wailsjs/runtime/runtime", async (importOriginal) => ({
 }));
 vi.mock("../../../../wailsjs/go/app/App", () => appMocks);
 
-// dnd-kit 的指针拖拽在 happy-dom 里没有布局可言。沿用合并前项目页的做法：把
+// dnd-kit 的指针拖拽在 happy-dom 里没有布局可言，所以把
 // DndContext 换成「记住 onDragEnd 的透明容器」，于是既能直接驱动落点回调，
 // 又能用「回调有没有被登记」判断这一档到底挂没挂拖拽上下文。
 const dndMocks = vi.hoisted(() => ({
@@ -172,7 +170,7 @@ type SeedAgent = {
  * （recent = 全部按活动倒序，free = project_id 0，project / agent / machine = 该维），
  * 这样「哪个轴看得到哪条」是被真的分出来的，而不是喂给测试的。
  *
- * **分页与关键词也照做**：早先这个 fake 无视 limit 一次吐回全部会话，于是
+ * **分页与关键词也照做**：这个 fake 若无视 limit 一次吐回全部会话，
  * 「搜索只在首屏那一页上做匹配」这个 bug 在测试里根本显不出来 —— 屏幕上本来就
  * 摆着全部会话。
  *
@@ -586,7 +584,7 @@ describe("SessionIndexPage project tree rendering", () => {
     renderIndex();
 
     const missing = await screen.findByText("agentre-hub");
-    // 角标现在是包里那枚**可点**的（规格 C 段）：不可点的话它只是个坏消息。
+    // 角标是包里那枚**可点**的：不可点的话它只是个坏消息。
     expect(
       await screen.findByTestId("project-unconfigured-2"),
     ).toBeInTheDocument();
@@ -701,9 +699,8 @@ describe("SessionIndexPage search and filter chips", () => {
     ]);
   });
 
-  // 这条是这次修复的回归用例。搜索此前只在**前端已加载的那一页**上做子串匹配，
-  // 而每个项目组首屏只展开 GROUP_PAGE_SIZE 条 —— 于是库里更早的会话无论怎么搜都
-  // 出不来（真实数据里 17 条标题含 happy 的会话，只有最近的一两条搜得到）。
+  // 搜索不能只在**前端已加载的那一页**上做子串匹配：每个项目组首屏只展开
+  // GROUP_PAGE_SIZE 条，库里更早的会话会无论怎么搜都出不来。
   it("Given a matching session below the first page window, When it is searched, Then it is found rather than being invisible to the search box", async () => {
     const many: SeedSession[] = Array.from({ length: 8 }, (_, i) => ({
       id: 100 + i,
@@ -768,7 +765,7 @@ describe("SessionIndexPage search and filter chips", () => {
     );
 
     // 同步点与上面那条搜索用例同一个：去抖后旧页先清空、新页还在路上，只等旧行消失
-    // 会在目标页提交之前读到空列表（CI 忙时这条曾以 364ms 红过一次）。
+    // 会在目标页提交之前读到空列表。
     await waitFor(() => {
       expect(sessionRow("Visual pass")).toBeInTheDocument();
       expect(querySessionRow("Running one")).toBeNull();
@@ -776,9 +773,8 @@ describe("SessionIndexPage search and filter chips", () => {
     expect(querySessionRow("Background done")).toBeNull();
   });
 
-  // 「查看全部 N」此前在搜索时被一并藏掉，理由是「翻页拿回来的是未过滤的下一页」。
-  // 关键词进了取数之后这条理由不成立了：下一页同样是命中项，N 也是命中总数 ——
-  // 继续藏着等于把首屏之外的命中锁死。
+  // 搜索时「查看全部 N」照常在：下一页同样是命中项，N 也是命中总数 ——
+  // 藏着等于把首屏之外的命中锁死。
   it("Given a search with more hits than fit the first page, When the group renders, Then 「查看全部」 still reaches them", async () => {
     const many: SeedSession[] = Array.from({ length: 60 }, (_, i) => ({
       id: 200 + i,
@@ -804,7 +800,7 @@ describe("SessionIndexPage search and filter chips", () => {
     expect(await screen.findByText("View all 60 sessions")).toBeInTheDocument();
   });
 
-  // 机器组的「查看全部 N」此前落进了 project 那一支，projectId 被填成 deviceID ——
+  // 机器组的「查看全部 N」不能落进 project 那一支：projectId 会被填成 deviceID，
   // 本机的 0 会被服务端当成漏传拒掉，那一组的弹层根本打不开。
   it("Given the machine axis, When 「查看全部」 opens, Then it queries that machine rather than a project", async () => {
     const many: SeedSession[] = Array.from({ length: 8 }, (_, i) => ({
@@ -839,7 +835,7 @@ describe("SessionIndexPage search and filter chips", () => {
     );
   });
 
-  // 弹层的组头此前只认 agent / free / 项目三档，机器组落进项目那一支：deviceID 被
+  // 弹层的组头要单独认机器组：落进项目那一支的话 deviceID 会被
   // 当成项目 id 去查名字 —— 本机（0）查不到就成了空标题，恰好撞上某个项目 id 的
   // 机器则顶着那个项目的名字。
   it("Given the machine axis, When 「查看全部」 opens, Then the popover header names that machine", async () => {
@@ -1233,9 +1229,8 @@ describe("SessionIndexPage project group actions", () => {
     await screen.findByText("Agentre");
 
     /*
-      合并前这里点的是 ⋮ 里的「指定路径…」，它直接开一个原生目录对话框。那一条随
-      四标签页一起没了：「某台机器上的项目路径」只有一个位置 —— 设置弹窗
-      第三节那张表里的一行。角标与「机器与路径…」是同一个去处。
+      「某台机器上的项目路径」只有一个位置 —— 设置弹窗第三节那张表里的一行。
+      角标与「机器与路径…」是同一个去处。
     */
     await user.click(await screen.findByTestId("project-unconfigured-1"));
 
@@ -1314,7 +1309,7 @@ describe("SessionIndexPage project group actions", () => {
         targetID: 1,
       }),
     );
-    // 此前合并成了弹窗还开着、按钮重新可点，再点一次就是「项目不存在」。
+    // 合并成了弹窗要关：还开着、按钮重新可点的话，再点一次就是「项目不存在」。
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() =>
       expect(
@@ -1374,7 +1369,7 @@ describe("SessionIndexPage project group actions", () => {
 // ── 建完项目把它亮出来 ──────────────────────────────────────────────────────
 
 /**
- * 建完项目此前只重取一遍树：父项目收着的话新建的子项目根本看不见，在别的轴 / 带着
+ * 建完项目只重取一遍树不够：父项目收着的话新建的子项目根本看不见，在别的轴 / 带着
  * 筛选时连组头都没有。用户刚做完的事得落在他眼前 —— 父级展开、滚到位、亮一下。
  */
 describe("SessionIndexPage reveals a project right after it is created", () => {
@@ -1614,7 +1609,7 @@ describe("SessionIndexPage agent groups", () => {
             lastReadAt: 2000,
           },
         ],
-        // 只出现在 attention 池里、且已读的 error —— 类似 sess-1819：
+        // 只出现在 attention 池里、且已读的 error ——
         // 后端因为 agent_status='error' 把它塞进 attentionSessions，
         // 但已读让它不该在任何地方冒泡。
         attentionSessions: [
@@ -1831,7 +1826,7 @@ describe("SessionIndexPage session rows", () => {
     expect(useChatTabsStore.getState().tabs).toHaveLength(0);
   });
 
-  // ── B4：确认键进行态、成功才关窗、失败留窗说事实 ─────────────────────────
+  // ── 确认键进行态、成功才关窗、失败留窗说事实 ─────────────────────────────
 
   async function openDeleteDialog(user: ReturnType<typeof setupUser>) {
     fireEvent.contextMenu(
@@ -2066,7 +2061,7 @@ describe("SessionIndexPage focus deep link", () => {
   });
 
   it("Given /chat?focus=<existing> before the tree has loaded, When it arrives, Then that project's settings drawer still opens", async () => {
-    // 回归：清 query 是无条件的，而项目要等 ProjectListTree 回来才认得出 ——
+    // 清 query 是无条件的，而项目要等 ProjectListTree 回来才认得出 ——
     // 谁先谁后决定了深链开不开抽屉，而树一定比首屏渲染晚。
     renderIndex("/chat?focus=1");
 
@@ -2081,10 +2076,10 @@ describe("SessionIndexPage focus deep link", () => {
   });
 });
 
-// ── 数据通路与刷新纪律（规格问题 3/4） ─────────────────────────────
+// ── 数据通路与刷新纪律 ─────────────────────────────────────────────
 
 describe("SessionIndexPage data path", () => {
-  it("Given an unread session delivered by the index RPC, When the group renders, Then attention is on it — the project axis used to miss this entirely", async () => {
+  it("Given an unread session delivered by the index RPC, When the group renders, Then attention is on it on the project axis too", async () => {
     expandGroups("project:1");
     seedTree([projectNode({ id: 1, name: "Agentre" })]);
     seedIndexSessions([
@@ -2142,13 +2137,12 @@ describe("SessionIndexPage data path", () => {
   });
 
   it("Given the whole front end, When sources are scanned, Then attention is computed in exactly one place (problem 3)", () => {
-    // 项目页那份内联 computeAttention 是「同一条会话两个页面两种答案」的根因
-    // （规格问题 3）。收敛之后它必须只有一处**实现** —— 扫源码文本，因为第二处
+    // 第二份内联 computeAttention 会让「同一条会话两个页面两种答案」。
+    // 它必须只有一处**实现** —— 扫源码文本，因为第二处
     // import 在类型上完全合法，编译期与 ESLint 都不会红。
     //
-    // 那一处现在在共享包里：agentre-server 问的是同一个问题，而它此前各画了一份
-    // 缩水的（`toAgentStatus` 只是 `reasonToDisplayStatus` 的一半）。宿主这边只剩
-    // 转出去的那一行，收敛没有变松 —— 断言因此分成两半：实现恰好一个文件，其余
+    // 那一处在共享包里（agentre-server 问的是同一个问题），宿主这边只剩
+    // 转出去的那一行 —— 断言因此分成两半：实现恰好一个文件，其余
     // 提到这个名字的地方必须是 re-export，不能是第二份 `function`。
     //
     // 只认**代码位置**：注释里提这个名字的地方（types.ts 的类型说明、

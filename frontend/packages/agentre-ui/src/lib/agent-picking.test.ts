@@ -5,7 +5,7 @@ import { groupAgentsForPicking } from "./agent-picking";
 /**
  * 「挑一个 Agent 开新对话」的分组与排序。
  *
- * 这条规则此前在两端各有一份实现，且已经开始漂：
+ * 这条规则由两端共用：
  *   - 桌面端 `command-palette/sources/new-chat-source.tsx` 的 `flattenAgents`：
  *     按 `chattable` 分两组，可对话组里「上次选过的」冒泡到最前，不可对话的带
  *     「需要先配置」次级标题、留下但不可点。
@@ -96,7 +96,7 @@ describe("groupAgentsForPicking", () => {
   });
 
   it("Given 不传 pinned, When 分组, Then 原顺序照旧", () => {
-    // web 宿主今天没有「置顶」这回事，不传即可，不必编一个恒 false 的谓词。
+    // web 宿主没有「置顶」这回事，不传即可，不必编一个恒 false 的谓词。
     const g = groupAgentsForPicking({
       agents,
       key: base.key,

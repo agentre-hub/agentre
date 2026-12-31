@@ -489,7 +489,7 @@ describe("LlmProvidersPanel", () => {
     expect(texts[7]).toBe("");
   });
 
-  it("Given reference counts are still loading, When a model is selected, Then batch delete is available at once — counts inform, they no longer gate", async () => {
+  it("Given reference counts are still loading, When a model is selected, Then batch delete is available at once — counts inform, they do not gate", async () => {
     const user = userEvent.setup();
     let resolveReferences: ((value: unknown) => void) | undefined;
     installAppMock({
@@ -1479,7 +1479,7 @@ describe("LlmProvidersPanel", () => {
 
     await waitForModelTable(/Anthropic models/);
 
-    // mockup 注解①：唯一新增入口交给页头 slot 渲染，面板自己不再留一层 strip
+    // 唯一新增入口交给页头 slot 渲染，面板自己不留一层 strip
     expect(
       within(screen.getByTestId("page-header")).getByRole("button", {
         name: "New Provider",
@@ -1490,7 +1490,7 @@ describe("LlmProvidersPanel", () => {
     ).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Add Provider" })).toBeNull();
     expect(screen.queryByText("Configured Providers")).toBeNull();
-    // mockup 注解①：删掉「已配置的供应商 / 共 N 个」重复计数条，不再单独占一层 strip
+    // 没有「已配置的供应商 / 共 N 个」重复计数条
     expect(screen.queryByText("1 total")).toBeNull();
   });
 

@@ -10,8 +10,8 @@ afterEach(async () => {
 });
 
 /**
- * 「状态 → 图标」对照表（spec 2026-11-13-running-status-icon 决策 1–4、
- * docs/design.md §6.4）。图标按 lucide 的类名认，颜色按 design.md §3.5 的
+ * 「状态 → 图标」对照表（docs/design.md §6.4）。图标按 lucide 的类名认，
+ * 颜色按 design.md §3.5 的
  * 角色认：独立图标用饱和的 `status-*`，修改用 `primary-text`，其余终态 muted。
  */
 const TABLE: ReadonlyArray<{
@@ -144,7 +144,7 @@ const TABLE: ReadonlyArray<{
     en: "Allowed",
   },
   {
-    // 权限模式菜单的当前项：原来的 ACTIVE 胶囊是 primary-text。
+    // 权限模式菜单的当前项。
     state: "current",
     icon: "lucide-check",
     tone: "text-primary-text",

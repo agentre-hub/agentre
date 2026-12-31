@@ -50,7 +50,7 @@ import {
   TooltipTrigger,
 } from "./tooltip";
 
-// 无边框改版：浮层与容器只靠表面色与阴影，不画边、不画页眉页脚分隔线。
+// 浮层与容器只靠表面色与阴影，不画边、不画页眉页脚分隔线。
 // 断言「任何 border 类（含 sm: / [&_tr]: 等变体前缀）都不存在」。
 const borderClasses = (el: Element | null) =>
   Array.from(el?.classList ?? []).filter((c) => /(^|[:\]])border(-|$)/.test(c));

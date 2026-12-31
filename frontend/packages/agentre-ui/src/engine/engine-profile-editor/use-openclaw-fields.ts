@@ -23,7 +23,7 @@ export function useOpenClawFields(editing: EngineProfile | null) {
 
   // 切换后端类型时的重置：探测结论与 token 一律作废；切到 openclaw 才把三个
   // 网关字段恢复成新建默认值（网关后端同样要指明由哪台机器去拨它：配对用的设备
-  // 身份种子就存在那台机器的 keychain 里，配对关系本来就钉在一台机器上，规格决策 6）。
+  // 身份种子就存在那台机器的 keychain 里，配对关系本来就钉在一台机器上）。
   function resetForType(nextType: BackendType) {
     setProbe(null);
     setToken("");

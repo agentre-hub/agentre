@@ -469,12 +469,12 @@ describe("成员详情「执行」栏", () => {
     await waitFor(() => expect(onUpdate).toHaveBeenCalled());
     const request = onUpdate.mock.calls.at(-1)![0];
     expect(request).toMatchObject({ id: 7, name: "Eve" });
-    // 执行目标已删除：引擎、在哪跑与技能各走自己的窄写口，整行保存不再带它们。
+    // 没有执行目标：引擎、在哪跑与技能各走自己的窄写口，整行保存不带它们。
     expect(request).not.toHaveProperty("execTargets");
     expect(request).not.toHaveProperty("orderOverride");
   });
 
-  // 三态规则沿用既有技能授权（从旧执行目标技能块迁过来的两条）。
+  // 三态规则沿用技能授权。
   it("Given a globally enabled pack the member does not override, When the skills block renders, Then it is an inherited chip that cannot be removed", async () => {
     app.GetMemberEngine.mockResolvedValue(memberEngine({ skillGrants: [] }));
     app.GetMemberSkillCatalog.mockResolvedValue({

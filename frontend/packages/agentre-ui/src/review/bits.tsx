@@ -240,7 +240,7 @@ export function isKnownUpstreamCode(code?: string): code is UpstreamErrorCode {
   return Boolean(code && KNOWN_UPSTREAM_CODES.has(code));
 }
 
-/** 根据写操作返回的投递状态弹 toast：queued / failed 覆盖默认成功提示，sent 或未提供时走原有提示。 */
+/** 根据写操作返回的投递状态弹 toast：queued / failed 覆盖默认成功提示，其余照常走默认提示。 */
 export function notifyDelivery(
   delivery: DeliveryResult | undefined,
   t: (key: string) => string,

@@ -1,8 +1,7 @@
 // 另一台设备同步过来的东西要自己出现在左栏。
 //
-// 项目树没有任何推送通道，此前全靠已删除的项目页那条 1 秒轮询兜着；轮询随单一
-// 会话索引一起删掉之后，同步下来的项目会一直不出现，直到用户碰巧做了点别的事。
-// e2e 的 sync-client 冒烟就是这么红的。
+// 项目树没有任何推送通道，也没有轮询兜着；不接这一条，同步下来的项目会一直不出现，
+// 直到用户碰巧做了点别的事。
 import { render } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -82,7 +81,7 @@ describe("SyncAppliedHost", () => {
 
   // 别的设备（浏览器控制台）把新对话派到这台桌面端上跑：会话行是本机新建的，但本机
   // 界面没有参与，sync:applied / config:changed 都不会发生。不接这一条，那条对话要等
-  // 用户碰巧做点别的才出现在「随手对话」里（2026-11-19 线上）。
+  // 用户碰巧做点别的才出现在「随手对话」里。
   it("Given the host is mounted, When a peer creates a session on this desktop, Then the sidebar sources reload", () => {
     render(<SyncAppliedHost />);
 

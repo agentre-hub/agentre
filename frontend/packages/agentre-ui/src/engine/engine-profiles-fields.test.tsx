@@ -105,11 +105,11 @@ describe("ReasoningEffortField", () => {
 
 /**
  * 远端 + bypassPermissions 那条提示（「agentred 以 root 跑会被 CLI 拒掉，设
- * IS_SANDBOX=1」）此前挂在 `canEditEnvJSON` 上。那颗开关同时还管着整个 env_json
- * 编辑器，而**浏览器宿主永远不能开它**——env_json 不下发（agentre-server 的 R19），
+ * IS_SANDBOX=1」）不能挂在 `canEditEnvJSON` 上。那颗开关管的是整个 env_json
+ * 编辑器，而**浏览器宿主永远不能开它**——env_json 不下发，
  * 编辑器拿不到现有的表，保存就会把用户自填的键连同他自己放的密钥一起抹掉。
  *
- * 于是提示与编辑器分成两颗开关：能不能**编辑整张表**（桌面端）与能不能**补这一个
+ * 所以提示与编辑器是两颗开关：能不能**编辑整张表**（桌面端）与能不能**补这一个
  * 键**（两个宿主都能，只是走的路不同：桌面端改本地 entries，浏览器调服务端接口）。
  */
 describe("DefaultPermissionModeField 的 IS_SANDBOX 提示", () => {
@@ -249,7 +249,7 @@ describe("HermesAuthFields", () => {
 });
 
 // 保留键（agentre 自己写的那几个）在 env 表里只会被丢弃。顶上那条横幅说「哪几个键」，
-// 行里的那一格还要自己标出来：无边框改版之后字段没有边可变红，标记走 aria-invalid
+// 行里的那一格还要自己标出来：字段没有边可变红，标记走 aria-invalid
 // （Input 把它画成破坏色的环，读屏也读得到）。
 describe("EnvJsonField", () => {
   it("Given a reserved key and an ordinary key, When rendered, Then only the reserved key field is marked invalid", () => {
@@ -310,8 +310,8 @@ describe("DefaultPermissionModeField 的整屏排法", () => {
   });
 });
 
-// F22：桌面与触屏都不把开发者参数名当标签念。
-describe("开发者参数名的人话标签（F22）", () => {
+// 桌面与触屏都不把开发者参数名当标签念。
+describe("开发者参数名的人话标签", () => {
   it("推理强度只有人话标签", () => {
     render(<ReasoningEffortField value="" onChange={vi.fn()} />);
     expect(screen.queryByText("reasoning_effort")).toBeNull();

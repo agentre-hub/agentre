@@ -50,7 +50,7 @@ export type OrgGroupHeaderProps = {
   actions?: React.ReactNode;
   /**
    * 摘要档（手机）：负责人徽标、`actions` 都不画，右侧收成「N 人 ›」，整个组头是一个
-   * ≥44px 的可点控件。不传 = 与此前一致。
+   * ≥44px 的可点控件。
    */
   summary?: boolean;
 };
@@ -70,7 +70,7 @@ export function OrgGroupHeader({
 }: OrgGroupHeaderProps) {
   const { t } = useUiTranslation();
   // 解构而不是留着 `dragHandle.` 前缀：把它的 ref 挂到 ref= 上会让整个绑定对象被
-  // react-hooks/refs 视作 ref，之后连 attributes 都读不得（宿主那侧踩过同一条）。
+  // react-hooks/refs 视作 ref，之后连 attributes 都读不得。
   const {
     ref: handleRef,
     attributes: handleAttributes,

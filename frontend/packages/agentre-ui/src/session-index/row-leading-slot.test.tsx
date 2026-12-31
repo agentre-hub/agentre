@@ -48,7 +48,7 @@ describe("RowLeadingSlot", () => {
     expect(slot.className).toBe(projectSlotClass);
   });
 
-  it("没有 Agent 标识的会话：槽位与字形都照画，但可及名为空（规格决策 5）", () => {
+  it("没有 Agent 标识的会话：槽位与字形都照画，但可及名为空", () => {
     render(<RowLeadingSlot axis="project" agent={null} project={project} />);
 
     const slot = screen.getByTestId("row-leading-slot");

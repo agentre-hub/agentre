@@ -128,7 +128,7 @@ type EngineProfilesPanelProps = {
   // 编辑器整页档（手机）：宿主自己管列表页与编辑页之间的导航，面板一次只渲染其中
   // 一层——list 只有清单，「编辑 / 换绑 / 新建」不再开弹窗而是以目标调 onSelect；
   // editor 只有 selectedId 指向的那张整屏编辑页（"new" 为新建），✕ 与保存成功后以
-  // null 调 onSelect，目标不在清单里时同样以 null 调。不传 layer 时仍是今天的清单 +
+  // null 调 onSelect，目标不在清单里时同样以 null 调。不传 layer 时是清单 +
   // 编辑弹窗。
   layer?: "list" | "editor";
   selectedId?: EngineProfileEditorTarget | null;

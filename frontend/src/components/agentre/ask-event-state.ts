@@ -2,7 +2,7 @@
 // 已失效)。终态 patch 应走 markAskUserQuestionAnswered 按 requestId 合并进在屏卡片,
 // 而非 appendLiveAskUserQuestion 盲目追加(后者会留下重复卡、且不翻转原等待卡)。
 //
-// expired 漏判正是一个真实回归:turn finalize 对未答 AskUserQuestion 发出的失效锁定
+// expired 不能漏判:turn finalize 对未答 AskUserQuestion 发出的失效锁定
 // patch(answered=false && skipped=false && expired=true)若不算终态,就会走 append
 // 分支 —— 在屏等待卡不翻转,只能等 turn 结束后的 reload 才显示「已失效」。
 //

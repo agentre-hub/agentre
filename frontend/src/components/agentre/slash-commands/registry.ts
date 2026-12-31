@@ -1,8 +1,7 @@
 // 桌面端**自己**那几条 `/` 命令。
 //
-// 两端共同的清单(`/compact`、`/goal`、Skill 目录翻译、按 backend 过滤)已经收进
-// 共享包 `@agentre-hub/agentre-ui` 的 chat-input/slash/registry —— 此前这里与
-// 服务端 `lib/slashCommands.ts` 是逐条对照抄出来的两份。
+// 两端共同的清单(`/compact`、`/goal`、Skill 目录翻译、按 backend 过滤)在
+// 共享包 `@agentre-hub/agentre-ui` 的 chat-input/slash/registry。
 //
 // 留在这里的只有一条,判据是它**做不到跨宿主**:`/new` 是开一个新标签页,浏览器
 // 那一端没有标签页这回事,摆过去会是一颗按下去什么也不发生的命令。

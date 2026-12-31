@@ -7,9 +7,7 @@ import type { AgentStatus } from "../transcript/agent-status";
 import { IndexGroupHeader } from "./group-header";
 
 /**
- * 「按机器」轴的组头（规格 2026-08-21，2026-08-22 迁入共享包）。
- *
- * 实现由桌面端的 `session-index/machine-group-header.tsx` 迁入。与别的组头共用
+ * 「按机器」轴的组头。与别的组头共用
  * `IndexGroupHeader` 的外壳，只把那一格字形换成机器的在线状态：这一维的身份是
  * 「哪台机器」，不是一个有颜色的方块。尺寸仍走同一条阶梯，几种组头的名字起始 x
  * 因此对齐。

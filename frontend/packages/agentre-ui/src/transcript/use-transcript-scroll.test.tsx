@@ -1,8 +1,7 @@
 /**
  * use-transcript-scroll.test.tsx —— 转录滚动几何与效果组的包内用例。
  *
- * 这些行为原本长在桌面宿主的 chat-panel.tsx 里,搬进包时逐字保留语义;宿主那边
- * chat-panel.test.tsx 仍以整面板为口径盯着同一批场景(等价基线)。这里只用一个
+ * 宿主那边 chat-panel.test.tsx 以整面板为口径盯着同一批场景。这里只用一个
  * 最小宿主壳(Harness)把 hook 单独钉住,不牵扯 Wails / store / 路由。
  */
 
@@ -720,9 +719,9 @@ describe("useTranscriptScroll", () => {
 
   // 打开会话的那一跳:结构性 follow 按**估值**总高钉底,随后虚拟器逐行复测把总高
   // 顶上去,而虚拟器自己的 anchorTo:"end" 会在复测里把 scrollTop 主动往前推几十像素。
-  // 真机实测(sess-3710,179 条消息):钉到 17191 → 总高涨到 18426 → 唯一那次滚动事件
+  // 真机实测(179 条消息):钉到 17191 → 总高涨到 18426 → 唯一那次滚动事件
   // 报 scrollTop=17252(= 存档 +61)。位置式判据「scrollTop 还在存档 ±32 内」因此落空,
-  // 内容增长被误读成用户上滚 —— 转录区停在离底 700px 的地方,药丸浮出。
+  // 内容增长会被误读成用户上滚 —— 转录区停在离底 700px 的地方,药丸浮出。
   it("Given the transcript pinned to the estimated bottom, When measurement grows the list and the virtualizer has nudged scrollTop past the saved pixel, Then the scroll event re-pins to the real bottom instead of raising the pill", () => {
     let scrollHeight = 4_000;
     const view = render(<Harness messages={[...MESSAGES]} tabKey="tab-grow" />);

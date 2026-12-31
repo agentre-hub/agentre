@@ -149,7 +149,7 @@ describe("TranscriptJumpControl", () => {
     expect(control).not.toHaveTextContent("turns below");
   });
 
-  it("Given 调用方不传轮数（agentre-server 那端）, When 渲染, Then 呈现与今天一致", () => {
+  it("Given 调用方不传轮数（agentre-server 那端）, When 渲染, Then 只写回到底部", () => {
     render(<TranscriptJumpControl onJump={vi.fn()} />);
 
     expect(screen.getByTestId("transcript-jump-control")).toHaveTextContent(
@@ -205,8 +205,8 @@ describe("TranscriptJumpControl", () => {
     expect(control.className).toMatch(/(^|\s)pointer-events-auto(\s|$)/);
   });
 
-  // 无边框改版后描边按钮没了边，原来的 bg-background 在深色里和内容页几乎同色，
-  // 只剩一圈很淡的阴影，压在正文上看不出来。
+  // 描边按钮没有边，bg-background 在深色里和内容页几乎同色，只剩一圈很淡的阴影，
+  // 压在正文上看不出来。
   it("Given 只是滚上去了, When 渲染, Then 药丸浮起来：弹层底色、一圈细边、更深的阴影、前景色文字", () => {
     render(<TranscriptJumpControl onJump={vi.fn()} />);
 
@@ -225,7 +225,7 @@ describe("TranscriptJumpControl", () => {
     expect(control).not.toHaveClass("bg-primary");
   });
 
-  it("Given 手机档 pendingOnly、下方有 2 项待处理, When 渲染, Then 药丸只写「↓ 2 项待处理」，不再说回到底部或轮数", () => {
+  it("Given 手机档 pendingOnly、下方有 2 项待处理, When 渲染, Then 药丸只写「↓ 2 项待处理」，不说回到底部或轮数", () => {
     render(
       <TranscriptJumpControl
         onJump={vi.fn()}

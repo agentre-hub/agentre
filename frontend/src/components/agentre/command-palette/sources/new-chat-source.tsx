@@ -31,13 +31,13 @@ export type NewChatItem = {
   subHeading?: string;
 };
 
-// 排序：可对话组 lastAgent → pinned → others（历史行为不变）；
+// 排序：可对话组 lastAgent → pinned → others；
 // 不可对话组 pinned → others（lastAgentId 只在可对话组内冒泡）。
 // 两组同属 newChatSource，不可对话组用 subHeading 单列「需要先配置」。
 //
 // 分组与排序本身走共享包的 `groupAgentsForPicking`：agentre-server 的新对话列表
-// 是同一条规则（判据是 has_available_target 而不是 chattable，结论同名），两端
-// 此前各写了一份。呈现仍留在这里 —— 那边把「最近用过」单列一组带标题，这里冒泡
+// 是同一条规则（判据是 has_available_target 而不是 chattable，结论同名）。
+// 呈现留在这里 —— 那边把「最近用过」单列一组带标题，这里冒泡
 // 进同一组，这是两个产品面的决定，不是同一条规则的两种写法。
 export function flattenAgents(
   agents: AgentSlim[],
@@ -197,7 +197,7 @@ function AgentRow({ item }: AgentRowProps) {
 
 function onSelect(item: NewChatItem, ctx: OnSelectCtx): void {
   ctx.close();
-  // 不可对话：不建会话，打开任务 2 的引导弹窗（面板关闭、弹窗接管）。
+  // 不可对话：不建会话，打开引导弹窗（面板关闭、弹窗接管）。
   if (!item.agent.chattable) {
     ctx.openNotChattableDialog(item.agent);
     return;

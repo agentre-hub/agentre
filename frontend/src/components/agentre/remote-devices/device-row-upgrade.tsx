@@ -225,7 +225,7 @@ function UpgradeFailure({
   const copy = phase.reason ? FAILURE_COPY[phase.reason] : undefined;
   // 调用自己抛了（reason 为 null）时 message 是桥上的串：带码的那句后端文案是事实，
   // 当正文；没码的是机器原话。daemon 的结构化拒绝里 message 是它那句 Go 原话。
-  // 机器原话一律只进默认折叠的详情（规格 2026-11-05 S5）。
+  // 机器原话一律只进默认折叠的详情。
   const thrown = phase.reason === null ? classifyAppError(phase.message) : null;
   const body = copy ? t(copy.body) : thrown?.message;
   const detail = thrown ? thrown.detail : phase.message;

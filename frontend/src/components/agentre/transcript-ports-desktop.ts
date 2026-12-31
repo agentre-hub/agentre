@@ -68,7 +68,7 @@ import { BrowserOpenURL } from "../../../wailsjs/runtime/runtime";
 
 /**
  * 会话的认领集合交给转录做链接归属的形状（`SessionLocationProvider` 的 `roots`）。
- * 集合还没取回时会话工作目录就是唯一的根——今天的口径。
+ * 集合还没取回时会话工作目录就是唯一的根。
  */
 export function toLinkRoots(roots: readonly WorkRoot[], cwd: string) {
   if (roots.length === 0) return cwd ? [{ path: cwd, primary: true }] : [];
@@ -224,8 +224,8 @@ export const desktopTranscriptPorts = {
 
   // 设置读取留在这里(ports.ts 已经写明这是宿主的产品决策,包内不知道也不该知道
   // files.open_action):"preview" 时开/复用既有右侧栏预览标签并回 true,调用方
-  // (RichLink 的 dispatchClick)据此不再退回 openPath;"external" 时什么都不做,
-  // 回 false,调用方退回今天的外部打开路线(byte-identical,含 line:col 后缀)。
+  // (RichLink 的 dispatchClick)据此不退回 openPath;"external" 时什么都不做,
+  // 回 false,调用方退回外部打开路线(含 line:col 后缀)。
   // 读 .getState() 而不是订阅:这是一次性的点击响应,不需要 ports 对象本身随
   // 设置变化重建。
   //

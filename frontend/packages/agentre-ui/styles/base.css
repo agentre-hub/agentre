@@ -86,7 +86,7 @@
 
      和上面的手型同一个道理。没挂任何焦点类的 <button> / <a> 会落回浏览器默认的
      `outline: auto`，颜色又被最上面那条 `*` 规则定成半透明的 ring/50——合成后
-     约 2.1:1，正是各处手拼的光晕被换掉的原因。靠每个作者记得抄
+     约 2.1:1，看不清。靠每个作者记得抄
      `focus-visible:focus-outline`，漏一个就是一处只有键盘才发现得了的静默回归。
 
      只管按钮类（`[role="tab"]` 是为那些用 div + roving tabindex 写的标签页）。输入框、文本域、下拉自己带 `outline-none` 并画 `focus-outline`（聚焦时底色回到 `bg-sheet`）；

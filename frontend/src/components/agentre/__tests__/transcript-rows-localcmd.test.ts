@@ -5,8 +5,8 @@ import type { ChatBlockData } from "@/stores/chat-streams-store";
 import type { LocalCommandEntry } from "@/stores/local-commands-store";
 import type { chat_svc } from "../../../../wailsjs/go/models";
 
-// F7:本地命令条目(F4 store 的临时态)按 createdAt 归并进 transcript 行,
-// 渲染成 LocalCommandCard(F5)。关键不变量:消息绝不被重排,命令只在消息之间
+// 本地命令条目(local-commands-store 的临时态)按 createdAt 归并进 transcript 行,
+// 渲染成 LocalCommandCard。关键不变量:消息绝不被重排,命令只在消息之间
 // 按时间插队。
 
 function text(t: string): ChatBlockData {
@@ -113,7 +113,7 @@ describe("buildTranscriptRows local command merge", () => {
     expect(rows[2].key).toBe("localcmd:late2");
   });
 
-  it("localCommands 为空时输出与不传时逐项一致(无回归)", () => {
+  it("localCommands 为空时输出与不传时逐项一致", () => {
     const args = {
       autonomousIds: new Set<number>(),
       displayMessages: [

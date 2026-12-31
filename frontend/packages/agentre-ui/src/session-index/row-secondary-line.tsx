@@ -47,7 +47,7 @@ export type RowSecondaryLineProps = {
   origin?: TranscriptTurnOrigin | null;
   /**
    * 项目那一维缺席时的文案（桌面端的「随手对话」）。给了就如实写出来并把字形置灰
-   * ——决策 7 说它是一个正当的去处，空白读起来像「项目丢了」。不给就整段省略。
+   * ——它是一个正当的去处，空白读起来像「项目丢了」。不给就整段省略。
    */
   freeLabel?: string;
   /** 宿主自带的 Agent 头像（桌面端的 AgentAvatar）。项目字形不需要这一档：

@@ -94,8 +94,8 @@ describe("useProjectList", () => {
 
   // 决定性断言: 3 个 hook 实例并发 mount (模拟 3 个同时打开的 chat tab 各自
   // 渲染 ChatComposer → useProjectList) 只应触发一次 ProjectListTree IPC
-  // 往返, 且所有实例最终拿到同一份数据。修复前每个 hook 实例各自
-  // useState+useEffect, 这里会失败为 3 次调用。
+  // 往返, 且所有实例最终拿到同一份数据。每个 hook 实例各自
+  // useState+useEffect 的话, 这里会失败为 3 次调用。
   it("并发 3 个 hook 实例只触发一次 ProjectListTree, 且都拿到同一份数据", async () => {
     projectListTree.mockResolvedValue([
       { project: { id: 1, name: "Agentre", path: "/a", color: "agent-1" } },

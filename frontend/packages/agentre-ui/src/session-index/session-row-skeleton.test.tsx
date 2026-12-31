@@ -6,8 +6,7 @@ import { SessionRowSkeleton } from "./session-row-skeleton";
 /**
  * 会话行骨架。
  *
- * server 现有的 `SessionListSkeleton` 不能被共享包反向 import（依赖方向），而两端
- * 各画一份又会漂移，所以这一颗搬进包并复用包内的 `Skeleton` 原语。它替换的是
+ * 两端共用这一颗，复用包内的 `Skeleton` 原语。不用
  * 「加载中…」那种**不占位置**的提示：行落地时列表会跳一下。
  *
  * 整块对读屏隐藏：「正在取」由容器的 `aria-busy` 说一次，几条灰条不必再念。
@@ -42,8 +41,8 @@ describe("SessionRowSkeleton", () => {
     ).toBeGreaterThan(0);
   });
 
-  // 2026-11-20 手机审计 15e：手机首页的骨架还是桌面那一档（8px 圆点 + 两条细线、行高
-  // 约 40px），真实行是 64px 高、44px 圆角头像、右上角时间——加载完整列表会跳一下。
+  // 手机首页的真实行是 64px 高、44px 圆角头像、右上角时间，骨架用桌面那一档
+  // （8px 圆点 + 两条细线、行高约 40px）的话，加载完整列表会跳一下。
   // phone 档照 SessionRow variant="phone" 的几何画。
   it("Given the phone variant, When it renders, Then each placeholder row has the phone row geometry: 64px tall, a 44px rounded avatar and a top-right time", () => {
     const { container } = render(

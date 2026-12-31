@@ -338,7 +338,7 @@ describe("执行归属：Agent · 引擎配置 · 设备 · 模型", () => {
     );
 
     // 三颗触发器统一成同一形状：模型那一颗自带 `w-full` / `justify-between` /
-    // `bg-input-bg`，留着它们就是「三颗三个样子」那个被否掉的做法。
+    // `bg-input-bg`，留着它们就是三颗三个样子。
     const trigger = screen.getByTestId("merged-trigger");
     expect(trigger.className).not.toContain("w-full");
     expect(trigger.className).not.toContain("justify-between");
@@ -395,8 +395,8 @@ describe("提交", () => {
   });
 });
 
-// 标签是任务表单上真正会被改的那一段，此前一条覆盖都没有：把选项按钮的 onChange
-// 改成空函数、或者把 chosen 过滤在错的那一边，整套用例都照样绿。
+// 标签是任务表单上真正会被改的那一段：把选项按钮的 onChange 改成空函数、或者把
+// chosen 过滤在错的那一边，都要在这里红。
 describe("表单上的标签", () => {
   it("Given a label picked and one dropped, When the task is saved, Then only the remaining label travels", async () => {
     const user = userEvent.setup();
@@ -555,7 +555,7 @@ describe("整页档 page", () => {
   });
 });
 
-describe("F5 提交超时：可能已经建好了", () => {
+describe("提交超时：可能已经建好了", () => {
   const titled = initialTaskFormValue({ issue: { title: "t" } });
   const timeout = () => {
     const err = new Error("request timed out after 15000ms");
@@ -613,7 +613,7 @@ describe("F5 提交超时：可能已经建好了", () => {
     expect(within(error).queryByRole("button")).toBeNull();
   });
 
-  it("不传 onTimeoutRefresh：超时与从前一样显示原文（桌面不变）", async () => {
+  it("不传 onTimeoutRefresh：超时显示原文（桌面端如此）", async () => {
     const user = userEvent.setup();
     renderForm({
       initial: titled,
@@ -622,11 +622,11 @@ describe("F5 提交超时：可能已经建好了", () => {
     await user.click(screen.getByTestId("task-form-submit"));
     const error = await screen.findByTestId("task-form-error");
     expect(error).toHaveTextContent("request timed out after 15000ms");
-    // 错误块的版式也与从前一致：不是一行 flex。
+    // 错误块的版式不是一行 flex。
     expect(error).not.toHaveClass("flex");
   });
 
-  it("给了 onTimeoutRefresh 但不是超时：错误块版式与从前一致", async () => {
+  it("给了 onTimeoutRefresh 但不是超时：错误块不排成一行", async () => {
     const user = userEvent.setup();
     renderForm({
       initial: titled,

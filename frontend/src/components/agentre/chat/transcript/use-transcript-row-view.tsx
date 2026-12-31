@@ -224,12 +224,10 @@ export function useTranscriptRowView({
           compacting={showIndicator && isLiveTail && liveCompacting}
           reconnecting={showIndicator && reconnecting}
           liveTurn={isLiveTail ? (live?.liveTurn ?? null) : null}
-          // 「这一轮在不在跑」如实传给包,不再让它从 liveBlocks 的存在性反推:
-          // 桌面端的真相就是 liveByMessageId 的成员资格(表里有 key 的消息就在
-          // 流式中),而那张表的每一项恒带 liveBlocks 数组 —— 所以这与旧判据
-          // 逐帧等价,只是把判据本身说清楚了。
+          // 「这一轮在不在跑」如实传给包,不让它从 liveBlocks 的存在性反推:
+          // 桌面端的真相就是 liveByMessageId 的成员资格(表里有 key 的消息就在流式中)。
           // 后台 subagent 活动流例外:它在一条早已收尾的消息上画内层块,这条消息
-          // 并没有一轮在跑(sess-4932)。
+          // 并没有一轮在跑。
           turnRunning={isLiveTail && !live?.background}
           fallbackModel={fallbackModel}
         />

@@ -256,7 +256,7 @@ describe("outdated thread line mapping", () => {
     });
   });
 
-  it("Given deliverable anchor kinds When resolved via resolveDeliverableThread Then applies spec outdated/removed rules per kind", () => {
+  it("Given deliverable anchor kinds When resolved via resolveDeliverableThread Then applies outdated/removed rules per kind", () => {
     const shaImgV1 = "1".repeat(64);
     const shaImgV2 = "2".repeat(64);
     const shaPdfV1 = "3".repeat(64);

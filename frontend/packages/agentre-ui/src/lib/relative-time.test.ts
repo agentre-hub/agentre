@@ -12,12 +12,8 @@ import {
 const NOW = 1_700_000_000_000;
 
 /**
- * 三个宿主实现的**既有输出**就是这里的判据。
- *
- * 表里的值不是照着本文件旁边那份新实现写的，而是在搬迁前把桌面端原有的三份
- * 实现（`src/lib/relative-time.ts` 的紧凑档、`remote-devices/format.ts` 的
- * i18n 档、`hooks-page.tsx` 里私有的秒级档）跑在同一组 delta 上 dump 下来的。
- * 所以这张表在新实现写错时会红——它不是从新实现推出来的。
+ * 判据是逐条写死的输出表：紧凑档、i18n 档与秒级档各跑同一组 delta。
+ * 它不是照着实现推出来的，所以实现写错时会红。
  */
 const DELTAS = [
   0, 1, 999, 1_000, 59_000, 60_000, 90_000, 3_540_000, 3_600_000, 82_800_000,
@@ -125,14 +121,14 @@ describe("relativeTimeBucket", () => {
     expect(relativeTimeBucket(0, NOW)).toEqual({ unit: "never" });
   });
 
-  it("Given 未来的时间戳, When 取档位, Then 与三份原实现一样把差值夹到 0", () => {
+  it("Given 未来的时间戳, When 取档位, Then 把差值夹到 0", () => {
     expect(relativeTimeBucket(NOW + 5_000, NOW)).toEqual({
       unit: "seconds",
       value: 0,
     });
   });
 
-  it("Given 各档边界, When 取档位, Then 60s / 60m / 24h 三道坎与原实现一致", () => {
+  it("Given 各档边界, When 取档位, Then 60s / 60m / 24h 三道坎按整档进位", () => {
     expect(relativeTimeBucket(NOW - 59_999, NOW)).toEqual({
       unit: "seconds",
       value: 59,
@@ -161,20 +157,20 @@ describe("relativeTimeBucket", () => {
 });
 
 describe("formatCompactRelativeTime", () => {
-  it("Given 搬迁前 lib/relative-time.ts 的输出表, When 逐个 delta 重跑, Then 逐项一致", () => {
+  it("Given 紧凑档输出表, When 逐个 delta 跑, Then 逐项一致", () => {
     expect(
       DELTAS.map((delta) => formatCompactRelativeTime(at(delta), NOW)),
     ).toEqual(COMPACT_BASELINE);
   });
 
-  it("Given 负数或 0 时间戳, When 格式化, Then 与原实现一样给空串", () => {
+  it("Given 负数或 0 时间戳, When 格式化, Then 给空串", () => {
     expect(formatCompactRelativeTime(-1, NOW)).toBe("");
     expect(formatCompactRelativeTime(0, NOW)).toBe("");
   });
 });
 
 describe("formatRelativeTime", () => {
-  it("Given 搬迁前 remote-devices 那份的输出表, When 不开秒档重跑, Then 中英逐项一致", () => {
+  it("Given 「刚刚」档输出表, When 不开秒档跑, Then 中英逐项一致", () => {
     expect(
       DELTAS.map((delta) =>
         formatRelativeTime(at(delta), NOW, translator("zh-CN")),
@@ -187,7 +183,7 @@ describe("formatRelativeTime", () => {
     ).toEqual(JUST_NOW_BASELINE_EN);
   });
 
-  it("Given 搬迁前 hooks-page 那份的输出表, When 开秒档重跑, Then 中英逐项一致", () => {
+  it("Given 秒级档输出表, When 开秒档跑, Then 中英逐项一致", () => {
     expect(
       DELTAS.map((delta) =>
         formatRelativeTime(at(delta), NOW, translator("zh-CN"), {

@@ -14,7 +14,7 @@ export type PromptSuggestionChipProps = {
 };
 
 /**
- * A2 形态：挂在 ChatComposer 上方的单条轻胶囊，展示底层 CLI 原生预测的下一条用户输入。
+ * 挂在 ChatComposer 上方的单条轻胶囊，展示底层 CLI 原生预测的下一条用户输入。
  * 遵循保守策略：点击或按 Tab 只填入输入框供继续编辑，不直接发送。
  */
 export function PromptSuggestionChip({

@@ -2,13 +2,8 @@
 //
 // 一个组的 session id → 两串行：常规列表 + attention 气泡。
 //
-// 合并前这段在对话页（useBuildSessions / useBuildAttentionSessions）与项目页
-// （attentionRows / top5AgentSessions）各写了一份，且项目页那份**绕开 meta-store
-// 内联调用 computeAttention** —— 因为它的会话来自另一条 RPC，没在 meta-store 注册过，
-// useSessionAttentionList 的 `if (!meta) continue` 会把它们全部跳过（规格问题 3）。
-//
-// 数据通路收敛之后那条绕行没有了：索引的每一页都会落进 meta-store，attention 因此
-// 只算一次、只有 store 里那一处。
+// 索引的每一页都会落进 meta-store，attention 因此只算一次、只有 store 里那一处，
+// 这里不内联调用 computeAttention。
 import * as React from "react";
 import type { TFunction } from "i18next";
 import { useShallow } from "zustand/react/shallow";
@@ -90,7 +85,7 @@ export function useGroupRows(
     /**
      * 气泡候选池：缺省 = sessionIDs。agent 轴把「前 5 条常规列表」与
      * attention 池（前 5 + running/waiting/error）分开传 —— 已读 error 只可能被
-     * 气泡的 unread 闸门放行，而不会从池里漏进常规列表（规格问题，sess-1819）。
+     * 气泡的 unread 闸门放行，而不会从池里漏进常规列表。
      */
     attentionPoolIDs?: readonly number[];
   },

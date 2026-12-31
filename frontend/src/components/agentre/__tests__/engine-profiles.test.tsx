@@ -582,7 +582,7 @@ describe("EngineProfilesPanel", () => {
     const block = within(dialog).getByTestId("model-binding-block");
 
     // 「分级路由/自定义模型从属于主绑定」这件事已经由区块嵌套 + 路由摘要「3 项都继承
-    // 主绑定」+ 自定义模型的行内说明讲了三遍，mockup ?view=backend 的区块头没有这段话。
+    // 主绑定」+ 自定义模型的行内说明讲清楚了，区块头不再说一段。
     expect(
       within(block).queryByText(/Choose the model source first/i),
     ).not.toBeInTheDocument();
@@ -724,7 +724,7 @@ describe("EngineProfilesPanel", () => {
       name: "Model binding",
     });
 
-    // mockup 06-backend 的触发器主行 = 品牌标识 + 供应商名 + 模式徽标，
+    // 触发器主行 = 品牌标识 + 供应商名 + 模式徽标，
     // 与列表行的绑定面包屑（backend-binding）同一套处理，不是一串扁平文案。
     expect(
       within(trigger).getByRole("img", { name: "Anthropic" }),
@@ -843,7 +843,7 @@ describe("EngineProfilesPanel", () => {
     expect(onOpenLlmProviders).toHaveBeenCalledTimes(1);
   });
 
-  it("shows a provider-empty hint + configure button when the provider list is empty (task 8)", async () => {
+  it("shows a provider-empty hint + configure button when the provider list is empty", async () => {
     const user = userEvent.setup();
     const onOpenLlmProviders = vi.fn();
     installAppMock({
@@ -1556,9 +1556,8 @@ describe("EngineProfilesPanel", () => {
   });
 
   // 档位表统一六档,
-  // codex 不再被单独藏 max——本机实测 codex-cli 对 model_reasoning_effort
-  // 不做本地枚举校验、原样透传,旧的「保存了 max 实际上下发 high」的迷惑前提
-  // 已不成立。
+  // codex 也列出 max——本机实测 codex-cli 对 model_reasoning_effort
+  // 不做本地枚举校验、原样透传。
   it("codex 思考力度开放 max，保存时透传 reasoningEffort=max", async () => {
     const user = userEvent.setup();
     const mocks = installAppMock();
@@ -1843,8 +1842,7 @@ describe("EngineProfilesPanel", () => {
       name: "Clear stored token",
     });
     // 「清除 token」是「标签 + 开关」的一行，作者写的就是 orientation="horizontal"。
-    // 这一行此前被 engine 私拷的残次 Field 丢掉（它解构时漏了 orientation），于是
-    // 竖排渲染，与作者意图相反 —— 回并真版后横排生效（规格决策 5）。
+    // Field 要认 orientation，漏掉就会竖排渲染，与作者意图相反。
     expect(clearSwitch.closest('[data-slot="field"]')).toHaveAttribute(
       "data-orientation",
       "horizontal",
@@ -1929,7 +1927,7 @@ describe("EngineProfilesPanel", () => {
 });
 
 // 与 LLM 供应商页同一条规则：页级操作属于 H1 标题行，卡片里不再重复一层
-// 「已配置的后端 / 共 N 个」页头。本页没有 mockup，对齐的是规则不是图。
+// 「已配置的后端 / 共 N 个」页头。
 describe("EngineProfilesPanel page header", () => {
   it("Given profiles exist, When the panel loads, Then the create action is handed to the page header slot, there is no auto-scan, and the card's own header and count line are gone", async () => {
     installAppMock();
@@ -2253,7 +2251,7 @@ describe("EngineProfilesPanel real-time refresh", () => {
   );
 });
 
-// 结果提示（规格 2026-11-10 B5 / B6 / B7）：成功是 toast，提示条只剩失败且用 × 关，
+// 结果提示：成功是 toast，提示条只剩失败且用 × 关，
 // 行内测试的失败贴在那一行下面；机器原话只进折叠的「Details」。
 describe("EngineProfilesPanel result feedback", () => {
   function rowOf(name: string) {

@@ -80,7 +80,7 @@ describe("TabStrip · 层叠、悬停面与项目色线", () => {
     expect(active).not.toHaveClass("-z-10");
   });
 
-  it("Given 非活动 Tab, When 渲染, Then 悬停面是和活动 Tab 同轮廓的那块，不再是内缩胶囊", () => {
+  it("Given 非活动 Tab, When 渲染, Then 悬停面是和活动 Tab 同轮廓的那块，不是内缩胶囊", () => {
     const [active, inactive] = renderStrip([view("t1"), view("t2")], "t1");
 
     expect(inactive).toHaveClass("tab-hover-sheet");
@@ -150,7 +150,7 @@ describe("TabStrip · 层叠、悬停面与项目色线", () => {
     }
   });
 
-  // jsdom 不做命中测试，这里守的是契约本身；真机复现见 2026-10-20 验证记录：
+  // jsdom 不做命中测试，这里守的是契约本身：
   // Tab 沉在 Tab 条层叠上下文的负层后，外壳（定位、z auto）的盒子画在它上面，
   // 点击一律落在外壳上 —— 切不了 Tab，× 也点不到。
   it("Given Tab 沉在负层, When 指针点上去, Then 命中的是 Tab 而不是外壳（外壳不接指针，事件仍冒泡到它身上）", () => {

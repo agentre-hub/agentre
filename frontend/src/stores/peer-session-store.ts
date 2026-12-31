@@ -316,7 +316,7 @@ export const usePeerSessionsStore = create<State>((set, get) => ({
   //
   // 它与 steer 的分工就是「那一轮在不在」：插话插不进一条闲着的会话（对端一律回
   // agentruntime: no active turn for session），闲着的会话要开新的一轮。选哪一条
-  // 由调用方按 lifecycleState 决定 —— 不是拿错误串事后补救。
+  // 由调用方按 lifecycleState 决定 —— 不靠匹配错误串。
   run: async (
     fingerprint,
     conversationId,

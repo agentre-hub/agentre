@@ -25,7 +25,7 @@ vi.mock("@/../wailsjs/go/app/App", () => ({
 }));
 
 // Monaco 接缝:面板内的 CodePreview / DiffPreview / MarkdownSourceView 在 happy-dom
-// 里跑不了真实 Monaco,按 task 5 定好的 seam 把 loadMonaco 换成 fake 命名空间。
+// 里跑不了真实 Monaco,把 loadMonaco 换成 fake 命名空间。
 const loaderMocks = vi.hoisted(() => ({ loadMonaco: vi.fn() }));
 vi.mock("@/lib/file-preview/monaco-loader", () => loaderMocks);
 
@@ -360,8 +360,7 @@ describe("FilePreviewPanel", () => {
     expect(within(panel).queryByRole("button", { name: "Text" })).toBeNull();
   });
 
-  // 二进制是**终态**（只有对端离线给重试）。改造前这里还画着
-  // 一个重试按钮 —— 点下去必然还是这句话，比不给更糟，随面板搬进共享包一并去掉。
+  // 二进制是**终态**（只有对端离线给重试）：给一个重试按钮，点下去必然还是这句话。
   it("shows the binary state with no action for a binary file", async () => {
     readFileMock.mockResolvedValue({
       content: "",
@@ -403,8 +402,8 @@ describe("FilePreviewPanel", () => {
   });
 
   // 这两条**必须**打在生产路径上：让 Wails 桩返回带 unavailable 的应答，由装配根
-  // 自己把它翻成失败标记。不得改成注入一个预先贴好 kind 的 error —— 正是那种写法
-  // 让「文件不存在」在 2026-09-06 那一轮一路绿着发了出去，运行期才被抓到。
+  // 自己把它翻成失败标记。不得改成注入一个预先贴好 kind 的 error —— 那样装配根没翻
+  // 「文件不存在」这里也照样绿，运行期才看得出来。
   it("shows the not-found terminal state with no action when the file is gone", async () => {
     readFileMock.mockResolvedValue({ content: "", unavailable: "not-found" });
     openPreview("ghost.md", 7, "directory");
@@ -1091,9 +1090,9 @@ describe("FilePreviewPanel", () => {
     expect(gitFileContentMock).not.toHaveBeenCalled();
   });
 
-  // 这一跳此前没有任何测试:转录点一条带行号的链接时,定位目标记在 store 的活动
+  // 转录点一条带行号的链接时,定位目标记在 store 的活动
   // 标签上,由本宿主壳把它交给共享面板。壳漏了就是「预览开了、但停在第 1 行」,
-  // 而包里那两层的用例照样全绿(2026-09-08 的运行期验证就是这么红的)。
+  // 而包里那两层的用例照样全绿。
   it("hands the anchor recorded on the active tab down to the editor", async () => {
     readFileMock.mockResolvedValue(textView(TWENTY_LINES));
     openPreview("src/foo.go", 7, "directory", { line: 3, endLine: 5 });

@@ -6,18 +6,17 @@ import { describe, expect, it } from "vitest";
  * 桌面端这一侧的接线证明：宿主外壳的样式**从包里来**，本仓不再自持一份。
  *
  * 这几样（body 字体、`border` 的默认色、可点元素的手型、滚动条、sonner 配色、
- * 输入框占位文字）此前逐条写在本仓的 globals.css 里，于是 agentre-server 接同一套
- * 组件时全部落空——占位文字整个不显示、toast 退回 sonner 自带的饱和条。抽进包
- * 之后，本仓的职责只剩「接上」。
+ * 输入框占位文字）逐条写在本仓的 globals.css 里的话，agentre-server 接同一套
+ * 组件时会全部落空——占位文字整个不显示、toast 退回 sonner 自带的饱和条。
+ * 所以本仓的职责只剩「接上」。
  *
  * 这份守卫拦两种倒退：
  *   1. **忘了接**——包发出来了、宿主没 import，界面静默地少一层样式；
  *   2. **接了又自己再写一份**——两份同时存在时看不出问题，等包那边一改就分叉，
- *      而本仓的测试照样全绿（这正是当初三份副本的长法）。
+ *      而本仓的测试照样全绿。
  *
  * 断言前先剥注释：注释里**提到**某个选择器不等于用了它，裸匹配会把讲解文字判成
- * 真声明。本仓踩过同一类坑（token 契约测试当年用裸 indexOf 找 `.dark`，
- * 撞上注释里引用的 `.dark`）。
+ * 真声明。
  */
 const FRONTEND_ROOT = path.resolve(__dirname, "../..");
 
@@ -49,7 +48,7 @@ describe("桌面端接上了包的宿主样式基线", () => {
     expect(config).toContain("@agentre-hub/agentre-ui/toast.css");
   });
 
-  it("App.tsx 用包里的滚动条 hook，不再自己定义一个", () => {
+  it("App.tsx 用包里的滚动条 hook，不自己定义一个", () => {
     const app = fs.readFileSync(
       path.join(FRONTEND_ROOT, "src/App.tsx"),
       "utf8",
@@ -60,7 +59,7 @@ describe("桌面端接上了包的宿主样式基线", () => {
   });
 });
 
-describe("接了就不再自己写一份", () => {
+describe("接了就不自己写一份", () => {
   it.each([
     ["sonner 的 token 映射", /\[data-sonner-toaster\]/],
     ["滚动条变量", /--sb-thumb\s*:/],

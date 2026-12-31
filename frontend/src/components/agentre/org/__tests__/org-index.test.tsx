@@ -208,7 +208,7 @@ describe("OrgIndex 一屏之内", () => {
   });
 
   // 顶栏只有搜索框与**一个**筛选入口，两维筛选都收在
-  // 那个入口里。否决过的正是「常驻两个下拉」——未筛选时它们既不说明用途也占掉一行。
+  // 那个入口里，不常驻两个下拉——未筛选时它们既不说明用途也占掉一行。
   it("顶栏只有搜索框与一个筛选入口：两维不各占一个常驻下拉", () => {
     setup();
 
@@ -218,7 +218,7 @@ describe("OrgIndex 一屏之内", () => {
     expect(screen.queryByTestId("org-filter-reportsTo")).toBeNull();
   });
 
-  // 索引列是宿主给的 300px 固定宽、overflow-hidden。搜索框若写死宽度（曾是 w-60），
+  // 索引列是宿主给的 300px 固定宽、overflow-hidden。搜索框若写死宽度，
   // 加上内边距与筛选按钮就超出列宽，筛选按钮被列边裁掉一半。让位的只能是搜索框。
   it("搜索框吃剩余宽度、不写死宽度，筛选入口不收缩：窄列里按钮不被裁", () => {
     setup();
@@ -362,8 +362,8 @@ describe("OrgIndex 组头与行", () => {
 });
 
 describe("OrgIndex 组头上的入口与收放", () => {
-  // 「新建部门 / 加 Agent」今天只在空态里出现，有了部门之后索引里就没有入口了。
-  // 组头的 ＋ 补的正是这个（规格决策 12 也不允许把它顶到顶栏上）。
+  // 空态里的「新建部门 / 加 Agent」在有了部门之后就看不到了，组头的 ＋ 补的正是这个
+  // （不把它顶到顶栏上）。
   it("每个组头上都有「往这个部门加 Agent」，不必回空态去找", async () => {
     const { props, user } = setup();
 
@@ -409,7 +409,7 @@ describe("OrgIndex 组头上的入口与收放", () => {
   });
 });
 
-// B3：新建成功后宿主把选中态交给索引；索引负责让那一行真的露出来 —— 收起的祖先
+// 新建成功后宿主把选中态交给索引；索引负责让那一行真的露出来 —— 收起的祖先
 // 展开、滚到可见。新节点要等那次重拉落地才进数据，所以「选中了却还找不到」时要等着。
 describe("OrgIndex 选中的那一行露出来", () => {
   function props(overrides: Partial<OrgIndexProps> = {}): OrgIndexProps {
@@ -836,7 +836,7 @@ describe("OrgIndex 「待配置」筛选", () => {
     expect(screen.getByTestId("org-row-2")).toBeInTheDocument();
   });
 
-  it("宿主不给缺口名单时没有这一维（与 server 侧/旧调用方一致）", async () => {
+  it("宿主不给缺口名单时没有这一维（server 侧就不给）", async () => {
     const { user } = setup();
 
     await user.click(screen.getByTestId("org-filter-entry"));
@@ -903,7 +903,7 @@ describe("OrgChartPage 「待配置」", () => {
     expect(screen.queryByTestId("org-row-2")).toBeNull();
   });
 
-  // 规格 S2「可读名带原因」：原因是这个 Agent 的 blockReason 说的那一环，
+  // 可读名带原因：原因是这个 Agent 的 blockReason 说的那一环，
   // 与对话侧「暂不能对话」弹窗同一句短文案，不是一句笼统的「需要配置」。
   it("索引行的可读名带上各自 blockReason 的原因", () => {
     render(

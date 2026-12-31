@@ -94,7 +94,7 @@ describe("SessionFilterChips item list and touch size", () => {
   });
 
   // 触屏 chip 视觉上是 32px 的胶囊，点按区靠透明的 ::before 往上下各撑 6px 回到 44px
-  // （32 + 6 + 6）——44px 的实心胶囊在手机首页上太笨重（2026-11-19 真机反馈）。
+  // （32 + 6 + 6）——44px 的实心胶囊在手机首页上太笨重。
   it("Given the touch size, Then every chip looks 32px tall but keeps a 44px hit area; default stays compact", () => {
     const { rerender } = render(
       <SessionFilterChips

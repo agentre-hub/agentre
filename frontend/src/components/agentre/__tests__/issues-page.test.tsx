@@ -257,7 +257,7 @@ describe("IssuesPage", () => {
     await waitFor(() => expect(appMocks.IssueList).toHaveBeenCalledTimes(2));
   });
 
-  // S5：写失败说中文事实 + 对应出口；机器原话只在折叠的「详情」里。
+  // 写失败说中文事实 + 对应出口；机器原话只在折叠的「详情」里。
   it("Given a move whose task is gone, When it fails, Then the alert states the fact and offers a refresh", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     appMocks.IssueMove.mockRejectedValue("agentre-code:18200 Task missing");

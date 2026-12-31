@@ -13,20 +13,14 @@ import {
 /**
  * `reduceFrames`：wire 事件帧 → 本包的 `TranscriptMessage[]`。
  *
- * 这个名字不是新造的 —— `dto.ts` 开头就写着「桌面端把生成对象零转换直接喂进来，
- * **另一侧则由 `reduceFrames()` 把 wire 帧归约成同一形态**」。两个宿主此前各写了
- * 一份：agentre-server 的 `lib/transcriptFrames.ts` 归约成本 DTO，桌面端 Peer Tab 的
- * `peer-transcript.ts` 只认五种块、其余一律落自造的 `raw`（而本包的行模型根本没有
- * `raw` 这一档，于是它们最终渲染成一行 `(debug) unimplemented block type: raw`，
- * 载荷整个不可见）。这份用例连同实现一起从 agentre-server 搬进包里，两个宿主此后
- * 只保留各自的**帧来源**。
+ * 两个宿主只保留各自的**帧来源**，归约只有这一份。
  *
  * 判据不是「长得像不像」，而是**归宿**：每一个 kind 落到哪。桌面端
  * `chat_svc/dispatcher_wiring.go` 给每个 kind 都注册了 handler，一个都没丢、一个都
  * 没当未知事件印 JSON —— 这份用例照着那张表钉，`frames-vocabulary.test.ts` 再机械地
  * 保证词表里一个 kind 都没漏。
  *
- * 归约成自造扁平结构那条老路的后果不是「少画了几种卡」，是三件同时发生的事：
+ * 归约成自造扁平结构的后果不是「少画了几种卡」，是三件同时发生的事：
  *   1. 遥测帧（usage / context_window_updated / runtime_status）被当成「未知事件」
  *      整块 JSON 铺在正文里，而它们每次 API call 都来一条；
  *   2. 每铺一张就 flush 一次消息段，于是**一轮助手被劈成好几条**，各自长出一个
@@ -47,8 +41,8 @@ const SID = 1;
 describe("reduceFrames:消息与正文", () => {
   it("给定用户消息帧，当归约，则出一条 user 消息并带上来源设备的指纹与显示名", () => {
     // 指纹与显示名都要留：buildSourceByMessageId 拿**指纹**跟本机比对，
-    // 只有「不是这台浏览器发的」才标来源。此前 server 宿主自建表、不做比对，于是你
-    // 自己发出去的消息也挂着「From Chrome on macOS」。
+    // 只有「不是这台浏览器发的」才标来源。不做比对的话，你
+    // 自己发出去的消息也会挂着「From Chrome on macOS」。
     const [msg] = reduceFrames(
       [
         f({
@@ -252,9 +246,9 @@ describe("reduceFrames:消息与正文", () => {
    * 是必须的：对端**启动就失败**的那一轮事件流里一条助手事件都没有，不合成就整轮静默消失。
    * 两条路都得留着，于是真跑起来才失败的那一轮会连着收到两条 `error`。
    *
-   * 落点因此与 `done` 同一条：`st.turn`。此前这里走的是 `openAssistant()`，而第一条
-   * `error` 刚把 `st.open` 收掉 —— 第二条于是**新起一条助手消息**，同一句报错在控制台上
-   * 画成两条消息、两张错误卡，终态帧的 meta 还跟着挂到那条凭空多出来的消息上。
+   * 落点因此与 `done` 同一条：`st.turn`。不能走 `openAssistant()`：第一条
+   * `error` 刚把 `st.open` 收掉 —— 第二条会**新起一条助手消息**，同一句报错画成两条
+   * 消息、两张错误卡，终态帧的 meta 还跟着挂到那条凭空多出来的消息上。
    */
   it("给定同一轮里来了两条 error，当归约，则仍只有一条助手消息", () => {
     const msgs = reduceFrames(
@@ -355,7 +349,7 @@ describe("reduceFrames:工具", () => {
 describe("reduceFrames:审批与提问 —— 决议要回填原卡，不是另起一张", () => {
   it("给定工具授权请求，当归约，则出带 canonical 的 tool_permission_request 块", () => {
     // canonical 是本包那些交互卡渲染的前提：没有它，CanonicalToolRouter 回落到
-    // RawToolCard，端口也永远不会被调到。server 宿主的老实现一个 canonical 都不产。
+    // RawToolCard，端口也永远不会被调到。
     const [msg] = reduceFrames(
       [
         f({
@@ -535,10 +529,10 @@ describe("reduceFrames:审批与提问 —— 决议要回填原卡，不是另�
 
 describe("reduceFrames:记账帧不进正文", () => {
   /**
-   * 这一组是本轮的核心。这些 kind 桌面端全都有归宿，但**都不在转录正文里**：
+   * 这些 kind 桌面端全都有归宿，但**都不在转录正文里**：
    * usage 落消息的 token 列、context_window 落会话、runtime_status 是过渡态
    * （handler 里明写「不落 block，不入 history」）、permission_mode 落会话字段。
-   * 两个宿主的老实现都把它们铺成「未知事件」卡，而 usage 每次 API call
+   * 铺成「未知事件」卡的话，usage 每次 API call
    * 就来一条 —— 真实会话里 JSON 会比正文还多。
    */
   it.each([
@@ -620,7 +614,7 @@ describe("reduceFrames:真正不认识的才算未知", () => {
     });
     // 但**画得出来**才算「如实呈现」。本包的 `unknown` 块只画一行
     // `(debug) unimplemented block type: unknown`，压根不读 raw —— 用它就等于
-    // 把载荷藏了，正是 R8 要拦的。落 `notice`：本包的 notice 分支原样渲染
+    // 把载荷藏了。落 `notice`：本包的 notice 分支原样渲染
     // block.text，宽度是 max-w-measure（在对话列内），底色 muted 不抢正文。
     expect(block.type).toBe("notice");
     expect(block.text).toContain("brand_new_kind_from_a_newer_daemon");
@@ -706,13 +700,11 @@ describe("interactiveRequestIds:跟 waiters 去重", () => {
 });
 
 /**
- * 会话级状态（2026-08-20 对话页 UI/UX 改版）。
+ * 会话级状态。
  *
  * `context_window_updated` / `permission_mode_changed` 这两类帧在
  * `reduceFrames` 里是**记而不显**的：它们的归宿不在转录正文里，而在会话状态与
- * Composer 上（文件里那段注释的原话是「缺的是显示面，不是数据」）。Composer 底栏
- * 现在就是那层显示面，所以把它们单独归约出来 —— 仍然不进正文，`reduceFrames`
- * 一个字都不改。
+ * Composer 上。Composer 底栏就是那层显示面，所以把它们单独归约出来 —— 仍然不进正文。
  */
 describe("reduceSessionState:会话级状态", () => {
   it("上下文窗口取最后一次上报的值（runtime 探到会变，比如 Pi 用 get_session_stats 校正）", () => {
@@ -997,11 +989,9 @@ describe("增量投影:只重建被改到的那条消息", () => {
 /**
  * 一轮的 meta（模型 · 耗时 · 首字 · 速率）。
  *
- * 这一段以前整块是空的，`emptyMessage` 的注释把理由写得很直白：「中转事件流不带
- * 用量总计 / 耗时 / 时间戳，这些字段一律零值……真要显示得让中转链路先把这些数据
- * 传过来，不能在这一层编」。链路现在传过来了 —— agentred 就着它自己扇出的那条事件
- * 流量表（口径与桌面端 chat_svc 共用 internal/pkg/turnstats），把三个数盖在
- * `runtime.runResultDone` 终态帧上，宿主把它随 `done` 交进来。
+ * 数据来自 `runtime.runResultDone` 终态帧：agentred 就着它自己扇出的那条事件
+ * 流量表（口径与桌面端 chat_svc 共用 internal/pkg/turnstats），把三个数盖在帧上，
+ * 宿主把它随 `done` 交进来。
  *
  * 这里仍然一个数都不编：帧上没有的就保持零值，而零值是「不显示」。
  */
@@ -1054,8 +1044,8 @@ describe("reduceFrames:一轮的 meta", () => {
    * completion / reasoning 由 usage 帧**逐跳累加** —— 一轮里每个内部 API call 都发
    * 一条，而 done 的 usage 是最后一跳的值，不是合计。桌面端 turn_run.go 那段写得
    * 很清楚：「completion / reasoning 由 usage 帧按调用累加；Done 的 usage 是最后
-   * 一跳，不能覆盖合计。没有 usage 帧时才用 result 兜底」。此前这里两个都是覆盖，
-   * 于是多跳的一轮在控制台上只报得出最后一跳的接收量。
+   * 一跳，不能覆盖合计。没有 usage 帧时才用 result 兜底」。两个都覆盖的话，
+   * 多跳的一轮只报得出最后一跳的接收量。
    */
   it("给定多条 usage 帧，当归约，则 completion / reasoning 累加而 prompt 取最新", () => {
     const [msg] = reduceFrames(
@@ -1203,10 +1193,8 @@ describe("reduceFrames:done 上的零值", () => {
 });
 
 /**
- * subagent 派遣卡。此前这条路对四个 subagent 事件是**明确 return 不处理**的，
- * 于是 server 与桌面 Peer Tab 上根本没有派遣卡 —— 桌面自己的会话有（Go 侧
- * chat_svc/handlers/subagent.go 累计进 SubagentStateBlock，再投影进外层那张
- * tool_use 卡），两个宿主同一个组件、不同的喂法，只有这一侧是空的。
+ * subagent 派遣卡。四个 subagent 事件要累计进外层那张 tool_use 卡，与桌面自己的会话
+ * 一致（Go 侧 chat_svc/handlers/subagent.go 累计进 SubagentStateBlock，再投影进卡）。
  *
  * 对齐的判据是**同一张卡读得到同样的字段**：`AgentSpawnCard` 的 `readSpawn` 要
  * `canonical.agentSpawn`（静态字段）叠 `block.subagent`（运行时累计），少任何一半
@@ -1580,9 +1568,8 @@ describe("reduceFrames:消息的时刻", () => {
    * 每条消息的 `createtime` 取**开启它那一帧**报的时刻。
    *
    * 拿 wire 帧的那两个面没有第二个来源可用：桌面端自己的会话读的是
-   * `chat_messages.createtime`，而它们手里只有帧。此前这里一律留 0，于是
-   * `formatHHmm(0)` 返回空串，浏览器控制台的转录上**每条消息都没有时间**，
-   * 而同一条对话在桌面端是有的。
+   * `chat_messages.createtime`，而它们手里只有帧。留 0 的话
+   * `formatHHmm(0)` 返回空串，浏览器控制台的转录上**每条消息都没有时间**。
    */
   it("给定帧带 createtime，当归约，则消息的时刻取开启它那一帧的", () => {
     const msgs = reduceFrames(

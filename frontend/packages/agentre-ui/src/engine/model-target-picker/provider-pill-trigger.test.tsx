@@ -154,7 +154,7 @@ describe("ProviderPillTrigger", () => {
     expect(screen.queryByTestId("follow-agent-icon")).not.toBeInTheDocument();
   });
 
-  // 回落链第四格：模型、供应商、后端全都认不出 → 人形。宁可回到今天的样子，
+  // 回落链第四格：模型、供应商、后端全都认不出 → 人形。宁可画人形，
   // 也不许空出一格。
   it("跟随绑定且三格都认不出：回到人形，不留空位", () => {
     render(

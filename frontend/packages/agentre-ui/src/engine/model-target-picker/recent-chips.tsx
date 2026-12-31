@@ -20,7 +20,7 @@ export function RecentChipsRow({
 }) {
   const { t } = useTranslation();
   return (
-    // mockup .recents：7px 8px 5px / gap 5px / 单行横滑且不显示滚动条。
+    // 7px 8px 5px / gap 5px / 单行横滑且不显示滚动条。
     <div
       role="none"
       data-testid="recent-chips"
@@ -34,7 +34,7 @@ export function RecentChipsRow({
           key={r.key}
           className={cn(
             "flex h-[22px] shrink-0 items-center gap-1 rounded-md bg-field-fill pl-[5px] pr-1 text-2xs transition-colors",
-            // mockup .rchip：整颗 chip 是手形 + hover 只加深描边；停用的不给可点暗示。
+            // 整颗 chip 是手形 + hover 只加深描边；停用的不给可点暗示。
             r.disabled
               ? "cursor-not-allowed"
               : "cursor-pointer hover:bg-field-fill-hover",

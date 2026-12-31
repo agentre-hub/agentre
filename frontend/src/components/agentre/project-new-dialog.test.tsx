@@ -12,7 +12,7 @@ vi.mock("../../../wailsjs/go/app/App", () => appMocks);
 import { ProjectNewDialog } from "./project-new-dialog";
 
 /**
- * 桌面端这一侧的**接缝**（规格 2026-08-22 B 段）。表单本身住在共享包里、在那边测过；
+ * 桌面端这一侧的**接缝**。表单本身住在共享包里、在那边测过；
  * 这里只问 wails 那三个绑定翻成 `ProjectCreatePorts` 有没有翻对。
  */
 
@@ -116,7 +116,7 @@ describe("接缝", () => {
 
     await waitFor(() =>
       // Project.Check 只认调色板里的颜色，空串会被后端拒 —— 所以颜色有默认值。
-      // 图标没有：`Check` 不校验它，而补一个词表里没有的 key（此前是 "folder"）
+      // 图标没有：`Check` 不校验它，而补一个词表里没有的 key（例如 "folder"）
       // 只会落一个画不出来的值。
       expect(appMocks.ProjectCreate).toHaveBeenCalledWith(
         expect.objectContaining({ color: "agent-1", icon: "" }),
@@ -124,9 +124,8 @@ describe("接缝", () => {
     );
   });
 
-  it("路径不必填了：只填名字就建得出来，送下去的 path 是空串", async () => {
-    // 规格决策 9：web 上建项目的人可能一台机器都没在线，桌面端跟着获得「先建
-    // 起来、回头再配」这条路。后端此前必拒（Project.Check 要求 Path 非空），现在
+  it("路径不必填：只填名字就建得出来，送下去的 path 是空串", async () => {
+    // web 上建项目的人可能一台机器都没在线，桌面端同样可以「先建起来、回头再配」。
     // 空路径落成「本机未配置路径」那一档（project_svc.Create）。
     const { onCreated } = renderDialog();
     fireEvent.change(screen.getByTestId("project-create-name"), {

@@ -81,7 +81,7 @@ describe("findValidSlashRanges", () => {
   });
 });
 
-// 回归:buildDecorations 曾直接用 node.textContent 当字符串下标去建 Decoration。
+// buildDecorations 不能直接用 node.textContent 当字符串下标去建 Decoration。
 // textContent 和 textBetween(不传 leafText)一样,给 hardBreak/mention 等 leaf
 // 节点 0 个字符,但每个 leaf 在文档里仍占 1 个位置 —— 字符串下标和文档位置按
 // 前面出现过的 leaf 数逐个错位,decoration 会画到错误的区间上。

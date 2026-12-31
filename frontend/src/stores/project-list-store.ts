@@ -3,9 +3,9 @@
 // project-list-store 是「扁平化项目列表」唯一数据源。ChatComposer 的 @-mention
 // 菜单、issues-page 的项目过滤、命令面板的项目下拉都消费这份数据 —— 在
 // chat-panel-host 把所有已打开 chat tab 同时挂载 (CSS 隐藏而非卸载) 之后,
-// 每个 tab 各自的 ChatComposer 都会 mount 一次 useProjectList, 原先 hook 内
+// 每个 tab 各自的 ChatComposer 都会 mount 一次 useProjectList, hook 内
 // 各自 useState+useEffect 的写法会导致 N 个 tab 打 N 次 ProjectListTree IPC。
-// 改成 store 之后所有消费方共享同一份 state, 只有第一个 mount 触发拉取。
+// 所以所有消费方共享同一份 state, 只有第一个 mount 触发拉取。
 //
 // reload 并发去重: 同一时刻只跑一个 ProjectListTree in-flight; 后续 reload 调用
 // 复用同一个 promise, 避免多个 chat tab 同时挂载时各打一遍。

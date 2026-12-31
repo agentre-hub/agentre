@@ -6,7 +6,7 @@
 //   2. 压缩折叠 —— 找最后一条 compact_boundary,把它之前的消息藏起来(expanded 退化);
 //   3. autonomousIds —— 自主续轮的消息 id 集合(判定归共享包,用**完整**消息表算);
 //   4. rows —— persisted 行缓存 + live 内容叠加,外加两张索引图。
-// 每段为什么这么写,都记在它自己那段注释里,搬过来时一字未改。
+// 每段为什么这么写,都记在它自己那段注释里。
 //
 // 这里是转录里唯一「只读消息、产出行」的地方:虚拟器、跳转、行视图都只消费它的输出,
 // 谁也不反过来改它的推导。
@@ -120,7 +120,7 @@ export function useTranscriptRows({
   }, [allMessages]);
 
   // lastAssistantId:生成指示器(三个点)的宿主。规则归共享包所有 ——
-  // agentre-server 的转录按同一条规则挂,两份实现必然漂移(它那边就漂过:往回找
+  // agentre-server 的转录按同一条规则挂,两份实现必然漂移(例如往回找
   // 最后一条 assistant,于是三点跳到上一轮的回复上)。判据见包里的注释。
   const lastAssistantId = React.useMemo(
     () => indicatorHostMessageId(messages),
@@ -206,7 +206,7 @@ export function useTranscriptRows({
     () =>
       buildSettledTranscriptRows({
         autonomousIds,
-        // eslint-disable-next-line react-hooks/refs -- 行缓存是渲染期的旁路:按消息引用做记忆化的 WeakMap,内容由构建函数就地写,React 侧只当它是实例级的稳定容器。这条规则此前不报(forwardRef 包着的渲染函数它认不出是组件),搬进具名 hook 后才开始报 —— 语义与搬家前逐字相同。
+        // eslint-disable-next-line react-hooks/refs -- 行缓存是渲染期的旁路:按消息引用做记忆化的 WeakMap,内容由构建函数就地写,React 侧只当它是实例级的稳定容器。
         cache: rowsCacheRef.current,
         displayMessages,
         initialCwd,

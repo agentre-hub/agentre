@@ -463,7 +463,7 @@ describe("ModelTargetPicker", () => {
     expect(within(list).queryByText("OpenAI")).not.toBeInTheDocument();
     const options = within(list).getAllByRole("option");
     expect(options[0]).toHaveTextContent(/CLI login state/);
-    // provider-default 首项：强调底色 + 动态图标 + 「当前 <模型标识>」副行（mockup .opt.dyn）。
+    // provider-default 首项：强调底色 + 动态图标 + 「当前 <模型标识>」副行。
     expect(options[1]).toHaveAttribute("data-kind", "provider-default");
     // 核心语义分歧：跟随默认用 primary-soft 底 + primary-text 标题，与固定模型两态可分。
     expect(options[1]).toHaveClass("bg-primary-soft");
@@ -576,7 +576,7 @@ describe("ModelTargetPicker", () => {
     ).toBeInTheDocument();
   });
 
-  it("弹层里不再有任何总述性图例：只留行内「当前 <模型>」", async () => {
+  it("弹层里没有任何总述性图例：只留行内「当前 <模型>」", async () => {
     const user = userEvent.setup();
     render(
       <ModelTargetPicker
@@ -643,7 +643,7 @@ describe("ModelTargetPicker", () => {
     expect(fallback).not.toHaveClass("font-mono");
   });
 
-  it("fixed-model 行不再重复供应商名：label=display name、副行=modelId、右侧上下文/最大输出，供应商名由组头承载", async () => {
+  it("fixed-model 行不重复供应商名：label=display name、副行=modelId、右侧上下文/最大输出，供应商名由组头承载", async () => {
     const user = userEvent.setup();
     render(
       <ModelTargetPicker
@@ -1304,7 +1304,7 @@ describe("ModelTargetPicker remote execution", () => {
     await user.click(screen.getByRole("button", { name: "LLM Provider" }));
     const list = await screen.findByRole("listbox", { name: "LLM Provider" });
     const options = within(list).getAllByRole("option");
-    // mockup 的停用行是「模型名 / 原因」两行 —— 原因取代 modelId 副行。
+    // 停用行是「模型名 / 原因」两行 —— 原因取代 modelId 副行。
     expect(options[3]).toHaveTextContent("Opus");
     expect(options[3]).toHaveTextContent("This model is disabled");
     expect(
@@ -1313,7 +1313,7 @@ describe("ModelTargetPicker remote execution", () => {
   });
 });
 
-describe("ModelTargetPicker mockup 结构对齐", () => {
+describe("ModelTargetPicker 弹层结构", () => {
   it("顶部特殊项是独立描边卡片，未选中虚线、选中转实线 primary", async () => {
     const user = userEvent.setup();
     const { unmount } = render(
@@ -1414,7 +1414,7 @@ describe("ModelTargetPicker mockup 结构对齐", () => {
     expect(
       within(special).getByTestId("special-sub-brand"),
     ).toBeInTheDocument();
-    // 节点绝不能被拼成字符串（`sublabel` 曾同时用于渲染与搜索）。
+    // 节点绝不能被拼成字符串（`sublabel` 是节点，不能拿去拼搜索串）。
     expect(screen.queryByText(/\[object Object\]/)).not.toBeInTheDocument();
 
     const search = screen.getByPlaceholderText("Search providers or models…");
@@ -1430,7 +1430,7 @@ describe("ModelTargetPicker mockup 结构对齐", () => {
     ).toBeInTheDocument();
   });
 
-  it("固定模型行不再逐行重复品牌标识，品牌只由 sticky 组头承载", async () => {
+  it("固定模型行不逐行重复品牌标识，品牌只由 sticky 组头承载", async () => {
     const user = userEvent.setup();
     render(
       <ModelTargetPicker
@@ -1455,7 +1455,7 @@ describe("ModelTargetPicker mockup 结构对齐", () => {
     ).toBeInTheDocument();
   });
 
-  it("最近使用 chip 带品牌标识并改成矮方角描边形，按钮无障碍名仍只是模型展示名", async () => {
+  it("最近使用 chip 带品牌标识、是矮方角描边形，按钮无障碍名仍只是模型展示名", async () => {
     const user = userEvent.setup();
     recordRecentTarget("backend", "", {
       providerKey: "k-anthropic",
@@ -1572,7 +1572,7 @@ describe("ModelTargetPicker mockup 结构对齐", () => {
     ).toBeInTheDocument();
   });
 
-  it("列表可视高度对齐 mockup .plistw（330px）", async () => {
+  it("列表可视高度是 330px", async () => {
     const user = userEvent.setup();
     render(
       <ModelTargetPicker
@@ -1611,7 +1611,7 @@ describe("ModelTargetPicker mockup 结构对齐", () => {
     // 正文继续用既有 invalidTarget 文案。
     expect(banner).toHaveTextContent("k-gone");
     expect(banner).toHaveTextContent(/will not automatically fall back/);
-    // mockup .pop .foot { background: var(--card) }
+    // 脚部底色是 card
     expect(screen.getByText("Applies from the next turn")).toHaveClass(
       "bg-card",
     );
@@ -1640,7 +1640,7 @@ describe("ModelTargetPicker mockup 结构对齐", () => {
     const list = await screen.findByRole("listbox", { name: "LLM Provider" });
     const options = within(list).getAllByRole("option");
     expect(options[1]).toHaveClass("cursor-pointer");
-    // mockup .opt.dis { cursor: not-allowed }
+    // 停用项不给可点光标
     expect(options[1]).toHaveClass("disabled:cursor-not-allowed");
 
     expect(screen.getByRole("button", { name: "Opus" })).toHaveClass(
@@ -1659,7 +1659,7 @@ describe("ModelTargetPicker mockup 结构对齐", () => {
     );
   });
 
-  it("供应商组头用弹层底色，并对齐 mockup .pgrp 的字号/字重/字距", async () => {
+  it("供应商组头用弹层底色，字号/字重/字距是小标题那一档", async () => {
     const user = userEvent.setup();
     render(
       <ModelTargetPicker
@@ -1685,7 +1685,7 @@ describe("ModelTargetPicker mockup 结构对齐", () => {
     );
   });
 
-  it("触发按钮与弹层容器对齐 mockup .trigger / .pop，且消费方 className 仍可覆盖", async () => {
+  it("触发按钮与弹层容器各有自己的尺寸，且消费方 className 仍可覆盖", async () => {
     const user = userEvent.setup();
     const { rerender } = render(
       <ModelTargetPicker
@@ -1815,7 +1815,7 @@ describe("ModelTargetPicker mockup 结构对齐", () => {
     const list = await screen.findByRole("listbox", { name: "LLM Provider" });
     const providerDefault = within(list).getAllByRole("option")[1];
     expect(providerDefault).toHaveAttribute("data-kind", "provider-default");
-    // mockup .opt.dyn:hover 只改 filter，底色不换、更不画边。
+    // 跟随默认行悬停只改 filter，底色不换、更不画边。
     expect(providerDefault).toHaveClass(
       "hover:brightness-95",
       "dark:hover:brightness-125",
@@ -1848,14 +1848,14 @@ describe("ModelTargetPicker mockup 结构对齐", () => {
     const options = within(list).getAllByRole("option");
     expect(options[2]).toHaveClass("hover:bg-accent");
     expect(options[2]).not.toHaveClass("hover:bg-accent/60");
-    // 选中项 hover 不翻色（mockup .opt.sel 排在 .opt:hover 之后）。
+    // 选中项 hover 不翻色。
     // 先把活动态移开，否则 options[0] 自带 active 的底色，断言会空过。
     await user.hover(options[2]);
     expect(options[0]).toHaveAttribute("aria-selected", "true");
     expect(options[0]).toHaveClass("bg-accent");
     expect(options[0]).not.toHaveClass("hover:bg-accent");
     expect(options[0]).not.toHaveClass("hover:bg-accent/60");
-    // mockup .opt.dis:hover { background: transparent }
+    // 停用项悬停保持透明
     const disabled = options.find(
       (o) => o.getAttribute("aria-disabled") === "true",
     ) as HTMLElement;
@@ -1895,7 +1895,7 @@ describe("ModelTargetPicker mockup 结构对齐", () => {
     expect(offChip).toHaveClass("cursor-not-allowed");
     expect(offChip).not.toHaveClass("hover:bg-field-fill-hover");
 
-    // mockup .rchip .rx：subtle 基线色，hover 才上 accent 底 + foreground 字。
+    // 移除键：subtle 基线色，hover 才上 accent 底 + foreground 字。
     expect(screen.getByRole("button", { name: "Remove Opus" })).toHaveClass(
       "text-muted-foreground",
       "hover:bg-accent",
@@ -1905,8 +1905,8 @@ describe("ModelTargetPicker mockup 结构对齐", () => {
 });
 
 /**
- * 控制台手机形态（agentre-server 规格 2026-11-05「对话页 · 触屏输入」：所有输入框字号不低于
- * 16px）：输入框卡片上的运行参数胶囊打开这只选择器，搜索框与「另填模型 ID」若是 12px，
+ * 手机形态下所有输入框字号不低于
+ * 16px：输入框卡片上的运行参数胶囊打开这只选择器，搜索框与「另填模型 ID」若是 12px，
  * iOS 聚焦时会放大视口。移动端 16px、md 以上回到 12px（桌面最小窗宽 860，逐像素不变）。
  */
 describe("ModelTargetPicker 输入框的字号", () => {

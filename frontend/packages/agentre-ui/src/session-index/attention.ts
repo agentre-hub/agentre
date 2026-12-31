@@ -5,11 +5,8 @@ import type { SessionAttentionRank, SessionRowModel } from "./types";
 /**
  * 「这条会话需不需要你」的**判定与投影**。两端共用一份。
  *
- * 这一族从桌面端的 `stores/attention-store` + `lib/attention-display` +
- * `session-index/row-model` 搬来。它们本来就是纯函数，而且回答的是同一个问题：
- * 会话索引里的一行该长什么样。留在宿主里的结果是 agentre-server 各自长出了缩水的
- * 复制品 —— `toAgentStatus` 是 `reasonToDisplayStatus` 的一半，未读只剩一个手画的
- * 圆点，attention 气泡里的 rank 干脆硬写成一个字符串常量。
+ * 这一族是纯函数，回答的是同一个问题：会话索引里的一行该长什么样。各端各写一份会长出
+ * 缩水的复制品。
  *
  * **留在宿主的是「事实从哪来」**：桌面端从 session-status-store / session-read-store
  * 读，agentre-server 从账号镜像的那一行读。包只收拢好的输入，不认识任何一端的 store。

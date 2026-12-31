@@ -102,7 +102,7 @@ describe("computeAttention", () => {
     expect(computeAttention(base)).toBeNull();
   });
 
-  // ── 8 个边界回归用例（spec §8 要求 16 个表驱动用例）────────────────────
+  // ── 边界用例 ───────────────────────────────────────────────────────────
 
   it("idle: lastMessageAt === lastReadAt → null（> 不成立，不是 unread）", () => {
     expect(

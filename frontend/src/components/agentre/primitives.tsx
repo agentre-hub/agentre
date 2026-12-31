@@ -2,7 +2,7 @@ import * as React from "react";
 import { Icon as IconifyIconCmp } from "@iconify/react";
 import type { IconifyIcon } from "@iconify/types";
 import { type LucideIcon } from "lucide-react";
-// StatusDot 随会话索引搬进了共享包（agentre-server 的会话列表要用同一个圆点）；
+// StatusDot 住在共享包（agentre-server 的会话列表要用同一个圆点）；
 // 这里转发，仓库内 7 个引用点不必改指包。
 import {
   AgentAvatar as UiAgentAvatar,
@@ -16,13 +16,13 @@ import { DeviceTag } from "./device-tag";
 import { type AgentColor, type AgentStatus, statusConfig } from "./types";
 
 /**
- * 身份方块的实现已经搬进共享包 `@agentre-hub/agentre-ui`—— 同一枚记号此前在桌面端、包里和
- * agentre-server 各有一份。
+ * 身份方块的实现住在共享包 `@agentre-hub/agentre-ui`，桌面端、包里和 agentre-server
+ * 用的是同一枚记号。
  *
  * 这里只剩**宿主那一半**：把 `avatarIcon` 这个持久化 key 原样递进去。词表、预设
  * 注册表与「key → 节点」这一步都在包里（`org/icon-registry` 的 `iconNode`、
  * `presets/preset-registry` 的 `presetForKey`）—— 转发节点会让这一层看不见预设，
- * 所以这里递 key（`iconKey`）。仓库内 26 个引用点因此一个字都不用改。
+ * 所以这里递 key（`iconKey`）。
  */
 type AgentAvatarSize = "xs" | "sm" | "md" | "lg";
 

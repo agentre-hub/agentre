@@ -76,7 +76,7 @@ export type LiveStream = {
   // background:这条流不是一轮在跑,而是后台 subagent 在一条**早已收尾**的发起消息上
   // 继续干活(subagent_activity_started 开的流)。它只负责把内层工具调用实时画进派遣卡;
   // 「这个会话此刻有轮次在跑」的会话级读数(typing 指示器 / 停止 / 回车排队)与那条消息
-  // 的实时页脚都不认它(sess-4932)。同一条消息上再开用户轮的流会整条覆盖掉这个标记。
+  // 的实时页脚都不认它。同一条消息上再开用户轮的流会整条覆盖掉这个标记。
   background?: boolean;
   liveDelta: string;
   liveThinking: string;
@@ -118,10 +118,10 @@ export type LiveStream = {
 //   - 用户轮        —— doSend 拿到 SendChatMessage.stream 后 openStream;
 //   - 自主续轮      —— 后台任务完成,CLI 自主跑的一轮(chat:autonomous 旁路);
 //   - 后台 subagent 活动轮 —— 绑在**已存在**的发起消息上。
-// 后两者由后台任务驱动、与用户操作无关,随时可能与用户轮重叠。早先这里是单层
-// `Map<sessionId, LiveStream>`,openStream 无条件覆盖 —— 用户在自主续轮流式中再发
-// 一条消息就会把自主轮已经流到屏幕、尚未落库的内容整段抹掉(用户可见症状:「已输出
-// 内容清空回退」),订阅也被切走导致该轮后续事件无人接收(sess-1950)。
+// 后两者由后台任务驱动、与用户操作无关,随时可能与用户轮重叠。单层的
+// `Map<sessionId, LiveStream>` 会让 openStream 无条件覆盖 —— 用户在自主续轮流式中再发
+// 一条消息就会把自主轮已经流到屏幕、尚未落库的内容整段抹掉,
+// 订阅也被切走导致该轮后续事件无人接收。
 //
 // 嵌套而非 `Map<`${sid}:${mid}`, LiveStream>` 复合键:会话级 selector
 // (`s.streams.get(sessionId)`)保持 O(1) 且引用稳定 —— 别的会话在流不会让本
@@ -133,10 +133,10 @@ export type LiveStream = {
 //   - 用户轮        —— doSend 拿到 SendChatMessage.stream 后 openStream;
 //   - 自主续轮      —— 后台任务完成,CLI 自主跑的一轮(chat:autonomous 旁路);
 //   - 后台 subagent 活动轮 —— 绑在**已存在**的发起消息上。
-// 后两者由后台任务驱动、与用户操作无关,随时可能与用户轮重叠。早先这里是单层
-// `Map<sessionId, LiveStream>`,openStream 无条件覆盖 —— 用户在自主续轮流式中再发
-// 一条消息就会把自主轮已经流到屏幕、尚未落库的内容整段抹掉(用户可见症状:「已输出
-// 内容清空回退」),订阅也被切走导致该轮后续事件无人接收(sess-1950)。
+// 后两者由后台任务驱动、与用户操作无关,随时可能与用户轮重叠。单层的
+// `Map<sessionId, LiveStream>` 会让 openStream 无条件覆盖 —— 用户在自主续轮流式中再发
+// 一条消息就会把自主轮已经流到屏幕、尚未落库的内容整段抹掉,
+// 订阅也被切走导致该轮后续事件无人接收。
 //
 // 嵌套而非 `Map<`${sid}:${mid}`, LiveStream>` 复合键:会话级 selector
 // (`s.streams.get(sessionId)`)保持 O(1) 且引用稳定 —— 别的会话在流不会让本
@@ -173,7 +173,7 @@ export type Actions = {
     >,
   ) => void;
   closeStream: (sessionId: number, assistantMessageId: number) => void;
-  /** 测试钩子:0 = 每次追加立即落库(旧行为);>0 = delta 提交节流窗口 ms。 */
+  /** 测试钩子:0 = 每次追加立即落库;>0 = delta 提交节流窗口 ms。 */
   __setDeltaFlushMs: (ms: number) => void;
   appendLiveText: (
     sessionId: number,

@@ -41,7 +41,7 @@ describe("ExportSection", () => {
   });
 });
 
-describe("ExportSection failures (S5)", () => {
+describe("ExportSection failures", () => {
   it("Given a coded export failure, When it fails, Then the backend sentence is shown and the raw text is not the body", async () => {
     appMocks.ExportData.mockRejectedValueOnce(
       "agentre-code:20702 文件含未知的导入范围",

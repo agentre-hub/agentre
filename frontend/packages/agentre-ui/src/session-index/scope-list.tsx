@@ -15,7 +15,7 @@ import { AgentAvatar } from "../ui/agent-avatar";
 import { ProjectGlyph } from "./project-glyph";
 
 /**
- * 范围清单（规格 2026-11-05「手机外壳」·范围弹层的**内容**）：分段 项目 / Agent /
+ * 范围清单（手机外壳上范围弹层的**内容**）：分段 项目 / Agent /
  * 机器 + 搜索 + 置顶「全部对话」+ 当前档的列表。弹层容器是宿主的事；这里只吃朴素
  * 数据、只吐 `onSelect(scope)`，计数与「等你」由宿主算好带进来。
  */

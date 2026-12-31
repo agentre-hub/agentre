@@ -46,7 +46,7 @@ describe("useLatestAgentredVersion", () => {
     await waitFor(() => expect(result.current).toBe("0.6.0"));
   });
 
-  // 桌面端自己也是本地构建时它的版本号不可比(决策 5 的同一道闸):
+  // 桌面端自己也是本地构建时它的版本号不可比:
   // 没有检查结果就如实回「不知道」,界面据此不出徽标也不编版本。
   it("reports nothing when neither the check nor the desktop build is usable", async () => {
     mockInfo.mockResolvedValue({ version: "1.0.0", commit: "" });

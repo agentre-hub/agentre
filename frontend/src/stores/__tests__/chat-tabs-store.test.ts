@@ -190,7 +190,7 @@ describe("chat-tabs-store · openNewSession · 插入位置端口", () => {
   });
   afterEach(() => setNewTabPlacement(null));
 
-  it("Given 未装端口 When 新建 Then 追加到最右（今天的行为）", () => {
+  it("Given 未装端口 When 新建 Then 追加到最右", () => {
     useChatTabsStore.getState().openNewSession(7, 3, "");
     expect(useChatTabsStore.getState().tabs.map((t) => t.id)).toEqual([
       "a",

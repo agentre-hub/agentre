@@ -42,18 +42,17 @@ it("maps bg_running to the running display color", () => {
   expect(reasonToDisplayStatus("bg_running", "idle")).toBe("running");
 });
 it("bg_running reads as plain running: no pill", () => {
-  // 断的是文案本身，与上面那一组 pill 同一种写法。此前这里拿
-  // `i18n.t("attention.background")` 当期望值：那些 key 已经随判定与投影搬进共享包
-  // 的 `agentreUi` namespace，落到宿主 defaultNS 上取不到，i18next 会把 key 原样回显
-  // ——于是期望值变成了 "attention.background" 这个字符串本身，两边一起错才叫过。
+  // 断的是文案本身，与上面那一组 pill 同一种写法。不能拿
+  // `i18n.t("attention.background")` 当期望值：那些 key 在共享包的 `agentreUi` namespace，
+  // 落到宿主 defaultNS 上取不到，i18next 会把 key 原样回显，两边一起错反而会过。
   expect(reasonToPillText("bg_running")).toBeNull();
 });
 
 /**
  * 组头那一枚记号的档位。
  *
- * 它必须与组里那些行**同源同色**：此前组头写死绿色，可它统计的是全部 attention 条数
- * ——3 条未读的项目显示绿色「3」，而那三行自己画的是琥珀点，组头和它自己的行对不上。
+ * 它必须与组里那些行**同源同色**：组头统计的是全部 attention 条数，写死绿色的话
+ * 3 条未读的项目会显示绿色「3」，而那三行自己画的是琥珀点，组头和它自己的行对不上。
  *
  * 优先级刻意**不**沿用 `computeAttention` 的会话内顺序（needs_attention > running >
  * error > …）：那是单条会话选 reason 的顺序，把 error 排在 running 之后；拿来做组级

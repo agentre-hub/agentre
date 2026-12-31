@@ -184,7 +184,7 @@ export function ActivityBlock({
       >
         <div className="min-h-0 overflow-hidden">
           {
-            // 折叠态一个步骤都不 mount(Hard invariant 9):一个 200 步的活动块
+            // 折叠态一个步骤都不 mount:一个 200 步的活动块
             // 折叠时把步骤与结果文本全挂进 DOM,整个 transcript 都要陪跑 layout。
             // 收缩动画期间 mounted 仍为 true(内容保持挂载供过渡),过渡结束才卸载。
             mounted ? (

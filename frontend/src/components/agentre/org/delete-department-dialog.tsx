@@ -128,8 +128,8 @@ export function DeleteDepartmentDialog({
 }
 
 /**
- * 删除策略的一项：整张卡片可点，圆点是共享包的 RadioGroupItem（此前是原生
- * `<input type="radio">`，深色下走浏览器自己的配色）。文案由调用方取好再传进来，
+ * 删除策略的一项：整张卡片可点，圆点是共享包的 RadioGroupItem（原生
+ * `<input type="radio">` 深色下会走浏览器自己的配色）。文案由调用方取好再传进来，
  * 这样文案 key 留在调用点、仍是静态字面量。
  */
 function DeleteStrategyChoice({

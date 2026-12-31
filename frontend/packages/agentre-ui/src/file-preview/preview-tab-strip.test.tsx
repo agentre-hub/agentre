@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { PreviewTabStrip, type FilePreviewTab } from "./preview-tab-strip";
 
 /**
- * 标签条搬进包之后的契约：它只认 props。store 归宿主，包内既不 import 也不猜——
+ * 标签条的契约：它只认 props。store 归宿主，包内既不 import 也不猜——
  * 这份用例把每一个动作钉在「触发了注入的那个回调」上，而不是「store 变成了什么」。
  */
 function tab(

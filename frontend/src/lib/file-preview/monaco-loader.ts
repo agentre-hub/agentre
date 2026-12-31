@@ -5,12 +5,12 @@
 // 内容视图（CodePreview / DiffPreview / MarkdownSourceView）住在共享包里，命名空间
 // 由这里装载后经 `monaco` prop 注进去（use-monaco.ts 是那一层 React 接缝）。
 //
-// 组件测试 / task 6 测试的两种接缝（任选其一，推荐 1）：
+// 组件测试的两种接缝（任选其一，推荐 1）：
 //   1. 给组件传 monaco prop（fake 命名空间，见共享包 file-preview 组件签名）；
 //   2. vi.mock("@/lib/file-preview/monaco-loader", () => ({ loadMonaco: vi.fn() }))
 //      ，把 loadMonaco 替换成 resolve fake 的 stub —— 面板走的就是这条路径。
 //
-// spike 结论（task 5）：裸 monaco-editor + Vite `?worker`，不用 @monaco-editor/react。
+// 裸 monaco-editor + Vite `?worker`，不用 @monaco-editor/react。
 // 离线 + //go:embed 禁止 CDN，@monaco-editor/react 的 @monaco-editor/loader 默认
 // jsdelivr 拉取，即便 loader.config({ monaco }) 也是 CDN-first 设计；裸 monaco 无
 // loader 概念（零 CDN 面）、只多一个依赖、worker 由我们按需配。diff editor 与普通

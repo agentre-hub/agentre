@@ -1,8 +1,7 @@
 // plan action 起跑:把这一轮的乐观占位与流登记塞进本地状态。
 //
 // 不做 memo:它经 useTranscriptCallbacks 的 useEvent 代理进转录(每渲染更新 ref、对外恒是
-// 同一个稳定引用),父侧引用变不变都到不了行组件 —— 所以这里直接返回一个新闭包,
-// 与原先写在组件体里逐字同义。
+// 同一个稳定引用),父侧引用变不变都到不了行组件 —— 所以这里直接返回一个新闭包。
 import * as React from "react";
 
 import type { PlanActionStream } from "@agentre-hub/agentre-ui";

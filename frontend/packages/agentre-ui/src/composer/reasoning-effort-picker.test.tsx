@@ -38,8 +38,8 @@ describe("ReasoningEffortPicker", () => {
   });
 
   it("Given the trigger, When it takes keyboard focus, Then it draws the shared outline instead of suppressing it", () => {
-    // 与 ContextMeter 同一身外壳：此前聚焦只有 border-border + bg-accent，
-    // outline 被去掉，键盘用户看不出焦点落在这颗可点的 pill 上。
+    // 与 ContextMeter 同一身外壳：聚焦只有 border-border + bg-accent、
+    // outline 又被去掉的话，键盘用户看不出焦点落在这颗可点的 pill 上。
     render(
       <ReasoningEffortPicker
         value="xhigh"
@@ -293,7 +293,7 @@ describe("ReasoningEffortPicker", () => {
 
     const trigger = screen.getByTestId("effort-pill");
     // 与右侧两个计量器同款读数形态——静止时没有底，hover 才出底；
-    // 无边框改版后连 hover 的描边也去掉，只靠填充回应。
+    // 不描边，只靠填充回应。
     expect(trigger.className).not.toMatch(/(^|\s)(hover:)?border(-\S+)?(\s|$)/);
     expect(trigger.className).toContain("hover:bg-accent");
     expect(trigger.className).not.toContain("bg-input-bg");

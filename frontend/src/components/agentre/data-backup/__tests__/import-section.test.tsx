@@ -27,7 +27,7 @@ function lastToast(): { title: string; options: ToastOptions } {
   return { title, options: options ?? {} };
 }
 
-describe("ImportSection failures (S5)", () => {
+describe("ImportSection failures", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });

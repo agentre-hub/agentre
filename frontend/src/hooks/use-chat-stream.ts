@@ -108,7 +108,7 @@ export type ChatStreamEvent = {
   subagent?: Omit<chat_svc.ChatBlockSubagent, "convertValues">;
 
   // subagent_model: ToolUseID(复用上方字段)关联到对应派遣,model 是子代理内部帧解析出的
-  // 实际模型(R2 覆盖 R1 的入参别名,R3 first-wins)。只带这一个字段,不复用上面的整份
+  // 实际模型(覆盖入参别名,first-wins)。只带这一个字段,不复用上面的整份
   // Subagent 快照 —— 后端故意避免整份快照的浅合并把已有 toolUses/totalTokens/status
   // 覆盖成空值,前端消费时同样只取这个字段去合并。
   model?: string;

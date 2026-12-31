@@ -190,10 +190,10 @@ function buildProgressTick(toolUses: number, totalTokens: number): string {
 }
 
 // buildProgressAriaLabel 给极简进度补一个无障碍标签:可见文案仍是
-// 无单位的 "3 · 14.5K"(不把「个工具」「tok」文案加回可见位置,否则推翻 R9),
+// 无单位的 "3 · 14.5K"(「个工具」「tok」文案不放可见位置),
 // 但 aria-label 让折叠态下的读屏用户也能知道这两个数字分别是什么,不必强制
 // 展开卡片才能获得语义。只用 aria-label,不用 title——title 会在鼠标悬停时
-// 可见地弹出同样的文案,等于把 R9 刚去掉的文案又从后门带回来。与
+// 可见地弹出同样的文案,等于把它又从后门带回来。与
 // buildProgressTick 同样的"任一侧为零则只留另一侧"规则。
 function buildProgressAriaLabel(
   t: TFunction,
@@ -237,7 +237,7 @@ function buildOutcomeSummary(
   return parts.join(" · ");
 }
 
-// 子代理内部的活动块阈值(spec 决策 9,2026-08-17 增补运行态)。运行中与转录
+// 子代理内部的活动块阈值。运行中与转录
 // 同一规则:自动展开、超过 RUNNING_ELIDE_OVER 步只留最后几行 —— 否则卡片在
 // 子代理跑着时被打开,流到第 21 步的瞬间这个「≤20」的活 fallback 翻 false,
 // 步骤区当场自己收起。落定后退回子代理自己的阈值 —— 用户已经主动展开过卡片
@@ -245,7 +245,7 @@ function buildOutcomeSummary(
 // 墙,所以超过阈值仍然只留组头。
 const STEPS_DEFAULT_EXPANDED_MAX = 20;
 
-// AgentSpawnSteps —— 子代理的步骤区就是转录里的那一个活动块(spec 子代理 §1):
+// AgentSpawnSteps —— 子代理的步骤区就是转录里的那一个活动块:
 // 同一个组头、同一套活动行、同一套展开体。StepRow 只是换形状成 ActivityStep,
 // 汇总走 transcript-rows 导出的 summarizeActivity —— 子代理组头与转录组头因此
 // 不可能分叉(自建一份子代理专用汇总迟早跟着两边各改一次)。
@@ -328,7 +328,7 @@ function isGroupedSpawn(spawn: AgentSpawnDTO): boolean {
 // 停的是 CLI 任务(tool_use_id),异步 agrctl 卡停的是子会话,由调用方闭包进来。
 // 回调返回 Promise 时点下即进入进行态:禁用 + spinner,直到卡片状态变化(按 statusKey
 // 判定)或调用失败(Promise reject)才复原;成功 resolve 后继续转,等状态落定把它换掉。
-// 回调不返回 Promise 的宿主拿不到失败信号,保持旧行为(不进入进行态),免得 spinner
+// 回调不返回 Promise 的宿主拿不到失败信号,不进入进行态,免得 spinner
 // 永远卡住。
 function StopSubagentButton({
   statusKey,
@@ -559,7 +559,7 @@ export const AgentSpawnCard: React.FC<CanonicalCardProps> = ({
         />
         <Users
           // 名字与图标不再占用品牌色:primary 的语义是「可交互」,归还给真正
-          // 可点的元素(spec 决策 10 / docs/design.md §2.3)。
+          // 可点的元素(docs/design.md §2.3)。
           className="size-3.5 shrink-0 text-muted-foreground"
           aria-hidden="true"
         />
@@ -606,8 +606,8 @@ export const AgentSpawnCard: React.FC<CanonicalCardProps> = ({
           <span
             data-testid="agent-spawn-model-badge"
             data-copyable-control-text="true"
-            // R7(修订)/R11:不再用与宽度无关的固定 max-w 裁剪——横向空间充足
-            // 时徽标必须完整显示裁剪后的全文。空间不足时改为参与 R11 的
+            // 不用与宽度无关的固定 max-w 裁剪——横向空间充足
+            // 时徽标必须完整显示裁剪后的全文。空间不足时参与
             // flex-shrink 让位次序:排在描述(shrink-[20])与极简进度(默认
             // shrink=1)都让位之后,shrink-[0.2] 是比两者都小的正因子,
             // min-w-0 允许它在挤压下真正收缩到 0 而不是撑破容器。truncate
@@ -818,7 +818,7 @@ function isTerminalRunStatus(status: AgentSpawnStatus): boolean {
 }
 
 // isLiveRunStatus —— run 还在跑或还在排队:步骤区交由活动块的运行态接管
-// (自动展开 + 超阈值省略尾部,与转录同一套);落定后退回决策 9 的 ≤20 阈值。
+// (自动展开 + 超阈值省略尾部,与转录同一套);落定后退回 ≤20 阈值。
 function isLiveRunStatus(status: AgentSpawnStatus): boolean {
   return status === "running" || status === "waiting";
 }

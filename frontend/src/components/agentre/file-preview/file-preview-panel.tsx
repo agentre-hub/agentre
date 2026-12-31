@@ -233,7 +233,7 @@ export function FilePreviewPanel({ sessionId, cwd = "", actions }: Props) {
         // 里那套失败标记，面板才分得出「文件不存在」（终态、不给动作）与「对端
         // 离线」（可重试）。翻不过来的失败照旧原样 reject，落包里的未归类兜底。
         if (view.unavailable) {
-          // 只认服务层今天真的会给的那两个取值,认不出来的就**不贴标记**——照
+          // 只认服务层真的会给的那两个取值,认不出来的就**不贴标记**——照
           // 直 reject 落包里的未归类兜底,而不是默认当成「离线」贴上重试按钮
           // (同 cwdUnavailableReason 的读法:逐个已知取值判等,其余走兜底)。
           const kind: FilePreviewFailureKind | undefined =

@@ -92,7 +92,6 @@ async function switchToOpus() {
   return user;
 }
 
-// A2
 describe("useProviderPill · switch failure", () => {
   it("Given the switch is rejected, When a model is picked, Then the pill rolls back and a toast says it is still the previous model with the raw text only in a collapsed Details", async () => {
     appMocks.SetChatSessionModelTarget.mockRejectedValue(

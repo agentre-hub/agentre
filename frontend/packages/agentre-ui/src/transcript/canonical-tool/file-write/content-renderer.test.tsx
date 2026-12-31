@@ -13,9 +13,7 @@ vi.mock("sonner", () => sonnerMocks);
 import { FileWriteContent } from "./content-renderer";
 import type { FileWriteDTO } from "../types";
 
-// content-renderer 是 file.write 的**正文**渲染器，活动行的就地展开体直接用它。这些用例原本挂在已删
-// 除的 FileWriteCard 上 —— 卡壳没了，
-// 正文还活着，覆盖跟着正文走。
+// content-renderer 是 file.write 的**正文**渲染器，活动行的就地展开体直接用它。
 const originalClipboard = navigator.clipboard;
 
 function mockClipboard() {

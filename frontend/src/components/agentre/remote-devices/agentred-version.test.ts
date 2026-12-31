@@ -19,8 +19,8 @@ describe("compareVersions", () => {
   });
 
   // 预发布段按 `.` 分节比，数字节按数值比：字面比法会把 beta.10 排在 beta.2 之前，
-  // 于是一台跑 beta.2 的机器在 beta.10 已经发布之后被判成「已是最新」——正是决策 19
-  // 不许发生的那种「借一个结论冒充另一个」。
+  // 于是一台跑 beta.2 的机器在 beta.10 已经发布之后被判成「已是最新」—— 借一个结论
+  // 冒充另一个。
   it("orders pre-release counters numerically", () => {
     expect(compareVersions("0.6.0-beta.2", "0.6.0-beta.10")).toBeLessThan(0);
     expect(compareVersions("0.6.0-beta.10", "0.6.0-beta.2")).toBeGreaterThan(0);
@@ -164,7 +164,7 @@ describe("latestKnownVersion", () => {
     ).toBe("0.7.0");
   });
 
-  // 桌面端自己不是发布构建时它的版本号不可比（决策 5 的同一道闸）：
+  // 桌面端自己不是发布构建时它的版本号不可比：
   // 没有检查结果就如实回空串，界面据此什么都不说。
   it("reports nothing when neither source is usable", () => {
     expect(latestKnownVersion("", { version: "dev", commit: "" })).toBe("");

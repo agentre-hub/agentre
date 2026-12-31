@@ -14,7 +14,7 @@ export interface IdentityFieldsProps {
   name: string;
   description: string;
   mark: Omit<IdentityMarkPickerProps, "kind" | "name">;
-  /** 原有的归属、徽标或保存状态，放在名称与描述之间。 */
+  /** 归属、徽标或保存状态，放在名称与描述之间。 */
   meta?: React.ReactNode;
   onNameChange(value: string): void;
   onNameBlur?(): void;
@@ -83,7 +83,7 @@ export function IdentityFields({
           placeholder={t("identityFields.descriptionPlaceholder")}
           onChange={(e) => onDescriptionChange(e.target.value)}
           onBlur={onDescriptionBlur}
-          // 描述保持 12px（2026-11-20 定稿）：主屏幕 App 已整体禁止缩放兜住聚焦放大，
+          // 描述保持 12px：主屏幕 App 已整体禁止缩放兜住聚焦放大，
           // 放大到 16px 只会让描述显得突兀；Safari 标签页里点它仍会放大一下，可接受。
           className={touch ? "min-h-[52px] text-base" : "min-h-[52px] text-xs"}
         />

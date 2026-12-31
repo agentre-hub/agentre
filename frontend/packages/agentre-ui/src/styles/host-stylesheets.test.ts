@@ -129,8 +129,8 @@ describe("base.css —— 宿主外壳的基线", () => {
 
 describe("toast.css —— sonner 的 token 映射", () => {
   it("四档语义各自绑到 token，而不是 sonner 自带的饱和色", () => {
-    // 宿主开 richColors 却不 import 这份，就是今天 agentre-server 的样子：
-    // 同一条「保存成功」桌面端是淡色面、本站是一条绿条。
+    // 宿主开 richColors 却不 import 这份，
+    // 同一条「保存成功」会从淡色面退回一条绿条。
     const css = read("styles/toast.css");
 
     expect(css).toMatch(/--success-bg:\s*var\(--status-running-bg\)/);

@@ -110,7 +110,7 @@ describe("settings content sources", () => {
     "packages/agentre-ui/src/engine",
     "packages/agentre-ui/src/port-forward",
   ];
-  // picker-trigger is a field (task 2); it keeps its own edge handling.
+  // picker-trigger is a field; it keeps its own edge handling.
   const skip = (p: string) =>
     /\.test\.tsx?$/.test(p) || p.endsWith("picker-trigger.tsx");
 

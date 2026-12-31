@@ -1,7 +1,7 @@
 // frontend/src/lib/session-axis.ts
 //
 // 单一会话索引的**轴**定义与项目轴的组顺序。
-// 「对话」与「项目」合并成一个索引后，这两个导航项退化成这里的两个 axis。
+// 「对话」与「项目」是同一个索引的两个 axis。
 //
 // 轴的定义**留在宿主**，不进 `@agentre-hub/agentre-ui`：agentre-server 的会话列表按
 // 「Agent / 状态」分组且由视口决定，两边的轴天生不同。
@@ -17,8 +17,7 @@ import type { app } from "../../wailsjs/go/models";
  * 桌面端 offer 的四档。**清单归宿主、词汇表归包**：从包的词汇表里挑而不是另写一份
  * 字面量 —— 挑的写法让「桌面端的轴一定是投影认得的轴」成为编译期的事实。
  *
- * machine 是 2026-08-21 那一轮补上的：会话早就记着自己跑在哪台机器上
- * （`chat_entity.Session.ExecDeviceID`，0 = 本机），此前索引却不按它分组。
+ * machine 按会话跑在哪台机器上分组（`chat_entity.Session.ExecDeviceID`，0 = 本机）。
  */
 export type IndexAxis = Extract<
   SharedIndexAxis,

@@ -4,8 +4,8 @@
 // 又通过 Wails LogClient binding 落进后端 agentre.log(复现/线上行为可追溯)。
 //
 // 为什么需要它:有些运行时事件「只有前端能测到」—— 典型如活跃 LiveStream 时
-// session 状态被过期 DB 快照覆盖的竞态。这类事件进不了后端业务日志,以前只能靠
-// DevTools 抓现行,排查时 agentre.log 一片干净。clientLog 把这些埋点桥到后端日志,
+// session 状态被过期 DB 快照覆盖的竞态。这类事件进不了后端业务日志,只靠 DevTools
+// 抓现行的话,排查时 agentre.log 一片干净。clientLog 把这些埋点桥到后端日志,
 // 跟 chat_svc 的 turn 生命周期日志(turn starting / agent_status finalized /
 // LoadSession served)对得上时间线。
 //

@@ -104,11 +104,11 @@ function tlsBadgeLabel(mode: string, t: TFunction): string {
 function hasPairingAlert(device: DeviceRowModel): boolean {
   if (device.lan?.lastError === "tofu_mismatch") return true;
   // 协议不匹配不是「暂时不在线」:这台机器可能好好地在跑,只是桌面端已经够不着它,
-  // 灰点会把它说成一次普通的掉线(决策 13 把强提示只留给「已经用不了」)。
+  // 灰点会把它说成一次普通的掉线。
   return isProtocolRefusal(device.lan?.lastError ?? "");
 }
 
-// ── R15 可达路径 chip ───────────────────────────────────────────────────────
+// ── 可达路径 chip ───────────────────────────────────────────────────────────
 // 路径信息只在设备面板呈现,不进入聊天界面。失效态除样式(划线/淡出)外
 // 另有文字表达;在用态高亮并以 aria-label 说明 —— 均不靠颜色单独传达。
 function PathChip({ path, t }: { path: DevicePath; t: TFunction }) {

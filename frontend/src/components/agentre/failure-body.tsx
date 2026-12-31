@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 
 /**
- * 失败的正文（S5）：后端按语言渲染好的那句业务文案作正文；机器原话只进默认折叠的
+ * 失败的正文：后端按语言渲染好的那句业务文案作正文；机器原话只进默认折叠的
  * 等宽「详情」，不当正文。两样都没有就不渲染。失败 toast 与页内错误条共用这一份。
  */
 export function FailureBody({

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProjectMergeDialog } from "../../project-merge-dialog";
 
 /**
- * 合并失败按类别说中文事实（S5）。合并对话框由会话索引的组头菜单打开。
+ * 合并失败按类别说中文事实。合并对话框由会话索引的组头菜单打开。
  * 机器原话只进默认折叠的「详情」，不当正文。
  */
 

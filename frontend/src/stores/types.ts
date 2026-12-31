@@ -23,7 +23,7 @@ export type SessionConnectionState = "connected" | "reconnecting" | "lost";
 // 等同于 session-meta-store.ts 的 SessionMeta，此处做 re-export 别名。
 //
 // 注：不含 id 字段 —— sessionId 是 session-meta-store.metas 这个 Map 的 key，
-// 不在 value 里重复。spec §5.1 的字段表里写了 id 是笔误，实际以本类型为准。
+// 不在 value 里重复。
 export type SessionMetaSnapshot = {
   agentId: number;
   agentName: string;
@@ -87,8 +87,8 @@ export type SessionView = {
   bgRunning?: boolean;
 };
 
-// AttentionInput / AttentionReason 已搬进共享包（`@agentre-hub/agentre-ui` 的
-// session-index/attention）：判定与投影两端共用一份，agentre-server 不再各画一遍。
+// AttentionInput / AttentionReason 住在共享包（`@agentre-hub/agentre-ui` 的
+// session-index/attention）：判定与投影两端共用一份。
 // 这里保留同名 re-export，宿主的既有 import 路径一个都不用改。
 export type { AttentionInput, AttentionReason } from "@agentre-hub/agentre-ui";
 

@@ -13,7 +13,7 @@ const order: TriState[] = ["inherit", "on", "off"];
 const activeClass: Record<TriState, string> = {
   inherit: "bg-sheet text-foreground shadow-xs",
   on: "bg-primary text-primary-foreground",
-  // 前景走 token 而不是硬编码 text-white(docs/design.md 约束 1);暗色压底同 critical。
+  // 前景走 token 而不是硬编码 text-white;暗色压底同 critical。
   off: "bg-destructive text-destructive-foreground dark:bg-destructive/60",
 };
 

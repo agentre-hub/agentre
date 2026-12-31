@@ -54,7 +54,7 @@ const STRUCTURAL =
 const EDGE_COLOUR =
   /(?:^|[\s"'`:])border-(?:border|border-strong|input|ring|sidebar-border)(?=$|[\s"'`/])/;
 
-describe("外壳扫荡后的源码不再画结构线", () => {
+describe("外壳源码不画结构线", () => {
   it("覆盖到足够多的文件（防止路径写错导致空转）", () => {
     expect(swept.length).toBeGreaterThan(60);
   });

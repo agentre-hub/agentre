@@ -14,9 +14,9 @@ import { contrast, fillOn, type TokenScope } from "./styles/__testing__/tokens";
 /**
  * 外框（chrome）上那几列的行：悬停与选中必须是两块看得出的面。
  *
- * 选中项一律抬到 `raised`（会话行、组织索引的 Agent 行与部门头）；悬停原来是
- * `sidebar-active-bg`——它是给旧的 `sidebar` 底调的「提亮到白」，落到外框上浅色
- * 正好也是 #ffffff，与 raised 同一个字节（1.00），深色 #292a2e 对 #27282c 也只有
+ * 选中项一律抬到 `raised`（会话行、组织索引的 Agent 行与部门头）；悬停不能用
+ * `sidebar-active-bg`——它落到外框上浅色正好也是 #ffffff，与 raised 同一个字节（1.00），
+ * 深色 #292a2e 对 #27282c 也只有
  * 1.03：鼠标停在哪一行，那一行就和选中行长得一样。
  *
  * 这里不断言类名叫什么，而是从渲染出来的 `hover:bg-*` 反查它在外框上合成出的实色，

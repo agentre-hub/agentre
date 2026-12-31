@@ -80,7 +80,7 @@ export type DesktopBuild = { version: string; commit: string };
  * - `checked` 是更新检查（update_svc）查到的版本号，有就以它为准；
  * - 没有（还没查 / 已是最新时结果不再回传 / 查失败）时，桌面端自己跑着的那个发布
  *   版本是「确实存在且可能更新」的证据，拿它劝升说的仍是真话；
- * - 桌面端自己不是发布构建（短 commit 为空）时它的版本号不可比（与决策 5 同一道闸），
+ * - 桌面端自己不是发布构建（短 commit 为空）时它的版本号不可比，
  *   此时若也没有检查结果就如实回空串 —— 拿不到就是拿不到，不编。
  */
 export function latestKnownVersion(
@@ -104,7 +104,7 @@ export type AgentredVersionState =
   | { kind: "dev-build" }
   /** 已是最新。 */
   | { kind: "current"; version: string }
-  /** 拿不到最新版信息：显示版本，不下判断（决策 19，与「已是最新」分得开）。 */
+  /** 拿不到最新版信息：显示版本，不下判断（与「已是最新」分得开）。 */
   | { kind: "latest-unknown"; version: string }
   /** 发布构建且旧于最新版：弱徽标 + 升级出口。 */
   | { kind: "upgradable"; version: string; latest: string }

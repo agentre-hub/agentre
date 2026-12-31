@@ -112,7 +112,7 @@ describe("scopesForAxis", () => {
     expect(
       scopesForAxis("time", [1], [], [], "happy").map((s) => s.keyword),
     ).toEqual(["happy"]);
-    // 机器轴此前没有任何搜索可言：它那一组的会话只有首屏那一页。
+    // 机器轴也要能搜：只看首屏的话它那一组的会话只有那一页。
     expect(scopesForAxis("machine", [], [0, 7], [], "happy")).toEqual([
       { kind: "machine", deviceID: 0, keyword: "happy" },
       { kind: "machine", deviceID: 7, keyword: "happy" },

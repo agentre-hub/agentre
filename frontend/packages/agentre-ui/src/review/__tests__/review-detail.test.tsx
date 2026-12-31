@@ -437,7 +437,7 @@ describe("ReviewDetailPage", () => {
     expect(alert).toHaveTextContent("src/a.ts");
   });
 
-  // 规格「对方版本过旧时显示「需要升级 agentred / 桌面端」」：合并被拒同样写明要升级哪台
+  // 对方版本过旧时显示「需要升级 agentred / 桌面端」：合并被拒同样写明要升级哪台
   it("Given approved review on an outdated machine When merge is refused Then says which host needs upgrading", async () => {
     const detail = makeDetail({
       status: "approved",

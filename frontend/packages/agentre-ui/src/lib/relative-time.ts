@@ -3,13 +3,8 @@ import { AGENTRE_UI_NAMESPACE } from "../i18n";
 /**
  * 「多久以前」的单一实现。
  *
- * 搬进来之前这套阶梯有四份：桌面端 `src/lib/relative-time.ts`（紧凑、无 i18n）、
- * `remote-devices/format.ts`（i18n，不足一分钟说「刚刚」）、`hooks-page.tsx` 里
- * 私有的那份（i18n，不足一分钟说「N 秒前」），以及 agentre-server 的
- * `lib/sessionView.ts`（`Intl.RelativeTimeFormat` + 每 locale 一个格式化器缓存）。
- * 四份的**档位阶梯**是同一套（60 秒 / 60 分 / 24 小时），差的只是三种输出形态，
- * 所以这里把阶梯收成 `relativeTimeBucket`，三种形态各是它上面的一层薄壳。
- *
+ * **档位阶梯**只有一套（60 秒 / 60 分 / 24 小时），差的只是三种输出形态，
+ * 所以阶梯收成 `relativeTimeBucket`，三种形态各是它上面的一层薄壳。
  * 「不足一分钟」两种说法都保留：`justNow` 与 `secondsAgo` 是两句不同的话，不是
  * 同一句的两种写法——把 hooks 那份改成「刚刚」会让「刚跑完 3 秒」和「跑完 59 秒」
  * 变成同一行字。用 `options.seconds` 选。
@@ -28,7 +23,7 @@ export type RelativeTimeBucket =
 
 /**
  * 阶梯本身。时间戳为 0（「从未发生过」的哨兵）给 `never`；未来的时间戳按 0 处理，
- * 与三份原实现的 `Math.max(0, now - then)` 一致。
+ * 即 `Math.max(0, now - then)`。
  */
 export function relativeTimeBucket(
   fromMs: number,

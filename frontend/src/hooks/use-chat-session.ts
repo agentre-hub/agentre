@@ -55,9 +55,9 @@ export type ChatMessage = chat_svc.ChatMessage;
 // autonomous_started 会就地插入这一轮的 assistant 行并 openStream。此时整表覆盖
 // 就把那一行抹掉了,而 liveBlocks 是按 assistantMessageId 挂的:宿主行没了,
 // transcript-rows 的 buildRows 只遍历 displayMessages,这一轮后续到达的流式正文、
-// AskUserQuestion 审批卡就全部静默丢弃,且不会自愈(sess-2916:会话胶囊翻「审批」
-// 而转录里一张卡都没有 —— agentStatus 有 normalizeSessionSnapshot 挡旧快照,
-// messages 没有对应护栏;doneTick 守卫只认 turn 结束,起手这一侧不设防)。
+// AskUserQuestion 审批卡就全部静默丢弃,且不会自愈(会话胶囊翻「审批」而转录里一张卡都没有:
+// agentStatus 有 normalizeSessionSnapshot 挡旧快照;doneTick 守卫只认 turn 结束,
+// 管不到起手这一侧)。
 //
 // 只补回「发起 load 时还不存在、快照里也没有」的行。发起时就已在表里、快照却不含
 // 的行是后端真删了(编辑 / 重跑会截断后续消息),必须跟着快照消失 —— 否则被截断的
@@ -114,7 +114,7 @@ function preserveMessageIdentity(
 //   - text 是大纲每一轮的标题;
 //   - plan 是 Codex 的计划块(Claude 的计划走 tool_use),任务进度条取会话最近一次计划。
 // 少取哪一类,对应的视图就会静默算错(漏任务 / 大纲残缺 / 进度停在旧计划),而不是
-// 显式地少一段历史 —— 这正是决策 6 拒绝「只返回最近 N 轮」的理由。
+// 显式地少一段历史 —— 所以不能「只返回最近 N 轮」。
 // 上下文占用不在这里:它只读消息元数据上的 token 计数列,元数据本来就全量下发。
 export const DERIVED_VIEW_BLOCK_TYPES = ["text", "tool_use", "plan"];
 
@@ -259,7 +259,7 @@ function retainLoadedBlocks(
 // 注释),liveBlocks 只装还没落库的尾巴。但后端在轮内就把已发出的块整段
 // replaceBlocks 落库了 —— 轮中途的一次 reload 会把 liveBlocks 已经持有的那一段又
 // 当成持久化正文发回来,两路各画一遍。重复的 tool_use 还会算出同一个 uiStateKey,
-// 虚拟行撞 key 后测量缓存互相覆盖,行位置错乱、中间空出一大片(sess-3396)。
+// 虚拟行撞 key 后测量缓存互相覆盖,行位置错乱、中间空出一大片。
 //
 // 冻住这一段,重复就无从产生;流一收尾(finishStream 删掉 entry)下一次 load 自然
 // 拿回完整正文。窗口外还没取回正文的消息(blocksLoaded === false)不冻 —— 那份

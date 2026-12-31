@@ -110,9 +110,9 @@ export function ProviderPill({
         aria-label={t("providerPill.aria", { provider: ariaValue })}
         data-testid="provider-pill"
         className={cn(
-          // mockup ?view=chat 的 .pill：中性描边 + card 底，全程一个样 —— 选没选、
+          // 中性描边 + card 底，全程一个样 —— 选没选、
           // 跟随还是固定，一律不靠常亮边框宣示，那份区分由图标与 ↻ 承担。
-          // 悬停只加深背景，不动边框（边框式反馈是明确否掉的）；focus-visible ring
+          // 悬停只加深背景，不动边框；focus-visible ring
           // 由 Picker 基类提供，键盘定位不受影响。
           "h-[26px] w-auto cursor-pointer gap-1.5 rounded-md px-2.5 text-2xs font-medium",
           invalid

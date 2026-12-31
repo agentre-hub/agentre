@@ -315,7 +315,7 @@ export const useChatStreamsStore = create<State & Actions>((set, get) => {
           //
           // 停表前先兜底记一次首 token：工具调用摆在这里，模型显然早就在产出 token
           // 了。claudecode 有更早更准的 output_activity 事件，先到先得；没有等价帧的
-          // 后端（codex / piagent）靠这一条（sess-3241）。
+          // 后端（codex / piagent）靠这一条。
           const now = Date.now();
           const segment = flushLiveSegment(cur);
           const flushed =
@@ -741,13 +741,10 @@ export function useSessionLiveBlocks(sessionId: number): ChatBlockData[] {
   );
 }
 
-// ── 原先住在本文件里的那些名字,在这里再导出一次 ──────────────────────────────
+// ── 拆在 chat-streams/ 里的那些名字,在这里再导出一次 ─────────────────────────
 //
-// 25 个消费者一直从 "@/stores/chat-streams-store" 取这些类型与取值函数。拆文件换的是
-// 文件布局,不是 import 路径 —— 让 25 处调用方跟着改,是把搬运的成本转嫁给读者。
-//
-// 只再导出**本来就导出**的那些:`State` / `Actions` / `LiveToolUseInput` 从前是模块私有的,
-// 现在仍只被本文件与 chat-streams/ 内部用。
+// 25 个消费者从 "@/stores/chat-streams-store" 取这些类型与取值函数。
+// `State` / `Actions` / `LiveToolUseInput` 只被本文件与 chat-streams/ 内部用,不导出。
 export type {
   ChatBlockData,
   ChatBlockSubagentData,

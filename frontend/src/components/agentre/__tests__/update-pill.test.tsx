@@ -56,7 +56,7 @@ describe("状态栏 · Dev 构建", () => {
 });
 
 describe("状态栏更新胶囊", () => {
-  it("Given 从未检查过, When 渲染状态栏, Then 仍是今天那段灰色版本号", () => {
+  it("Given 从未检查过, When 渲染状态栏, Then 是一段灰色版本号", () => {
     renderStatusBar();
 
     // 「有更新」必须是一次真的状态跃迁 —— 没更新时不该有彩色胶囊常驻。

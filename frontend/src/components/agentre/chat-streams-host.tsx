@@ -57,8 +57,8 @@ export function ChatStreamsHost(): React.ReactElement | null {
   // 数组变 → 正常重挂订阅。两个 id 为数字、name 为后端事件名,\n 不会出现在三者中。
   //
   // 注意这里是 **两层** 遍历:一个会话可同时有用户轮 / 自主续轮 / 后台 subagent 活动轮
-  // 三条流在跑,每条都要各自挂一个 EventsOn。早先按 sessionId 单条订阅,后台流一起来就会
-  // 把用户轮的订阅顶掉,那一轮剩下的事件全丢(sess-1950)。
+  // 三条流在跑,每条都要各自挂一个 EventsOn。按 sessionId 单条订阅的话,后台流一起来就会
+  // 把用户轮的订阅顶掉,那一轮剩下的事件全丢。
   const streamKeys = useChatStreamsStore(
     useShallow((s) =>
       Array.from(s.streams.values()).flatMap((perMessage) =>

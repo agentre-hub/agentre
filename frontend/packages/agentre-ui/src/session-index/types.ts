@@ -8,13 +8,6 @@ import type { AttentionReason } from "./attention";
  * 包只解释 `"selected"` 一个值：展开态把它从气泡里剔除，让当前打开的那条回到常规
  * 列表它本来的时间序位置。其余各档对**排布**而言仍是不透明的 —— 包不按 rank 排序，
  * 也不按它取色，那些是 `attention.ts` 里的投影函数干的事。
- *
- * 这里从前写着「刻意不把宿主的联合类型搬进来，那等于让 UI 包反向认识宿主的 store
- * 词汇」。那句话在当时是对的：`AttentionReason` 住在桌面端的
- * `@/stores/attention-store` 里，包去 import 它就是把依赖方向拧反。现在判定与投影
- * 整族都住进了包（见 `./attention`），依赖方向是宿主 → 包，那条理由不再成立 ——
- * 而保留 `string & {}` 的代价是实打实的：agentre-server 因此把 rank 硬写成了一个
- * 拼出来的字符串常量，两端对「这一行为什么冒出来」各说各的。
  */
 export type SessionAttentionRank = AttentionReason | "selected";
 

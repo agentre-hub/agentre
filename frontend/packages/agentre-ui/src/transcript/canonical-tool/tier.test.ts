@@ -12,7 +12,7 @@ function block(partial: Record<string, unknown>): TranscriptBlock {
 }
 
 describe("tier", () => {
-  // ① canonical.kind 命中出组:阻塞用户的卡片永不进组(Hard invariant 3)。
+  // ① canonical.kind 命中出组:阻塞用户的卡片永不进组。
   it("canonical.kind agent.spawn → out", () => {
     expect(
       tier(block({ canonical: { kind: "agent.spawn", agentSpawn: {} } })),

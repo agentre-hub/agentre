@@ -136,8 +136,8 @@ describe("SessionRow navigation seam", () => {
       />,
     );
 
-    // WCAG 1.4.1：选中不能只靠一种颜色成立。此前担这个责的是行左边一条 3px 竖条；
-    // 竖条撤掉后由三样共同承担，这里钉后两样（第一样是 --sidebar-selected-bg 与
+    // WCAG 1.4.1：选中不能只靠一种颜色成立。
+    // 由三样共同承担，这里钉后两样（第一样是 --sidebar-selected-bg 与
     // hover 面**反向**偏离静止面，由 tokens.test.ts 的「选中面比 hover 面更强」守）：
     // 标题字重，以及 aria-current。
     const link = screen.getByRole("link", { name: /session-1/ });
@@ -375,7 +375,7 @@ describe("SessionRow trailing slots", () => {
  *
  * agentre-server 的移动端行是三行：Agent 名（自己一行，在标题**之上**）、状态点 +
  * 标题 + 时间、设备 · 后端。第一行不能用 `leading` —— 那是**行内**槽，在窄屏上会把
- * 标题挤没，而设计稿（48b / 屏 20）当初让它独占一行正是为了避免这件事。
+ * 标题挤没，所以它独占一行。
  */
 describe("SessionRow capability-driven context menu", () => {
   async function openMenu(handlers: {

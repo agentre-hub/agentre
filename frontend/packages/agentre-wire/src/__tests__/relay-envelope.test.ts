@@ -41,7 +41,7 @@ describe("中继通道信封", () => {
   });
 
   // 中继上收到的每一帧都是**别的设备**发来的字节。这一组是 Go 那侧
-  // relayenvelope.Unwrap 的同一张表：从前这里只查截断，另外三条一条都不查。
+  // relayenvelope.Unwrap 的同一张表。
   it.each([
     ["比信封头还短", bytes(0)],
     ["自报长度为 0", bytes(0, 0, 1, 2)],

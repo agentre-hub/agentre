@@ -9,10 +9,8 @@ import { presetForKey } from "../presets/preset-registry";
 /**
  * 身份方块：Agent、项目、任何「一个有名字有颜色的东西」在界面上的**唯一**那一枚记号。
  *
- * 实现由桌面端的 `src/components/agentre/primitives.tsx` 迁入，**以它为准**：
- * 四档身份（上传图片 ▸ 预设 ▸ 图标 ▸ 首字母）、四档尺寸、首字母算法一律照搬。此前
- * 这一枚记号有三份实现（桌面端的 `AgentAvatar`、包内私有的 `Glyph`、agentre-server
- * 的 `AgentGlyph`），三份的兜底规则各不相同 —— 同一个 Agent 在三处长成三个样子。
+ * 四档身份（上传图片 ▸ 预设 ▸ 图标 ▸ 首字母）、四档尺寸、首字母算法与兜底规则都只在这里
+ * 定义 —— 各写一份的话，同一个 Agent 会在几处长成几个样子。
  *
  * 图标与预设都在本层认：图标词表（`org/icon-registry`）与 64 张预设 webp
  * （`presets/preset-registry`）都在包里，两端共用同一份。宿主仍可直接递一枚画好的
@@ -143,8 +141,8 @@ export function AgentAvatar({
     );
   }
 
-  // 颜色**缺失**（空 / 未给）退回 agent-1；`neutral` 与任何解析不出的 token 走中性面
-  // （规格决策 5）。`neutral` 是调色板里用户能选的正当灰，不是「没有颜色」——
+  // 颜色**缺失**（空 / 未给）退回 agent-1；`neutral` 与任何解析不出的 token 走中性面。
+  // `neutral` 是调色板里用户能选的正当灰，不是「没有颜色」——
   // 把它一并退成 agent-1 会让用户选的灰渲染成蓝。
   const css = tokenToCssColor(color || "agent-1");
   const text = glyphText(name, initials, size);

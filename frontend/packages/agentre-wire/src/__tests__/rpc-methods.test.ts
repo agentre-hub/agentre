@@ -862,7 +862,7 @@ describe("typed protobuf RPC methods", () => {
     ).toMatchObject({ daemonVersion: "0.4.2", daemonCommit: "a1b2c3d" });
   });
 
-  // 规格「设备页」每行显示系统：未登录账号时已配对 agentred 的系统只能从心跳里来，写法与
+  // 未登录账号时已配对 agentred 的系统只能从心跳里来，写法与
   // 桌面端报给 server 的 platform 一致（GOOS/GOARCH）。
   it("carries the daemon's OS as GOOS/GOARCH on the heartbeat", () => {
     const ping = ProtobufRpcCodec.encodeTypedMethodResponse(
@@ -875,7 +875,7 @@ describe("typed protobuf RPC methods", () => {
     });
   });
 
-  // 决策 5 的协议前提:未注入 commit 的本地构建照报版本号(它自称 1.0.0),短 commit
+  // 未注入 commit 的本地构建照报版本号(它自称 1.0.0),短 commit
   // 是空串。两者必须能被分别表达,否则「开发构建永不劝升」在协议层就无从判定。
   it("lets a build without an injected commit report a version alongside an empty short commit", () => {
     const ping = ProtobufRpcCodec.encodeTypedMethodResponse(

@@ -1,5 +1,5 @@
 /**
- * ModelTargetPicker 的触发按钮（mockup `.trigger`）。
+ * ModelTargetPicker 的触发按钮。
  *
  * 主行既可能是纯文本（既有消费方），也可能是一排节点（后端编辑器的「品牌标识 +
  * 供应商名 + 跟随/固定徽标」）。两者的无障碍名算法必须不同：节点里的 `role="img"`

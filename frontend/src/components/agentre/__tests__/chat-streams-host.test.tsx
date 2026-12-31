@@ -104,9 +104,9 @@ describe("ChatStreamsHost", () => {
     ).toEqual([1, 2, 42]);
   });
 
-  // sess-3241：一跳纯工具调用时，后端已经把首 token 记在 output_activity 上；前端
-  // 的 live「首 token」是自己按流事件算的，这一条落进 host 的 default 分支就等于
-  // 只修了后端 —— 界面照旧显示一路增长的整轮耗时、tok/s 照旧不显示。
+  // 一跳纯工具调用时，后端把首 token 记在 output_activity 上；前端的 live「首 token」
+  // 是自己按流事件算的，这一条落进 host 的 default 分支的话，界面会显示一路增长的整轮
+  // 耗时、tok/s 也不显示。
   it("Given a turn with no visible text, When output_activity arrives, Then the live first token is recorded", async () => {
     useChatStreamsStore.getState().openStream({
       assistantMessageId: 1001,
@@ -667,12 +667,12 @@ describe("ChatStreamsHost", () => {
     );
   });
 
-  // R14 的上游一半:断连与恢复这两发都经这个长存宿主 —— 补齐可能发生在用户翻着
+  // 断连与恢复这两发都经这个长存宿主 —— 补齐可能发生在用户翻着
   // 历史、甚至切走路由的时候,记在会随 tab 销毁的 panel 上就等于没记,用户回到
   // 转录区只看到内容凭空多了一截。
   //
   // 用户看到的数字是**转录行**数:掉线那一发开窗快照行数、补齐落定那一发做差。
-  // 拿 caughtUpCount(重放的通知条数,一条长回复上千条)当数字的实现在这里就红。
+  // 拿 caughtUpCount(重放的通知条数,一条长回复上千条)当数字会在这里红。
   it("Given the channel comes back after a catch-up, When the connected frame lands, Then the host records the transcript rows gained, not the notifications replayed", async () => {
     useChatStreamsStore.getState().openStream({
       assistantMessageId: 1001,

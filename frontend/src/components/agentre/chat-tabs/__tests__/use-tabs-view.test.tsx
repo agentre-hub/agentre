@@ -157,8 +157,7 @@ describe("useTabsView 数据派生", () => {
     // running reason → reasonToPillText("needs_attention") = null 因为 needsAttention 优先于 running，
     // 但 reasonToPillText("needs_attention") = "Approval"。此用例 needsAttention=true + running →
     // computeAttention → "needs_attention" → reasonToPillText = "Approval"。
-    // 原测试期待 null 是因为 old RANK 路径 needsAttention=running 时 pillText 判断特例。
-    // 新契约：needs_attention → "Approval" pill，running → null pill（覆盖 reasonToPillText("running")=null）。
+    // needs_attention → "Approval" pill，running → null pill（覆盖 reasonToPillText("running")=null）。
     // needsAttention=true 覆盖 running → reason="needs_attention" → pillText="Approval"。
     expect(result.current[0].pillText).toBe("Approval");
   });

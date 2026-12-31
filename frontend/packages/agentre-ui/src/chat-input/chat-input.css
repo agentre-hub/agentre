@@ -5,8 +5,8 @@
  * `data-placeholder` 属性，那行可见的字是下面这条规则用 `content: attr()` 画出来
  * 的——组件离了它就是坏的，所以它不该是一个「宿主记得 import 才有」的东西。
  *
- * 此前这条规则寄放在桌面端的 globals.css 里，于是 agentre-server 接了同一个组件、
- * 拼好了按能力分段的提示文案，用户却一个字都看不到；两端的测试全绿，因为
+ * 放在宿主的 globals.css 里的话，另一个宿主接了同一个组件、
+ * 拼好了按能力分段的提示文案，用户却一个字都看不到；而两端的测试照样全绿，因为
  * jsdom / happy-dom 都不跑 CSS。守卫在 ./placeholder-style.test.ts。
  *
  * 两条约束，改这份文件时别破：
@@ -45,7 +45,7 @@
 
 /* 收起的触屏胶囊（data-shape=pill）：编辑器 min-h-10 是 40px，单行 24px 会贴在顶上、
  * 比胶囊中线高 8px，提示文字和打进去的字都偏上。上下各 8px 把这一行放回正中。
- * 只限胶囊：聚焦展开成卡片（data-shape=card）后保持原来的排版，桌面端不带 data-shape。 */
+ * 只限胶囊：聚焦展开成卡片（data-shape=card）的排版不加这 8px，桌面端不带 data-shape。 */
 [data-shape="pill"] [data-slot="composer-editor"] .ProseMirror {
   padding-block: 8px;
 }

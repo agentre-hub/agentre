@@ -1,8 +1,8 @@
 // frontend/src/components/agentre/session-index/index-page.tsx
 //
-// 单一会话索引 —— 合并前的「对话」与「项目」两个页面。
+// 单一会话索引，「对话」与「项目」共用这一页。
 //
-// 右栏一行不改：TabStrip + ChatPanelHost 本来就挂在 AppLayout 上、两条路由共用同一份
+// 右栏不在这里：TabStrip + ChatPanelHost 挂在 AppLayout 上、两条路由共用同一份
 // 实例。本页只是左栏 + 它的数据通路。
 import * as React from "react";
 import { useTranslation } from "react-i18next";
@@ -80,7 +80,7 @@ export function SessionIndexPage() {
   const metas = useSessionMetaStore((s) => s.metas);
   const listRef = React.useRef<HTMLDivElement | null>(null);
 
-  // 离开 /chat 时重置搜索词与状态筛选，保持与此前本地 useState 一致的行为。
+  // 离开 /chat 时重置搜索词与状态筛选。
   React.useEffect(() => mountSessionIndexFilter(), []);
 
   // axis 住在 store 里而不是这里的 useState：⌘D 从 ShortcutsProvider 切轴，
@@ -298,12 +298,11 @@ export function SessionIndexPage() {
 
   // ── 命令面板的「新会话上下文」桥接 ─────────────────────────────────────────
   //
-  // 合并前这段挂在项目页上：selection 切到某项目时把 {projectID, projectName} 写进
+  // 当前项目变了就把 {projectID, projectName} 写进
   // new-chat-context-store，命令面板据此把成员/非成员分组并显示项目 chip；再注册一个
   // newSelectionHandler，让面板选中项目内成员时能开出带项目上下文的新会话。
   //
-  // 合并后「当前在哪个项目」不再是页面自己的 selection，而是**当前标签页那条会话的
-  // 项目归属** —— 这也是它一直想表达的意思，只是过去只有项目页知道。
+  // 「当前在哪个项目」是**当前标签页那条会话的项目归属**。
   const currentProjectID = React.useMemo(() => {
     if (activeTab?.meta.kind === "new") return activeTab.meta.projectId;
     if (selectedSessionID > 0)
@@ -426,7 +425,7 @@ export function SessionIndexPage() {
   const { dragDisabled, sensors, collisionDetection, handleDragEnd } =
     useProjectReorder({
       axis,
-      // 搜索与状态 chip 都让顺序失去意义—— 前者现在是取数级的过滤，
+      // 搜索与状态 chip 都让顺序失去意义—— 前者是取数级的过滤，
       // 不再体现在 visibleSessionIDs 上，得单独报给拖拽。
       filtering: searching || visibleSessionIDs !== null,
       projectByID,
@@ -502,7 +501,7 @@ export function SessionIndexPage() {
                 hasMore: resp?.hasMore ?? false,
               };
             }
-            // 机器组此前落进了 project 这一支，projectId 被填成 deviceID ——
+            // 机器组不能落进 project 这一支：projectId 会被填成 deviceID ——
             // 本机的 0 会被服务端当成漏传直接拒掉，那一组的「查看全部 N」点不开。
             const resp = await WailsApp.ListChatIndexSessions({
               scope:
@@ -588,7 +587,7 @@ export function SessionIndexPage() {
     (projectID: number): boolean => {
       if (!searching && !effectiveVisibleSessionIDs) return true;
       // 全部行都被搜索 / 筛选收窄掉时，页面级空态负责解释原因，项目组头继续
-      // 提供原有结构上下文。
+      // 提供结构上下文。
       if (noVisibleRows) return true;
       const ids = subtreeSessionIDs.get(projectID) ?? [];
       // 搜索时列表本身已是过滤后的，所以「子树里还剩下行」就等于命中；状态 chip 是
@@ -880,7 +879,7 @@ function SortableProjectGroup({
     <div
       ref={setNodeRef}
       style={{
-        // 与合并前项目页逐字相同：@dnd-kit/utilities 不是本仓库的依赖，手写 transform。
+        // @dnd-kit/utilities 不是本仓库的依赖，手写 transform。
         transform: transform
           ? `translate3d(${transform.x}px, ${transform.y}px, 0) scaleX(${transform.scaleX}) scaleY(${transform.scaleY})`
           : undefined,

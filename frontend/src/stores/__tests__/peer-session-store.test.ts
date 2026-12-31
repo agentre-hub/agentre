@@ -139,9 +139,9 @@ describe("peer-session-store", () => {
   // interrupted 一律回 ErrNoActiveTurn(那一轮的子进程随上一个 daemon 进程消亡了)
   // —— 它同一处注释也写明「历史仍可 Pull」。
   //
-  // 此前 attach 失败即 status:"error" 并 return,历史一页都不拉:一条读得到的对话
-  // 因为「接不回实时流」而整条打不开。存量一旦全沉淀成 interrupted(对端重启若干次
-  // 之后就是),Peer Tab 里每一条都打不开。
+  // attach 失败不能就此 status:"error" 并 return、历史一页都不拉:一条读得到的对话
+  // 会因为「接不回实时流」而整条打不开。对端重启若干次之后存量全是 interrupted,
+  // Peer Tab 里每一条都会打不开。
   it("attach 被拒:历史照拉,不整条判死", async () => {
     (PeerAttach as unknown as ReturnType<typeof vi.fn>).mockRejectedValue(
       new Error("no active turn"),
@@ -403,7 +403,7 @@ describe("peer-session-store", () => {
   //
   // steer 只能给**正在进行的轮次**插话:对端会话闲着的时候它必然失败
   // (agentruntime: no active turn for session)。会话状态从 attach 回来,store 记着
-  // 它,发送方据此分流 —— 不是靠匹配错误串事后补救。
+  // 它,发送方据此分流 —— 不靠匹配错误串。
 
   it("attach 把对端会话此刻的生命周期状态记下来", async () => {
     (PeerAttach as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
@@ -616,12 +616,11 @@ describe("peer-session-store", () => {
     expect(PeerDetach).toHaveBeenCalledWith("sha256:peer-desktop", conv(7));
   });
 
-  // 对端整台机器都不在（Agentre 没在跑）：attach 与 pull **都**够不着。断言不变
-  // ——这一档仍然要如实报错，不能摆一条空转录假装读到了。
+  // 对端整台机器都不在（Agentre 没在跑）：attach 与 pull **都**够不着，这一档要如实
+  // 报错，不能摆一条空转录假装读到了。
   //
-  // 桩补上 PeerPull 的拒绝，是因为此前它没被桩过：attach 一失败就 return，pull
-  // 根本不会发出去，于是这条用例其实没说清「够不着」长什么样。而 attach 失败还有
-  // 另一种来路（会话 interrupted，历史照样读得到），两者在这个桩下无从区分。
+  // PeerPull 也要桩成拒绝：attach 失败还有另一种来路（会话 interrupted，历史照样
+  // 读得到），不桩就无从区分。
   it("attach failure marks the session error instead of leaving it half-open", async () => {
     (PeerAttach as unknown as ReturnType<typeof vi.fn>).mockRejectedValue(
       new Error("Agentre is not running on that computer"),

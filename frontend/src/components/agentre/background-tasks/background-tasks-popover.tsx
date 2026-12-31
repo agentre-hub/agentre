@@ -316,7 +316,7 @@ function TaskRow({
       <StatusGlyph status={task.status} />
       <span className="min-w-0 flex-1">
         {/* description is dynamic agent output — do NOT pass through t()。
-            只展示单行标题(truncate),完整提示词内容不再铺开,避免过长撑高。 */}
+            只展示单行标题(truncate),不铺开完整提示词,避免过长撑高。 */}
         <span className="block truncate text-xs leading-snug text-foreground">
           {task.description || " "}
         </span>

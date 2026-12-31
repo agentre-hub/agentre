@@ -114,7 +114,7 @@ export function ProviderPillTrigger({
     providerLogo
   );
 
-  // 跟随态的脸：模型标识 → 供应商标识 → 后端标识 → 人形。宁可和今天一样画人形，
+  // 跟随态的脸：模型标识 → 供应商标识 → 后端标识 → 人形。宁可画人形，
   // 也不许空出一格。
   const followAgentIcon = (() => {
     const tier = resolveProviderPillLogoTier({

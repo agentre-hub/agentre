@@ -12,11 +12,10 @@ import {
 /**
  * 父项目下拉，新建与设置两个弹窗共用那一份。
  *
- * 两处此前各写了一遍同样的下拉，且都是原生 `<select>` —— 那是「包里当时没有 Select
- * 原语」的就地退让，代价在深色主题下最明显：系统控件走浏览器自己的配色，与
+ * 用包里的 Select 而不是原生 `<select>`：系统控件在深色主题下走浏览器自己的配色，与
  * `tokens.css` 那张表无关。
  *
- * 收成一个组件而不是各自换原语，是因为这两处**除了值从哪来以外没有区别**：候选
+ * 收成一个组件，是因为这两处**除了值从哪来以外没有区别**：候选
  * 一样、「无父项目」那一项一样、层级缩进一样。留两份迟早只改一处。
  */
 export interface ParentOption {
@@ -81,8 +80,8 @@ export function ParentSelect({
           </SelectItem>
           {candidates.map((o) => (
             <SelectItem key={o.id} value={o.id}>
-              {/* 层级用真的左内边距画。此前是 `"  ".repeat(depth)` —— 那两个空格
-                  在 `<option>` 里会被折叠掉，深了几层完全看不出来。 */}
+              {/* 层级用真的左内边距画。`"  ".repeat(depth)` 那种空格
+                   会被折叠掉，深了几层完全看不出来。 */}
               <span
                 data-depth={o.depth ?? 0}
                 style={{ paddingLeft: (o.depth ?? 0) * 12 }}

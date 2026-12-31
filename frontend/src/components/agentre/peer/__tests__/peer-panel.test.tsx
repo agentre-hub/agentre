@@ -250,8 +250,8 @@ describe("PeerPanel", () => {
 
   // ── 未决提问 / 授权:与本机对话同一张卡,提交的是用户真实的选择 ─────────────
   //
-  // 此前面板自绘一条决策条:「回答」提交的是 skipped:true + 空答案,选项根本不可见;
-  // 授权条不显示工具输入,也没有「本会话始终允许」。
+  // 选项要看得见、能真的选（不能提交 skipped:true + 空答案）；授权卡要显示工具输入，
+  // 也有「本会话始终允许」。
 
   it("Given 对端有未决提问, When 选了选项再提交, Then 提交的是用户选的答案", async () => {
     mockAnswer.mockResolvedValue({ alreadyHandled: false });
@@ -407,7 +407,7 @@ describe("PeerPanel", () => {
 
   // ── 生成中指示:只在对端那一轮真的在跑时出现 ─────────────────────────────────
   //
-  // 此前判据是「已接入且不在等我」—— 对端闲着的时候它恒为真,转录末尾常驻三点。
+  // 只看「已接入且不在等我」不够:对端闲着的时候它恒为真,转录末尾会常驻三点。
 
   it("Given 对端那一轮已经结束, Then 转录末尾没有生成中指示", async () => {
     readySession("idle", withReply());
@@ -462,10 +462,9 @@ describe("PeerPanel", () => {
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   });
 
-  // Given 归约器现在产出 plan / notice 这些 Peer Tab 从前一律落 raw 的块;When 面板把它们
-  // 喂给 ChatTranscript;Then 转录**真的画得出来**。此前那些块渲染成一行
-  // `(debug) unimplemented block type: raw`,载荷不可见 —— 光看归约结果看不出这件事,
-  // 所以这条断言落在渲染出来的文字上。
+  // Given 归约器产出 plan / notice 这些块;When 面板把它们
+  // 喂给 ChatTranscript;Then 转录**真的画得出来**。光看归约结果看不出块被渲染成
+  // `(debug) unimplemented block type: raw`,所以这条断言落在渲染出来的文字上。
   // 对端桌面上的会话,文件在那台机器上:本机打不开时原因就是「在远端」,
   // 不能说成「被移动或删除」。
   it("Given the peer's transcript links a file this machine doesn't have, When it is opened with the system app, Then the toast says it may be on a remote machine", async () => {
@@ -527,7 +526,7 @@ describe("PeerPanel", () => {
 
     renderPanel();
 
-    // 压缩边界从前是 raw,现在走包的 CompactBoundaryDivider。
+    // 压缩边界走包的 CompactBoundaryDivider。
     expect(
       await screen.findByLabelText("Context compaction boundary"),
     ).toBeTruthy();
@@ -539,9 +538,9 @@ describe("PeerPanel", () => {
 
   // ── 发送:空闲会话也要发得出去 ─────────────────────────────────────────────
   //
-  // 面板此前无条件只调 steer,而 steer 只能给**正在进行的轮次**插话:对着一条闲着
-  // 的会话怎么发都是 `agentruntime: no active turn for session`,界面却只说一句
-  // 「发送失败,请重试」—— 重试一百次也不会变。用户不该关心这条会话此刻在不在跑。
+  // 面板不能无条件只调 steer:steer 只能给**正在进行的轮次**插话,对着一条闲着
+  // 的会话怎么发都是 `agentruntime: no active turn for session`,重试一百次也不会变。
+  // 用户不该关心这条会话此刻在不在跑。
 
   it(
     "会话空闲时发送:在同一条对话上起新一轮(run),不走插话",

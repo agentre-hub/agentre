@@ -1,6 +1,6 @@
 // frontend/src/components/agentre/remote-devices/device-port-forward.tsx
 //
-// 设备行下的「端口转发」子块(规格 2026-09-06 决策 10,2026-09-21 改收目标写法):
+// 设备行下的「端口转发」子块:
 // 把共享包的 `PortForwardSection` 接到 PortForward* 那五个 wails 绑定上。
 //
 // 这一层只做三件宿主专属的事:调绑定、把过桥的业务码翻成出路、拉系统浏览器。呈现规则与新增表单(哪个
@@ -83,7 +83,7 @@ type Props = {
 
 export function DevicePortForward({ deviceId, offline, offlineDetail }: Props) {
   const { t } = useTranslation();
-  // 「无效目标」这一句不在这个宿主的语言包里:规格「映射与目标」决策 15 把它定成
+  // 「无效目标」这一句不在这个宿主的语言包里:它是
   // 所有宿主同一句,归共享包 `agentre-ui` 持有(`portForward.add.invalidTarget`),
   // 表单即时校验已经在用它,这里只是设备 -32076 回绝这条路也接到同一个出处。
   const { t: uiT } = useUiTranslation();
@@ -153,7 +153,7 @@ export function DevicePortForward({ deviceId, offline, offlineDetail }: Props) {
   }, [offline, load]);
 
   /**
-   * 一次动作真的到了那台设备。此前记下的「够不着」就此作废 —— 否则一次偶发的离线会
+   * 一次动作真的到了那台设备。先前记下的「够不着」就此作废 —— 否则一次偶发的离线会
    * 把离线句和收起来的新增入口一直留在那里,而旁边的开关明明按得动。
    */
   const markReached = useCallback(() => setUnreachable(false), []);

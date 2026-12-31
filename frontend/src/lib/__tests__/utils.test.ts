@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { cn } from "@agentre-hub/agentre-ui";
 
-// Task 1 在 globals.css 的 @theme inline 里新增了三个自定义字号 token:
+// globals.css 的 @theme inline 里有三个自定义字号 token:
 // text-prose / text-aux / text-meta。tailwind-merge 不认识这些自定义类,
 // 启发式把它们误判进 text-color 冲突组,导致字号类和真正的文字颜色类
 // (如 text-muted-foreground)互斥、二选一被静默丢弃。

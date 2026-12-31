@@ -41,8 +41,8 @@ beforeEach(() => {
 });
 
 describe("DesktopDeviceRow", () => {
-  // 展开一台远端桌面端此前把它的**整张**会话表要回来：几千条对话就是几千份摘要过
-  // Wails 桥，展开那一下等在解码上。按页要，其余的滚到底再续。
+  // 展开一台远端桌面端不能把它的**整张**会话表要回来：几千条对话就是几千份摘要过
+  // Wails 桥，展开那一下会等在解码上。按页要，其余的滚到底再续。
   it("given more sessions than fit one page, loads the next page on demand", async () => {
     mockList
       .mockResolvedValueOnce({
@@ -165,11 +165,10 @@ describe("DesktopDeviceRow", () => {
     ).toHaveTextContent("Idle");
   });
 
-  // 跑挂的那一轮在这张表上必须看得出来。`failed` 是 wire 上新开的一档
-  // （见 remote/wire 的生命周期常量）：桌面端的 AgentStatus="error" 此前编码成
-  // `interrupted`，那个值是自锁终态、消费方对它一律不 attach。改成 `failed` 之后，
-  // 这里若不认它就会落进 default 分支被冒充成「Idle」——失败静默消失，正是这一轮
-  // 要修的那件事本身。
+  // 跑挂的那一轮在这张表上必须看得出来。wire 上它是 `failed`
+  // （见 remote/wire 的生命周期常量），不能编码成 `interrupted` —— 那个值是自锁终态、
+  // 消费方对它一律不 attach。这里若不认 `failed`，它就会落进 default 分支被冒充成
+  // 「Idle」——失败静默消失。
   it("given a session whose last turn failed, shows a failed badge instead of Idle", async () => {
     mockList.mockResolvedValue({
       sessions: [
@@ -197,7 +196,7 @@ describe("DesktopDeviceRow", () => {
 
   /**
    * 红只留给 `failed`。`interrupted` 说的是「这条会话此刻接不回实时流」，而 daemon
-   * 每次启动都按 R10 把全部非终态会话整批标成它——那是重启后的**常态**，不是任何一
+   * 每次启动都把全部非终态会话整批标成它——那是重启后的**常态**，不是任何一
    * 次故障。判定住在共享包（`lifecycleToAgentStatus`），本行只是把它画出来；这条钉
    * 的是画法，控制台那边另有一条钉同一个判定。
    */
@@ -244,7 +243,7 @@ describe("DesktopDeviceRow", () => {
     expect(mockList).not.toHaveBeenCalled();
   });
 
-  it("single-desktop account: the self desktop row renders as this device (R22 one-device regression)", () => {
+  it("single-desktop account: the self desktop row renders as this device", () => {
     render(
       <MemoryRouter>
         <DesktopDeviceRow

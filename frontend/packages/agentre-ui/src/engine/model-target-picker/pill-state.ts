@@ -8,9 +8,8 @@ import type { ModelTarget, PickerProvider } from "./types";
  * 三样纯推出来。
  *
  * 收进包里是因为它本来就是 `ProviderPillTrigger` 那两格的入参算法，而算法与被它
- * 喂的呈现件分居两地时会漂：桌面端与 agentre-server 此前各有一份，脸上一个写
- * modelId、一个写模型人读名，失效判定一个认停用、一个只认缺失。类型早在包里
- * （`ProviderPillState`），推导不在，等于把一个概念劈成两半。
+ * 喂的呈现件分居两地时会漂：一个写 modelId、一个写模型人读名，失效判定一个认停用、
+ * 一个只认缺失。
  *
  * 纯函数，不碰任何宿主设施：目录怎么来（Wails 绑定还是 REST）由宿主自己解决，
  * 这里只认 `PickerProvider`。

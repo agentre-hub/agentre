@@ -8,8 +8,7 @@ import { Textarea } from "./textarea";
  * 整个视口，而且不缩回去 —— 手机上点一下多行输入框，整页跳大一次。这条行为没有
  * 开关可以关（唯一能压的 `user-scalable=no` 会把用户自己要的双指缩放一起禁掉）。
  *
- * 同包的 `<Input>` 早就用 `text-base md:text-sm` 规避了，`Textarea` 当时漏了。
- * 这里把口径钉住：移动端 16px、md 及以上 14px。
+ * 口径与同包的 `<Input>` 一致：移动端 16px、md 及以上 14px。
  */
 describe("Textarea 的字号", () => {
   it("移动端 16px、md 及以上 14px", () => {

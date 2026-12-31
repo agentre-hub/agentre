@@ -19,7 +19,7 @@ export interface PickerMachine {
   fingerprint?: string;
 }
 
-/** 目录里的一条。`size` / `mtime` 本轮没有呈现件用得上，故不进这个契约。 */
+/** 目录里的一条。`size` / `mtime` 没有呈现件用得上，故不进这个契约。 */
 export interface DirectoryEntry {
   name: string;
   isDir: boolean;
@@ -37,7 +37,7 @@ export interface ListDirResult {
    * **当前这个目录**是不是 git 仓库。
    *
    * 是当前目录、不是每个子目录：判据是这次列出来的条目里有没有 `.git`，而子目录里
-   * 有什么，这一次请求根本没读。曾经把它画成逐行角标——那是画了一个后端答不出来的东西。
+   * 有什么，这一次请求根本没读，所以不能画成逐行角标。
    */
   isGitRepo?: boolean;
 }
@@ -126,7 +126,7 @@ export function isValidFolderName(name: string): boolean {
 /**
  * 目录在前、同类按名字排，数字按人读的顺序（`item2` 在 `item10` 前面）。
  *
- * 后端返回什么顺序不该漏到界面上——桌面端本来就在排，合并时不能把它丢掉。
+ * 后端返回什么顺序不该漏到界面上。
  */
 export function sortEntries(entries: DirectoryEntry[]): DirectoryEntry[] {
   return [...entries].sort((a, b) => {
@@ -189,7 +189,7 @@ export interface ProjectMachineView {
    *
    * 这是一件 wire 事实，只有宿主知道，所以由宿主说出来；包只负责「要在线而它不在线
    * 时这一行怎么表现」。**与「能不能浏览目录」是两件事**：浏览一律要那台机器在线
-   * （离线的机器答不出目录里有什么），此前两者被同一个 disabled 绑在了一起，于是
+   * （离线的机器答不出目录里有什么），两者不能绑在同一个 disabled 上，否则
    * 离线的 agentred 明明配得了路径却连输入框都是灰的。
    */
   writeNeedsOnline?: boolean;
@@ -203,7 +203,7 @@ export interface ProjectMachineView {
    *
    * 「机器与路径」那一节回答的是**「这个项目在哪」**，不是「账号里有哪些机器」——
    * 所以默认只列 `isSelf || path || hasMember` 这三类，其余收进「＋ 在别的机器上配
-   * 路径」。此前那一节把账号里的每一台 agentred 都摊开：配了八台，一个刚建的项目
+   * 路径」。把账号里的每一台 agentred 都摊开的话，配了八台，一个刚建的项目
    * 就画九行、其中八行是空的。
    *
    * **可选即能力**：宿主答不出「某个成员的 Agent 绑在哪台机器上」时不给它，那一节

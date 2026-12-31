@@ -387,7 +387,7 @@ export function iconMeta(
   return entry ? localize(entry, t) : undefined;
 }
 
-/** 表里不认得的 key 一律退回拼图 —— 宿主存过、这张表后来改过名时不至于空一块。 */
+/** 表里不认得的 key 一律退回拼图 —— 对端存过本机这张表没有的 key 时不至于空一块。 */
 export function iconForKey(key: string | null | undefined): LucideIcon {
   if (!key) return Puzzle;
   return ENTRY_BY_KEY.get(key)?.icon ?? Puzzle;
@@ -405,9 +405,7 @@ export function hasIcon(key: string | null | undefined): boolean {
  * 与 `iconForKey` 的拼图兜底刻意不同：那一档是给选择器用的（格子里总得画点什么），
  * 而字形里拿拼图顶上去会让用户以为自己设过一枚拼图。
  *
- * 这一步此前只在桌面端有（`primitives.tsx` 的 `agentIconNode`），词表却早已搬进
- * 这个包 —— 于是浏览器宿主拿得到词表、画不出图标。渲染 lucide 组件不需要任何
- * 宿主知识，所以它跟着词表一起归包。
+ * 渲染 lucide 组件不需要任何宿主知识，所以它跟着词表一起归包。
  */
 export function iconNode(
   key: string | null | undefined,

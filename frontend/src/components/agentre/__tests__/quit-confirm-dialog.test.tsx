@@ -179,8 +179,8 @@ describe("QuitConfirmDialog", () => {
   });
 });
 
-// 退出确认里每一行的 Agent 记号此前只画首字母 + 颜色，
-// 现在按上传图片 ▸ 预设 ▸ 图标 ▸ 首字母显示完整身份（meta 里只有名字与颜色）。
+// 退出确认里每一行的 Agent 记号按上传图片 ▸ 预设 ▸ 图标 ▸ 首字母显示完整身份
+// （meta 里只有名字与颜色）。
 describe("QuitConfirmDialog · Agent 记号显示完整身份", () => {
   function renderRowAvatar(identity: {
     avatarIcon?: string;

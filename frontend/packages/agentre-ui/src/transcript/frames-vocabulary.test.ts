@@ -11,9 +11,7 @@
  *
  * `default` 的产物是一张 `notice` 卡，上面印着整坨 JSON。它对**真·词表外**的判别值
  * （比本仓新的对端、坏帧）是正确的（如实呈现，不吞掉）；对词表**内**的 kind 却是
- * 事故 —— agentre-server 上线时 usage 每次 API call 就来一条，正文里 JSON 比回答还多；
- * 桌面端 Peer Tab 则是把它们印成自造的 `raw` 块，最终渲染成一行
- * `(debug) unimplemented block type: raw`，载荷连看都看不到。两侧同一个根因。
+ * 错的 —— usage 每次 API call 就来一条，正文里 JSON 会比回答还多。
  *
  * ## 这里为什么不接 relay / peer 的传输层
  *

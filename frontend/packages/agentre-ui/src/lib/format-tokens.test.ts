@@ -3,9 +3,8 @@ import { describe, expect, it } from "vitest";
 import { formatTokens } from "./format-tokens";
 
 /**
- * token 计数的显示格式。此前桌面端 `chat.tsx` 与 agentre-server 的
- * `lib/sessionView.ts` 各持一份**逐字节相同**的实现——同一个量在两端渲染成同一个
- * 字符串，靠的是有人记得两边一起改。这份用例是那件事的唯一守卫。
+ * token 计数的显示格式，桌面端与 agentre-server 共用：同一个量在两端渲染成同一个
+ * 字符串。这份用例是那件事的唯一守卫。
  *
  * 注意包内另有两份**格式不同**的同名函数（`engine/llm-provider-models` 的 `128K`
  * 风格、`agent-spawn/card` 的两位小数 `M`），它们是各自展示面的约定，不归这里管。

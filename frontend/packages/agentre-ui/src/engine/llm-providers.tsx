@@ -70,7 +70,7 @@ type LlmProvidersPanelProps = {
   // 已打开的弹窗保留用户正在编辑的内容。首次挂载时的值不触发额外拉取。
   refreshSignal?: number | string;
   // 逐层档（手机）：宿主自己管列表页与详情页之间的导航，面板一次只渲染其中一层。
-  // 不传 layer 时仍是今天的左右双栏。
+  // 不传 layer 时是左右双栏。
   layer?: "list" | "detail";
   // 受控选中：传了 selectedId 或 onSelect 即由宿主持有选中项（目录加载后不自动选第一个；
   // 选中项从目录里消失时以 null 调 onSelect）。

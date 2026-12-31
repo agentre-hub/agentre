@@ -107,7 +107,7 @@ export function useLabelManager(
   // 的是「面板复位、什么都没发生」——刚敲的名字没了，也没有一句话说为什么。
   const mutate = React.useCallback(
     (mutation: LabelMutation) => {
-      // 同名的那次新建超时了还没核实：再发一次可能建出第二个。先核实，认不出才放开（F5）。
+      // 同名的那次新建超时了还没核实：再发一次可能建出第二个。先核实，认不出才放开。
       if (
         mutation.kind === "create" &&
         timedOutName !== null &&

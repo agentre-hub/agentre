@@ -1,7 +1,6 @@
 // frontend/src/components/agentre/session-index/index-projection.test.ts
 //
-// 适配层是新代码，不受「既有测试即守卫」保护（规格 2026-08-18「已知风险」②），
-// 所以它自带这一份：桌面端的组骨架进去、共享投影分好的组出来。
+// 适配层自带这一份：桌面端的组骨架进去、共享投影分好的组出来。
 import { describe, expect, it } from "vitest";
 
 import { projectIndexGroups, type IndexGroup } from "./index-projection";

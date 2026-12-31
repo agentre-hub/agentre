@@ -6,8 +6,7 @@ import { cn } from "../lib/utils";
  * 骨架里的一条占位。
  *
  * 它是两端**唯一**的一份：`TranscriptSkeleton`、`BoardSkeleton`、桌面端的面板反馈、
- * 以及 agentre-server 的总览 / 隐私 / 账户 / 设备 / 组织，全部长在
- * 这上面。此前这九处各内联一遍同样的类，其中桌面端那两处已经分叉成 `bg-muted`。
+ * 以及 agentre-server 的总览 / 隐私 / 账户 / 设备 / 组织，全部长在这上面。
  *
  * 三件事焊在这里，不留给调用方每次重记：
  *

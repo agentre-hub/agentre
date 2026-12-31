@@ -665,7 +665,7 @@ describe("ChatTranscript source device pill", () => {
   });
 
   // 对端插话(桌面端 B 经 peer 面板发来的那一条)在入站时只填得出提交方指纹,
-  // sourceDeviceName 恒空(见 internal/peer 的 Steer)。此前转录因此把 64 位指纹原样
+  // sourceDeviceName 恒空(见 internal/peer 的 Steer)。转录不能把 64 位指纹原样
   // 印成「来自 sha256:753e…4b4b0」:占满一行,还认不出是谁 —— 而这台机器在账号设备
   // 清单里明明是有名字的。
   const PEER_FP =
@@ -903,7 +903,7 @@ describe("ChatTranscript autonomous turn banner", () => {
       within(noticeRow as HTMLElement).queryByRole("separator"),
     ).toBeNull();
     // msg(4) 紧邻的前一条真实消息仍是 assistant(notice 被跳过)→ 真自主续轮的 banner
-    // 必须照常出现在 msg(4) 的行里(决策 3 的反向边界,mockup「R2 的反向边界」)。
+    // 必须照常出现在 msg(4) 的行里。
     const realRow = container.querySelector('[data-message-id="4"]');
     expect(realRow).not.toBeNull();
     expect(
@@ -931,11 +931,11 @@ describe("ChatTranscript autonomous turn banner", () => {
   });
 
   it("notice 垫在 user 与它的 assistant 回复之间,不把这一轮误判成自主续轮", () => {
-    // 决策 3 的另一半:notice 行「在判断其它消息的『紧邻前一条』时被跳过」。这里
+    // notice 行在判断其它消息的「紧邻前一条」时被跳过。这里
     // msg(3) 紧邻的前一条**真实**消息是 msg(1) 这条 user —— 正常轮,不该出 banner。
     // 真实成因:用户发完消息、assistant 还没落地时在 pill 上切了供应商,切换 notice
     // 就落在两者中间(NextSeq 排在在途 assistant 之后同理)。notice 若不透明,它会
-    // 顶替 user 成为「紧邻前一条」,把一条普通轮误判成自主续轮 —— 正是 R2 的形状。
+    // 顶替 user 成为「紧邻前一条」,把一条普通轮误判成自主续轮。
     render(
       <ChatTranscript
         agentColor="agent-1"
@@ -951,7 +951,7 @@ describe("ChatTranscript autonomous turn banner", () => {
   });
 
   it("自主续轮刚起、内容还没落地(blocks 为空)时横幅就该在", () => {
-    // 决策 3 认的是「内容块**全部是 notice**」,空 blocks 不是 notice 行 —— 这条守的
+    // 判定认的是「内容块**全部是 notice**」,空 blocks 不是 notice 行 —— 这条守的
     // 是判定别把「还没有内容的消息」一并吞掉。真实形状:autonomous_turn.go 建自主轮
     // assistant 行时 BlocksJSON 恒为 "[]",chat-panel 的 autonomous_started 分支立刻
     // 把这条空消息插进 messages,横幅正要在这一刻出现,而不是等第一段文字流完。
@@ -1513,8 +1513,8 @@ describe("ChatTranscript virtualization", () => {
 // 行级虚拟化核心验收:单条消息内部的 tool 卡也按视口窗口挂载/卸载,
 // 这是「切 tab 卡顿(单 message 数百 tool 卡击穿 per-message 虚拟化)」的修复本体。
 describe("ChatTranscript block-level virtualization", () => {
-  // 一条消息 = count 次「说一句 + 调一次工具」。正文打断活动块聚合(Hard
-  // invariant 4 / 决策 5),所以每次调用仍是独立的一行活动行 —— 这正是行级
+  // 一条消息 = count 次「说一句 + 调一次工具」。正文打断活动块聚合,
+  // 所以每次调用仍是独立的一行活动行 —— 这正是行级
   // 虚拟化要窗口化的形态。连续调用会折成一个活动块,那种形态由下面单独一条
   // 用例钉住(折叠态只出一行、一步都不 mount)。
   //
@@ -1588,7 +1588,7 @@ describe("ChatTranscript block-level virtualization", () => {
     const header = await screen.findByTestId("activity-header");
     expect(header).toHaveTextContent("300 steps");
     expect(document.querySelectorAll("[data-row-key]")).toHaveLength(1);
-    // 折叠态一步都不 mount —— 300 步的结果文本不进 DOM(Hard invariant 9)。
+    // 折叠态一步都不 mount —— 300 步的结果文本不进 DOM。
     expect(screen.queryByTestId("raw-tool-card")).toBeNull();
     expect(screen.queryByTestId("activity-row")).toBeNull();
     expect(screen.queryByText("agg-result-1")).toBeNull();
@@ -1726,7 +1726,6 @@ describe("ChatTranscript block-level virtualization", () => {
 
   it("perf probe: a 356-tool message mounts only the window, never the full step list", async () => {
     // 常驻性能验收:硬断言挂载数(窗口语义),耗时只打日志不做墙钟断言(CI 抖动)。
-    // 重构前同场景为 356 卡全挂、同步渲染 ~136ms。
     const scrollElement = sizedScrollElement();
     const t0 = performance.now();
 
@@ -1900,7 +1899,7 @@ describe("ChatTranscript block-level virtualization", () => {
   });
 });
 
-// 特征化测试:钉住 transcript 行模型重构会触碰、但此前无直接覆盖的现状行为
+// 特征化测试:钉住 transcript 行模型的几处细节
 // (ErrorCard / RetryIndicator / 虚拟化路径下的 indicator·banner·空占位行)。
 describe("ChatTranscript message tail attachments", () => {
   it("Given an assistant message with errorText, When rendered, Then the ErrorCard offers regenerate and continue actions", () => {
@@ -2154,8 +2153,8 @@ describe("QuotaMeter", () => {
   });
 
   it("键盘聚焦时画共享的实色环, 而不是去掉 outline 只换底色", () => {
-    // 它是配额浮窗唯一的键盘入口。此前聚焦只有 border-border + bg-accent
-    // (对卡片 1.27 / 1.32), outline 被去掉, 键盘用户看不出焦点在这里。
+    // 它是配额浮窗唯一的键盘入口。聚焦只有 border-border + bg-accent 的话
+    // 对卡片只有 1.27 / 1.32,再去掉 outline,键盘用户就看不出焦点在这里。
     render(
       <QuotaMeter
         data={
@@ -2374,9 +2373,8 @@ describe("ChatTranscript message meta", () => {
   });
 
   it("renders the meta strip below the message, always visible without hover gating", () => {
-    // 之前用 group-hover / React state 控制 meta 显隐，在 Wails WebKit 下
-    // 多次出现 meta 一直亮起的 bug。现在改成常驻显示，靠 text-muted-foreground
-    // + text-2xs 自身弱化样式，不再依赖任何 hover/focus 状态。
+    // meta 常驻显示,靠 text-muted-foreground + text-2xs 自身弱化样式:用 group-hover /
+    // React state 控制显隐,在 Wails WebKit 下会出现 meta 一直亮起的 bug。
     render(
       <ChatTranscript
         agentColor="agent-1"
@@ -2400,8 +2398,7 @@ describe("ChatTranscript message meta", () => {
   });
 
   it("renders the content column under max-w-measure inside the article", () => {
-    // 历史上是 760px;统一与 ToolCall / ApprovalGate / ErrorCard 一致为 720px,
-    // 现在统一走 --container-measure token(max-w-measure),
+    // 与 ToolCall / ApprovalGate / ErrorCard 统一走 --container-measure token(max-w-measure),
     // 避免三种 max-w 在 transcript 里错位形成阶梯式 dead space。
     render(
       <ChatTranscript
@@ -2598,7 +2595,7 @@ describe("ChatTranscript message meta", () => {
 });
 
 // 后台 subagent 在一条早已收尾的消息上继续干活时,桌面端为它开一条活动流把内层块
-// 画进派遣卡。那条消息并没有一轮在跑:末尾的活动块不能按「正在跑」自动展开(sess-4932)。
+// 画进派遣卡。那条消息并没有一轮在跑:末尾的活动块不能按「正在跑」自动展开。
 describe("ChatTranscript background subagent activity stream", () => {
   function finishedWithTrailingTool(): chat_svc.ChatMessage {
     return {
@@ -3145,8 +3142,8 @@ describe("ChatTranscript subagent blocks", () => {
   it("renders Agent tool as SubagentInvocationCard, hides child blocks from top level", () => {
     const card = renderTranscriptWithSubagent();
     // 头部是一行：Agent · probe + general-purpose chip + 完成态的次级信息
-    // 「N 步 · token · 耗时」(成功态不再挂状态胶囊)。R8/R9 把带标签的完整
-    // 工具数/tokens/耗时下沉到展开区 meta 行。
+    // 「N 步 · token · 耗时」(成功态不挂状态胶囊)。带标签的完整
+    // 工具数/tokens/耗时在展开区 meta 行。
     expect(within(card).getByText("Agent")).toBeInTheDocument();
     expect(within(card).getByText("probe")).toBeInTheDocument();
     expect(within(card).getByText("general-purpose")).toBeInTheDocument();
@@ -3181,8 +3178,8 @@ describe("ChatTranscript subagent blocks", () => {
     expect(
       within(card).getByText("Run echo hello and return."),
     ).toBeInTheDocument();
-    // Bash 子步骤出现在 STEPS 区 —— 现在是活动块里的一行(同转录的活动行),
-    // 不再是各自带边框与状态胶囊的 step 卡。
+    // Bash 子步骤出现在 STEPS 区 —— 是活动块里的一行(同转录的活动行),
+    // 不是各自带边框与状态胶囊的 step 卡。
     expect(within(card).getByTestId("activity-name")).toHaveTextContent("Bash");
     expect(within(card).getByText("echo hello")).toBeInTheDocument();
     // SUMMARY 区有最终文本
@@ -3239,11 +3236,8 @@ describe("ChatTranscript permission + tool merge", () => {
     );
   });
 
-  // Plan C: "merges resolved+allowed permission into the next matching tool_use card" +
-  // "uses 'Allowed · session' badge when alwaysAllow=true" 两条特性化 ToolInvocationCard
-  // header 上 Allowed badge 的测试已删除 —— 新 canonical-tool/raw/card.tsx 简化为
-  // 只显示 toolName + 摘要 + 可选 overlay,不再挂 inline badge(审批信息保留在 toolBlock.
-  // toolPermission sidecar,后续 RawToolCard 自行决定如何展示)。
+  // canonical-tool/raw/card.tsx 只显示 toolName + 摘要 + 可选 overlay,不挂 inline badge
+  // (审批信息在 toolBlock.toolPermission sidecar)。
 
   it("keeps denied permissions as a standalone card with no following tool_use", () => {
     render(
@@ -3738,7 +3732,7 @@ describe("ChatTranscript read-only mode (no onRerun / no onEdit)", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("有 onRerun → 「重新生成」按钮正常渲染并回调（回归保护）", () => {
+  it("有 onRerun → 「重新生成」按钮正常渲染并回调", () => {
     const calls: number[] = [];
     render(
       <ChatTranscript
@@ -3753,7 +3747,7 @@ describe("ChatTranscript read-only mode (no onRerun / no onEdit)", () => {
     expect(calls).toEqual([20]);
   });
 
-  it("有 onEdit → 「编辑」按钮正常渲染并回调（回归保护）", () => {
+  it("有 onEdit → 「编辑」按钮正常渲染并回调", () => {
     const calls: number[] = [];
     render(
       <ChatTranscript

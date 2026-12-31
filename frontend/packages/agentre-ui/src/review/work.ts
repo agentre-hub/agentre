@@ -60,7 +60,7 @@ function hasVerdictInRound(review: WorkReviewInput, agentId: string): boolean {
 }
 
 /**
- * 依据 C6 契约，把审阅现状与宿主上报的 liveSessions 派生为 AgentWork[]：
+ * 把审阅现状与宿主上报的 liveSessions 派生为 AgentWork[]：
  * - role=fix：状态为 changes 且尚未交付新一轮时，对应修改人会话；
  * - role=review：在审阅者列表中、本轮尚未给结论的 agent 审阅者；
  * - idle 在上述情形下映射为 stopped；unknown 或无记录时不展示。

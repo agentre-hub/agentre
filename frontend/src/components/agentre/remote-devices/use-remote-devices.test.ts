@@ -523,7 +523,7 @@ describe("useRemoteDevices", () => {
   });
 
   it("loads devices on mount", async () => {
-    // url 必须写出来:它现在是「这一行有没有 LAN 路径」的标记,省略即表示收编行。
+    // url 必须写出来:它是「这一行有没有 LAN 路径」的标记,省略即表示收编行。
     mockList.mockResolvedValueOnce([{ id: 1, name: "a", url: "ws://a/rpc" }]);
     const { result } = renderHook(() => useRemoteDevices());
     await waitFor(() => expect(result.current.loadState).toBe("ready"));

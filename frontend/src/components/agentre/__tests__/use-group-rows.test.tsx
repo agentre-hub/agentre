@@ -79,7 +79,7 @@ describe("useGroupRows", () => {
     expect(result.current.attentionSessions[0]?.attentionRank).toBe("unread");
   });
 
-  it("Given a background subagent on an idle session, When rows are built, Then it surfaces — the project axis used to miss this entirely", () => {
+  it("Given a background subagent on an idle session, When rows are built, Then it surfaces on the project axis too", () => {
     seed(1, { lastMessageAt: 100, lastReadAt: 100 }, { bgRunning: true });
 
     const { result } = renderHook(() => useGroupRows([1], 0, t));
@@ -128,7 +128,7 @@ describe("useGroupRows", () => {
     expect(result.current).toBe(first);
   });
 
-  it("Given a read error only in the attention pool, When the regular list and the pool are passed separately, Then it stays out of both (sess-1819 regression)", () => {
+  it("Given a read error only in the attention pool, When the regular list and the pool are passed separately, Then it stays out of both", () => {
     seed(11, { lastMessageAt: 3000, lastReadAt: 3000 });
     seed(12, { lastMessageAt: 2000, lastReadAt: 2000 });
     seed(

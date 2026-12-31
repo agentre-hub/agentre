@@ -10,7 +10,7 @@ import type {
 } from "./ports";
 
 /**
- * 新建项目 / 子项目，两端共用那一份（规格 2026-08-22 B 段）。
+ * 新建项目 / 子项目，两端共用那一份。
  *
  * **路径不必填**：web 上建项目的人可能一台机器都没在线，挡住他等于把「只有
  * agentred 也能管理」堵在第一步。代价是这样建出来的项目在配好路径之前开不出对话
@@ -234,9 +234,8 @@ describe("路径不必填", () => {
   /**
    * 这句提示按**宿主有没有路径这一格**分两版。
    *
-   * 从前只有一句「现在不用填路径」，而 web 宿主根本不挂 `pickLocalDirectory`：
-   * 那句话是在劝他别填一个不存在的输入框，且每次新建都出现。两版说的是同一件代价，
-   * 差别只在下一步该往哪走。
+   * web 宿主不挂 `pickLocalDirectory`，对它说「现在不用填路径」是在劝他别填一个不存在的
+   * 输入框，且每次新建都出现。两版说的是同一件代价，差别只在下一步该往哪走。
    */
   it("挂了本机路径那一格时，说的是「不填也能建」", () => {
     open({ ports: { pickLocalDirectory: vi.fn(async () => null) } });
@@ -254,7 +253,7 @@ describe("路径不必填", () => {
 
   /**
    * 提示**不预告角标**。角标自己可点、带 aria，教在这里等于让他记一个还没见过的
-   * 东西；而 zh-CN 那版还把它的名字记错了（写「未配路径」，界面上是「未配置」）。
+   * 东西。
    */
   it("不在这里预告组头上的角标", () => {
     open();
@@ -742,7 +741,7 @@ describe("草稿保护", () => {
   });
 });
 
-describe("F5 创建超时：刷新看看", () => {
+describe("创建超时：刷新看看", () => {
   const timeoutErr = () => {
     const e = new Error("request timed out after 15000ms");
     e.name = "ApiTimeoutError";
@@ -867,7 +866,7 @@ describe("F5 创建超时：刷新看看", () => {
     expect(create).toHaveBeenCalledTimes(1);
   });
 
-  it("不传 onTimeoutRecheck：超时和从前一样显示原文", async () => {
+  it("不传 onTimeoutRecheck：超时显示原文，不给重查", async () => {
     openTimeout(undefined);
     expect(
       await screen.findByText(/timed out after 15000ms/),

@@ -30,7 +30,7 @@ describe("Tab 组件", () => {
     render(<Tab {...baseProps} />);
     const tab = screen.getByRole("tab");
     expect(tab).toHaveClass("w-full");
-    // 自己再设 min-width 会撑出外壳、压到右边那一格上（2026-11-17 截图里的叠压）。
+    // 自己再设 min-width 会撑出外壳、压到右边那一格上。
     expect(tab.className).not.toMatch(/(^|\s)min-w-\[/);
     expect(tab.className).not.toMatch(/(^|\s)max-w-\[/);
     expect(screen.getByText("处理周一例会纪要")).toHaveClass("truncate");
@@ -155,7 +155,7 @@ describe("Tab 组件", () => {
   });
 });
 
-// ─── 2026-08-23 对话页外壳收口 · tab 条回归共享原语 ──────────────────────────
+// ─── tab 条走共享原语 ────────────────────────────────────────────────────────
 
 describe("Tab · 状态点与身份方块来自共享原语", () => {
   const baseProps = {
@@ -187,7 +187,7 @@ describe("Tab · 状态点与身份方块来自共享原语", () => {
     },
   );
 
-  it("Given status=running, When 渲染, Then 运行点画在头像右下角（带可及名），不再画行首状态点或尾部转圈", () => {
+  it("Given status=running, When 渲染, Then 运行点画在头像右下角（带可及名），不画行首状态点或尾部转圈", () => {
     render(<Tab {...baseProps} status="running" />);
 
     const runDot = screen.getByTestId("tab-running-dot");
@@ -273,8 +273,6 @@ describe("Tab · 状态点与身份方块来自共享原语", () => {
 // ─── Tab 的宽度分档 ─────────────────────────────────────────────────────────
 // 外壳有下限（非活动 120px、活动 168px，见 tab-strip），放不下就横向滚动，所以 Tab 只剩
 // 一档会随宽度变：窄于 140px（外壳是 @container）时理由胶囊让位给方块角标（下面那条）。
-// 2026-11-17 不设下限时的 <88 / <56 / <96px 几档（尾部一格收起、spinner 顶替方块、只剩
-// 居中方块、活动 tab 收标题）在下限之后到不了，已删。
 // happy-dom 不算容器查询，这里守的是类名契约；真机效果见运行期验证。
 
 describe("Tab · 尾部一格与宽度分档", () => {
@@ -319,7 +317,7 @@ describe("Tab · 尾部一格与宽度分档", () => {
     expect(closeX()).toHaveClass("hidden", "group-hover/tab:inline-flex");
   });
 
-  it("Given 活动、running, When 渲染, Then 运行点在头像角标且 × 始终常驻（不再互相抢位）", () => {
+  it("Given 活动、running, When 渲染, Then 运行点在头像角标且 × 始终常驻（不互相抢位）", () => {
     render(<Tab {...baseProps} active status="running" />);
 
     expect(screen.getByTestId("tab-running-dot")).toBeInTheDocument();
@@ -348,7 +346,7 @@ describe("Tab · 尾部一格与宽度分档", () => {
       },
     ],
   ])(
-    "Given %s, When 渲染, Then 不再挂 140px 以下的宽度分档（外壳的下限让它们到不了）",
+    "Given %s, When 渲染, Then 不挂 140px 以下的宽度分档（外壳的下限让它们到不了）",
     (_name, over) => {
       const { container } = render(<Tab {...baseProps} {...over} />);
 

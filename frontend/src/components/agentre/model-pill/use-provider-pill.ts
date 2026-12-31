@@ -31,7 +31,7 @@ import {
 } from "./pill-switch-failure";
 
 /**
- * 供应商选择器可渲染的后端集合（规格决策 4/5）：openclaw / hermes 不消费 agentre
+ * 供应商选择器可渲染的后端集合：openclaw / hermes 不消费 agentre
  * provider，不渲染供应商选择器；其余后端均可选。
  */
 const PROVIDER_SELECTABLE_BACKENDS = new Set([
@@ -312,7 +312,7 @@ export function useProviderPill({
     setSwitchError(null);
   }, [sessionId, backendType]);
 
-  // 三种 CLI 本机与远端一致（spec 2026-10-26 Objective）：远端的列表、解析与切换由
+  // 三种 CLI 本机与远端一致：远端的列表、解析与切换由
   // 宿主按后端所在设备路由，这里只认后端类型与「确知没绑供应商」。
   const cliAvailable =
     supportsCLIModel(backendType as BackendType) &&

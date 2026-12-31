@@ -65,7 +65,7 @@ function useAutonomousTurnEvents({
         // 发起消息上已经有流(后台 subagent 与用户轮共用同一条 assistant 消息时
         // 就是这样)就什么都不做:两边的流名都是后端的 StreamName(sid, launchMsgID),
         // 本来就是同一条,重开只会把在跑那一轮已经流到屏幕、还没落库的 liveBlocks
-        // 连同计时 / 用量一起清零 —— 这一轮当场少掉一大段(sess-3396)。
+        // 连同计时 / 用量一起清零 —— 这一轮当场少掉一大段。
         if (
           streamForMessage(
             useChatStreamsStore.getState(),
@@ -86,8 +86,8 @@ function useAutonomousTurnEvents({
       }
       // subagent_started/progress/done:后端在 per-turn 流之外镜像到会话级流的那一份。
       // 空闲态后台 subagent 的派遣卡早已落进 messages，ChatStreamsHost 那条只翻
-      // liveBlocks 的路径必然落空 —— 卡片上的工具数 / token 会一直停在派遣那一刻
-      // (sess-2275)。这里就地合并进 messages，与 completedTask 翻状态同一套做法。
+      // liveBlocks 的路径必然落空 —— 卡片上的工具数 / token 会一直停在派遣那一刻。
+      // 这里就地合并进 messages，与 completedTask 翻状态同一套做法。
       if (
         ev.kind === "subagent_started" ||
         ev.kind === "subagent_progress" ||

@@ -234,7 +234,7 @@ describe("DeviceRow", () => {
     });
   });
 
-  // spec「设备页」每行显示系统：未登录账号时没有账号清单那一行，已配对 agentred 的系统取自
+  // 每行显示系统：未登录账号时没有账号清单那一行，已配对 agentred 的系统取自
   // 它心跳里自报的 GOOS/GOARCH。
   it("shows a paired agentred's self-reported OS while logged out", () => {
     renderRow({
@@ -266,7 +266,7 @@ describe("DeviceRow", () => {
     expect(screen.queryByText("linux/amd64")).not.toBeInTheDocument();
   });
 
-  // ── R15 可达路径 chips ─────────────────────────────────────────────────────
+  // ── 可达路径 chips ─────────────────────────────────────────────────────────
   it("renders the in-use LAN path highlighted and the relay path available", () => {
     const d: DeviceRowModel = {
       ...baseDevice,
@@ -622,7 +622,7 @@ describe("DeviceRow", () => {
     });
 
     /**
-     * 拒绝原因是结构化枚举,界面据它说人话。此前这一档只画 `phase.message` ——
+     * 拒绝原因是结构化枚举,界面据它说人话。只画 `phase.message` 的话,
      * 中文/英文界面上都是 daemon 的 Go 原话(`cannot replace …: permission denied;
      * re-run with enough privileges to write …`),而那句话真正说的只有「没权限写」。
      */
@@ -676,7 +676,7 @@ describe("DeviceRow", () => {
       expect(
         screen.getByTestId("device-upgrade-detail-1").textContent,
       ).toContain("relay is offline");
-      // 规格 S5「unknown：中文标题 + 折叠详情」：原话只在默认折叠的详情里。
+      // 认不出的失败是中文标题 + 折叠详情：原话只在默认折叠的详情里。
       const details = screen
         .getByTestId("device-upgrade-detail-1")
         .closest("details");
@@ -684,7 +684,7 @@ describe("DeviceRow", () => {
       expect(details).not.toHaveAttribute("open");
     });
 
-    // 规格 S5：带码的失败，后端那句本地化文案就是事实，当正文说出来；桥上的
+    // 带码的失败，后端那句本地化文案就是事实，当正文说出来；桥上的
     // `agentre-code:` 前缀不上界面，也不被折进详情里藏起来。
     it("Given a coded bridge failure, When the upgrade is refused, Then the backend sentence is the body and no detail is shown", async () => {
       mockUpgrade.mockRejectedValueOnce("agentre-code:20405 连不上设备");
@@ -709,10 +709,10 @@ describe("DeviceRow", () => {
 
     // 一键升级与可复制的命令**始终并列**在同一处,不按状态二选一 ——
     // 协议不匹配那一态下一键升级必然够不着(握手都没过),命令是唯一出口;始终并列
-    // 则只有一套布局,用户也能自己选。spec「桌面端呈现」把桌面端的那一处点名为动作
-    // 菜单:「菜单里同时给出可复制的 agentred update 命令,作为一键升级不可用时的
-    // 兜底」。因此这条断言走的是「有新版本」与「已是最新」两态 —— 命令只在协议不
-    // 匹配/超时那两个坏结局才出现,就正是它要挡住的「按状态二选一」。
+    // 则只有一套布局,用户也能自己选。桌面端的那一处是动作菜单:菜单里同时给出可复制的
+    // agentred update 命令,作为一键升级不可用时的兜底。因此这条断言走的是「有新版本」与
+    // 「已是最新」两态 —— 命令只在协议不匹配/超时那两个坏结局才出现,就正是它要挡住的
+    // 「按状态二选一」。
     it.each([
       ["a device with an upgrade available", "0.6.0"],
       ["a device that is already up to date", "0.5.2"],

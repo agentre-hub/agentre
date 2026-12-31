@@ -25,7 +25,7 @@ function StreamProbe({ sessionId }: { sessionId?: number }) {
 describe("useIsStreamActive", () => {
   it("给定没有 Provider 的宿主，当卡片询问流状态，则得到 idle 而不是抛错", () => {
     // 端口用 null + 抛错，因为「忘了接线」会让按钮点了没反应；实时流不一样：
-    // 一个只读转录查看器（server 端第一版就是）本来就没有流，"没有流" 是这类
+    // 一个只读转录查看器本来就没有流，"没有流" 是这类
     // 宿主的**正确**答案，不是接线遗漏。
     render(<StreamProbe sessionId={1} />);
 

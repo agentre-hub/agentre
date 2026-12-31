@@ -1,14 +1,13 @@
 /**
- * 桌面端这一侧的「新建项目」—— **只剩 adapter**（规格 2026-08-22 B 段）。
+ * 桌面端这一侧的「新建项目」—— **只剩 adapter**。
  *
  * 表单本身住在 `@agentre-hub/agentre-ui` 里，两端同一份。这里做的只有：把项目树拍平
  * 成父项目候选，把 wails 那三个绑定（`ProjectCreate` / `SelectDirectory` /
  * `ProjectDetectGitRepo`）翻成 `ProjectCreatePorts`。
  *
- * **路径不必填**（规格决策 9）。曾经在这一端必填，因为后端建不出没有路径的项目；
- * 现在 `project_svc.Create` 把空路径落成「本机未配置路径」那一档——与从账号
+ * **路径不必填**：`project_svc.Create` 把空路径落成「本机未配置路径」那一档——与从账号
  * 同步下来、本机还没配路径的项目行是同一种状态，出口都是组头那枚可点的「未配置」
- * 角标。所以这里不再声明 `localPathRequired`。
+ * 角标。所以这里不声明 `localPathRequired`。
  */
 import * as React from "react";
 import { useTranslation } from "react-i18next";

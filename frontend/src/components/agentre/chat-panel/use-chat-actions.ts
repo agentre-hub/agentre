@@ -288,7 +288,7 @@ function useChatActions({
     setSendInFlight(true);
     // 调用点都是 void doSend(...) fire-and-forget；这里必须自吞错误成 notice，
     // 否则 RPC 失败时 UI 完全无声（用户在 composer 干瞪眼）。doEnqueue 的 fallback
-    // 也走这里，set notice 后不 rethrow，正好顶替 doEnqueue 原本的 setNotice。
+    // 也走这里，set notice 后不 rethrow，doEnqueue 因此不必再 setNotice。
     try {
       // 派到另一台桌面端：空会话态且派发选中的是另一台桌面端（kind=desktop）时，新建
       // 会话走 peer RunFresh（对端真实会话 id 回传），不走本地 Send。agentred 与本机不变。

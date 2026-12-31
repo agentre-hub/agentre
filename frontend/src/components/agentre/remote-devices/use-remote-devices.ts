@@ -23,7 +23,7 @@ export type AddRequest = remote_device_svc.AddRequest;
 /** 一台被用户从这台桌面移除过、仍在账号里的机器，名字取账号清单里的当前名字。 */
 export type RemovedDeviceView = { fingerprint: string; name: string };
 
-// ── R15 可达路径 ─────────────────────────────────────────────────────────────
+// ── 可达路径 ─────────────────────────────────────────────────────────────────
 // 一行一台机器:LAN 配对与账号归属两来源按设备指纹合并。该行呈现「可达路径」
 // 而非凭据来源 —— 直连(LAN)与中转(账号)各自是一条路径。
 
@@ -120,7 +120,7 @@ export function mergeDeviceSources(
       paths.push({ kind: "relay", state: relayReachable ? "in-use" : "dead" });
     } else if (acc) {
       // 中转路径是否可达,取 daemon 在 server 上的中继在线登记,
-      // 而不是账号侧的授权标志 —— R15 要求这一行呈现「可达路径」而非
+      // 而不是账号侧的授权标志 —— 这一行呈现的是「可达路径」而非
       // 「凭据来源」。授权被撤销的机器无法再续期在线登记,Online 会自行落回 false。
       const relayReachable = acc.online;
       relayInUse = relayReachable && !online;

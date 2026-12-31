@@ -1,5 +1,5 @@
 /**
- * 新建项目 / 子项目，两端共用那一份（规格 2026-08-22 B 段）。
+ * 新建项目 / 子项目，两端共用那一份。
  *
  * **路径不必填**：web 上建项目的人可能一台机器都没在线，挡住他等于把「只有
  * agentred 也能管理」堵在第一步。代价是这样建出来的项目在配好路径之前开不出对话
@@ -276,7 +276,7 @@ export function ProjectCreateDialog({
 
   function submit() {
     if (!canSubmit) return;
-    // 上一次超时还没核实：再发一次新建可能建出第二个。先核实，认不出才放开（F5）。
+    // 上一次超时还没核实：再发一次新建可能建出第二个。先核实，认不出才放开。
     if (timedOutDraft && onTimeoutRecheck) {
       recheck();
       return;

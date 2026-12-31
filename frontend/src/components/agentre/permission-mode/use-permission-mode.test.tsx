@@ -48,7 +48,6 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
-// A2
 describe("usePermissionMode · switch failure", () => {
   it("Given the write is rejected, When a mode is chosen, Then the mode rolls back and a toast names the mode still in effect with the raw text only in a collapsed Details", async () => {
     appMocks.SetChatPermissionMode.mockRejectedValue(

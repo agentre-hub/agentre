@@ -394,7 +394,7 @@ describe("useBoard", () => {
     );
   });
 
-  // S5：写失败按码分类 —— 已经不在了 / 连不上各说各的中文事实，机器原话不当标题。
+  // 写失败按码分类 —— 已经不在了 / 连不上各说各的中文事实，机器原话不当标题。
   it("Given a write rejected with a coded not-found error, When it settles, Then the error carries kind notFound and the backend sentence", async () => {
     const { result } = renderHook(() => useBoard(query(), () => null));
     await waitFor(() => expect(result.current.viewModel.loading).toBe(false));
@@ -602,7 +602,7 @@ describe("useBoard", () => {
       expect(IssueDelete).toHaveBeenCalledTimes(1);
     });
 
-    // 规格 S1「组件卸载/窗口关闭前立即提交未决删除」：关窗 / 退出应用时 React 不会
+    // 组件卸载/窗口关闭前要立即提交未决删除：关窗 / 退出应用时 React 不会
     // 卸载，只会发 beforeunload / pagehide —— 6 秒窗口里的删除不能因此静默丢掉。
     it.each(["beforeunload", "pagehide"])(
       "Given a pending delete, When the window fires %s, Then it commits at once and the timer does not fire twice",

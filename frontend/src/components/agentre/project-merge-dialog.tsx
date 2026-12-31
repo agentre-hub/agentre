@@ -70,7 +70,7 @@ function candidateLabel(c: ProjectMergeCandidate): string {
 }
 
 /**
- * ProjectMergeDialog —— R11a「合并到已有项目」：把 source 与用户选定的另一个本地
+ * ProjectMergeDialog —— 「合并到已有项目」：把 source 与用户选定的另一个本地
  * 项目合并。哪一边最终留下由后端 chooseMergeWinner 决定，与用户选的方向无关；选好
  * 目标后向后端要一份只读预览（ProjectMergePreview）照着显示，前端不猜。
  */
@@ -229,7 +229,7 @@ export function ProjectMergeDialog({
 }
 
 /**
- * 合并失败（S5）：先说事实，再按类别给出口。项目已经不在了 → 回去重新选一个；
+ * 合并失败：先说事实，再按类别给出口。项目已经不在了 → 回去重新选一个；
  * 其余说「合并失败」，后端带码的那句人话作正文，机器原话只进默认折叠的「详情」。
  */
 function MergeFailure({ err }: { err: AppError }) {

@@ -3,8 +3,7 @@
 // （stores/types.ts 的 SessionMetaSnapshot 只有 agentId / agentName / agentColor），
 // 所以凡是只读 meta 的位置（会话索引行、对话 tab、通知）都从这里补齐。
 //
-// 这些位置此前只画首字母 + 颜色，现在统一按
-// 上传图片 ▸ 预设 ▸ 图标 ▸ 首字母显示完整身份。Agent 不在 store 里时返回 null，
+// 统一按上传图片 ▸ 预设 ▸ 图标 ▸ 首字母显示完整身份。Agent 不在 store 里时返回 null，
 // 由调用方回落 meta 的名字与颜色。
 import * as React from "react";
 

@@ -1,12 +1,12 @@
 /**
- * 桌面端这一侧的 `ProjectFsPort`（规格 2026-08-22 D 段）。
+ * 桌面端这一侧的 `ProjectFsPort`。
  *
  * 包里的目录选择器不认识 wails，也不认识中继——它只认 `ProjectFsPort`。这份 adapter
  * 就是把 wails 那两个绑定裹成那个契约，宿主专属的东西一件都不往包里漏。
  *
- * **错误分类靠码，不靠文案。** Go 那侧一直分好了类（`code.RemoteFsPermDenied` /
- * `RemoteFsNotFound` / …），只是那个码过不了 wails 那座桥 —— cago 的
- * `httputils.Error.Error()` 只返回 `Msg`。现在 `internal/app/coded_error.go` 把它写
+ * **错误分类靠码，不靠文案。** Go 那侧分好了类（`code.RemoteFsPermDenied` /
+ * `RemoteFsNotFound` / …），但 cago 的 `httputils.Error.Error()` 只返回 `Msg`，码过不了
+ * wails 那座桥，所以 `internal/app/coded_error.go` 把它写
  * 成 `agentre-code:<码> <原文>`，这一侧照码分类。
  *
  * 反过来按错误文案去猜分类是错的做法：文案一改就静默失灵，而且中英两套要各猜一遍。

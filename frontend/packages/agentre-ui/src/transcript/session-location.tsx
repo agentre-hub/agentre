@@ -16,7 +16,7 @@ const SessionLocationContext = React.createContext<SessionLocation | undefined>(
 /**
  * 会话已认领的工作根。宿主给了
  * 它，转录里的链接才按「AI 当时所在目录」补全、按最深的根归属；不给（agentre-server
- * 今天就不给）时链接照旧按会话工作目录解析，一个字节都不变。
+ * 就不给）时链接按会话工作目录解析。
  */
 const SessionRootsContext = React.createContext<
   readonly LinkRoot[] | undefined

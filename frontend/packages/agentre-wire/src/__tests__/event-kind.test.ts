@@ -38,8 +38,7 @@ describe("event kind declared on the schema", () => {
     }
   });
 
-  // 拼法一致的分支占多数，正因如此它们测不出问题；这四条是不一致的全部，
-  // 也正是曾经写错的那几条。
+  // 拼法一致的分支占多数，正因如此它们测不出问题；这四条是不一致的全部。
   it("keeps the four branches whose spelling differs from their kind", () => {
     expect(EVENT_KIND_BY_CASE.toolCall).toBe("tool_use_start");
     expect(EVENT_KIND_BY_CASE.userAskRequest).toBe("ask_user_question");

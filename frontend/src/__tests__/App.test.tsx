@@ -1054,7 +1054,7 @@ describe("App", () => {
     expect(ctrlEvent.defaultPrevented).toBe(true);
   });
 
-  // 规格 S6：图标栏 tooltip 显示页面快捷键，从 bindings 读、按平台格式化。
+  // 图标栏 tooltip 显示页面快捷键，从 bindings 读、按平台格式化。
   it.each([
     ["darwin", /⌘B/],
     ["windows", /Ctrl\+B/],
@@ -1095,7 +1095,7 @@ describe("App", () => {
       screen.getByPlaceholderText("Search sessions, projects, agents"),
     ).toBeInTheDocument();
     // 空聊天态: 测试环境没有可对话 Agent (ListChatAgents 未 mock, agents=[]),
-    // 因此显示 spec §7 组 1B 的带状态引导清单而非旧占位。
+    // 因此显示带状态的引导清单。
     expect(
       screen.getByText("2 steps to your first conversation"),
     ).toBeInTheDocument();
@@ -1216,7 +1216,7 @@ describe("App", () => {
     let footer = dialog.querySelector("[data-slot='dialog-shell-footer']");
 
     expect(body).toHaveClass("px-5", "py-4");
-    // 无边框改版：页脚靠浅填充与正文分开，不再画分隔线。
+    // 页脚靠浅填充与正文分开，不画分隔线。
     expect(footer).toHaveClass("bg-secondary/40");
     expect(footer?.className).not.toMatch(/(^|\s)border(-[a-z]+)*(\s|$)/);
 
@@ -1234,7 +1234,7 @@ describe("App", () => {
     footer = dialog.querySelector("[data-slot='dialog-shell-footer']");
 
     expect(body).toHaveClass("px-5", "py-4");
-    // 无边框改版：页脚靠浅填充与正文分开，不再画分隔线。
+    // 页脚靠浅填充与正文分开，不画分隔线。
     expect(footer).toHaveClass("bg-secondary/40");
     expect(footer?.className).not.toMatch(/(^|\s)border(-[a-z]+)*(\s|$)/);
   });
@@ -1441,7 +1441,7 @@ describe("App", () => {
     expect(within(workspace).getAllByText("Sonnet")).toHaveLength(2);
     expect(within(workspace).queryByText("mk-sonnet")).not.toBeInTheDocument();
 
-    // mockup 注解①：唯一的「新增供应商」入口落在 H1 页头行内，不再单独占一层 strip
+    // 唯一的「新增供应商」入口落在 H1 页头行内，不单独占一层 strip
     const pageHeader = screen
       .getByRole("heading", { level: 1, name: "LLM Providers" })
       .closest('[data-slot="settings-page-header"]');

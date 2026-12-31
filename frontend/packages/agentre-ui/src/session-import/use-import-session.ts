@@ -3,7 +3,7 @@
  *
  * 抽成一支 hook 是为了让 `import-dialog.tsx` 只剩「装配」：扫描/预览/续跑三条
  * 异步线各自带着自己的作废规矩（token、nonce、取消标记），混在 JSX 中间读不出
- * 哪一行在防哪一种竞态。**hook 的调用顺序就是原来的顺序**，一条都不许挪动。
+ * 哪一行在防哪一种竞态。**hook 的调用顺序**一条都不许挪动。
  */
 import * as React from "react";
 
@@ -135,8 +135,8 @@ export function useImportSession({
   /** 用户自己按了取消：随后那次 reject 是他要的结果，不该再刷一条红字。 */
   const canceledRef = React.useRef(false);
   /**
-   * 「选择新目录」选中的那个目录 —— 这条会话去哪跑，不是候选列表的筛选条件
-   * （规格「续跑」的那条出口）。换一条候选就作废：它是跟着某一条会话选的。
+   * 「选择新目录」选中的那个目录 —— 这条会话去哪跑，不是候选列表的筛选条件。
+   * 换一条候选就作废：它是跟着某一条会话选的。
    */
   const [cwdOverride, setCwdOverride] = React.useState("");
   const [importError, setImportError] = React.useState<string | null>(null);

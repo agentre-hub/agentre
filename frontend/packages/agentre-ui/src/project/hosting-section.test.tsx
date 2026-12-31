@@ -233,7 +233,7 @@ describe("Agentre 托管：启用", () => {
     );
   });
 
-  // 规格「停用托管：只停止同步与新审阅使用托管，不删除仓库；删除仓库需要在设置里单独确认」
+  // 停用托管只停止同步与新审阅使用托管，不删除仓库；删除仓库需要在设置里单独确认。
   const DISABLED_KEPT: ProjectHostingView = {
     ...DISABLED,
     upstreamUrl: "https://github.com/demo/atlas.git",

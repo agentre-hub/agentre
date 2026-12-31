@@ -49,7 +49,7 @@ const HOVER_CLOSE_DELAY_MS = 200;
  * 这条链接能不能交给内置预览,以及交给宿主的是哪个目标。null = 不能。
  *
  * 归属了某个工作根(`kind.root`,只在宿主给了根时出现)就交 `{ root, path }`;
- * 否则交今天的会话级 relPath 字符串。
+ * 否则交会话级 relPath 字符串。
  *
  * 「在不在 cwd 内」只判一次:classifyLink 已经判过了,`local-internal` 的
  * `relPath` 就是它的答案,也是 popover 里显示给用户的那一条。分流处不再拿第二个
@@ -246,7 +246,7 @@ function openLocalInternal(
   // 判定见 previewTarget:判定不通过(扩展名不在内置预览的 allowlist)一律
   // 交给外部应用,与设置无关。判定通过时才去问宿主的 previewFile——设置读取
   // 留在宿主那一侧(见 ports.ts),这里只认它的布尔回执:true 表示宿主已接手,
-  // 不再退回 openPath;false / 端口缺失都退回今天的外部打开路线,字节不变
+  // 不退回 openPath;false / 端口缺失都退回外部打开路线
   // (含 line:col 后缀)。
   const target = previewTarget(kind);
   const anchor = previewAnchor(kind);
@@ -265,7 +265,7 @@ type LocalLink = Extract<
   { kind: "local-internal" | "local-external" }
 >;
 
-/** 认领不成立时的去处:今天这条链接本来怎么开就怎么开。 */
+/** 认领不成立时的去处:按没有认领能力时的规则打开。 */
 function openUnclaimed(
   kind: LocalLink,
   t: TFunction,
@@ -281,7 +281,7 @@ function openUnclaimed(
 /**
  * 点击即请宿主认领(点击是明确意图),认领后按回来的根集合重新归属:
  * 落进某个根就按最深的那个根内的文件处理。认领不成立(宿主 reject、或集合里没有
- * 更合适的根)按今天的口径打开——根外的路径是外部文件,主根内的路径就在主根里预览。
+ * 更合适的根)按没有认领时的规则打开——根外的路径是外部文件,主根内的路径就在主根里预览。
  */
 async function claimThenOpen(
   kind: LocalLink,
@@ -312,8 +312,8 @@ async function claimThenOpen(
  * 这次点击要不要先请宿主认领。只在宿主给了根、且提供认领能力时考虑:
  *   - 不在任何根内的绝对路径(家目录形式除外,它比不了根);
  *   - 落在某个根里、且与那个根之间还隔着目录的路径:它可能在一个嵌在里面、尚未认领
- *     的 worktree 里(`<repo>/.claude/worktrees/<n>`、`<repo>/.worktrees/<n>`,spec
- *     问题 5;已认领的 worktree 里再建的 worktree 同理)。文件就在根的顶层时,不会有
+ *     的 worktree 里(`<repo>/.claude/worktrees/<n>`、`<repo>/.worktrees/<n>`;
+ *     已认领的 worktree 里再建的 worktree 同理)。文件就在根的顶层时,不会有
  *     更深的 worktree 等着认领,不多跑这一趟。
  */
 function shouldClaim(
@@ -525,7 +525,7 @@ export function RichLink({
   const roots = useSessionRoots();
   const itemCwd = useItemCwd();
   // 链接怎么解析:宿主给了工作根(桌面端)时按「AI 当时所在目录」补全、按最深的根
-  // 归属;没给(agentre-server)时只按会话工作目录 —— 今天的行为,一个字节不变。
+  // 归属;没给(agentre-server)时只按会话工作目录。
   // 预览、复制路径、系统打开都从这一份解析结果出发。
   const res = React.useMemo<ClassifyLinkOptions>(
     () => (roots ? { cwd: itemCwd ?? cwd, roots } : { cwd }),
@@ -598,7 +598,7 @@ export function RichLink({
   }, [baseKind, ports, probeKey, probePlan, resolved, sessionId]);
 
   if (kind.kind === "unknown") {
-    // unknown 一律走原有 anchor 行为（target=_blank 兜底，不挂 popover）
+    // unknown 一律走 anchor 行为（target=_blank 兜底，不挂 popover）
     return (
       <a
         href={kind.href || undefined}

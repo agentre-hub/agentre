@@ -1,6 +1,5 @@
 /**
- * chat-panel-fork.test.tsx — 桌面端分叉流程（spec 2026-12-04「分叉入口与可见性」
- * 「分叉流程」1-3）。
+ * chat-panel-fork.test.tsx — 桌面端分叉流程。
  *
  * 转录是真的 ChatTranscript（关掉虚拟化，happy-dom 量不出行高），所以
  * ChatPanel → 转录渲染上下文 → 行页脚图标组整条走生产路径。能力集与

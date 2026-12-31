@@ -1146,7 +1146,7 @@ const COPIED_FEEDBACK_MS = 1500;
 
 /**
  * 转录里的一张图：整张缩略图是按钮，点开全窗口查看器（同组 = 同一条消息的所有图片块）；
- * 悬停或聚焦时右上角出现复制按钮。缩略图样式与尺寸沿用原来的（最高 288px）。
+ * 悬停或聚焦时右上角出现复制按钮。缩略图最高 288px。
  */
 function ImageBlockView({
   block,
@@ -1472,7 +1472,7 @@ function RenderItemContent({
       );
     case "activity":
       // 活动块:连续的思考 / 只读探查 / 中性 / 写 / 命令 / 失败折成一行组头。
-      // 一个块仍然只占一个虚拟行 —— 折叠态不 mount 组内步骤(Hard invariant 9)。
+      // 一个块仍然只占一个虚拟行 —— 折叠态不 mount 组内步骤。
       // running 认「这一轮在跑的那条消息的末行」:此刻没有别的东西排在它后面,
       // 说明 agent 正在这一组里干活。轮次落定 → running 变假 → 自动收起。
       // item.growing 是唯一的例外:后面那行是一段**还在流的思考**,它一落定就并
@@ -1574,7 +1574,7 @@ function RenderItemContent({
       // （含空 noticeKind）沿用既有的供应商回退提示——两者共用 providerKey /
       // providerName 字段，必须靠 noticeKind 而不是「providerKey 是否非空」区分，
       // 因为切换回「跟随 agent 绑定」时 providerKey 本就是空串。
-      // providerName 非空就优先显示它（2026-08-10 显示缺陷修复决策 1/2）,为空
+      // providerName 非空就优先显示它,为空
       // （供应商已删,后端查不到实体）则回退到裸 providerKey,文案本身不变。
       // fixed-model 切换时负载还带 modelKey/modelName，
       // transcript 要能读出「固定到哪个模型」而不是只剩供应商名。
@@ -1717,12 +1717,11 @@ export type TranscriptRowViewProps = {
    * 超阈值省略中段)据此判定。
    *
    * 与上面那族 live* 入参不同:它们说的是「还没落库的那一段内容是什么」,这一条说
-   * 的是「这一轮的生命周期状态」。两者过去被当成一回事(从 `liveBlocks !== undefined`
-   * 反推运行中),那是**泄漏的判据** —— 只有「有未落库内容」这条分界的宿主才恒真。
-   * agentre-server 控制台是中继事件流,到一条画一条,没有这条分界,于是运行态在
-   * 它上面一次都没生效过;它手上真正有的是 daemon 的会话生命周期。
+   * 的是「这一轮的生命周期状态」。不能从 `liveBlocks !== undefined` 反推运行中:
+   * 只有「有未落库内容」这条分界的宿主才恒真。agentre-server 控制台是中继事件流,
+   * 到一条画一条,没有这条分界,它手上真正有的是 daemon 的会话生命周期。
    *
-   * 缺省(不传)= 宿主还没接这个信号,退回旧判据,消费方 pin 新版本前行为不变。
+   * 缺省(不传)= 宿主没给这个信号,按有没有 live* 内容判。
    * memo 纪律同 live* 一族:它是标量,非运行中的行一律传 `false`(或不传),
    * 不要让它随每个 chunk 变化。
    */
@@ -1789,9 +1788,9 @@ export const TranscriptRowView = React.memo(function TranscriptRowView({
   // 「在不在跑」归宿主(turnRunning),「是不是这一轮的末行」归行模型 ——
   // 只有这两件事都成立,尾部那个活动块才是 agent 此刻正在干活的那一组。
   //
-  // 宿主没接 turnRunning 时退回旧判据「宿主给这一行喂了 live* 内容」。它只是
-  // 运行中的一个代理量,对「有未落库内容」这条分界的宿主(桌面端)恒等价,
-  // 对没有这条分界的宿主(agentre-server 控制台)恒为假 —— 留着只为兼容。
+  // 宿主没给 turnRunning 时按「宿主给这一行喂了 live* 内容」判。它只是
+  // 运行中的一个代理量:对「有未落库内容」这条分界的宿主(桌面端)恒等价,
+  // 对没有这条分界的宿主(agentre-server 控制台)恒为假。
   const isTurnRunningRow =
     row.isLastOfMessage &&
     (turnRunning ?? (liveBlocks !== undefined || liveTail.length > 0));

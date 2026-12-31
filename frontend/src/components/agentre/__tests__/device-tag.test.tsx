@@ -16,7 +16,7 @@ describe("DeviceTag", () => {
     expect(screen.queryByRole("img", { name: "Offline" })).toBeNull();
   });
 
-  it("远端 offline: 离线图标(名「离线」) + deviceName, 不再写 offline 字样", () => {
+  it("远端 offline: 离线图标(名「离线」) + deviceName, 不写 offline 字样", () => {
     const { container } = render(
       <DeviceTag deviceId="7" deviceName="mac-mini" online={false} />,
     );

@@ -338,7 +338,7 @@ describe("TabStrip", () => {
     expect(ids).toEqual([secondId, firstId]);
   });
 
-  // Regression: TabTooltip(TooltipTrigger asChild) merges Radix Tooltip 自己的
+  // TabTooltip(TooltipTrigger asChild) merges Radix Tooltip 自己的
   // onPointerDown 进入 SortableTab 的 props(...rest)。SortableTab 必须组合而不是
   // 被 rest.onPointerDown 顶掉拖拽的 onPointerDown，否则鼠标拖拽彻底失效。
   it("拖拽的 onPointerDown 不被 Tooltip 注入的 onPointerDown 覆盖", () => {

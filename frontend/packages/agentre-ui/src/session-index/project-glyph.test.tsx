@@ -15,8 +15,8 @@ describe("ProjectGlyph", () => {
   });
 
   it("项目自己选了图标就画那一枚：key 由包里的词表解，宿主不必递节点", () => {
-    // 此前这里是一个 `glyph` 插槽：词表在包里、解 key 的那一步却留在宿主，于是
-    // 桌面端填了、agentre-server 没填 —— 同一个项目在控制台里永远只是一个字母。
+    // 解 key 这一步与词表同在包里：留给宿主的话，漏填的那一端
+    // 同一个项目永远只是一个字母。
     render(
       <ProjectGlyph
         project={{ name: "Agentre", color: "agent-7", icon: "rocket" }}
@@ -30,7 +30,7 @@ describe("ProjectGlyph", () => {
     expect(glyph).not.toHaveTextContent("A");
   });
 
-  it("项目图标是预设 key 就整格画预设图：不再画项目名首字", () => {
+  it("项目图标是预设 key 就整格画预设图：不画项目名首字", () => {
     const preset = presetForKey("preset:project-git");
     render(
       <ProjectGlyph

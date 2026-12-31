@@ -659,7 +659,7 @@ describe("CommandPalette — last-context persistence (BDD: 默认值 = 上次�
   });
 });
 
-describe("CommandPalette — 视觉键盘提示（与 Pencil 设计稿一致）", () => {
+describe("CommandPalette — 视觉键盘提示", () => {
   it("ContextBar 右侧显示 Tab 切项目 与 @ 搜索项目", async () => {
     appMocks.ListChatAgents.mockResolvedValue({ agents: [] });
     appMocks.ProjectListTree.mockResolvedValue([]);
@@ -1001,7 +1001,7 @@ describe("CommandPalette — Tab / Shift+Tab 原地轮换项目 (BDD)", () => {
   });
 });
 
-describe("CommandPalette — ⌘N 的项目选择不按路由开关（回归）", () => {
+describe("CommandPalette — ⌘N 的项目选择不按路由开关", () => {
   // 会话索引就是 ⌘N 打开的那一页（/chat）。项目选择条一旦按路由开关，用户就再也
   // 够不到它。
   it("Given 会话索引所在的 /chat + ⌘N, Then ContextBar 可见，项目可选", async () => {
@@ -1424,7 +1424,7 @@ describe("CommandPalette — 非成员（其它 Agent）行不可选/不可点�
   });
 });
 
-describe("CommandPalette — ⌘P does NOT enter command mode after a prior ⌘N (regression for stale initialQuery)", () => {
+describe("CommandPalette — ⌘P does NOT enter command mode after a prior ⌘N (initialQuery must not go stale)", () => {
   it("Given ⌘N → close (setOpen false) → ⌘P (toggle), Then palette is in default mode", async () => {
     appMocks.ListChatAgents.mockResolvedValue({
       agents: [mkAgent({ id: 1, name: "CEO 助手" })],
@@ -1537,7 +1537,7 @@ describe("CommandPalette — 非可对话 agent：需要先配置 分组 + 选�
     expect(useCommandPaletteStore.getState().open).toBe(false);
     const dialog = screen.getByRole("dialog");
     expect(dialog).toBeTruthy();
-    // no-backend 弹窗标题（task 2 文案）
+    // no-backend 弹窗标题
     expect(screen.getByText("未绑后端 cannot chat yet")).toBeTruthy();
   });
 });

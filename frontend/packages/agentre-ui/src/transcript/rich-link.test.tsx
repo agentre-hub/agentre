@@ -406,7 +406,7 @@ describe("RichLink", () => {
   });
 
   // 两条路都在时浮窗给出与默认相反的那一条。默认方式由宿主经
-  // fileOpenDefault 告知；宿主不告知时按今天的分流、不出相反按钮。
+  // fileOpenDefault 告知；宿主不告知时按 previewFile 握手分流、不出相反按钮。
   describe("Opposite open mode", () => {
     const fileOpenDefaultMock = vi.fn<() => "preview" | "external">();
 
@@ -642,7 +642,7 @@ describe("RichLink", () => {
   // 桌面端转录点一条 cwd 内、扩展名在 allowlist 内的文件路径时,去向跟随
   // files.open_action;设置读取留在宿主的 previewFile 实现里(见 ports.ts),
   // dispatchClick 只认它的布尔回执:true = 宿主已接手,不再退回 openPath;
-  // false / 端口不存在 = 退回今天的外部打开路线,一字不改。
+  // false / 端口不存在 = 退回外部打开路线。
   describe("previewFile routing (files.open_action)", () => {
     const SESSION_ID = 7;
 
@@ -895,7 +895,7 @@ describe("RichLink", () => {
     });
   });
   // 「应用内预览」：只有宿主给了 previewURL 端口、链接指向 localhost 且带会话号时才出现；
-  // 不给端口（agentre-server）浮窗与今天一字不差。
+  // 不给端口（agentre-server）浮窗不出这一项。
   describe("Popover · in-app preview of localhost links", () => {
     const previewURLMock = vi.fn<(sessionId: number, url: string) => void>();
     beforeEach(() => previewURLMock.mockReset());

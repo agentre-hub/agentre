@@ -267,7 +267,7 @@ export function ModelTargetPicker({
         inputRef={picker.searchRef}
       />
 
-      {/* 330px / 5px = mockup .pop .plistw。 */}
+      {/* 可视高度 330px、内边距 5px。 */}
       <div
         className="max-h-[330px] overflow-y-auto p-[5px]"
         role={cliInList ? "listbox" : undefined}
@@ -402,7 +402,7 @@ export function ModelTargetPicker({
         side="bottom"
         sideOffset={6}
         data-testid="model-target-popover"
-        // 348px / 10px 圆角 = mockup .pop（index.html data-view="picker"）；overflow-hidden
+        // 348px / 10px 圆角；overflow-hidden
         // 让搜索区与 foot 的分隔线贴着圆角收口。min(...) 在极窄视口兜底收缩，
         // 不会把弹层推出屏幕（860×640 最小窗口下恒等于 348px）。
         className="w-[min(348px,calc(100vw-2rem))] overflow-hidden rounded-[10px] p-0"

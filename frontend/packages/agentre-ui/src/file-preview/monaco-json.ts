@@ -11,7 +11,7 @@ type MonarchLanguage = monacoApi.languages.IMonarchLanguage;
 // vs/language/json 附带 worker + 校验器，体积大，与本项目「只读预览不引
 // language service」的体积决策冲突）。因此 json 不在加载的语言集里，monaco
 // 语言表把 .json/.jsonc 映射到 json 也只是映射到一个未注册的语言——预览按
-// 纯文本渲染，没有高亮（spec 设计决策 7「扩展名→语言识别」在 json 上落空）。
+// 纯文本渲染，没有高亮。
 //
 // 这里注册一个与 basic-languages 同级的 JSON 语言：只做 Monarch 词法着色，
 // 无 IntelliSense / worker。

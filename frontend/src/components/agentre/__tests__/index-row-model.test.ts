@@ -4,8 +4,7 @@ import type { TFunction } from "i18next";
 import { indexRowFromMeta } from "../session-index/row-model";
 
 /**
- * 会话行的唯一投影。合并前这份逻辑在对话页与项目页各写了一遍（规格问题 2），
- * 两边的 trailingLabel 分支逐字相同 —— 差异全在数据源上，而那正是「同一条会话
+ * 会话行的唯一投影，对话页与项目页共用。各写一份的话差异全在数据源上，而那正是「同一条会话
  * 在两个页面显示不同」的来源。
  */
 const t = ((key: string) => key) as unknown as TFunction;
@@ -55,7 +54,7 @@ describe("indexRowFromMeta", () => {
   });
 
   it("Given a background subagent, When the trailing label is built, Then it says so instead of showing a timestamp", () => {
-    // 项目页此前从不传 bgRunning，这一档在那边永远显示相对时间（规格问题 3）。
+    // 项目页也要传 bgRunning，否则这一档在那边永远显示相对时间。
     // reasonToPillText 走的是模块级 i18n 实例（宿主 setup 固定 en），不是这里传的 t。
     expect(row({ reason: "bg_running" }).trailingMark).toBe("running");
   });

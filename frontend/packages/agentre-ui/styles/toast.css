@@ -9,7 +9,7 @@
  * peerDependency，宿主不装它这份 CSS 也只是没有匹配的 DOM，不会出错。
  *
  * 不接的后果不是报错，是退回 sonner 自带的饱和配色：同一条「保存成功」在一端是
- * 淡色面、另一端是一条绿条。agentre-server 此前就是这样。
+ * 淡色面、另一端是一条绿条。
  *
  * 形态：bg + border 绑到语义 token（status-running / destructive /
  * status-waiting / primary），text 走中性 foreground，**只有 icon 用饱和

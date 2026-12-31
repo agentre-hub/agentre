@@ -1,10 +1,9 @@
 // ExternalApprovalDialog 是外部调用（非 TTY、无会话 token 的 agrctl 写命令）的桌面端全局
-// 审批弹窗（docs/specs/2026-09-22-agrctl-resource-management.md「外部调用的审批弹窗
-// （桌面端全局）」）。ctl_svc.DesktopApprovalQueue 每次变化（入队/作答/撤下——含 4 分钟
+// 审批弹窗。ctl_svc.DesktopApprovalQueue 每次变化（入队/作答/撤下——含 4 分钟
 // 超时撤下）都经 CTL_EXTERNAL_APPROVAL_EVENT 推一份按入队顺序排列的快照；本组件永远
 // 展示快照第一条，第一条被摘除（批准/拒绝/超时）后自动换下一条。
 //
-// 内容与会话内的 `ctl` 审批卡一致：完整命令行 + CtlChangeList（T5 已交付、
+// 内容与会话内的 `ctl` 审批卡一致：完整命令行 + CtlChangeList（
 // 与宿主无关的变更清单渲染，会话卡也在用同一份），额外加一行调用方信息（agrctl 上报的
 // 父进程名/pid/工作目录，只作提示）。窗口不在前台时同时发一条无会话的系统通知，点击后
 // internal/app 的通知回调把窗口切回前台，本组件常驻挂载，弹窗随即可见。

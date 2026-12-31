@@ -33,7 +33,7 @@ import type {
 } from "./ports";
 import { ALL_BACKENDS, type ScanState } from "./use-import-session";
 
-/** 能导入的三个后端。builtin / openclaw 没有本地磁盘档案这回事（规格 Out of scope）。 */
+/** 能导入的三个后端。builtin / openclaw 没有本地磁盘档案这回事。 */
 const IMPORTABLE_BACKENDS = ["claudecode", "codex", "piagent"] as const;
 
 export interface CandidateColumnProps {

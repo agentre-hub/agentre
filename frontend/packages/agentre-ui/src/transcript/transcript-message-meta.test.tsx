@@ -88,8 +88,8 @@ describe("assistant message meta token counts", () => {
     vi.useRealTimers();
   });
 
-  // 真实网关(OpenClaw)一整轮不发 usage,消息上所有 token 列都是 0。旧实现照样渲染
-  // 「↑0 ↓0」，把「没上报」显示成「用了 0 个 token」。
+  // 真实网关(OpenClaw)一整轮不发 usage,消息上所有 token 列都是 0。不能渲染
+  // 「↑0 ↓0」，那是把「没上报」显示成「用了 0 个 token」。
   it("Given a backend that reported no usage, When the message is rendered, Then no token counters are shown", () => {
     renderRow(assistantRow({}));
 
@@ -463,7 +463,7 @@ describe("assistant message meta, compact density", () => {
 
 // 复制取的是「最后一段正文」= 末个非文字块之后的文字。后台子代理的内层块
 // (parentToolUseId) 收进派遣卡里画,不在消息正文流里;子代理在主轮收尾后继续
-// 干活时,它们会被追加到发起消息的末尾 —— 不能把它们当成正文之后的工具块(sess-4932)。
+// 干活时,它们会被追加到发起消息的末尾 —— 不能把它们当成正文之后的工具块。
 describe("assistant copy output with background subagent children", () => {
   const spawnThenAnswer = [
     { type: "tool_use", toolCallId: "toolu_agent", toolName: "Agent" },

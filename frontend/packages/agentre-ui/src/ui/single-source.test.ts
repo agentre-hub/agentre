@@ -5,17 +5,13 @@ import { describe, expect, it } from "vitest";
 /**
  * 「只剩一份」的机械证明。
  *
- * 合并做完之后最容易倒退的不是代码写错，而是**旧的那份还躺在原地**：两份同时存在
+ * 最容易倒退的不是代码写错，而是**又多出一份**：两份同时存在
  * 时一切正常，等有人改了其中一份才分叉，而那时谁都不知道该改哪份。所以这里不测
- * 行为，只测「另外两份确实没了、引用确实改指了」。
- *
- * 引擎面板（LlmProvidersPanel / EngineProfilesPanel）此前吃的是 engine/ui/ 下的
- * 私有副本，那份带着调色板字面色的遮罩——于是 agentre-server 的设置页弹窗和它
- * 自己其它弹窗压暗的颜色不一样，而宿主的 lint 管不到 node_modules。
+ * 行为，只测「engine/ 下没有第二份、引用都指向共用那份」。
  *
  * 判「引没引私有副本」必须**把相对路径解析成绝对路径再比**，不能看路径长相：
- * 合并前 engine/llm-provider-models/ 里写的是 `../ui/dialog`，合并后 engine/ 顶层
- * 写的也是 `../ui/dialog`——同样的字面量，一个指私有副本、一个指共用那份。
+ * `../ui/dialog` 这同样的字面量，在 engine/ 顶层指共用那份，在更深一层的目录里指的是
+ * engine/ui/。
  */
 const packageRoot = [
   resolve(process.cwd(), "packages/agentre-ui"),
@@ -27,11 +23,9 @@ if (!packageRoot) {
 }
 
 /**
- * 曾经在 `src/engine/ui/` 下有过第二份实现的全部原语。
+ * 不许在 `src/engine/ui/` 下有第二份实现的全部原语。
  *
- * 名单必须覆盖那个目录的**每一个**原有条目（含当时已经退化成 re-export 壳的
- * badge / button / input / popover）——目录清空之后，任何一项都不许再回来，而
- * 「壳」和「下一份副本」在守卫眼里长得一样，所以壳也一并退场。
+ * re-export 壳也算：「壳」和「下一份副本」在守卫眼里长得一样。
  */
 const MERGED = [
   "alert",
@@ -49,7 +43,7 @@ const MERGED = [
   "table",
 ] as const;
 
-/** 私有副本当初所在的绝对路径（无扩展名）。 */
+/** 私有副本会落脚的绝对路径（无扩展名）。 */
 const RETIRED = MERGED.map((name) => join(packageRoot, "src/engine/ui", name));
 
 /** engine/ 下所有 .ts / .tsx 源文件。 */
@@ -101,9 +95,9 @@ describe("引擎私拷只剩一份", () => {
     expect(stale).toEqual([]);
   });
 
-  it.each(MERGED)("合并后那份从包的公开出口出得去（%s）", (name) => {
-    // 宿主拿不到就只能继续留自己那份 —— 副本就是这么回来的。
-    // 折叠空白再找：三份里有两份是多行 export 块，按行匹配会漏判。
+  it.each(MERGED)("共用那份从包的公开出口出得去（%s）", (name) => {
+    // 宿主拿不到就只能自己留一份。
+    // 折叠空白再找：有的是多行 export 块，按行匹配会漏判。
     const barrel = readFileSync(
       join(packageRoot, "src/index.ts"),
       "utf8",

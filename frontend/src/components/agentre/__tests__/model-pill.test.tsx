@@ -346,7 +346,7 @@ describe("ProviderPill · 新建会话 ModelTarget 选择器", () => {
     await user.click(providerDefault as HTMLElement);
 
     // provider-default 摘要写的是「实际会跑哪个模型」：供应商身份交给品牌标识，
-    // 脸上只留解析出的模型 ID（mockup ?view=chat 四态样品）。
+    // 脸上只留解析出的模型 ID。
     expect(screen.getByTestId("provider-pill")).toHaveTextContent("gpt-5");
 
     // 点击「跟随 agent 绑定」清回（无瞬态选择）。
@@ -458,7 +458,7 @@ describe("ProviderPill · 新建会话 ModelTarget 选择器", () => {
     ).toBeInTheDocument();
   });
 
-  it("chat 弹层不再总述 ↻ 图例（会不会变已下放到每行副行），只留底部「自下一轮生效」（何时生效）", async () => {
+  it("chat 弹层不总述 ↻ 图例（会不会变写在每行副行），只留底部「自下一轮生效」（何时生效）", async () => {
     appMocks.ListLLMProviders.mockResolvedValue({ items: ALL_PROVIDERS });
     render(<Harness backendType="builtin" />);
 
@@ -500,7 +500,7 @@ describe("ProviderPill · 新建会话 ModelTarget 选择器", () => {
     expect(pill).toHaveTextContent("Follow agent binding");
     expect(pill).toHaveTextContent("Acme Claude");
     expect(pill).not.toHaveTextContent("claude-sonnet-4-5");
-    // Follow-agent no longer stops at the person silhouette: with no bound model key
+    // Follow-agent does not stop at the person silhouette: with no bound model key
     // the brand fallback chain lands on the provider mark, so the pill already says
     // who it will run through while the text promises only that provider.
     expect(
@@ -510,7 +510,7 @@ describe("ProviderPill · 新建会话 ModelTarget 选择器", () => {
   });
 });
 
-describe("ProviderPill · Composer 四态（mockup ?view=chat：单行，脸上写实际会跑哪个模型）", () => {
+describe("ProviderPill · Composer 四态（单行，脸上写实际会跑哪个模型）", () => {
   it("Given an existing session follows an agent fixed binding, when the bound model resolves, then the pill shows the follow marker and resolved model on one line", async () => {
     appMocks.ListLLMProviders.mockResolvedValue({
       items: [ANTHROPIC_PROVIDER],
@@ -622,7 +622,7 @@ describe("ProviderPill · Composer 四态（mockup ?view=chat：单行，脸上�
     expect(pill).not.toHaveClass("border-primary-text/60");
     expect(pill).not.toHaveClass("text-primary-text");
     expect(pill).not.toHaveClass("bg-primary-soft");
-    // mockup 的 .pill 是 cursor:pointer；tailwind v4 把 button 默认光标改成了 default。
+    // pill 是手形光标；tailwind v4 把 button 默认光标改成了 default。
     expect(pill).toHaveClass("cursor-pointer");
   });
 
@@ -674,9 +674,9 @@ describe("ProviderPill · Composer 四态（mockup ?view=chat：单行，脸上�
 
     const pill = await screen.findByTestId("provider-pill");
     await waitFor(() => expect(pill).toHaveTextContent("mk-deleted"));
-    // 失效态单行：等宽目标 · 已失效，整颗 pill 走 mockup 的 .pill.warn 配色。
+    // 失效态单行：等宽目标 · 已失效，整颗 pill 走警示配色。
     expect(pill).toHaveTextContent("mk-deleted · No longer valid");
-    // 失效是唯一保留配色信号的一态（mockup .pill.warn）。
+    // 失效是唯一保留配色信号的一态。
     expect(pill).toHaveClass(
       "cursor-pointer",
       "bg-status-waiting-bg",
@@ -688,7 +688,7 @@ describe("ProviderPill · Composer 四态（mockup ?view=chat：单行，脸上�
   });
 });
 
-describe("ProviderPill · 顶部特殊项副行（mockup：→ + 品牌标识 + 供应商 · 模型）", () => {
+describe("ProviderPill · 顶部特殊项副行（→ + 品牌标识 + 供应商 · 模型）", () => {
   it("Given the agent binding resolves to a provider and model, When the picker opens, Then the follow-agent option's resolution line carries the arrow, the provider brand mark and the model display name", async () => {
     appMocks.ListLLMProviders.mockResolvedValue({
       items: [ANTHROPIC_PROVIDER],
@@ -762,7 +762,7 @@ describe("ProviderPill · 顶部特殊项副行（mockup：→ + 品牌标识 + 
   });
 });
 
-describe("ProviderPill · 跟随 Agent 且后端走 CLI 自身登录态（spec L118：副行要写出它解析成什么）", () => {
+describe("ProviderPill · 跟随 Agent 且后端走 CLI 自身登录态（副行要写出它解析成什么）", () => {
   async function openFollowOption() {
     const pill = await screen.findByTestId("provider-pill");
     await waitFor(() => expect(pill).not.toBeDisabled());
@@ -982,7 +982,7 @@ describe("ProviderPill · 已有会话（选择立即持久化 + 切换 notice�
       ),
     );
     await user.click(screen.getByTestId("provider-pill"));
-    // A2：弹层只说本地化事实，原话进失败 toast 的折叠详情。
+    // 弹层只说本地化事实，原话进失败 toast 的折叠详情。
     expect(screen.getByRole("alert")).toHaveTextContent(
       "The last switch didn't go through",
     );
@@ -1088,7 +1088,7 @@ describe("ProviderPill · switch transcript notice", () => {
   );
 });
 
-describe("ProviderPill · 远端执行（直连运行带租约后不再按设备目录门控供应商）", () => {
+describe("ProviderPill · 远端执行（直连运行带租约，不按设备目录门控供应商）", () => {
   it("Given a paired daemon whose provider catalog lacks a provider and a model, When the picker opens, Then every provider and model stays selectable and the device catalog is never read", async () => {
     appMocks.ListLLMProviders.mockResolvedValue({
       items: [ANTHROPIC_PROVIDER, CHAT_PROVIDER],
@@ -1189,7 +1189,7 @@ describe("ProviderPill · 远端执行（直连运行带租约后不再按设备
         model("mk-opus", "claude-opus-4-5"),
       ],
     });
-    // R13 canonicalization stores this installation's own fingerprint on local
+    // Canonicalization stores this installation's own fingerprint on local
     // backends, so a purely local session carries a sha256: executionLocation.
     appMocks.RemoteDeviceFingerprint.mockRejectedValue(
       new Error("remote device service unavailable"),
@@ -1216,7 +1216,7 @@ describe("ProviderPill · 远端执行（直连运行带租约后不再按设备
     expect(appMocks.RemoteDeviceListProviders).not.toHaveBeenCalled();
   });
 
-  it("远端 daemon 没有任何能力位标记 → fixed-model 照常可选，也不再去探设备能力位", async () => {
+  it("远端 daemon 没有任何能力位标记 → fixed-model 照常可选，也不去探设备能力位", async () => {
     appMocks.ListLLMProviders.mockResolvedValue({
       items: [ANTHROPIC_PROVIDER],
     });

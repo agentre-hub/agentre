@@ -482,7 +482,7 @@ describe("导入按钮的门控：agent 与 cwd 都解析出来才可用", () =>
     );
   });
 
-  it("Given cwd 已不存在且宿主接得上目录选择器, When 用户另选一个目录, Then 那个目录成为这条会话的工作目录交回宿主（规格「续跑」的「选择新目录」出口）", async () => {
+  it("Given cwd 已不存在且宿主接得上目录选择器, When 用户另选一个目录, Then 那个目录成为这条会话的工作目录交回宿主", async () => {
     const p = ports({
       preview: vi.fn(async () => previewResult(false)),
       pickDirectory: vi.fn(async () => "/Code/agentre-2"),
@@ -639,7 +639,7 @@ describe("两颗「停」各自待在它该待的地方", () => {
     expect(screen.getByTestId("import-scan-status").contains(stop)).toBe(true);
   });
 
-  it("Given 导入正在写库且宿主接得住取消, When 看底栏, Then 主操作位上就是那颗「停止导入」，不再同时摆一颗按不动的「导入」", async () => {
+  it("Given 导入正在写库且宿主接得住取消, When 看底栏, Then 主操作位上就是那颗「停止导入」，不同时摆一颗按不动的「导入」", async () => {
     const p = ports({
       cancelImport: vi.fn(),
       runImport: vi.fn(() => new Promise<never>(() => {})),
@@ -665,7 +665,7 @@ describe("两颗「停」各自待在它该待的地方", () => {
 });
 
 /**
- * A6：扫描 / 预览 / 导入三处失败同一写法 —— 一句本地化事实，
+ * 扫描 / 预览 / 导入三处失败同一写法 —— 一句本地化事实，
  * 机器原话只进默认折叠的「详情」；扫描失败与「已停止」一样给「重新扫描」。
  */
 describe("三处失败同一写法", () => {

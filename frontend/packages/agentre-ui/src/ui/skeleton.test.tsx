@@ -4,15 +4,10 @@ import { describe, expect, it } from "vitest";
 import { Skeleton } from "./skeleton";
 
 /**
- * 骨架的那一条占位，合并后的唯一一份。
+ * 骨架的那一条占位，唯一一份，两端共用。
  *
- * 此前它在两端一共散着九处内联：包内 `TranscriptSkeleton` / `BoardSkeleton` 各一份，
- * agentre-server 的总览、隐私、账户、设备、组织各一份，桌面端 `panel-feedback` 与
- * `exec-target-list` 又两处。九处里桌面端那两处是**分叉的**——用的是 `bg-muted`，
- * 正是 `transcript-skeleton` 抬头判过死刑的那一档（浅色下压在 --background 上几乎
- * 不显影，静止的灰块读起来像渲染坏了）。
- *
- * 所以这条守的不是"好不好看"，是"这个概念只有一份、且是已经定过的那一份"。
+ * 取色走 secondary 而不是 `bg-muted`：后者浅色下压在 --background 上几乎
+ * 不显影，静止的灰块读起来像渲染坏了。
  */
 describe("Skeleton", () => {
   it("Given 一条占位, When 渲染, Then 取色走 secondary，不是 muted", () => {

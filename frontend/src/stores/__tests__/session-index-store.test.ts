@@ -123,7 +123,7 @@ describe("session-index-store", () => {
   });
 
   it("Given a page of sessions, When it loads, Then run state lands in the status store including bgRunning", async () => {
-    // 项目页旧通路从不传 bgRunning，同一条会话在两个页面因此显示不同（问题 3）。
+    // bgRunning 要传到，否则同一条会话在两个页面显示不同。
     listIndex.mockResolvedValueOnce({
       sessions: [
         lite(5, { status: "running", needsAttention: true, bgRunning: true }),
@@ -508,8 +508,8 @@ describe("session-index-store", () => {
 
   // ── 搜索：关键词是 scope 的一部分 ──────────────────────────────────────────
   //
-  // 搜索此前只在前端已加载的那一页上做子串匹配，命中范围等于首屏窗口。把关键词并进
-  // scope 之后，列表 / 总数 / 翻页全都由服务端按过滤后的口径给出，前端不再有第二套
+  // 只在前端已加载的那一页上做子串匹配的话，命中范围等于首屏窗口。关键词并进
+  // scope，列表 / 总数 / 翻页就全都由服务端按过滤后的口径给出，前端不需要第二套
   // 过滤逻辑 —— 也因此关键词必须进 key，否则搜索结果会盖掉未搜索的那份页缓存。
 
   it("Given the same scope with and without a keyword, When both are keyed, Then the search page does not clobber the unfiltered one", () => {
@@ -580,8 +580,8 @@ describe("session-index-store", () => {
     );
   });
 
-  // 机器轴此前根本刷不动：reloadLoaded 把页 key 反解成 scope 时不认 `machine:`，
-  // 于是本机那一组每次刷新都去重拉 recent，自己永远停在首屏那一份。
+  // reloadLoaded 不能把页 key 反解成 scope：反解不认 `machine:` 的话，
+  // 本机那一组每次刷新都去重拉 recent，自己永远停在首屏那一份。
   it("Given a loaded machine scope, When the sidebar refreshes, Then that machine is refetched rather than recent", async () => {
     listIndex.mockResolvedValue({ sessions: [], total: 0, hasMore: false });
     await useSessionIndexStore.getState().loadFirstPage(machineScope(7));

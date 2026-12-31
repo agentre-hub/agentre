@@ -63,8 +63,8 @@ type ChatTranscriptProps = {
    * 摆在 persisted blocks 之后、liveTail 之前,整体顺序与真实流入顺序一致。
    *
    * **必须传全表**:一个会话可同时有用户轮 / 自主续轮 / 后台 subagent 活动轮多条流
-   * 并存,只传一条(旧的单 liveTargetId 契约)会让其余几条的消息瞬间掉回持久化态。
-   * 复用 ChatTranscript 的调用方漏传整表 = 那些消息完全不流式(参见 sess-1950)。
+   * 并存,只传一条会让其余几条的消息瞬间掉回持久化态。
+   * 复用 ChatTranscript 的调用方漏传整表 = 那些消息完全不流式。
    */
   liveByMessageId?: ReadonlyMap<number, TranscriptLiveContent>;
   /** 用户点某条 assistant 上的「重新生成」时回调，参数是目标 assistant 的消息 id。 */
@@ -167,7 +167,7 @@ export const ChatTranscript = React.forwardRef<
   ref,
 ) {
   // 行模型(前缀切刀 / 压缩折叠 / 自主轮 id / 行缓存与 live 叠加)整块住在
-  // useTranscriptRows 里:四段推导的顺序与理由都跟着搬进了那个文件。
+  // useTranscriptRows 里,四段推导的顺序与理由也在那个文件。
   const {
     rows,
     firstRowIndexByMessageId,
@@ -241,7 +241,7 @@ export const ChatTranscript = React.forwardRef<
     <TooltipProvider delayDuration={200}>
       <TranscriptUIStateProvider>
         <TranscriptRenderContext.Provider value={renderCtx}>
-          {/* 不再加 max-w-4xl —— 内部 ChatMessage 已经 cap 在 max-w-measure,
+          {/* 不加 max-w-4xl —— 内部 ChatMessage 已经 cap 在 max-w-measure,
           这里再叠一层外层 max-w 没有任何收紧效果,只会留出 phantom 空白。 */}
           <div className={shouldVirtualize ? "min-h-full" : "flex flex-col"}>
             {hasEarlierMessages && onLoadEarlier ? (

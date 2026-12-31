@@ -12,7 +12,7 @@ import type { TranscriptBlockToolPermission } from "./dto";
  *
  * 与端口的另一处不同：这层**有默认实现**。端口用 null + 抛错，因为「忘了接线」
  * 会表现成按钮点了没反应，只有用户能发现；而「宿主没有实时流」是一个合法形态
- * （agentre-server 第一版就是只读转录），此时 `false` / no-op 正是正确答案，
+ * （只读转录查看器），此时 `false` / no-op 正是正确答案，
  * 不是接线遗漏。
  */
 

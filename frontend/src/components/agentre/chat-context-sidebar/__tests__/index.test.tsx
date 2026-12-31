@@ -200,7 +200,7 @@ describe("ChatContextToolWindows", () => {
     expect(screen.getByText("hello world")).toBeInTheDocument();
   });
 
-  it("does not render the legacy git Context block at the top", () => {
+  it("does not render a git Context block at the top", () => {
     render(
       <ChatContextToolWindows
         sessionId={1}

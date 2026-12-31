@@ -248,12 +248,12 @@ function AppTopBar({
 }
 
 /**
- * UpdateStatusPill 占据状态栏右下角原先那段版本号的位置。
+ * UpdateStatusPill 占据状态栏右下角版本号的位置。
  *
  * 只读 store、只回调，不订阅任何东西 —— 订阅挂在 App 层（useUpdateWatch），
  * 否则每个渲染状态栏的测试都要先造一套 wails runtime。
  *
- * 没有更新时它退回今天的灰色版本号：「有更新」要是一次真的状态跃迁，
+ * 没有更新时它是灰色版本号：「有更新」要是一次真的状态跃迁，
  * 而不是一直挂在那的装饰。
  *
  * 不提供更新的构建（Dev，或渠道还不知道）没有胶囊，只留一段不可点的版本号。
@@ -347,7 +347,7 @@ function UpdateStatusPill({
       ariaLabel = t("update.pill.aria.failed", { version });
       break;
     default:
-      // idle 与 uptodate：和今天完全一样的一段灰字，只是可以点开看看。
+      // idle 与 uptodate：一段灰字，可以点开看看。
       content = version;
       break;
   }

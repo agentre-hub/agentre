@@ -827,9 +827,8 @@ function ChatPanel({
 
   // ProviderPill:composer 里的 LLM 供应商选择器。新建会话（sessionId===0）与已有
   // 会话共用同一颗 pill（同一组件、同一弹层、同一位置），差异只在数据来源与禁用
-  // 条件（取代 2026-08-09 决策 7
-  // 的「已有会话不渲染任何切换器」）：不可切换（openclaw / 无兼容供应商 / 加载中）
-  // 时 pill 常显但 disabled + tooltip 说明原因，不再隐藏。
+  // 条件：不可切换（openclaw / 无兼容供应商 / 加载中）
+  // 时 pill 常显但 disabled + tooltip 说明原因，不隐藏。
   // 新建会话的绑定供应商来自 newSessionAgent（尚无 session 行）；已有会话来自
   // ChatSessionDetail.agentProviderKey / agentModelKey / providerKey / modelKey。已有会话
   // 选中后立即持久化（SetChatSessionModelTarget），成功再 reloadSession() 把新追加的
@@ -1592,8 +1591,8 @@ function ChatPanel({
 
   const panel = (
     <TooltipProvider delayDuration={200}>
-      {/* Wails 事件订阅器现在挂在 App 顶层的 <ChatStreamsHost />,跨路由长存,
-          ChatPanel 这里只读 store 状态、不再自己订阅。 */}
+      {/* Wails 事件订阅器挂在 App 顶层的 <ChatStreamsHost />,跨路由长存,
+          ChatPanel 这里只读 store 状态、不自己订阅。 */}
 
       {showEmpty ? (
         (emptyState ?? null)
@@ -1824,7 +1823,7 @@ function ChatPanel({
                     --container-measure —— 输入框的第一个字符与消息正文的第一个字符
                     落在同一条竖线上。
                     边界跟随贴底：贴底 = 一整片，没有渐隐；未贴底 = 一段向上
-                    渐隐把末行压掉一半，读作"下面还有"——不画分隔线（无边框改版）。
+                    渐隐把末行压掉一半，读作"下面还有"——不画分隔线。
                     信号复用 showBackToBottom（与「回到底部」浮层同条件），零新状态。 */}
                 <div
                   data-testid="chat-composer-band"

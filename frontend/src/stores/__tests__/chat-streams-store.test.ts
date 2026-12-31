@@ -106,8 +106,7 @@ describe("chat-streams-store", () => {
 
   // 生成计时（tok/s 的分母）与后端 turn/timing.go 同一口径：整轮耗时 − 工具执行
   // 空档；等首 token 的排队/prefill 计入。分子是整轮所有内部 API call 的 output 之和，
-  // 包含「不吐字、直接发工具调用」那些跳，所以分母不能只数看得见文字的段
-  // （sess-3226 的 75331 tok/s 就是那么来的）。
+  // 包含「不吐字、直接发工具调用」那些跳，所以分母不能只数看得见文字的段。
   describe("delta 提交节流（流式帧合并成一次 set）", () => {
     // 背景:mock/真实流式每 ~30ms 一帧,每帧一次 zustand set = Map 重建 + 订阅者
     // 重渲染 + 增长中文本节点的排版。把同一窗口(~90ms)内的 text/thinking delta
@@ -373,10 +372,10 @@ describe("chat-streams-store", () => {
     expect(live(7)!.firstTokenAt).toBe(first);
   });
 
-  // 现场 sess-3241：190.1s 的一轮报出 166.6s 的首 token —— 前 23 跳全是工具调用，
-  // 一个字都没吐，而首 token 只认可见正文。前端于是把「首 token」渲染成一路增长的
+  // 一轮开头可能连着几十跳全是工具调用，一个字都没吐。首 token 只认可见正文的话，
+  // 前端会把「首 token」渲染成一路增长的
   // 整轮耗时，tok/s 又被 waitingFirstToken 门控成不显示。
-  describe("first token without visible text (sess-3241)", () => {
+  describe("first token without visible text", () => {
     it("Given an output_activity signal, Then firstTokenAt is recorded", () => {
       vi.useFakeTimers();
       vi.setSystemTime(1_000);

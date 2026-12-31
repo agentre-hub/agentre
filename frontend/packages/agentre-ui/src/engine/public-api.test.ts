@@ -88,7 +88,7 @@ describe("引擎配置的对外契约", () => {
     expect(missing).toEqual([]);
   });
 
-  it("没有任何导出的值或类型还叫旧名字", () => {
+  it("没有任何导出的值或类型叫 Backend 系的名字", () => {
     const stale = exportedNames().filter((name) =>
       /AgentBackend|BackendView|BackendInput/.test(name),
     );

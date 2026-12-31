@@ -3,8 +3,7 @@
 // device-list-store 是「这台桌面端看得见的机器」这份只读快照的共享数据源:本机指纹、
 // LAN 配对行、账号设备清单。ChatComposer 的 @-mention 菜单消费它 —— chat-panel-host
 // 把所有已打开 chat tab 同时挂载(CSS 隐藏而非卸载),每个 tab 各有一个 ChatComposer,
-// hook 内各自 useState+useEffect 的写法会让 N 个 tab 打 N 遍 IPC。这是
-// project-list-store 已经踩过的那一脚,这里沿用同一个解法。
+// hook 内各自 useState+useEffect 的写法会让 N 个 tab 打 N 遍 IPC。
 //
 // reload 并发去重:同一时刻只跑一个 in-flight;后续 reload 复用同一个 promise。
 //
