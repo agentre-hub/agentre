@@ -617,6 +617,14 @@ Every async flow covers loading / empty / error / success consistently. **Import
 | **Success** | Transient → a Sonner `toast.success` (§6.5); a completed agent turn → the notification viewport. A success never gets a persistent banner. |
 | **In-progress** | No general-purpose `Progress` primitive in the shared package. Agent background-task progress has a dedicated `TaskProgressBar` ([`task-progress/`](../frontend/src/components/agentre/task-progress/)) — a real bar + expandable task list with a `LoaderCircle` spinner tinted `text-status-running`. For other waits, a status-tinted spinner + readable copy. |
 
+**Status and copy.** These hold for every host of the shared package:
+
+- State is shown by the control itself — button state, indicator, field error — never by a banner that explains what is happening ("Streaming…").
+- No machine text in the body: a Go, CLI or HTTP error is parsed into a localized fact sentence, and whether an action is offered follows from its category. The original goes in the collapsed detail or `title`.
+- A setup guide is a stepper, a title, one sentence and a command card. It does not repeat what the command prints.
+- An icon that replaces words keeps an accessible name and a tooltip; a state the user has to act on always keeps its words.
+- A control whose host does not provide the capability is not rendered, rather than rendered and dead.
+
 **A page banner carries failures only.** A failed action is reported where it happened: under the row (an engine profile row's failed connection test, `EngineProfileRow` in [`engine-profiles-list.tsx`](../frontend/packages/agentre-ui/src/engine/engine-profiles-list.tsx)) or the field it belongs to. Only a failure with no row or field to sit on — the list didn't load, a scan didn't finish — uses a dismissible banner: `FlashBanner` ([`engine-profiles-badges.tsx`](../frontend/packages/agentre-ui/src/engine/engine-profiles-badges.tsx)), `bg-destructive-soft`, closed with an `X` icon. Either way the visible line is a localized fact sentence and the raw error sits in the collapsed `FailureDetail` ([`failure-detail.tsx`](../frontend/packages/agentre-ui/src/transcript/failure-detail.tsx)).
 
 ### Forms & validation

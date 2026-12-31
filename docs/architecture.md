@@ -232,7 +232,7 @@ Automations are an ordinary resource for the same contract (`list` / `get` / `cr
 
 `agrctl run automation <name|id> [--dry-run]` runs one now. The desktop executor's `POST /ctl/v1/automation-run` (`internal/service/ctl_svc/automation_run.go`) takes `{automationId, dryRun, caller, callerInfo, command}` and answers `{outcome, runId, status, reason, deviceName, deviceOnline, dryRun}`: on the automation's execution device it triggers `automation_svc.RunNow` directly (`started` / `queued` / `merged` / `no_items` / `skipped` / `script_failed` / `dispatch_failed`), and elsewhere the service hands the trigger to the server inbox, so the outcome is `sent` with the device's name and online flag. A dry run folds the saved definition into a draft and calls `automation_svc.DryRun`; that only exists on the execution device, so anywhere else the service's refusal is answered 422 and agrctl exits 2 with the reason. Running executes the user's script and spends an agent turn, so it goes through the same caller routing as a write: a person at the terminal runs it, a session token raises the `ctl` approval card in that session (tool `ctl_run_automation`: the command line plus one executor-resolved `run` / `dry_run` change — automation name, agent, execution device, and for a dry run the script itself), and an external process goes to the desktop's approval queue — which is why `automation-run` is on the session-token route whitelist. The account executor posts the same JSON to `POST /v1/ctl/automation-run` (server side built separately); `--dry-run` is refused client-side there because the account path only queues the run. `agentred` forwards a run request untouched for a desktop-owned session (announcing the desktop's session as the approval destination, since the desktop replays over `http.Client` and loses 1xx), while for a console-owned session it raises the approval card in the current turn and posts to the server's run path only after approval — that card's facts come from the server's own resources answer (automation, agent and engine names), never from the request, and a failed lookup answers with that error and no card; a dry run there is refused 422 before any card, because agentred is never an execution device.
 
-With the login (not a personal token), a caller that is not a person at a terminal (agrctl's existing TTY + agent-CLI-marker rule) may read but is refused writes and sending / stopping / answering, with a hint to issue a personal token. This is a client-side guard rail only; the security boundary is the personal token's scope, which the server and agentred check. Memory is not offered by the account executor. This supersedes the 2026-09-22 resource-management design's "out-of-session calls only on the desktop host" and "no `agrctl login` / personal tokens / server as backend"; its terminal rule still decides approval on the desktop.
+With the login (not a personal token), a caller that is not a person at a terminal (agrctl's existing TTY + agent-CLI-marker rule) may read but is refused writes and sending / stopping / answering, with a hint to issue a personal token. This is a client-side guard rail only; the security boundary is the personal token's scope, which the server and agentred check. Memory is not offered by the account executor. On the desktop, the same terminal rule decides whether a call needs approval.
 
 ## Agentre Git hosting and credential flow
 
@@ -424,7 +424,7 @@ The channel is a build-time identity, not a run mode. `internal/pkg/paths` reads
 - **No agent subprocess receives a real provider key.** CLI backends, Pi included, get the session gateway token and gateway URL (Pi's provider config refers only to `AGENTRE_GATEWAY_TOKEN`); `internal/pkg/httpgateway` swaps the real key in when it forwards.
 - **cago runtime config** → in-memory source (`configs.WithSource(...)`), **not persisted to `config.json`**.
 - **Frontend experience preferences (theme, window size, etc.)** → browser localStorage. Existing keys include `agentre.theme`, `agentre.windowSize`, `agentre.lastPath`.
-- **agentred** uses a separate directory `agentred`, which can be overridden with `AGENTRED_DATA_DIR`. `state.Load` reads `state.json` in its current form only and never writes an existing file: unknown fields are ignored and go away with the next write, and a file it cannot use is an error that leaves the file as it is. Data from builds before the first release is not converted or cleaned up; the [agentred README](../cmd/agentred/README.md#before-installing-the-first-release) says what to do with it before installing.
+- **agentred** uses a separate directory `agentred`, which can be overridden with `AGENTRED_DATA_DIR`. `state.Load` reads `state.json` in its current form only and never writes an existing file: unknown fields are ignored and go away with the next write, and a file it cannot use is an error that leaves the file as it is.
 - **Data export / import** (`internal/service/data_svc`) → one JSON file. `PreviewImport` rejects the whole file if its format, version or a scope is not supported, or if it contains any field this version does not know. `ApplyImport` runs the same check before it opens its transaction, so such a file is never partly imported. An older app with the same format version therefore also rejects a file that uses a newly added field.
 
 Environment variables:
@@ -452,6 +452,45 @@ Adding a migration:
 The schema is one file per domain, each creating its final tables and the fresh-install rows (CEO assistant, five built-in labels, the two proxy settings, the `server_state` row) directly: engine, organization, devices, projects and board, sessions, account and sync, app settings, plugin host, automations, reviews and usage. There is no `ALTER` chain and no backfill. Until the first public release, a schema change may be folded into the file of its domain; a database that already ran that file then needs the change applied by hand or has to be recreated. From the first release on, migrations are append-only.
 
 `agentred`'s own store (`internal/daemon/migrations`, opened and migrated by `daemon.New`) follows the same rules with three files: sessions and transcript, port forwards, and usage. The tables it shares with the desktop are copied column for column and kept in step by `internal/daemon/migrations/transcript_parity_test.go`, `port_forward_parity_test.go` and `TestDaemon_UsageLedgerTablesMatchTheDesktopOnes` in `internal/daemon/daemon_test.go`.
+
+## Product invariants
+
+Rules that hold across features. A change that breaks one needs the user's agreement first; the mechanisms are described in the sections and documents that own them.
+
+**Secrets**
+
+- An account provider's real API key exists only in the OS keychain, the server's sealed storage and a leasing process's memory. It never reaches an agent subprocess (environment, arguments or config files), `agentred`'s disk, an RPC response, `agrctl` output, a sync payload or a log — not even masked. The one key on `agentred`'s disk is that of a provider added on that machine with `agentred llm add`.
+- OpenClaw and Hermes credentials, secret answers (OpenClaw `isSecret`), upstream git tokens, plugin secrets and secret automation variables stay on the device that uses them: never in sync objects, transcripts, RPC echoes, git remote URLs or logs.
+- Agentre never creates or edits the user's global CLI configuration (`~/.claude`, `~/.codex`, `~/.gemini`, …), apart from installing its own skills and `agrctl` hooks.
+- A build channel never reads or writes another channel's data directory or keychain, and never installs another channel's release.
+
+**What an agent may do**
+
+- An agent cannot approve itself: a session-level token cannot answer a tool approval or stop a session. A personal token acts only within its scope, and only on sessions it started.
+- A plugin tool the user has not allowed never runs, in any permission mode, `bypassPermissions` included.
+- Plugin interfaces, HTML previews and web apps run in an isolated frame. They cannot read the host page, its storage or credentials, and nothing sends a message without a real user click. Every plugin has the same abilities and limits whatever its source.
+- Only a directory in the same git repository as the session's working directory (same git common dir) can become a work root; other paths the agent touched never do.
+- Review reads, merges and pushes on explicit request. It never changes working files, switches a checkout or force-pushes, and attachment contents stay out of sync payloads and the database.
+- Ending a process left by a session acts on one PID, re-checked to belong to that session right before. Only the `AGENTRE_SESSION` variable of the same OS user's processes is read. An MCP server the CLI started may be listed too; that is accepted.
+
+**Messages and sessions**
+
+- A message is processed by the agent at most once. One that was not delivered is never shown as delivered and never disappears silently, and after the user stops, undelivered messages do not start a turn on their own.
+- Withdrawing or restoring a message never overwrites the draft being written.
+- Forking never changes the original conversation: neither its transcript nor the CLI's own session.
+- Cleanup never deletes a conversation that is running or waiting for the user. The local copy is deleted without network; copies that cannot be reached are recorded and deleted later.
+- A task that already has a result is never rewritten. A lost event cannot leave a session "running" forever, and a hung agent cannot keep the app from quitting.
+- An `agrctl` child session is attached to a shell call only when the match is certain.
+- A failed model switch is never silent: the model shown is the one the CLI uses, or will use next turn.
+- Failing to record usage, or a plugin that cannot be installed, reached or crashes, never affects a conversation.
+
+**Accounts and devices**
+
+- Without an account the desktop works in full on its own, except for what needs the server: webhooks, remote triggers, cross-device sync and the web console.
+- The server runs no agent, automation, script or plugin. It stores definitions, queues triggers and relays.
+- An automation without new items does not call an agent.
+- `agrctl`'s login and the desktop's are independent; refreshing one never signs the other out.
+- An engine profile the user deleted is not added back automatically.
 
 ## Device fingerprints: one concept, four roles, one name per role
 
