@@ -118,22 +118,6 @@ export function routeTargetsForRequest(
   return out;
 }
 
-export function referencedProviderKeys(draft: EngineProfileDraft): string[] {
-  const keys = new Set<string>();
-  if (draft.llmProviderKey.trim() !== "") {
-    keys.add(draft.llmProviderKey.trim());
-  }
-  if (draft.type === "claudecode") {
-    for (const tier of CLAUDE_TIERS) {
-      const r = draft.modelRoutes[tier];
-      if (r && r.providerKey.trim() !== "") {
-        keys.add(r.providerKey.trim());
-      }
-    }
-  }
-  return Array.from(keys);
-}
-
 export function openClawProbeErrorMessage(
   code: string,
   fallback: string,

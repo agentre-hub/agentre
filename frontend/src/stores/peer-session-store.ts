@@ -61,34 +61,6 @@ export const PEER_DISCONNECTED_EVENT_CHANNEL = "peer.disconnected";
 
 const RECONNECT_MAX_DELAY_MS = 30_000;
 
-export type PeerDecisionView =
-  | {
-      kind: "ask";
-      requestId: string;
-      questions: PeerAskQuestionView[];
-      answered?: boolean;
-      skipped?: boolean;
-    }
-  | {
-      kind: "permission";
-      requestId: string;
-      toolName: string;
-      toolCallId: string;
-      input?: Record<string, unknown>;
-      resolved?: boolean;
-      allowed?: boolean;
-    };
-
-export type PeerAskQuestionView = {
-  id?: string;
-  question: string;
-  header: string;
-  multiSelect?: boolean;
-  isOther?: boolean;
-  isSecret?: boolean;
-  options: { label: string; description: string; preview?: string }[];
-};
-
 export type PeerSessionView = {
   key: string;
   fingerprint: string;

@@ -40,8 +40,6 @@ export const MAX_PLUGIN_CALL_ARGS_BYTES = 1 << 20;
 export const MAX_PLUGIN_CALL_MESSAGE_BYTES = 256 << 10;
 export const PLUGIN_CALL_WINDOW_BYTES = 1 << 20;
 export const PLUGIN_CALL_WINDOW_MESSAGES = 16;
-export const PLUGIN_CALL_CONNECTION_WINDOW_BYTES = 4 << 20;
-export const PLUGIN_CALL_CONNECTION_WINDOW_MESSAGES = 64;
 export const MAX_PLUGIN_CALLS_PER_CONNECTION = 64;
 /** 有调用没结束时隔多久探一次对端，见 `CallLink.probe`。 */
 export const PLUGIN_CALL_PROBE_INTERVAL_MS = 5_000;
