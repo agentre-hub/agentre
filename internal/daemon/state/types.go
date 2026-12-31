@@ -91,7 +91,7 @@ type PairedPeer struct {
 	LastSeenAt  int64  `json:"lastSeenAt"`
 }
 
-// LLMModelMeta 是 daemon 侧保存的 Provider 名下一条模型的非敏感元数据（task 6 多模型）。
+// LLMModelMeta 是 daemon 侧保存的 Provider 名下一条模型的非敏感元数据。
 // ModelKey 稳定不可变（跨实体引用），ModelID 是执行时发给上游的实际模型 id。
 // Enabled=false 表示该模型不可用于执行。
 type LLMModelMeta struct {
@@ -113,9 +113,9 @@ type LLMProviderMeta struct {
 	BaseURL     string            `json:"baseURL"`
 	Model       string            `json:"model"`
 	ModelRoutes map[string]string `json:"modelRoutes"`
-	// DefaultModelKey 是该 Provider 当前默认模型的稳定 key（task 6 多模型）。
+	// DefaultModelKey 是该 Provider 当前默认模型的稳定 key。
 	// 空 = 无默认模型。provider-default 解析要求默认模型存在且启用，否则按配置损坏
-	// 严格阻止（见 ProviderLookup.ResolveModel），不回落旧单模型字段。
+	// 严格阻止（见 ProviderLookup.ResolveModel）。
 	DefaultModelKey string         `json:"defaultModelKey,omitempty"`
 	Models          []LLMModelMeta `json:"models,omitempty"`
 	UpdatedAt       int64          `json:"updatedAt"`

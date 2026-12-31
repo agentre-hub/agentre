@@ -10,8 +10,7 @@ import (
 // CtlApprovalInput 是 toolKey = "ctl" 的 ToolApprovalBlock.ToolInput：agrctl 一次写命令的
 // 「变更清单卡」。桌面端与控制台共用的卡片组件按这个 JSON 形状渲染。
 //
-// 前后值由执行者对照当前数据算出，不取自客户端；密钥字段只有 secret 标记，从不带值
-// （Hard invariant 1）。
+// 前后值由执行者对照当前数据算出，不取自客户端；密钥字段只有 secret 标记，从不带值。
 type CtlApprovalInput struct {
 	// Command 是完整命令行，密钥 flag 的值已替换为 …。
 	Command string              `json:"command"`

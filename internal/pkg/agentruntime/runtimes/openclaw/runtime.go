@@ -123,11 +123,11 @@ var errAlreadyActive = errors.New("openclaw runtime: session already has an acti
 
 // start 连上网关、提交这一轮的输入并登记它。
 func (r *Runtime) start(ctx context.Context, req agentruntime.RunRequest) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
-	// 本地 runtime 只收得到本机网关的档：指向本机指纹的档（R13 认领后本地 backend 的
+	// 本地 runtime 只收得到本机网关的档：指向本机指纹的档（认领后本地 backend 的
 	// DeviceID == 本机指纹）在这里不是「远端」，而另一台机器的 OpenClaw 档在
 	// resolveBackend 就已拒绝、也到不了本地 runtime。是否拿得到远端 secret 由
 	// config resolver 定夺（远端档的 resolver 会回 ErrOpenClawRemoteSecretUnavailable），
-	// 这里不再用 DeviceID 非空当「远端」拦——那会把本机档误杀。
+	// 不能用 DeviceID 非空当「远端」拦——那会把本机档误杀。
 	// 已有网关会话的会话带着持久化的 key 续上,存的是什么值就原样用什么。新会话的 key
 	// 来自这条对话的全局身份:引擎配置 id 与会话 id 都是本地
 	// 编号,两台桌面端会重号,不能拿来命名网关会话。

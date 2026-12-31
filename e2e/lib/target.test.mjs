@@ -186,8 +186,8 @@ for (const opener of ["open", "xdg-open"]) {
 }
 
 // Given 这个 checkout 的 target 上还记着一个活着的会话, When 有人要求 wipe,
-// Then 拒绝而不是把它的数据删掉 —— `prepareDirs` 的 wipe 分支此前完全不查存活,
-// 于是 `pnpm run test:guards` 一跑就清空了另一个会话正在用的 agentre.db。
+// Then 拒绝而不是把它的数据删掉 —— `prepareDirs` 的 wipe 分支不查存活的话,
+// `pnpm run test:guards` 一跑就清空另一个会话正在用的 agentre.db。
 test("Given a live recorded verification session, when a wipe is requested, then it is refused instead of deleting the running target's state", () => {
   const target = resolveTarget();
   const session = {
@@ -308,10 +308,10 @@ test("Given a process that ignores SIGTERM, when the wait runs out of budget, th
 
 // ── 孤儿 vite 的回收边界 ─────────────────────────────────────────────────────
 //
-// `vite` 是 `vitest` 的子串。旧判据 `pkill -f "<repo>/frontend.*vite"` 因此必然命中同一个
+// `vite` 是 `vitest` 的子串。用 `pkill -f "<repo>/frontend.*vite"` 做判据必然命中同一个
 // checkout 里正在跑的 `pnpm test`(实测:一个命令行为
 // `node <repo>/frontend/node_modules/.bin/../vitest/vitest.mjs run` 的进程会被 `pgrep -f`
-// 那条模式列出来),于是每一次 `make verify-down` 都会当场打死别人的测试。
+// 那条模式列出来),每一次 `make verify-down` 都会当场打死别人的测试。
 //
 // 新判据只认「解析之后落在本 checkout frontend 里的 vite 可执行文件」:先按可执行名筛
 // (vitest / vite-node / vite.config.ts 都不是 vite),再按路径确认归属。

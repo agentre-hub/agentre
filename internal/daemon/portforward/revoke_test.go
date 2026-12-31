@@ -24,7 +24,7 @@ import (
 //
 // 它落在设备侧那一半:声明族的改动发生在 daemon 级的 Handlers 上,而流活在连接级的
 // Streams 里 —— 少了中间那条通路,停用一条正在转发的映射只会让**下一次** open 被拒,
-// 已经开着的那条流照旧把字节搬下去,规格明写的行为不成立。
+// 已经开着的那条流照旧把字节搬下去。
 //
 // 三条不许踩的线:
 //
@@ -34,7 +34,7 @@ import (
 //     实现在这里认不出任何一条流。
 //   - 收尾走**既有语义**:一条 port_forward_closed,带着与 open 拒绝同一族的领域码,
 //     调用方按码分支(「去把它打开」和「那个端口压根没被声明出来」是两件事)。
-//   - 关掉之后再指向它的 close / ack 一律 StreamNotFound,与任务 4 已有的
+//   - 关掉之后再指向它的 close / ack 一律 StreamNotFound,与
 //     close 语义同一句话,不另造一种说法。
 
 // ---------- 脚手架 ----------
@@ -245,7 +245,7 @@ func TestRevoke_GivenALiveStream_WhenItsMappingIsDeleted_ThenOnlyThatStreamClose
 // ---------- 目标 3:关掉之后再来的调用 ----------
 
 // Given 一条因为映射被停用 / 删除而关掉的流,When 宿主还拿那个流号调 close / ack,Then
-// 两个都回 StreamNotFound —— 与任务 4 已有的 close 语义同一句话。
+// 两个都回 StreamNotFound —— 与 close 的语义同一句话。
 //
 // 「立即」在这里是可判定的:声明族那次调用一返回,这个流号就该已经不在流表里了。若要
 // 等生产者 goroutine 自己醒过来才摘,宿主在那条窗口里发来的上行还会再写进去一块。
@@ -304,11 +304,11 @@ func TestRevoke_GivenTheCarryingConnectionIsGone_WhenItsStreamsAreTornDown_ThenT
 	assert.False(t, resp.GetMapping().GetEnabled())
 }
 
-// ---------- 目标 4:改声明的是别的客户端时,这条连接也得知道 ----------
+// ---------- 改声明的是别的客户端时,这条连接也得知道 ----------
 //
 // 前面三条测的是「流当场断掉」。断流只够通知**正在用着这个端口的那一方**:一条流都
 // 没开着的宿主收不到任何东西,而桌面端那条专属监听多半正闲着(用户开了标签页晾在
-// 那儿)。规格「断开与失败」要的是「桌面端那条专属监听一并关掉」,所以撤销必须在
+// 那儿)。那条专属监听也要一并关掉,所以撤销必须在
 // 声明这一层也说一句 —— 一条按映射 id 认人的 port_forward_revoked,发给每一条连接,
 // 不论它此刻有没有流。
 //

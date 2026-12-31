@@ -57,8 +57,7 @@ func Sanitize(h http.Header) map[string][]string {
 
 // SanitizeWith 按给定判据过滤。返回的是一份拷贝:调用方此后改它不会回头影响原请求。
 //
-// 没有头就回 nil(而不是一个空 map):线上那一格是可选的,缺席就该缺席。这一条与
-// 搬过来之前逐字相同 —— MCP 那条路的行为不因为换了个包而变。
+// 没有头就回 nil(而不是一个空 map):线上那一格是可选的,缺席就该缺席。
 func SanitizeWith(h http.Header, options Options) map[string][]string {
 	if len(h) == 0 {
 		return nil

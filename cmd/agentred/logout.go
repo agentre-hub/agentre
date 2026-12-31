@@ -46,7 +46,7 @@ func newLogoutCmdWithDeps(deps logoutDeps) *cobra.Command {
 			//
 			// 这一步是 best-effort：失败只写一行提示，绝不阻挡本地清理。用户执行了
 			// logout 就必须解除归属，否则一台再也连不上账号的机器将永远回不到未登录
-			// 状态，也就永远无法重新配对或登录另一个账号（前置规格 R19）。
+			// 状态，也就永远无法重新配对或登录另一个账号。
 			snapshot := st.Snapshot()
 			if err := revokeAccountAuthorization(cmd, deps.http, snapshot.AccountServerURL, snapshot.Credential); err != nil {
 				_, _ = fmt.Fprintf(cmd.ErrOrStderr(),

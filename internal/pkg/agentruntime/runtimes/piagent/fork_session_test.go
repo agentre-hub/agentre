@@ -55,7 +55,7 @@ func TestRun_ForkSessionDerivesThroughForkOrClone(t *testing.T) {
 		},
 	}
 	// ForkSession 下锚点决定派生方式:有锚点 = 从该 entry 分叉,无锚点 = clone 整个
-	// 活动分支;没有 ForkSession 时保持今天的「重新生成」/ 普通轮不变。
+	// 活动分支;没有 ForkSession 时是「重新生成」/ 普通轮。
 	tests := []struct {
 		name        string
 		forkSession bool
@@ -159,8 +159,8 @@ func TestRun_ForwardsForkSessionToTheTurnSpec(t *testing.T) {
 	})
 }
 
-// TestRun_SecondTurnOnADerivedSessionContinuesWithoutDerivingAgain 钉死规格「之后新对话
-// 只在新会话上续聊」：clone/fork 出来的那一轮结束后，同一会话的下一轮必须直接在派生的
+// TestRun_SecondTurnOnADerivedSessionContinuesWithoutDerivingAgain 钉死:
+// clone/fork 出来的那一轮结束后，同一会话的下一轮必须直接在派生的
 // 原生会话上跑，不再 fork / clone，也不回到原会话。
 func TestRun_SecondTurnOnADerivedSessionContinuesWithoutDerivingAgain(t *testing.T) {
 	lines := []string{

@@ -54,7 +54,7 @@ func boundProvider() *agentruntime.EffectiveLLMConfig {
 
 func TestPiCLIEffectiveModel(t *testing.T) {
 	Convey("Given 走 CLI 登录态(未绑供应商)的 pi 后端", t, func() {
-		Convey("When 后端没有默认模型 Then 不下发 --model(与今天逐字相同)", func() {
+		Convey("When 后端没有默认模型 Then 不下发 --model", func() {
 			So(launchModelOf(t, agentruntime.RunRequest{Backend: piBackend("")}), ShouldBeEmpty)
 		})
 
@@ -111,8 +111,8 @@ func TestPiResultModelPlaceholderCLIDefault(t *testing.T) {
 	})
 }
 
-// TestPiLaunchArgsCLIModel 锁住「真正下发到命令行的字节」：没人指定模型时参数与
-// 今天逐字相同，后端默认模型非空时只是追加 --model provider/id。
+// TestPiLaunchArgsCLIModel 锁住「真正下发到命令行的字节」：没人指定模型时不带
+// --model，后端默认模型非空时只是追加 --model provider/id。
 func TestPiLaunchArgsCLIModel(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("shell-script fake Pi is not portable to windows")
@@ -160,8 +160,8 @@ func TestPiLaunchArgsCLIModel(t *testing.T) {
 	}
 }
 
-// TestLaunchIdentityCLIModel 锁住决策 6：CLI 登录态下 CLI 模型靠 set_model 热切换，
-// 不进启动身份（换模型不逐出进程）；绑了供应商时模型仍是 --model 启动参数，照旧进身份。
+// TestLaunchIdentityCLIModel：CLI 登录态下 CLI 模型靠 set_model 热切换，
+// 不进启动身份（换模型不逐出进程）；绑了供应商时模型是 --model 启动参数，进身份。
 // 窗口写进 Pi 的模型配置,只在启动时给:配置改了或模型资料更新了,下一轮必须换一个进程,自动
 // 压缩才按新值。没绑供应商的 Pi 不从 Agentre 拿窗口,不受影响。
 func TestLaunchIdentity_GivenTheContextWindowChanges_ThenOnlyABoundProcessIsReplaced(t *testing.T) {

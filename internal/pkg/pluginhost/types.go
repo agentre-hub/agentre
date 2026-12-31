@@ -47,7 +47,7 @@ const (
 	defaultIdleTimeout        = 10 * time.Minute
 	defaultRestartWaitTimeout = 15 * time.Second
 	defaultConnectTimeout     = 30 * time.Second
-	// defaultOpenCallRestartGrace 见「界面插件」规格的「保持打开时」。
+	// defaultOpenCallRestartGrace 是保持打开的调用等插件重启的宽限。
 	defaultOpenCallRestartGrace = 30 * time.Second
 	oauthPendingTTL             = 10 * time.Minute
 	oauthRefreshLeeway          = 60 * time.Second

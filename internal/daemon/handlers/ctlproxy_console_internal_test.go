@@ -24,11 +24,10 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// ctlproxy_console_internal_test.go 钉住控制台拥有的会话里的 agrctl 会话命令(spec 2026-11-25
-// 「控制台会话里的 agrctl send」、Design 12/18):会话所在的这台 agentred 以账号对端身份(ctlaccount,
-// 与 agrctl 账号模式同一份逻辑)发起子会话、代为查询与跟随;send 照 2026-10-27 的规则把父转录里
-// 那条 shell 调用升级成子代理卡(2026-12-04 起异步 send 也绑,卡片 kind 是 agrctl_async);承载
-// send 的连接断开时停掉子会话。
+// ctlproxy_console_internal_test.go 钉住控制台拥有的会话里的 agrctl 会话命令:会话所在的这台
+// agentred 以账号对端身份(ctlaccount,与 agrctl 账号模式同一份逻辑)发起子会话、代为查询与跟随;
+// send 按同一套绑定规则把父转录里那条 shell 调用升级成子代理卡(异步 send 也绑,卡片 kind 是
+// agrctl_async);承载 send 的连接断开时停掉子会话。
 
 const consoleChild = "00000000-0000-7000-8000-0000000000c1"
 
@@ -363,8 +362,8 @@ func TestCtlProxy_GivenConsoleOwnedBackgroundSendWait_WhenTheChildFinishes_ThenT
 }
 
 // Given 控制台拥有的父轮里有一条不带 --wait 的 send When 子会话还没跑完 Then 应答立刻就是账号
-// 对端的派发应答(与今天逐字节相同),卡片已经以 agrctl_async 起在 shell 调用上,并跟着子会话
-// 收尾到它的真实结果(spec 2026-12-04「Card lifecycle」远端)。
+// 对端的派发应答(绑定不改变它),卡片已经以 agrctl_async 起在 shell 调用上,并跟着子会话
+// 收尾到它的真实结果。
 func TestCtlProxy_GivenConsoleOwnedAsyncSend_WhenTheChildRuns_ThenTheReplyReturnsAtOnceAndTheCardFollowsToItsEnd(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
@@ -474,8 +473,8 @@ func TestCtlProxy_GivenConsoleOwnedAsyncSend_WhenTheChildWaitsForInput_ThenTheCa
 	}, 5*time.Second, 5*time.Millisecond)
 }
 
-// Given 控制台拥有的会话里一条 --session 续写的异步 send When 它被派发 Then 照今天执行、
-// 不绑卡(规则 3),应答不变、账号对端随请求结束。
+// Given 控制台拥有的会话里一条 --session 续写的异步 send When 它被派发 Then 照常执行、
+// 不绑卡,应答不变、账号对端随请求结束。
 func TestCtlProxy_GivenConsoleOwnedAsyncSendContinuingASession_ThenItRunsUnbound(t *testing.T) {
 	logs := observeHandlerLogs(t)
 	tt := bindTurn(t, shellCall("sh-1", `agrctl send --session `+consoleChild+` "再看看"`, false))

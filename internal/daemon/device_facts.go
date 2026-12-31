@@ -13,7 +13,7 @@ import (
 )
 
 // agentredRuntimeProbe 按运行时探本机 CLI:账号给这台设备设了 CLI 路径覆盖时探覆盖指向
-// 的那个(与 runtime.run 实际会跑的一致,规格决策 13),否则按 PATH 找。resolve 是引擎快照
+// 的那个(与 runtime.run 实际会跑的一致),否则按 PATH 找。resolve 是引擎快照
 // 的 ResolveCLIPath。
 func agentredRuntimeProbe(resolve func(runtime string) (string, bool)) func(context.Context) []syncwire.RuntimeFact {
 	return devicefacts.DefaultRuntimeProbe(func(runtime string) string {

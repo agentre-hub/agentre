@@ -35,7 +35,7 @@ func TestProtobufAuthAccountResponsePreservesInstanceUUID(t *testing.T) {
 
 // withInjectedBuildIdentity 临时覆盖 configs.Version / buildinfo.CommitID,
 // 模拟构建时 -ldflags 注入的值,并在用例结束后还原。commit 传空串模拟
-// 未注入 commit 的非发布构建(决策 5 的判据)。
+// 未注入 commit 的非发布构建。
 func withInjectedBuildIdentity(t *testing.T, version, commit string) {
 	t.Helper()
 	previousVersion, previousCommit := configs.Version, buildinfo.CommitID
@@ -80,7 +80,7 @@ func TestProtobufHealthPingResponseCarriesInjectedBuildVersionAndCommit(t *testi
 	require.Equal(t, "abcdef1", response.GetDaemonCommit())
 }
 
-// 规格「设备页」每行显示系统:未登录账号的桌面端没有账号设备清单可读,已配对 agentred 的
+// 设备页每行显示系统:未登录账号的桌面端没有账号设备清单可读,已配对 agentred 的
 // 系统只能从心跳里来,写法与桌面端报给 server 的 platform 一致(GOOS/GOARCH)。
 func TestProtobufHealthPingResponseCarriesTheDaemonOS(t *testing.T) {
 	response := protobufHealthPingResponse(&handlers.HealthPingResult{InstanceUUID: "daemon-instance"})

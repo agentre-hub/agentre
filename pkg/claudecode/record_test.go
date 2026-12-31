@@ -7,8 +7,7 @@ import (
 )
 
 // TestRecordDecoder_APIErrorLine ~/.claude/projects/*.jsonl 里的 system/api_error 行:
-// 顶层 error 是对象,而帧壳一度把它声明成 string —— 整行 unmarshal 失败被当坏行丢掉
-// (实测 200 个真实文件里 267 个失败行全部由此而来)。
+// 顶层 error 是对象,帧壳若把它声明成 string,整行 unmarshal 失败会被当坏行丢掉。
 func TestRecordDecoder_APIErrorLine(t *testing.T) {
 	const line = `{"parentUuid":"p1","isSidechain":false,"type":"system","subtype":"api_error","level":"error",` +
 		`"error":{"message":"529 overloaded","status":529,"formatted":"529 overloaded_error","connection":null,` +

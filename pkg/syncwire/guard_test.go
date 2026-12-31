@@ -15,7 +15,7 @@ import (
 // 靠它与所有其它对象分开。
 var _ func(string, []byte) error = syncwire.GuardPayload
 
-// TestGuardPayload_RejectsLocalAutoIncrementIDs R2 的守卫断言：载荷里不出现任何
+// TestGuardPayload_RejectsLocalAutoIncrementIDs 载荷里不出现任何
 // 本地自增 ID——「键名以 id 结尾、取值是数字」这个形状只可能是本机主键。
 func TestGuardPayload_RejectsLocalAutoIncrementIDs(t *testing.T) {
 	for _, payload := range []string{
@@ -29,9 +29,7 @@ func TestGuardPayload_RejectsLocalAutoIncrementIDs(t *testing.T) {
 }
 
 // TestGuardPayload_AllowsStringReferences 跨机引用一律是字符串：同步标识、指纹、
-// provider_key、model_key，它们照常放行。model_key 是 2026-08-11 LLM Provider
-// 多模型契约新增的稳定模型引用（Provider / Models 与 API Key 均不进入账号同步，
-// 业务对象只携带 provider_key / model_key 字符串），归一化后是 modelkey，不落进
+// provider_key、model_key，它们照常放行。model_key 归一化后是 modelkey，不落进
 // apikey / provider / *id 任何一条守卫。
 func TestGuardPayload_AllowsStringReferences(t *testing.T) {
 	for _, payload := range []string{
@@ -64,7 +62,7 @@ func TestGuardPayload_GivenProviderKind_AllowsAPIKey(t *testing.T) {
 	assert.ErrorIs(t, syncwire.GuardPayload(syncwire.KindEngineProfile, []byte(`{"cli_path":"/usr/local/bin/claude"}`)), syncwire.ErrPayloadCredential)
 }
 
-// TestGuardPayload_RejectsAvatarContent R16a 的守卫断言：同步载荷里只出现头像
+// TestGuardPayload_RejectsAvatarContent 同步载荷里只出现头像
 // 的内容哈希，正文（avatar_data_url）一律不得出现，不管值是 data URL 还是别的。
 func TestGuardPayload_RejectsAvatarContent(t *testing.T) {
 	for _, payload := range []string{
@@ -118,9 +116,8 @@ func TestGuardPayload_TheSharedVectors(t *testing.T) {
 	}
 }
 
-// TestGuardPayload_GivenTheBoardPayloads_PassesEveryOne 看板并入同步组后新增的
-// 三种载荷（规格「数据与迁移 › 同步（跨仓）」的载荷形状表）逐个过守卫：跨机引用
-// 一律是 *_sync_id 字符串，没有一个键以 id 结尾配数字值。
+// TestGuardPayload_GivenTheBoardPayloads_PassesEveryOne 看板的三种载荷逐个过守卫：
+// 跨机引用一律是 *_sync_id 字符串，没有一个键以 id 结尾配数字值。
 func TestGuardPayload_GivenTheBoardPayloads_PassesEveryOne(t *testing.T) {
 	for kind, payload := range map[string]string{
 		syncwire.KindLabel: `{"name":"bug","tone":"red","status":1}`,
@@ -173,7 +170,7 @@ func TestGuardPayload_GivenTheEngineAndDevicePayloads_PassesOnlyWithoutKeysOrLoc
 }
 
 // TestGuardPayload_GivenAnAutomationSecretEnvValue_ThenRejected 密钥类环境变量的值只
-// 存在执行设备上（规格硬不变量）：下行载荷可以带键与「是否密钥」，但密钥项一旦
+// 存在执行设备上：下行载荷可以带键与「是否密钥」，但密钥项一旦
 // 带上了值，这一个载荷就带着一段本就不该离开执行设备的凭据。守卫是最后一道防线
 // ——桌面端上行前与 server 落库前跑的是同一份实现。
 func TestGuardPayload_GivenAnAutomationSecretEnvValue_ThenRejected(t *testing.T) {

@@ -17,9 +17,7 @@ import (
 //
 // Every LAN and relay connection gets its registry through Clone, so a field that
 // Clone forgets is not a partial copy — it is nil on every connection in production
-// while staying perfectly healthy in any test that builds a Registry directly. The
-// typed-handler fields this registry used to carry were exactly that, unnoticed
-// only because nothing ever read them.
+// while staying perfectly healthy in any test that builds a Registry directly.
 var (
 	cloneCopiedFields = map[string]string{
 		"methods":            "handlers registered before the clone must still dispatch on it",

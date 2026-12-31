@@ -36,8 +36,8 @@ const (
 	// triggerBackgroundTask:主线自己派的 run_in_background 任务完成,CLI 注入
 	// <task-notification> 并自主跑完一轮。
 	triggerBackgroundTask = "background_task"
-	// triggerExternal:子进程被 agentre 之外的东西叫醒,自己跑了一轮主线。今天已知
-	// 的成因是别的 Claude 会话经 UDS 的 SendMessage(sess-3797),但**判据不含成因**
+	// triggerExternal:子进程被 agentre 之外的东西叫醒,自己跑了一轮主线。已知
+	// 的成因是别的 Claude 会话经 UDS 的 SendMessage,但**判据不含成因**
 	// —— 只判「空闲态到达了主线 assistant 帧」,所以取值也不叫 peer_wake。
 	triggerExternal = "external"
 )
@@ -64,7 +64,7 @@ type SubagentActivity struct {
 type activeTurn struct {
 	// events 是本轮的事件出口。刻意是 pipe 而不是裸 channel:readLoop 既是投递者
 	// 又是唯一的 close 者,它在投递上阻塞就会和「等着被 close」的消费方结成死锁
-	// (sess-3110,见 pipe 的注释)。收尾 = events.Close();消费方放弃 = events.Abandon()。
+	// (见 pipe 的注释)。收尾 = events.Close();消费方放弃 = events.Abandon()。
 	events     *orderedpipe.Pipe[Event]
 	done       chan struct{} // readLoop 在本轮收尾(result/EOF)时 close,唤醒 Turn 的 waiter
 	autonomous bool          // 自主轮 = true(经 AutonomousTurns 吐出,无对应 Turn 调用)
@@ -72,9 +72,8 @@ type activeTurn struct {
 	// 工具 tool_use_id。用于:readLoop 在收到后台完成 task_notification 时识别要收尾的是活动轮。
 	subagentToolUseID string
 	// mainToolUseIDs 是本主线轮已经见到的外层 tool_use id(ParentToolUseID 为空)。
-	// 前台 Agent 的内部帧 parent_tool_use_id 落在这个集合里,必须留在当前主线轮
-	// (sess-3090);上一轮后台 subagent 的 parent 不在集合里,继续走 sideActivities
-	// (sess-2980)。
+	// 前台 Agent 的内部帧 parent_tool_use_id 落在这个集合里,必须留在当前主线轮;
+	// 上一轮后台 subagent 的 parent 不在集合里,继续走 sideActivities。
 	mainToolUseIDs map[string]struct{}
 
 	// uuid / order 仅 user Turn 用:写进 user 帧的编号(会话没用过内置队列时为空)与它在
@@ -198,7 +197,7 @@ func (s *Session) BackgroundTaskID(toolUseID string) (string, bool) {
 // startsAutonomousTurnLocked 在 isBackgroundTaskNotification 之上再加一道**归属**判定:
 // 只有主线自己派出的后台任务完成才是自主续轮的起始标记。
 //
-// sess-3504:一个后台 subagent 在空闲态自己派了条 run_in_background Bash,它完成时 CLI
+// 一个后台 subagent 在空闲态自己派了条 run_in_background Bash,它完成时 CLI
 // 吐出的 task_notification 与主线派的完全同形(有 output_file、无 subagent_type,且系统帧
 // 一律不带 parent_tool_use_id),但 CLI **不会**为它起主线一轮(实测该帧之后没有 system:init,
 // 主线沉默十余分钟)。据它起轮就造出一个等不到 result 的空自主轮:桌面端显示一个「后台任务
@@ -207,9 +206,9 @@ func (s *Session) BackgroundTaskID(toolUseID string) (string, bool) {
 // 串行卡在那一路上,别的 subagent 卡片一起停更),真正的下一轮也会被整段吞进这个气泡。
 //
 // 判据取自派发帧:tool_use 落在 subagentToolUseIDs 里就是子 agent 派的。归属未知(如
-// --resume 跨进程,派发帧不在本进程的 stdout 里)时按主线处理,保持既有行为。
+// --resume 跨进程,派发帧不在本进程的 stdout 里)时按主线处理。
 //
-// 恢复前奏里的通知也不算(sess-5794):CLI 2.1.358 为上个进程没跑完的子代理补发的 stopped 通知
+// 恢复前奏里的通知也不算:CLI 2.1.358 为上个进程没跑完的子代理补发的 stopped 通知
 // 带 output_file,与真完成同形,但没有任何任务完成。据它起轮会把用户那一轮的回答整段收走。前奏
 // 由正被唤醒的用户轮认领,通知随它交出去(见 currentTurn)。
 //
@@ -229,7 +228,7 @@ func (s *Session) startsAutonomousTurnLocked(f rawFrame) bool {
 // 各自兼容两种拼写。
 //
 // 被中止的任务 CLI 还会报 "stopped"(会话结束时没跑完 / 被 TaskStop 停掉)和 "killed",
-// 它们与 cancelled 是同一个终态;透传下去前端不认识,会当成 running(sess-4198)。
+// 它们与 cancelled 是同一个终态;透传下去前端不认识,会当成 running。
 func normalizeTaskStatus(status string) string {
 	switch status {
 	case "cancelled", "stopped", "killed":

@@ -52,8 +52,8 @@ type autoTurn struct {
 //
 // 投给消费方走 orderedpipe.Push:永不阻塞。这是硬要求而不是优化 —— 调用它的是
 // protorpc 读循环,而读循环停下,这条连接上所有会话的通知与所有在飞 RPC 的应答会
-// 一起停。旧实现在一个 4 格 channel 上做阻塞发送,消费方还没接上(App 刚起来、
-// watcher 未就位)第 5 轮就能把整条连接焊死,而且是**持着 a.mu** 焊死的 ——
+// 一起停。有界 channel 上的阻塞发送不行:消费方还没接上(App 刚起来、
+// watcher 未就位)就能把整条连接焊死,而且是**持着 a.mu** 焊死的 ——
 // 连断连清理(closeAllAutoSessions 也要 a.mu)都拆不开这个死结。
 func (a *autoSession) openTurnLocked(trigger string, catchUp bool, turnToken uint64, queued []agentruntime.ConsumedSteer) *autoTurn {
 	if a.closed {
@@ -238,9 +238,9 @@ func (r *Runtime) handleAutonomousTurnEvent(ctx context.Context, params any) (an
 	// (watchClose 独立 goroutine)与投递并发既不 panic 也不需要靠锁排开。
 	//
 	// 「不阻塞」在这里是硬要求:调用者是 protorpc 读循环,它同时还负责把 RPC 应答
-	// 交回等待方。旧实现在 64 格 channel 上阻塞发送,消费方(driveAutonomousTurn)
+	// 交回等待方。在有界 channel 上阻塞发送,消费方(driveAutonomousTurn)
 	// 只要没跟上 —— 比如正卡在一次落库上 —— 读循环就停,而它一停,消费方在等的那个
-	// RPC 应答也回不来:闭环。runtime.go 的 per-Run handleEvent 早就写明了同一件事。
+	// RPC 应答也回不来:闭环。runtime.go 的 per-Run handleEvent 同理。
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.closed || a.cur == nil {

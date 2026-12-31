@@ -25,8 +25,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 )
 
-// runtime_steer_replay_test.go 钉住 spec 2026-11-25-agrctl-account-peer 的「会话正在运行时」
-// 两条 agentred 侧行为(Problem 7 / Design 10 / Hard invariant「不重复发送」):
+// runtime_steer_replay_test.go 钉住「会话正在运行时」两条 agentred 侧行为:
 //   - 运行中的会话上不再开新的一轮,任何对端来都一样,返回「会话运行中」;
 //   - 一轮收尾时还没送进去的插话由 agentred 自己按原顺序开下一轮送出,恰好一次。
 
@@ -403,7 +402,7 @@ func TestRuntime_Fanout_GivenAForkTurnEndsWithLeftoverSteers_ThenTheReplayTurnDo
 // Given 分支首轮(fork_session)正常收尾、排队里还有插话,但 backend 没报出一个**不同于来源**
 // 的新会话(空,或原样报回来源会话), When agentred 考虑把插话补成下一轮, Then 不续跑、
 // 插话一条都不取:补出来的那一轮不再分叉,只能续 provider_session_id —— 那正是**原对话**
-// 的会话,插话会被写进原对话(分叉的硬不变量)。插话留在 backend 里,等下一轮带上。
+// 的会话,插话会被写进原对话。插话留在 backend 里,等下一轮带上。
 func TestRuntime_Fanout_GivenAForkTurnReportsNoNewSession_WhenItEndsWithLeftoverSteers_ThenTheSourceSessionIsNotResumed(t *testing.T) {
 	for name, reported := range map[string]string{
 		"empty":           "",

@@ -29,16 +29,15 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// ctlproxy_bind_internal_test.go 钉住远端父会话的绑定(spec 2026-10-27「agrctl send 子代理卡」
-// 「Remote sessions」第 1 条、Binding 规则 1-5、Design 12,spec 2026-12-04 把异步 send 也纳入):
+// ctlproxy_bind_internal_test.go 钉住远端父会话的绑定:
 // 父轮的宿主是 agentred,所以由 ctl 代理在转发 `send`(带不带 --wait 一样)之前,在这条会话当前
 // 这一轮里匹配那条外层 shell 调用,把调用 ID(与是否后台)附在转给桌面端的请求头里;控制台拥有
 // 的会话一律不绑;调用方自带的同名头一律不放行 —— 不能确定时宁可不绑,也不挂错卡。
 
 const bindTestCommand = `agrctl send --wait --agent reviewer "审一下 PR 42"`
 
-// bindTestAsyncCommand 是不带 --wait 的同一个 send:异步 send 与 --wait 走同一套匹配(spec
-// 2026-12-04「Binding」规则 1),卡片 kind 由桌面端按请求里的 wait 决定。
+// bindTestAsyncCommand 是不带 --wait 的同一个 send:异步 send 与 --wait 走同一套匹配,
+// 卡片 kind 由桌面端按请求里的 wait 决定。
 const bindTestAsyncCommand = `agrctl send --agent reviewer "审一下 PR 42"`
 
 // recordingCtlTunnel 记下每一次经隧道转给桌面端的请求;answer 给应答(缺席 = 200)。
@@ -156,7 +155,7 @@ func TestCtlProxy_GivenDesktopOwnedForegroundShellCall_WhenSendWaitIsForwarded_T
 	assert.Empty(t, fwd.Headers[ctlBindBackgroundHeader], "a foreground call carries no background flag")
 	assert.JSONEq(t, reviewerWaitBody, string(fwd.Body), "the request body itself is untouched")
 
-	// 同一条命令里第二个 send --wait:这条调用已经绑过,不再绑定(规则 5)。
+	// 同一条命令里第二个 send --wait:这条调用已经绑过,不再绑定。
 	status, _, _ = postCtl(t, srv.URL+"/ctl/v1/send", tok, reviewerWaitBody)
 	require.Equal(t, http.StatusOK, status)
 	assert.Empty(t, tunnel.forwarded(t, 1).Headers[ctlBindToolCallHeader])
@@ -281,7 +280,7 @@ func TestCtlProxy_GivenNoTurnRunning_WhenSendWaitIsForwarded_ThenNothingIsBound(
 }
 
 func TestCtlProxy_GivenFirstSendFails_WhenTheSameCallSendsAgain_ThenTheSecondOneBinds(t *testing.T) {
-	// 绑定以 send 成功为准(规则 4):agent 名写错导致桌面端拒绝时,这条调用没有绑上子会话,
+	// 绑定以 send 成功为准:agent 名写错导致桌面端拒绝时,这条调用没有绑上子会话,
 	// 同一条命令里的下一个 send --wait 照样可以绑。
 	tunnel := &recordingCtlTunnel{answer: func(n int) wire.MCPProxyResponse {
 		if n == 1 {
@@ -318,8 +317,8 @@ func TestCtlProxy_GivenNextTurnStarted_WhenSendWaitArrives_ThenOnlyTheNewTurnIsM
 }
 
 func TestCtlProxy_GivenConsoleOwnedSession_WhenSendWaitArrives_ThenItIsBoundHereAndNeverRelayedToTheServer(t *testing.T) {
-	// 控制台拥有的会话由这台 agentred 自己执行 send(Design 12,取代 2026-10-27 决策 4):
-	// 那条 shell 调用在这里绑定、升级成子代理卡,server 不再经手。
+	// 控制台拥有的会话由这台 agentred 自己执行 send:那条 shell 调用在这里绑定、升级成
+	// 子代理卡,不经 server。
 	logs := observeHandlerLogs(t)
 	server := &fakeCtlServer{answer: func(string) (int, string) { return http.StatusOK, `{"done":true}` }}
 	tt := bindTurn(t, shellCall("sh-1", bindTestCommand, false))
@@ -464,7 +463,7 @@ func TestCtlProxy_GivenSendWaitingForItsShellCall_WhenTheTurnEnds_ThenItIsForwar
 
 func TestCtlProxy_GivenTwoSendsWaiting_WhenOneShellCallShowsUpThatFitsBoth_ThenNeitherIsBound(t *testing.T) {
 	// 两个任务文本相同的 send 都在等,出现的那一条调用两边都认得:它是谁发的说不准 —— 宁可
-	// 都不升级,也不能把子会话挂到另一个 send 的调用上(Hard invariant「不挂错卡」、规则 5)。
+	// 都不升级,也不能把子会话挂到另一个 send 的调用上。
 	logs := observeHandlerLogs(t)
 	tunnel := &recordingCtlTunnel{}
 	tt := bindTurn(t)
@@ -544,7 +543,7 @@ func TestCtlProxy_GivenSendWaiting_WhenAnotherSendsCallToTheSameAgentShowsUp_The
 		"the waiting send binds only the call that carries its own task text")
 }
 
-// ── 承载 send 的连接断开(spec「Remote sessions」断线期间、Hard invariant「卡片状态不说谎」)──
+// ── 承载 send 的连接断开 ──
 
 // droppingCtlTunnel 模拟桌面端已经建好子会话、把卡注入了父轮,随后承载这次 send 的连接
 // 断开:桌面端那一侧的请求随之取消,子会话被停(「客户端断开即停止子会话」)。
@@ -614,7 +613,7 @@ func TestCtlProxy_GivenBoundForegroundSend_WhenTheConnectionCarryingItDrops_Then
 }
 
 func TestCtlProxy_GivenBoundBackgroundSend_WhenTheConnectionCarryingItDrops_ThenTheCardStatusStaysTheCLIs(t *testing.T) {
-	// 后台卡的状态归 CLI(Design 11):agrctl 以失败退出后 CLI 自己会给出结果,这里不抢写。
+	// 后台卡的状态归 CLI:agrctl 以失败退出后 CLI 自己会给出结果,这里不抢写。
 	tt := bindTurn(t, shellCall("sh-1", bindTestCommand, true))
 	c, tok := desktopOwnedByConversation(t, tt)
 	srv := httptest.NewServer(NewCtlProxyHandler(CtlProxyDeps{

@@ -124,8 +124,7 @@ func TestStart_GivenContextCanceledBeforeSpawn_WhenStarting_ThenReturnsContextEr
 // (MCP server / git / node 等)不留在外面。
 //
 // 观测点用 stdout 的 EOF:孙进程继承并握着 stdout 写端,只杀父进程时管道永远读不到
-// EOF,readLoop 收不了尾、Wait 也回不来。pkg/claudecode 与 pkg/piagent 都为此各自
-// 实现过一套组/树语义,只有走这个底座的 codex 漏了。
+// EOF,readLoop 收不了尾、Wait 也回不来。
 func TestKill_GivenProcessSpawnedGrandchild_WhenKilling_ThenWholeTreeGoesDown(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX process groups; Windows tears the tree down through taskkill")

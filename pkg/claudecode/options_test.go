@@ -23,7 +23,7 @@ func TestWithModel_SetsModelOnClient(t *testing.T) {
 }
 
 // TestWithModel_PropagatesToArgs 验证 client 端配的 model 会被 OpenSession
-// 真正写进子进程 argv —— 这一步是 Bug 防回归的关键，避免 WithModel 被加上但
+// 真正写进子进程 argv —— 避免 WithModel 被加上但
 // 路径没接通的"看起来加了但等于没加"。
 func TestWithModel_PropagatesToArgs(t *testing.T) {
 	c := New(WithModel("glm-5.1"))

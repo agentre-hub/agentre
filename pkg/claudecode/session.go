@@ -82,7 +82,7 @@ type Session struct {
 
 	// lastErr 来自 routeUntilResult / Close 路径检测到的退出错误（typically
 	// proc.exitErrIfDone），ExitErr 优先读它再 fallback 到 proc。原子的 *error
-	// 兼容多 goroutine 读写。
+	// 供多 goroutine 读写。
 	lastErr atomic.Value // holds *error
 
 	// lastAssistantUsage 跟踪当前 turn 内最后一帧 assistant.message.usage。
@@ -126,7 +126,7 @@ type Session struct {
 	autoCh       chan *AutoTurn   // AutonomousTurns() 返回的 channel;子进程退出时 close
 	// subagentCh 是旁路活动轮的出口。刻意是 pipe:同一主线轮里可以同时挂多路
 	// 活动轮,而消费方是串行认领的 —— 有界 channel 灌满就把 readLoop 焊死在交出
-	// 途中(sess-3110)。autoCh 不需要,自主续轮由 active 单槽位严格串行,交出第
+	// 途中。autoCh 不需要,自主续轮由 active 单槽位严格串行,交出第
 	// N+1 轮时第 N 轮必然已被 close,消费方永远走得下去。
 	subagentCh *orderedpipe.Pipe[*SubagentActivity]
 	// sessionEventsCh 承载会话级轮间异步通知(prompt_suggestion / session_title_changed)。
@@ -136,7 +136,7 @@ type Session struct {
 	// sideActivities 是主线轮活跃期间、按 owner(Agent 工具 tool_use_id)并行开着的
 	// 后台 subagent 活动轮。key 为 owner,一个 owner 一路。
 	//
-	// 为什么不能复用 active 单槽位(sess-2980):run_in_background 的 subagent 与主线是
+	// 为什么不能复用 active 单槽位:run_in_background 的 subagent 与主线是
 	// 真并发的,CLI 把两边的帧**交错**吐出来 ——
 	//
 	//	init(主线) → subagent A 帧 → 主线 thinking → subagent B 帧 → 主线 tool_use → ...
@@ -159,7 +159,7 @@ type Session struct {
 	// stop_task 认的是 task_id,而用户点的那张卡只认得 tool_use id。
 	//
 	// 它是**活着的子进程此刻真能停什么**的第一手来源,比宿主库里那份 subagent_state
-	// overlay 权威 —— overlay 会因为一轮没能落库而缺失(sess-3797),而任务照跑不误。
+	// overlay 权威 —— overlay 会因为一轮没能落库而缺失,而任务照跑不误。
 	// 子进程 evict 后本表随会话一起消失,那时任务也确实不在了,查不到即「已经没了」。
 	// 只在持 sinkMu 时读写。
 	backgroundTaskIDs map[string]string
@@ -344,7 +344,7 @@ func (s *Session) Turn(ctx context.Context, prompt string, images ...Image) (<-c
 	// 先登记到 FIFO、再写 stdin。顺序是「登记在前」而不是反过来:这样「本轮的响应帧
 	// 到达时队列里一定已有本轮」成为硬不变量,currentTurn 才能对 pendingTurns 做**非
 	// 阻塞**认领 —— 空闲(无 Turn 在途)时到达的帧一律丢弃,而不是把 readLoop 永久卡在
-	// <-pendingTurns 上(见 currentTurn / canStartUserTurn 里的 sess-2187)。
+	// <-pendingTurns 上(见 currentTurn / canStartUserTurn)。
 	at := newActiveTurn(false)
 	at.uuid, at.order = uuid, order
 	s.sinkMu.Lock()
@@ -429,7 +429,7 @@ func (s *Session) readLoop() {
 		}
 		// 每行只解码一次:同一个 rawFrame 既喂 parseFrame 也供 route 做归属判定
 		// (后台型 task_notification)。解码失败时 f 保持 json 留下的样子(通常零值),
-		// 与此前「再解一遍并忽略错误」的路由输入一致。
+		// 仍可作路由输入。
 		f, err := decodeRawFrame(line)
 		var events []Event
 		var done bool
@@ -465,7 +465,7 @@ func (s *Session) readLoop() {
 // swallowResumeBootstrap 吃掉 --resume 重开会话时的「恢复应答」result,并报告本帧是否已被
 // 吃掉。只在 resumeBootstrapPending 开着时看。
 //
-// sess-3321:被空闲清扫回收过的会话重开后,首条 user frame 到达时 CLI 先补发一段恢复前奏
+// 被空闲清扫回收过的会话重开后,首条 user frame 到达时 CLI 先补发一段恢复前奏
 // (SessionStart:resume 的 hook 两帧、上个进程留下的 task_notification),然后是一对**不属于
 // 任何一轮**的 init/result,真正回答这条 user frame 的 init/assistant/result 排在后面。前奏
 // 里的 init 认领了排队中的 user Turn,紧随其后的这条 result 把它收尾:用户看到一个空气泡,
@@ -476,13 +476,13 @@ func (s *Session) readLoop() {
 // 花费也全是 0),而任何真跑过的一轮两者都非零。只吞不喂也不收尾,那一轮的归属留给紧随其
 // 后的真 init/assistant —— 它们落进同一个已认领的轮里,由真正的 result 收尾。
 //
-// 光看这两个数不够(sess-4051):本地命令(/compact 等斜杠命令由 CLI 自己执行、不经 API)
+// 光看这两个数不够:本地命令(/compact 等斜杠命令由 CLI 自己执行、不经 API)
 // 的收尾 result 同样 num_turns / duration_api_ms 全 0、is_error 为 false,与恢复应答逐字
 // 同形。resume 重开后用户发的第一条消息恰是 /compact 时,窗口还开着,这一轮真正的收尾就
-// 被吃掉:事件 channel 永不 close,会话停在 running 直到子进程退出(真机卡了 75 分钟)。
+// 被吃掉:事件 channel 永不 close,会话停在 running 直到子进程退出。
 // 本地命令的 result 一定带 local_command,恢复应答不带 —— 据此把两者分开。
 //
-// 恢复应答可以不止一条(sess-5721):上个进程留下几个没跑完的子代理,就可能有几对 init/result。
+// 恢复应答可以不止一条:上个进程留下几个没跑完的子代理,就可能有几对 init/result。
 // CLI 2.1.358 在 origin 里写明它们由任务通知引起,用户的一轮不会带,所以这样的照吞、窗口不落。
 //
 // 其余的 result 都让窗口落下(含本地命令的收尾):不带 origin 的恢复应答只能靠上面的判据猜,
@@ -513,7 +513,7 @@ func (s *Session) route(f rawFrame, events []Event, done bool) {
 		}
 	}
 	// 同理,tool_use id → task_id 的绑定只在 task_started 里出现这一次,且与本帧最终
-	// 有没有归属轮无关 —— 那一轮落不落得了库,任务都已经在跑了(sess-3797)。
+	// 有没有归属轮无关 —— 那一轮落不落得了库,任务都已经在跑了。
 	if f.Type == "system" && f.Subtype == "task_started" {
 		s.rememberBackgroundTask(f.ToolUseID, f.TaskID)
 	}
@@ -589,13 +589,13 @@ func isMainThreadTurnFrame(f rawFrame) bool {
 //   - 活动轮收到**另一个** owner 的空闲 subagent 帧 → 收尾当前活动轮,落到下方按新 owner
 //     另开一轮。同一轮里可以并发派多个 run_in_background subagent,它们在空闲态交替说话;
 //     不切轮的话单槽位被先到的 owner 占住,另一个的帧全被塞进它的活动轮,消费方按
-//     ToolUseID 过滤子块时整段丢弃(sess-2275)。
+//     ToolUseID 过滤子块时整段丢弃。
 //   - 活动轮收到主线帧(system:init / 无 parent_tool_use_id 的 assistant·user)且确有 user
 //     Turn 在排队 → 收尾当前活动轮,落到下方认领那一轮。用户在活动轮开着时发消息,CLI 为
 //     它起的整轮都是主线帧;不让位的话这一轮会被整段喂进活动轮、连 result 都收错轮,
-//     user 的 activeTurn 永远留在 pendingTurns(sess-2974)。
+//     user 的 activeTurn 永远留在 pendingTurns。
 //   - 活动轮收到主线 assistant 帧而没有 user Turn 排队 → 同样收尾活动轮,落到下方开外部轮:
-//     这是 CLI 自起的一轮主线撞上了开着的活动轮(sess-4629)。
+//     这是 CLI 自起的一轮主线撞上了开着的活动轮。
 //   - 后台型 task_notification → 自主轮,经 autoCh 吐出,返回 nil(调用方丢弃起始标记)。
 //     有排队消息时推迟交出:CLI 可能先回答消息,见 queue.go 的 handOff / addToQueuedTurn。
 //   - 压缩状态帧 / 带编号的 result 认得出是排队消息那一轮的开头 → 开排队轮(queuedTurnStartLocked)。
@@ -610,11 +610,11 @@ func isMainThreadTurnFrame(f rawFrame) bool {
 //     Turn 的登记先于 stdin 写,所以真属于某轮的首帧到达时队首一定已就位。
 func (s *Session) currentTurn(f rawFrame) *activeTurn {
 	s.sinkMu.Lock()
-	// 旁路(sess-2980):主线轮(user 轮 / 自主续轮,subagentToolUseID == "")活跃期间,
+	// 旁路:主线轮(user 轮 / 自主续轮,subagentToolUseID == "")活跃期间,
 	// 上一轮后台 subagent 的内部活动帧既不抢 active 槽也不喂进主线轮 —— 按 owner 各开一路
 	// 并发活动轮。主线轮收尾时由 finishActiveTurn 一并收尾(见 sideActivities)。
 	//
-	// 例外(sess-3090):owner 是本轮刚派的 Agent/Task(含 run_in_background:false 的前台
+	// 例外:owner 是本轮刚派的 Agent/Task(含 run_in_background:false 的前台
 	// spawn)时,内部帧必须留在当前主线轮。此时发起消息还在 inflight accumulator,进
 	// subagentCh 会被 driveSubagentActivity 因找不到 launch 消息而 drain 丢光子步骤。
 	if s.active != nil && s.active.subagentToolUseID == "" {
@@ -641,15 +641,15 @@ func (s *Session) currentTurn(f rawFrame) *activeTurn {
 		// 自主续轮),收到另一个 subagent 的空闲活动帧(收尾后落到下方按新 owner 另开一轮),
 		// 或收到主线帧**且确有 user Turn 在排队**(收尾后落到下方认领那一轮)。
 		//
-		// 第三条是 sess-2974:用户在活动轮开着时发新消息,CLI 为它起主线 init → 回答 →
-		// result,这些帧 parent_tool_use_id 全是 null、owner 为空,旧规则不让位,于是整轮
-		// 被喂进活动轮 —— 回答被消费方按 ParentToolCallID 过滤掉,result 收尾的还是活动轮,
+		// 第三条:用户在活动轮开着时发新消息,CLI 为它起主线 init → 回答 →
+		// result,这些帧 parent_tool_use_id 全是 null、owner 为空,不让位的话整轮
+		// 会被喂进活动轮 —— 回答被消费方按 ParentToolCallID 过滤掉,result 收尾的还是活动轮,
 		// user 那一轮的 activeTurn 永远留在 pendingTurns、ch 不 close,会话就此卡死。
-		// 必须带 len(pendingTurns)>0 这个前提:空闲态 CLI 会自发重播 system:init(sess-2187),
+		// 必须带 len(pendingTurns)>0 这个前提:空闲态 CLI 会自发重播 system:init,
 		// 没有轮在排队时让位只会白白腰斩一轮正常的子 agent 活动。
 		//
-		// 没有轮排队时,主线 assistant 帧(startsExternalTurn)照样让位,落到下方开外部轮
-		// (sess-4629):后台完成通知落在上一轮**轮内**时,CLI 收尾后自起下一轮,首帧只有
+		// 没有轮排队时,主线 assistant 帧(startsExternalTurn)照样让位,落到下方开外部轮:
+		// 后台完成通知落在上一轮**轮内**时,CLI 收尾后自起下一轮,首帧只有
 		// init(空闲到达被丢弃),子 agent 的内部帧又抢先开了活动轮。不让位的话这一轮的正文、
 		// AskUserQuestion 与它的许可请求全被喂进活动轮、被消费方滤掉,CLI 却卡在等回答。
 		// 判据与空闲态起外部轮同一条:init 仍然不算,它会被空手重播。
@@ -711,12 +711,12 @@ func (s *Session) currentTurn(f rawFrame) *activeTurn {
 	if !canStartUserTurn(f) {
 		// status:"compacting" 例外:它是手动 /compact 轮的起步首帧 —— 既是子进程「正在压缩、
 		// 还活着」的存活证据,又是该轮的进度信号。轮起步(active==nil)有 user Turn 排队时认领
-		// 它并把进度喂进去:让 runtime 起步看门狗解除(否则大上下文压缩 >120s 会被误判卡死硬杀
-		// 成 errStartupTimeout),前端也能显示「压缩中」。非阻塞 select 保住 canStartUserTurn 的
+		// 它并把进度喂进去:消费方据此知道子进程还活着,
+		// 前端也能显示「压缩中」。非阻塞 select 保住 canStartUserTurn 的
 		// 「无资格帧不认领排队轮」不变量:确有排队轮才认领,没有则退回按会话级帧丢弃,
 		// 不会把 readLoop 卡死在 <-pendingTurns 上。
 		//
-		// 恢复前奏的 task_notification 同理(sess-4295):--resume 重开时,CLI 在 init 之前补发
+		// 恢复前奏的 task_notification 同理:--resume 重开时,CLI 在 init 之前补发
 		// 「上个进程没跑完的后台任务」的 stopped 通知,它们不起自主续轮。
 		// 前奏本就由正被唤醒的这一轮认领,通知随它交出去,派遣卡才翻得了终态;丢掉它,卡就
 		// 永远停在「运行中」。
@@ -743,7 +743,7 @@ func (s *Session) currentTurn(f rawFrame) *activeTurn {
 	}
 	if isIdleBackgroundSubagentFrame(f) {
 		s.sinkMu.Unlock()
-		return nil // owner 取不到的兜底:仍按 Phase 1 丢弃,不卡读循环
+		return nil // owner 取不到的兜底:丢弃,不卡读循环
 	}
 	s.sinkMu.Unlock()
 	select {
@@ -757,13 +757,13 @@ func (s *Session) currentTurn(f rawFrame) *activeTurn {
 	}
 	// 空闲(没有任何 Turn 在途)。分两类:
 	//
-	//   - **主线 assistant 帧** → 子进程被 agentre 之外的东西叫醒、自己起了一轮
-	//     (sess-3797)。它是真内容,丢掉就是整轮蒸发:转录里什么都没有、会话停在
+	//   - **主线 assistant 帧** → 子进程被 agentre 之外的东西叫醒、自己起了一轮。
+	//     它是真内容,丢掉就是整轮蒸发:转录里什么都没有、会话停在
 	//     idle、派出去的子 agent 因此没有任何停止入口。开一条外部轮经 autoCh 吐出,
 	//     首帧喂进去。
 	//   - **其余** → 丢弃。这是「readLoop 永不阻塞在 pendingTurns 上」的最后一道保险,
 	//     与 canStartUserTurn 白名单互补 —— 白名单挡的是 CLI 新增的会话级 system 子
-	//     类型,这里挡的是白名单**内部**的帧被子进程在空闲态自发重播(sess-2187 的
+	//     类型,这里挡的是白名单**内部**的帧被子进程在空闲态自发重播(如
 	//     system{subtype:"init"})。
 	if !startsExternalTurn(f) {
 		return nil
@@ -786,17 +786,17 @@ func (s *Session) currentTurn(f rawFrame) *activeTurn {
 // 判据只取不带 parent_tool_use_id 的 assistant,刻意比 isMainThreadTurnFrame 更窄:
 //
 //   - **不取 system:init**。它是一轮的首帧不假,但子进程也会在空闲态自发重播它
-//     (sess-2187:会话 cwd 下的 skill 目录被后台 subagent 改动,CLI 重新广播了一次
+//     (会话 cwd 下的 skill 目录被后台 subagent 改动,CLI 重新广播了一次
 //     会话初始化)。据它起轮就造出一个等不到 result 的空轮 —— 会话长期停在 running
-//     且毫无输出,还占住 active 槽,正是 sess-3504 踩过的形态。
+//     且毫无输出,还占住 active 槽。
 //   - **不取 stream_event**。上一轮后台 subagent 的尾巴也会在空闲态漏出 stream_event。
 //     代价是外部轮**首块**的逐 token 流失 —— 但紧随其后的那条 assistant 帧带着该块的
 //     完整内容,转录不缺,后续帧全部落进已经开好的这一轮。
 //   - **不取 user**。空闲态的 user 帧是工具结果回灌与 [Request interrupted by user]
 //     一类的回声,不是「模型开始产出」的证据。
 //
-// 判据里没有任何「谁叫醒的」:今天已知的成因是别的 Claude 会话经 UDS 发来的消息
-// (sess-3797),但那条消息本身不写进 stdout,宿主看不见,也不该假装看得见。
+// 判据里没有任何「谁叫醒的」:已知的成因是别的 Claude 会话经 UDS 发来的消息,
+// 但那条消息本身不写进 stdout,宿主看不见,也不该假装看得见。
 func startsExternalTurn(f rawFrame) bool {
 	return f.Type == "assistant" && f.ParentToolUseID == ""
 }
@@ -832,7 +832,7 @@ func (s *Session) dropUserTurn(at *activeTurn) {
 }
 
 // endIfUnanswered 在停止得到回执之后,收掉一个 CLI 始终没有回应的 user Turn。没有它,停止对这样
-// 的一轮不起作用:CLI 此刻空闲就不会再给 result,这一轮要等到进程退出才结束(sess-5794)。
+// 的一轮不起作用:CLI 此刻空闲就不会再给 result,这一轮要等到进程退出才结束。
 //
 // 等 unansweredTurnBound 再收:CLI 可能刚取走这条消息,它的 init / result 紧跟在回执后面到。
 func (s *Session) endIfUnanswered() {
@@ -882,24 +882,20 @@ func (s *Session) feedBoundaryInit(at *activeTurn) {
 // background_tasks_changed / task_notification)、以及**任何未知的 system 子类型或
 // 未知顶层类型**。
 //
-// 为什么是白名单而不是黑名单:这里原本是一张「非 turn 帧」黑名单,CLI 每加一个会话级
-// 子类型就要手工补一个名字,补漏一次就是一次生产事故 —— 帧落到函数末尾的
+// 为什么是白名单而不是黑名单:CLI 会随版本新增会话级子类型(2.1.162 task_updated、
+// 2.1.205 background_tasks_changed、2.1.216 post_turn_summary / task_summary / hook_* /
+// session_state_changed),黑名单漏一个,帧就落到函数末尾的
 // `<-s.pendingTurns` 上永久阻塞,readLoop 死掉,该 session 之后既收不到任何 CLI 输出
 // (自主续轮再也浮不出来),也拿不到任何 control_request 回执(SetPermissionMode 永久
-// 挂起 → 前端「发不出去」且无报错)。已经复发三次:
+// 挂起 → 前端「发不出去」且无报错)。
 //
-//	sess-429  (CLI 2.1.162 新增 task_updated)
-//	sess-1535 (CLI 2.1.205 新增 background_tasks_changed)
-//	sess-2014 (CLI 2.1.216 新增 post_turn_summary / task_summary / hook_* /
-//	           session_state_changed)
-//
-// 反转成白名单后,默认行为从「阻塞」变成「丢弃」:CLI 将来再加新帧类型,最坏是少渲染
+// 白名单之下默认行为是「丢弃」:CLI 将来再加新帧类型,最坏是少渲染
 // 一条会话级状态,而不是整条会话卡死。
 //
-// 白名单**本身**并不足以保证不阻塞:sess-2187(CLI 2.1.220)漏的是白名单内部的
-// system{subtype:"init"} —— 它确实通常是一轮的首帧,但 CLI 也会在 result 之后的空闲态
+// 白名单本身并不足以保证不阻塞:它内部的
+// system{subtype:"init"} 通常是一轮的首帧,但 CLI 也会在 result 之后的空闲态
 // 自发重播它(会话 cwd 下的 skill 目录被后台 subagent 改动时)。真正的兜底在
-// currentTurn:认领 pendingTurns 改成非阻塞,空闲即丢弃。
+// currentTurn:认领 pendingTurns 是非阻塞的,空闲即丢弃。
 func canStartUserTurn(f rawFrame) bool {
 	switch f.Type {
 	case "assistant", "user", "stream_event", "result":
@@ -913,8 +909,7 @@ func canStartUserTurn(f rawFrame) bool {
 // isCompactingStatusFrame 判定一帧是否是 status:"compacting" —— 手动 /compact(及自动
 // 压缩)起步时 CLI 立刻推的进度帧。它虽属 system{subtype:"status"}(canStartUserTurn
 // 为 false 的会话级帧),但在轮起步、有 user Turn 排队时必须由 currentTurn 认领该轮:
-// 它是压缩进行中子进程仍存活的唯一信号,丢了会让 runtime 起步看门狗把一次正常的长压缩
-// 误判为卡死。
+// 它是压缩进行中子进程仍存活的唯一信号。
 func isCompactingStatusFrame(f rawFrame) bool {
 	return f.Type == "system" && f.Subtype == "status" && f.Status == "compacting"
 }
@@ -930,19 +925,18 @@ func isTaskNotificationFrame(f rawFrame) bool {
 // Agent/Task 工具)在空闲态(轮间)产生的内部活动」。这类帧既非后台型 task_notification
 // (isBackgroundTaskNotification 已在 currentTurn 中先行认领、起自主续轮),又恰好是
 // canStartUserTurn 放行的 assistant / user 帧,但同样不该认领一个排队的 user Turn ——
-// 否则 readLoop 卡死在 <-pendingTurns 上,后台 subagent 完成的续轮永远读不到
-// (与 sess-429 同类)。
+// 否则 readLoop 卡死在 <-pendingTurns 上,后台 subagent 完成的续轮永远读不到。
 //
 // 真 CLI 2.1.185 抓帧实测:后台 subagent 起一轮后主 agent 即 result 收尾、会话转空闲,
 // 子 agent 的内部子对话随后在空闲态实时流出。两类需要在此拦下:
 //   - assistant / user 帧带 parent_tool_use_id:子 agent 内部 API 轮的文本 / 工具调用 /
 //     工具结果。前台 subagent 的同类帧由 currentTurn 在 owner 属于当前主线轮 tool_use
-//     时拦下、留给 active 轮(sess-3090);空闲到达者 / 上一轮后台 subagent 的交错帧才走旁路。
+//     时拦下、留给 active 轮;空闲到达者 / 上一轮后台 subagent 的交错帧才走旁路。
 //   - 非后台型 task_notification:子 agent 内层 bash 完成通知(output_file 为空)等。后台
 //     型(output_file 非空、无 subagent_type)已被 isBackgroundTaskNotification 先认领,
 //     故走到这里的 task_notification 一律非后台型。
 //
-// 注意:Phase 1 止血仅丢弃这类帧;Phase 2(当前)改为经 subagentCh 路由进独立活动轮,
+// 这类帧经 subagentCh 路由进独立活动轮,
 // 按 parent_tool_use_id 嵌套渲染回发起 subagent 的那张卡。
 func isIdleBackgroundSubagentFrame(f rawFrame) bool {
 	if (f.Type == "assistant" || f.Type == "user") && f.ParentToolUseID != "" {
@@ -955,7 +949,7 @@ func isIdleBackgroundSubagentFrame(f rawFrame) bool {
 //
 // 收尾的是**主线轮**(subagentToolUseID == "")时,与它并发的旁路活动轮一并收尾:主线一轮
 // 结束即这批后台活动的天然分段点,消费方(subagent 卡片)据此结帐。subagent 若仍在跑,
-// 下一帧会重新开一路 —— 与让位语义一致,不丢流(sess-2980)。
+// 下一帧会重新开一路 —— 与让位语义一致,不丢流。
 func (s *Session) finishActiveTurn(at *activeTurn) {
 	s.sinkMu.Lock()
 	if s.active == at {
@@ -1125,7 +1119,7 @@ func (s *Session) parseFrame(line []byte, f rawFrame) ([]Event, bool) {
 	case "assistant":
 		// isApiErrorMessage:true —— CLI 合成的 API 错误帧(model:"<synthetic>"),不是模型
 		// 正文。翻成 EventError 走上层 stopErr → error_text → 独立 ErrorCard,不拼进文本
-		// block(见 sess-2153)。非终结:turn 结束仍由随后的 result 帧驱动。
+		// block。非终结:turn 结束仍由随后的 result 帧驱动。
 		if f.apiError() {
 			if ev, ok := apiErrorEvent(f, s.sessionID); ok {
 				s.sawError = true
@@ -1871,9 +1865,9 @@ func parseAssistantContentWithUsage(
 	// message.model 是占位符而非真实模型(见 errors.go 顶部注释)。正常情况下
 	// apiErrorEvent 会把这类帧接住翻成 EventError,不会走到这里;但若该帧首个
 	// text 块与顶层 error 都为空,apiErrorEvent 判定「无可用文本」而放行,帧就会
-	// 落进本函数的正常 assistant 解析路径。判定必须以调用方传入的权威标志为准
-	// (R2 修订),不能嗅探占位符字符串的值——占位符取值可能随 CLI 版本变化,而
-	// R3 的 first-wins 意味着一旦记错就永久钉进 subagent_state.model 与数据库。
+	// 落进本函数的正常 assistant 解析路径。判定必须以调用方传入的权威标志为准,
+	// 不能嗅探占位符字符串的值——占位符取值可能随 CLI 版本变化,而
+	// first-wins 意味着一旦记错就永久钉进 subagent_state.model 与数据库。
 	if parentToolUseID != "" && m.Model != "" && !isAPIErrorMessage {
 		out = append(out, Event{
 			Kind:            EventSubagentModel,

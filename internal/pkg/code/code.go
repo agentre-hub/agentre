@@ -99,7 +99,7 @@ const (
 	EngineExecConstraintInvalid                           // 「在哪跑」约束不合法
 )
 
-// 设备偏好与设备相关配置 12060~（同一份 spec：设备标签 / 账号设备顺序、项目默认设备、
+// 设备偏好与设备相关配置 12060~（设备标签 / 账号设备顺序、项目默认设备、
 // 供应商「谁能连到」、CLI 路径覆盖按（运行时类型, 设备）存）。
 const (
 	DevicePrefInvalidDevice        = iota + 12060 // 设备指纹缺失或不是参与派发的设备
@@ -111,27 +111,27 @@ const (
 	LLMProviderUnreachableHere                    // 供应商的「谁能连到」不含这台设备，不从这里测试
 )
 
-// 设备情况 12070~（同一份 spec「设备与设备情况上报」）：设备页读取 / 刷新设备上报的情况。
+// 设备情况 12070~：设备页读取 / 刷新设备上报的情况。
 const (
 	DeviceFactsDeviceNotFound    = iota + 12070 // 要刷新的设备不是本机、已配对的设备，也不在账号里
 	DeviceFactsDeviceUnreachable                // 已配对的设备此刻连不上，读不到它的情况
 )
 
-// 派发 12080~（同一份 spec「派发规则」）：派发判定本身只给原因码，只有必须报错的地方才用这些码。
+// 派发 12080~：派发判定本身只给原因码，只有必须报错的地方才用这些码。
 const (
 	DispatchNoEligibleDevice        = iota + 12080 // 成员现在没有能跑的设备
 	DispatchManualDeviceUnavailable                // 手动指定的设备现在不能跑这名成员
 	DispatchDeviceReasonLine                       // 「无处可跑」报错里一台设备的一行：设备名 + 原因码
 )
 
-// 凭据租约 12090~(同一份 spec「凭据 › agentred：按需租用」)。
+// 凭据租约 12090~。
 const (
 	ChatRemoteProviderLeaseUnavailable = iota + 12090 // 远端 agentred 拿不到供应商的凭据租约(过期且连不上账号服务器)
 	ChatRemoteSyncVersionMismatch                     // 远端 agentred 与账号 server 的同步版本不一致，带两端版本
 	ChatRemoteSyncVersionMissing                      // 同上，但 server 没有报告版本，只带 agentred 的
 )
 
-// 派发原因 12100~（同一份 spec「派发规则」）：「无处可跑」报错里每台设备那一行的原因正文，
+// 派发原因 12100~：「无处可跑」报错里每台设备那一行的原因正文，
 // 一个原因码一条（参数按码填）。界面的同一份措辞在 agentre-ui 的 engine-device-reason。
 const (
 	DispatchReasonOffline             = iota + 12100 // 离线，带上次在线时间
@@ -511,7 +511,7 @@ const (
 const (
 	// PortForwardInvalidTarget 对应设备侧 rpcerror.CodePortForwardInvalidTarget(-32076):
 	// 目标写法不合法——路径、查询串、用户信息、http(s) 以外的协议、端口越界、主机为空
-	// 六种理由报同一个码。判定完全在设备侧(规格决策 8),这里只转码,新增表单据此
+	// 六种理由报同一个码。判定完全在设备侧,这里只转码,新增表单据此
 	// 指着目标那一格说。
 	PortForwardInvalidTarget = iota + 21004
 )

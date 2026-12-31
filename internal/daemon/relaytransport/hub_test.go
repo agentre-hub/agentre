@@ -27,7 +27,7 @@ func record[T any](ch chan<- T, v T) {
 }
 
 // TestHubLink_GivenRelayDropsAndRecovers_WhenRunning_ThenReconnectsRenewsAndExchangesFrames
-// covers the daemon-owned part of R14/R20: a failed dial and a dropped outbound
+// covers the daemon-owned part: a failed dial and a dropped outbound
 // connection retry with backoff, the replacement sends pings that renew the server
 // TTL, and the raw frame seam remains available to the future multiplexer.
 func TestHubLink_GivenRelayDropsAndRecovers_WhenRunning_ThenReconnectsRenewsAndExchangesFrames(t *testing.T) {
@@ -246,7 +246,7 @@ func TestHubLink_GivenShutdown_WhenItArrivesBeforeDuringOrBetweenDials_ThenRunEx
 }
 
 // TestHubLink_GivenAccessTokenProvider_WhenRunning_ThenEachDialReResolvesTheToken
-// pins the R4/R14 seam that lets the daemon own state while HubLink stays
+// pins the seam that lets the daemon own state while HubLink stays
 // transport-only: the provider is consulted at every dial, so an access token
 // that expires mid-connection is replaced by the fresh one on the next reconnect.
 func TestHubLink_GivenAccessTokenProvider_WhenRunning_ThenEachDialReResolvesTheToken(t *testing.T) {
@@ -476,7 +476,7 @@ func TestHubLink_GivenServerRejectsTheCredential_ThenSaysItNeedsAFreshLoginNotJu
 }
 
 // TestHubLink_Given401_WhenRefreshSucceeds_ThenRedialsImmediatelyWithTheFreshCredential
-// covers the P2 upgrade behavior: an upgraded daemon's first 401 on the relay
+// covers the recovery path: the first 401 on the relay
 // dial must not be treated as permanent right away. Run must call
 // RefreshCredential exactly once, and — on success — redial at once (no
 // backoff wait) using whatever AccessTokenProvider now returns.
@@ -628,8 +628,8 @@ func TestHubLink_Given401AfterARefreshAndAnOutage_ThenRefreshesAgain(t *testing.
 }
 
 // TestHubLink_Given401_WhenRefreshIsRejected_ThenEntersThePermanentNeedsLoginState
-// covers the other half of P2: when the refresh itself is rejected by the
-// server, Run must fall into exactly today's permanent "needs re-login" state
+// covers the other half: when the refresh itself is rejected by the
+// server, Run must fall into the permanent "needs re-login" state
 // — and must not keep hammering the refresh endpoint on every subsequent 401
 // once that rejection is confirmed.
 func TestHubLink_Given401_WhenRefreshIsRejected_ThenEntersThePermanentNeedsLoginState(t *testing.T) {
@@ -744,9 +744,8 @@ func TestHubLink_Given401_WhenCredentialRefreshFailsTransiently_ThenKeepsRetryin
 // Given 中继送来一帧超出上限的载荷,When 读循环收它,Then 这一帧不投递、链路重连,
 // 重连后的正常帧照常送达。
 //
-// 直连那条 WebSocket 早就封了顶(protorpc/transport.go 的 SetReadLimit),中继这条
-// 一直没有 —— 对端说多大就分配多大。中继帧来自账号服务器转发的另一台设备,不是
-// 本机可信输入,所以两条路必须同样有界。
+// 中继帧来自账号服务器转发的另一台设备,不是本机可信输入:不封顶的话对端说多大就分配多大。
+// 它必须与直连那条 WebSocket(protorpc/transport.go 的 SetReadLimit)同样有界。
 //
 // 断开而不是「跳过这一帧」是 WebSocket 的既定语义(gorilla 超限即回 1009 关闭),
 // 也正确:超限说明对面要么坏了要么不怀好意,继续按帧边界读下去没有意义。

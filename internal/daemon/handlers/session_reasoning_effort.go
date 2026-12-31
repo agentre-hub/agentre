@@ -27,7 +27,7 @@ type SessionReasoningEffortDeps struct {
 // 都看到自己刚选的那个。读的时候以发起端那一份为准,这一份是执行侧的那一份。
 //
 // 这一格与 ModelTarget 那两格一样**只供显示**:本轮真正用哪一档由 runtime.run 的
-// run 参数决定(规格决策 4/5),执行路径不读它。
+// run 参数决定,执行路径不读它。
 type SessionReasoningEffortHandlers struct {
 	deps SessionReasoningEffortDeps
 }

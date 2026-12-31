@@ -150,7 +150,7 @@ func TestInbox_PushContextOnChangeOnly(t *testing.T) {
 	require.Len(t, pushed, 1)
 	assert.Empty(t, pushed[0].Events)
 
-	// 验证信封 JSON 格式符合契约 §10：events=[], people=[], agents=[], defaultAgent=null。
+	// 验证信封 JSON 格式：events=[], people=[], agents=[], defaultAgent=null。
 	raw, err := json.Marshal(pushed[0])
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"events":[],"context":{"people":[],"agents":[],"defaultAgent":null,"can":{"reply":true,"approve":false,"create":false}}}`, string(raw))

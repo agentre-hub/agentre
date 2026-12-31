@@ -174,8 +174,7 @@ func TestWebSocketFrameConn_GivenPeerActivity_WhenAPongOrAFrameArrives_ThenTheRe
 }
 
 // 上面几条用替身钉的是「本层发了什么」。这一条用**真的 websocket** 钉住那件真正要命
-// 的事:读期限是本次改动新加的,ping/pong 只要有一环不成立,每一条空闲连接都会在
-// 读期限到点时被自己杀掉 —— 一个比原 bug 更严重的回归。
+// 的事:ping/pong 只要有一环不成立,每一条空闲连接都会在读期限到点时被自己杀掉。
 //
 // Given 一条真连接与一个只做常规读、靠 gorilla 默认 ping handler 自动回 pong 的对端,
 // When 连接空闲超过好几个读期限,Then 它必须还活着。

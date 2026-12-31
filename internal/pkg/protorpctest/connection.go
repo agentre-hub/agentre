@@ -126,8 +126,8 @@ func registerLegacyTestMethods(reg *protorpc.Registry, legacy legacyTestPort) {
 		}
 		response := &agentrewire.SessionListResponse{}
 		for _, s := range out.Sessions {
-			// 假件也走同一处转换。它此前是第五份手抄,而且已经漂了 —— 少一格
-			// ReasoningEffort:用它搭的测试因此对那个字段的回归天然免疫,绿得毫无意义。
+			// 假件也走同一处转换:手抄一份会漂,少一格的话,
+			// 用它搭的测试对那个字段的回归天然免疫,绿得毫无意义。
 			response.Sessions = append(response.Sessions, protowire.SessionSummaryToProto(s))
 		}
 		return response, nil

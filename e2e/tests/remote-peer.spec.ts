@@ -77,11 +77,9 @@ async function remoteRequests(): Promise<Array<{
 /** 远端 peer 的帧高水位（它自己那份转录的最高 seq）。
  *
  *  **键是 conversation id，不是桌面端的会话 id**：peer 按线上的 conversation id 建会话
- *  表，那个自增 id 它从来不知道。原先这里按 `sessionId` 查，而 peer 的 snapshot 吐的是
- *  `conversationId` —— 查表永远落空、恒返回 undefined，这条断言自那次重写起就不可能通过
- *  （症状是 15 秒后报 "Received: undefined"，看不出是键写错了）。
+ *  表，那个自增 id 它从来不知道；peer 的 snapshot 吐的也是 `conversationId`。
  *
- *  所以查不到就**当场抛**，把 peer 实际持有的 id 一并打出来：字段名再漂一次，症状是
+ *  查不到就**当场抛**，把 peer 实际持有的 id 一并打出来：键写错时，症状是
  *  一句“对表键不对”，而不是一次看不懂的超时。 */
 async function remoteHighWater(conversationID: string): Promise<number> {
   const { url, token } = remoteControl();

@@ -374,7 +374,7 @@ func TestUnmarshalEvent_AllKindsCovered(t *testing.T) {
 
 func TestUserMessageEvent_RoundTrip(t *testing.T) {
 	// 「开新一轮」发起方标记。Text 是发起方的用户文本,SourceDevice / SourceDeviceName
-	// 是发起方设备身份(R19 名字缺失时空,前端回退指纹)。
+	// 是发起方设备身份(名字缺失时空,前端回退指纹)。
 	cases := []struct {
 		name string
 		in   Event
@@ -397,8 +397,8 @@ func TestUserMessageEvent_RoundTrip(t *testing.T) {
 
 // TestImageBlockEvent_RoundTrip 钉住一条用户消息里的图片附件过 wire 的往返。
 //
-// 它此前根本没有自己的事件:宿主投影一条 role=user 的 image 块时,
-// projection.go 的 EventForStoredBlock 认不出来,于是走 R8 兜底发成
+// 它必须有自己的事件:否则宿主投影一条 role=user 的 image 块时,
+// projection.go 的 EventForStoredBlock 认不出来,会走兜底发成
 // UnrecognizedBlock —— 消费方那一侧只画得出一段 base64 文本。
 //
 // 形状照 cago 的 blocks.ImageBlock(MediaType + BlobSource 的两格,互斥):
@@ -469,8 +469,8 @@ func TestSubagentRuntimeContractsUseLowerCamelWireFields(t *testing.T) {
 	}
 }
 
-// TestSubagentModel_KindRoundTrip 独立事件类型透传（不复用 SubagentProgress，见
-// spec 实现决策 3）：wire 上只有 toolCallId + model 两个字段，不携带
+// TestSubagentModel_KindRoundTrip 独立事件类型透传（不复用 SubagentProgress）：
+// wire 上只有 toolCallId + model 两个字段，不携带
 // toolUses/totalTokens/status，保证反序列化端不会误以为这是一次完整的进度更新。
 func TestSubagentModel_KindRoundTrip(t *testing.T) {
 	ev := SubagentModel{ToolCallID: "tu1", Model: "claude-haiku-4-5-20251001"}
@@ -552,8 +552,8 @@ func TestToolEvents_CwdUsesLowerCamelWireFieldAndIsOmittedWhenEmpty(t *testing.T
 }
 
 // Given 一条模型降级, When 它跨进程送给对端,
-// Then 走的是对端早已认得的落库 notice 原件(不占新的判别值,旧版对端照样解得开),
-// 新版对端解回同一个事件;别的 notice 仍原样保留。
+// Then 走的是对端早已认得的落库 notice 原件(不占新的判别值),
+// 对端解回同一个事件;别的 notice 仍原样保留。
 func TestModelFallback_TravelsAsStoredNotice(t *testing.T) {
 	in := ModelFallback{From: "claude-opus-5-6", To: "claude-opus-4-8", Reason: "cyber"}
 	encoded, err := json.Marshal(in)

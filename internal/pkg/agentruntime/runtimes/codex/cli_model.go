@@ -38,13 +38,13 @@ type codexCLIRecord struct {
 // turn/start 上重新下发，而不是像 claude 那样空闲时立刻发一帧；启动参数与启动身份
 // 都不因它变化（换了选择仍复用同一个 app-server）。
 //
-//   - 绑了供应商：CLI 段不生效，走解析出的 ModelID，帧与今天逐字相同。
+//   - 绑了供应商：CLI 段不生效，走解析出的 ModelID。
 //   - 固定模型：下发它。
 //   - 跟随 CLI 默认：下发 CLI 生效配置里的模型——上一个固定值会延续到其后各轮，不下发
 //     就等于「回到 CLI 默认」静默失效。
-//   - 跟随 Agent 绑定：后端设了默认模型就下发它（帧与今天一致）；没设但这一进程曾经
+//   - 跟随 Agent 绑定：后端设了默认模型就下发它；没设但这一进程
 //     显式下发过模型时同样要复位到 CLI 默认，否则残留的就是那个固定值。从没下发过的
-//     会话保持今天的帧（不带 model），不为此白起一个查询进程。
+//     会话不带 model，不为此白起一个查询进程。
 func (r *Runtime) cliModelTurnValue(ctx context.Context, req agentruntime.RunRequest, sess cxSessionHandle) (string, error) {
 	if req.Backend == nil {
 		return "", nil
@@ -59,8 +59,8 @@ func (r *Runtime) cliModelTurnValue(ctx context.Context, req agentruntime.RunReq
 	if model := codexEffectiveModel(req); model != "" {
 		return model, nil
 	}
-	// 跟随 Agent 绑定且后端没设默认模型：只有这一进程曾经显式下发过模型时才需要复位，
-	// 否则保持今天的帧（不带 model）。
+	// 跟随 Agent 绑定且后端没设默认模型：只有这一进程显式下发过模型时才需要复位，
+	// 否则帧不带 model。
 	if lastSent == "" {
 		return "", nil
 	}

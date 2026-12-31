@@ -191,8 +191,8 @@ func queuePriority(mode agentruntime.DeliveryMode) claudecode.QueuePriority {
 // Steer 实现 agentruntime.Steerer。
 //
 // 「有没有在跑的一轮」看的是 CLI 主线:用户轮与自主续轮都算,后台 subagent 活动轮不算 —— 主线
-// 空闲时该起新的一轮,插进子 agent 的上下文会被它的工具循环吞掉(sess-2974)。自主续轮期间若答
-// 「没有」,调用方会往忙着的 CLI 里再写一轮,那一轮一帧都等不到(sess-3321)。一轮已经结束、CLI 还要为
+// 空闲时该起新的一轮,插进子 agent 的上下文会被它的工具循环吞掉。自主续轮期间若答
+// 「没有」,调用方会往忙着的 CLI 里再写一轮,那一轮一帧都等不到。一轮已经结束、CLI 还要为
 // 排着的消息另开一轮的空档里也收:那几条说明它马上就忙。
 func (r *Runtime) Steer(ctx context.Context, sessionID int64, req agentruntime.SteerRequest) (agentruntime.SteerReceipt, error) {
 	a := r.activeOf(sessionID)
@@ -627,7 +627,7 @@ func takeOrder(mode agentruntime.DeliveryMode) int {
 // 没赶上的由它自己另开一轮(AutonomousTurn.Queued)。
 //
 // 主线上正跑着自主续轮时一条都不取:调用方会拿它起新一轮,而往正在跑轮的 CLI 里写 user 帧会被并进
-// 当前那一轮(sess-3321)。留给那一轮收尾之后再取。
+// 当前那一轮。留给那一轮收尾之后再取。
 func (r *Runtime) DrainPending(ctx context.Context, sessionID int64) []agentruntime.ConsumedSteer {
 	a := r.activeOf(sessionID)
 	r.steerMu.Lock()

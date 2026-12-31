@@ -40,8 +40,8 @@ func TestUsageUpdateHandler(t *testing.T) {
 		So(wr.written, ShouldNotBeNil)
 		So(wr.written.TotalInputTokens, ShouldEqual, 130)
 		// usage 落库归 Writer 单列写,handler 不得再整行回写 assistantMsg —— 整行会带上
-		// MB 级的 blocks_json,而这一帧只存 6 个整数。TurnContext 上那个通用的
-		// 「整行 Save」端口已经删掉,这条约束现在由类型系统兜着。
+		// MB 级的 blocks_json,而这一帧只存 6 个整数。TurnContext 上没有通用的
+		// 「整行 Save」端口,这条约束由类型系统兜着。
 
 		p := emit.events[0].payload.(map[string]any)
 		So(p["kind"], ShouldEqual, "usage")

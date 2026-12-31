@@ -204,7 +204,7 @@ func TestClientAdapter_GivenWrappedConnectionCloseFailureWhenAbortedThenReportsF
 
 // deliverWait 是这个文件里「等一件本该立刻发生的事」的上限：一帧投递、一次关闭
 // 信号、一条 exit。它只防挂死，**不是性能断言** —— 所以取得比任何机器的正常耗时
-// 都大得多，而不是卡在正常耗时边上。原先散落的 1s 就卡在边上，CI 的双核 runner
+// 都大得多，而不是卡在正常耗时边上：卡在边上的话，CI 的双核 runner
 // 上会以「谁都没坏」的方式变红。
 const deliverWait = 10 * time.Second
 
@@ -326,9 +326,9 @@ func TestClientAdapter_GivenBlockedConsumerAndOverCapBurstWhenExitArrivesThenBou
 	// 这些 dispatch 全在测试 goroutine 上跑，而且此刻没有任何人读这条订阅：
 	// 「通知处理器不等消费者」因此由构造本身断言 —— 跑到下一行就是通过。
 	//
-	// 原先是另起一个 goroutine 加一秒预算。那把「不阻塞」测成了「够快」：这一段
+	// 不能另起 goroutine 加一秒预算：那把「不阻塞」测成了「够快」—— 这一段
 	// 是 frameCount 次经过 stub 的编解码，本机空载就要 65ms，CI 的双核 runner 上
-	// 越过一秒就假红（谁都没坏）。真阻塞的那一天由 `go test -timeout` 兜底，它给
+	// 越过一秒就假红。真阻塞的那一天由 `go test -timeout` 兜底，它给
 	// 的是完整的 goroutine 栈，比「blocked on an unread subscription」这句话更
 	// 指得出现场。
 	for i := range frameCount {

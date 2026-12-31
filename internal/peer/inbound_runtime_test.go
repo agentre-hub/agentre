@@ -20,11 +20,11 @@ import (
 
 // 本文件锁住「浏览器接的是**桌面 App** 时，runtime 那几个方法答的必须是真话」。
 //
-// 此前 capabilities 是个自陈的桩：它返回空的 CapabilitiesResult{}，只用来证明授权
-// 对端够得着桌面端注册表。空的能力矩阵不是「这个 backend 没有能力」——它是「这一端
+// capabilities 不能是个自陈的桩（返回空的 CapabilitiesResult{}）：
+// 空的能力矩阵不是「这个 backend 没有能力」——它是「这一端
 // 什么都没说」，而浏览器把它读成前者，于是权限档位在这条路上一档都列不出来。
-// 同理 runtime.setPermissionMode 一直只有 agentred 那侧注册，接桌面 App 的浏览器
-// 连模式都设不了。两件事是同一处接线漏的，一起补。
+// 同理 runtime.setPermissionMode 两端都要注册，否则接桌面 App 的浏览器
+// 连模式都设不了。
 
 // capsRuntime 是一个只回答能力矩阵的 runtime 替身：这几条用例断言的是「注册表里
 // 那一份原样送出去了没有」，跑不跑轮次与它无关。

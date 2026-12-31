@@ -87,7 +87,7 @@ func TestAssets_CreateProviderCannotEnable(t *testing.T) {
 	}
 }
 
-// TestAssets_SkillDocumentsTheContract 守卫 spec「SKILL.md 的行为承诺」一节。
+// TestAssets_SkillDocumentsTheContract 守卫 SKILL.md 的行为承诺。
 func TestAssets_SkillDocumentsTheContract(t *testing.T) {
 	skill := assetSkillMD() + assetCommandsMD()
 	for _, want := range []string{
@@ -154,7 +154,7 @@ func TestAssets_SkillSaysOneSendPerShellCommand(t *testing.T) {
 	}
 }
 
-// TestAssets_SkillDocumentsMemberModelOverrides 守卫 spec 2026-12-10「agrctl」：update agent
+// TestAssets_SkillDocumentsMemberModelOverrides：update agent
 // 的三个覆盖参数（含 follow / provider-default / cli-default）、它们的用法错误，以及 get agent
 // 里模型与力度的来源标记，都写进了技能。
 func TestAssets_SkillDocumentsMemberModelOverrides(t *testing.T) {
@@ -241,7 +241,7 @@ func TestAssets_SkillDocumentsReviews(t *testing.T) {
 	}
 }
 
-// TestAssets_SkillDocumentsAutomations 守卫 spec 2026-12-10「agrctl」：automation 资源的
+// TestAssets_SkillDocumentsAutomations：automation 资源的
 // 增删改查、触发摘要与设备列、密钥环境变量只在终端里取值、Webhook 只在界面管理，都写进了技能。
 func TestAssets_SkillDocumentsAutomations(t *testing.T) {
 	skill := strings.Join(strings.Fields(assetSkillMD()), " ")
@@ -340,7 +340,7 @@ func TestAssets_AppSkillFrontmatterAndBody(t *testing.T) {
 	}
 }
 
-// TestAssets_SkillDocumentsModelImageInput 守卫 spec「agrctl」：模型的图片能力是一对参数，
+// TestAssets_SkillDocumentsModelImageInput：模型的图片能力是一对参数，
 // 两份技能文档都要说明，commands.md 带一个例子，并说清 get 里的字段名。
 func TestAssets_SkillDocumentsModelImageInput(t *testing.T) {
 	for name, source := range map[string]string{"SKILL.md": assetSkillMD(), "commands.md": assetCommandsMD()} {

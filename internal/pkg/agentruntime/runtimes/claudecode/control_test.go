@@ -134,7 +134,7 @@ func recvEvent(t *testing.T, ch <-chan agentruntime.Event, what string) agentrun
 	}
 }
 
-// TestSubmitDecision_ResolvedEventFollowsRequestChannel 回归 sess-2425
+// TestSubmitDecision_ResolvedEventFollowsRequestChannel 回归
 // 「已经审批完成了，还是显示审批状态」:
 //
 // 自主续轮 / 后台 subagent 活动轮刻意不 setOut(避免与 user turn 抢写 a.out),
@@ -221,10 +221,9 @@ func TestSubmitDecision_ResolvedEventFollowsRequestChannel(t *testing.T) {
 	})
 }
 
-// TestRuntime_PendingWaiters 覆盖 R7:重连的客户端要能枚举某会话当前所有阻塞中的
+// TestRuntime_PendingWaiters:重连的客户端要能枚举某会话当前所有阻塞中的
 // waiter 并重建审批/提问卡片,而不只是能按已知 requestID 回答。PendingWaiters 是
-// registerAskWaiter / registerPermWaiter 的读侧 —— 之前只有 register + take,没有
-// list。
+// registerAskWaiter / registerPermWaiter 的读侧。
 func TestRuntime_PendingWaiters(t *testing.T) {
 	Convey("Given 一个 permWaiter 和一个 askWaiter 都在阻塞, When PendingWaiters, Then 两者都出现在快照里", t, func() {
 		r := New()
@@ -269,7 +268,7 @@ func TestRuntime_PendingWaiters(t *testing.T) {
 
 // TestSubmitAnswer_SecondSubmitOnSameRequestID_ErrWaiterNotFound 与
 // TestSubmitToolPermission_SecondSubmitOnSameRequestID_ErrWaiterNotFound
-// 覆盖 R8 幂等提交的生产端一半:take-and-delete 命中一次之后,同一个 requestID
+// 覆盖幂等提交的生产端一半:take-and-delete 命中一次之后,同一个 requestID
 // 再提交必须能被消费方(daemon handler)按 errors.Is 识别为「waiter 已消失」而
 // 不是任意错误 —— 这要求第二次失败返回的错误包裹 agentruntime.ErrWaiterNotFound。
 func TestSubmitAnswer_SecondSubmitOnSameRequestID_ErrWaiterNotFound(t *testing.T) {

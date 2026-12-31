@@ -230,7 +230,7 @@ func (desktopSelfFacts) Refresh(ctx context.Context) (syncwire.DeviceFactsReport
 func productionProtobufInboundDeps(portForward *portforward.Handlers) ProtobufInboundDeps {
 	adapter := func() inboundSessionAdapter { value, _ := chat_svc.Chat().(inboundSessionAdapter); return value }
 	return ProtobufInboundDeps{
-		// H1/决策 8:入站对端的身份从 server 已核验的凭据取,而不是它自己说的那个。
+		// 入站对端的身份从 server 已核验的凭据取,而不是它自己说的那个。
 		VerifyAccountCredential: verifyInboundAccountCredential,
 		// 设备页「刷新」:另一台桌面端经中继让这台电脑立即重探并上报。
 		DeviceFacts: desktopSelfFacts{},

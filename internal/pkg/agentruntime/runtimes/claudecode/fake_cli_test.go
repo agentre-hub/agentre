@@ -26,8 +26,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/claudecode"
 )
 
-// 假 CLI:真的 claudecode.Session 接一个真子进程,子进程只把 stdin / stdout 转到这里;读写 stream-json 帧的逻辑全在 fakeCLI。帧的形状与先后取自真 CLI 2.1.357 的录制
-// (.dev-kit/artifacts/2026-12-23-running-message-delivery/probe-claude/out)。
+// 假 CLI:真的 claudecode.Session 接一个真子进程,子进程只把 stdin / stdout 转到这里;读写 stream-json 帧的逻辑全在 fakeCLI。帧的形状与先后取自真 CLI 2.1.357 的录制。
 
 const (
 	fakeCLIDirEnv   = "AGENTRE_FAKE_CLI_DIR"

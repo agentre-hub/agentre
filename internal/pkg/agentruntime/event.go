@@ -12,9 +12,7 @@ import (
 )
 
 // Event 是 sealed interface,所有 typed event case 必须实现 isEvent()。
-// chat_svc 用 type switch 处理;不再有"Kind discriminator + 15 个可选字段"的胖 struct。
-//
-// 旧 RuntimeEvent 胖 struct 已删除;新代码统一通过 Event 直流。
+// chat_svc 用 type switch 处理。
 type Event interface {
 	isEvent()
 }
@@ -31,7 +29,7 @@ type ThinkingDelta struct{ Text string }
 //
 // 存在理由:TextDelta / ThinkingDelta 只覆盖**看得见**的输出。一跳「一句话不吐、
 // 直接甩工具调用」时,模型早就在产出 token(工具入参),但没有任何可见增量事件 ——
-// 首 token 于是一路推迟到模型终于说正文那一刻(sess-3241:190s 的一轮报出 166s
+// 首 token 于是一路推迟到模型终于说正文那一刻(190s 的一轮能报出 166s
 // 的首 token,前面 23 跳工具全程无人记表)。
 //
 // 当前唯一生产者是 claudecode(SSE content_block_start,见 pkg/claudecode 的
@@ -485,7 +483,7 @@ type ImageBlockEvent struct {
 	// BytesKind 投成裸 base64 —— 这正是要的:图片字节从来不是 JSON,走 putRawJSON
 	// 只会白包一层 {"$b64": ...}。
 	Inline []byte
-	// URL 是外部引用那一格。今天没有任何产生方填它,消费方仍要认:填了就按它取图,
+	// URL 是外部引用那一格。没有产生方填它,消费方仍要认:填了就按它取图,
 	// 而不是当作缺失。
 	URL string
 
@@ -519,8 +517,8 @@ type ErrorEvent struct{ Err error }
 
 // UnsupportedRequestPurpose is the closed vocabulary of "what the backend was
 // trying to do" categories for UnsupportedRequestNotice. It is intentionally
-// not the protocol method name: spec 2026-09-17 "Unsupported Hermes requests"
-// requires the transcript to read like "Hermes 请求了〈用途〉…", never a raw
+// not the protocol method name: the transcript must
+// read like "Hermes 请求了〈用途〉…", never a raw
 // method or param, and the UI resolves the sentence through i18n keyed on
 // these values (agentre-ui never renders a backend-supplied string here).
 type UnsupportedRequestPurpose string

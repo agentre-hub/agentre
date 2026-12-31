@@ -678,8 +678,7 @@ func (r *Runtime) CloseSession(ctx context.Context, sessionID int64) {
 
 // CloseAllSessions 收掉此刻在飞的每一轮的 RPC 进程,宿主关机时调。
 //
-// pi 的进程不进 CLISessionPool(每轮一个,轮末就关),所以宿主那两条只扫池的收尾路径
-// 都够不着它:确认退出时正在跑的一轮,收尾靠的是 Start 那个 goroutine 里的 defer
+// 宿主只扫 CLISessionPool 够不着正在跑的一轮:它的收尾靠的是 Start 那个 goroutine 里的 defer
 // Close —— 宿主进程先它一步退出,而 pi 自带进程组、不会被连坐,留下的就是孤儿。
 func (r *Runtime) CloseAllSessions(ctx context.Context) {
 	r.modelFailures.Clear()

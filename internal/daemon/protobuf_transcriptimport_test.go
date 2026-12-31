@@ -242,7 +242,6 @@ func TestProtobufTranscriptImportExecuteOwnsTheSessionAndFeedsCatchup(t *testing
 	assert.Equal(t, "agent-sync-e2e", session.AgentSyncID)
 	assert.Equal(t, remotewire.SessionLifecycleIdle, session.LifecycleState, "导完在等下一轮,不是在跑")
 	// 导入落下的是与跑一轮同形的转录:两轮 = 两条用户消息 + 两条 assistant 消息。
-	// 补齐的读路径换源到「块投影出的持久帧」归任务 6,在那之前直接看库。
 	messages := daemonMessages(t, rig.d, convID(4242))
 	require.Len(t, messages, 4)
 	assert.Equal(t, `[{"type":"text","data":{"text":"第一问"}}]`, messages[0].BlocksJSON)

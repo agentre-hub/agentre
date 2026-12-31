@@ -81,7 +81,7 @@ func SettledFrames(frames []KeyedFrame) []KeyedFrame {
 // 两个宿主的补齐读侧共用这一份(agentred 的 durableFrameReader.keyedFrames、桌面端的
 // attachPeerTranscript):它们要与实时发布那一侧在**同一帧**上定稿,否则补齐会先给
 // 还在长的正文块取一个号,收口时同一个位置的内容变了只能再取一个末尾号 —— 对端于是
-// 拿到同一段话的两份(硬不变量 1 的「重」)。
+// 拿到同一段话的两份。
 func WithoutUnsettledTail(frames []KeyedFrame, inflightMessageID int64) []KeyedFrame {
 	head := len(frames)
 	for head > 0 && frames[head-1].Key.MessageID == inflightMessageID {

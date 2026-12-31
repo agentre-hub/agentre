@@ -10,7 +10,6 @@ import (
 )
 
 // TLSMode names the four trust strategies the desktop UI offers.
-// Spec §4.7.
 type TLSMode string
 
 const (
@@ -20,8 +19,7 @@ const (
 	TLSSkipVerify TLSMode = "skip-verify"
 )
 
-// BuildTLSConfig is the canonical implementation. The desktop-remote-device
-// sub-spec will copy this verbatim to the Wails frontend's Go side.
+// BuildTLSConfig is the canonical implementation.
 func BuildTLSConfig(mode TLSMode, certPEM string) (*tls.Config, error) {
 	switch mode {
 	case TLSDefault, "":

@@ -265,7 +265,7 @@ func TestRuntime_Run_GivenTheMemberOverrideDoesNotReachTheTurn_ThenTheProfileVal
 		assert.Equal(t, "mk-profile", rt.runReqs[0].req.Backend.LLMModelKey)
 	})
 
-	// 规格「不适用的判定」末段：覆盖指向的固定模型被停用或删除时，这一轮回落到跟随 —— 不把
+	// 覆盖指向的固定模型被停用或删除时，这一轮回落到跟随 —— 不把
 	// 失效的 key 交给这一轮去硬失败；力度覆盖与模型无关，照用。
 	t.Run("the member's fixed model is gone from the provider's catalog", func(t *testing.T) {
 		rt := &fullRT{}

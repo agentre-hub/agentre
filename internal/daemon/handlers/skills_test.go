@@ -123,7 +123,7 @@ func TestSkillsHandler_Catalog_MergesRecommendedInstalledAndAuthorized(t *testin
 	require.False(t, byID[rec.ID].GetEnabled())
 }
 
-// TestSkillsHandler_Catalog_UnauthorizedPacksAreNotEnabled 钉住 R15e「一档一块」在
+// TestSkillsHandler_Catalog_UnauthorizedPacksAreNotEnabled 钉住「一档一块」在
 // 协议上的表达:执行端只照请求里那一份授权标注,不会替调用方补出别的档的授权。
 func TestSkillsHandler_Catalog_UnauthorizedPacksAreNotEnabled(t *testing.T) {
 	fd := &fakeSkillDisc{packs: []agentskill.SkillPack{

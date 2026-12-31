@@ -43,8 +43,8 @@ type ProtobufInboundDeps struct {
 	ActivityRollup func(context.Context, string, string) ([]activityrollup.Bucket, error)
 	// UsageRollup 交出本机名下按天 × 维度的 token 合计,边界同上。
 	UsageRollup func(context.Context, activityrollup.UsageQuery) (activityrollup.UsageAnswer, error)
-	// VerifyAccountCredential 向 server 在线核验入站对端出示的账号凭据(H1),交出
-	// server 的核验结论:账号身份与决策 8 的对端身份(pfp)。生产装配是
+	// VerifyAccountCredential 向 server 在线核验入站对端出示的账号凭据,交出
+	// server 的核验结论:账号身份与对端身份(pfp)。生产装配是
 	// newAccountCredentialVerifier,核验本体(缓存、错误分类)是 auth.Introspector。
 	//
 	// 它是 nil 表示本进程此刻没有验证能力(未登录、单测未装配):那时握手一律拒绝 ——
@@ -121,10 +121,10 @@ func protobufPeerError(err error) error {
 
 // authAccountError maps a VerifyAccountCredential failure onto the wire.
 // auth.Introspector always returns an already-classified *rpcerror.Error
-// (-32001 invalid/not-ready or -32007 unreachable, H1/H3/H4) and that
+// (-32001 invalid/not-ready or -32007 unreachable) and that
 // classification is honored verbatim. Anything else — a verifier double in a
 // test, or a defensive change that returns a plain error later — falls back
-// to today's single "credential rejected" shape rather than leaking an
+// to the single "credential rejected" shape rather than leaking an
 // internal error or defaulting to a code that claims more than is known.
 func authAccountError(err error) error {
 	var rpcErr *rpcerror.Error
@@ -156,9 +156,9 @@ func NewProtobufInboundRegistry(deps ProtobufInboundDeps) *protorpc.Registry {
 			if conn == nil {
 				return nil, &protorpc.Error{Code: -32001, Message: "unauthorized"}
 			}
-			// H1/决策 8:先向 server 在线核验凭据,再从核验结论里取身份。没有验证
+			// 先向 server 在线核验凭据,再从核验结论里取身份。没有验证
 			// 能力就没有握手 —— 采信一个没验过的字符串,和不鉴权是同一件事;这台
-			// 机器自己都验不了任何人时,按 H4「接收方未就绪」拒绝。
+			// 机器自己都验不了任何人时,按「接收方未就绪」拒绝。
 			if deps.VerifyAccountCredential == nil {
 				logger.Ctx(ctx).Warn("peer.authAccount: no credential verifier configured, refusing handshake")
 				return nil, auth.ErrReceiverNotReady

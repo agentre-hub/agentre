@@ -22,14 +22,14 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
 
-// protobuf_account_model_test.go 钉住 F3:agrctl 账号模式不带 --model 派发时,这一轮跑在
+// protobuf_account_model_test.go 钉住:agrctl 账号模式不带 --model 派发时,这一轮跑在
 // 后端绑定的供应商 / 固定模型 / 思考力度上。整条链是真的 —— 真实 agentred(handler 栈、
 // auth.account、enginesnapshot.Manager 从账号 server 拉快照)、真实 ctlaccount.Client 发
 // send 与 get session;快照正文逐字是 agentre-server 的 HTTP 响应形状。只有 backend 换成
 // 记下它收到的执行配置的假 runtime。
 //
-// 此前的单测按 engine_svc.SnapshotView 写快照,而 server 的控制器把它转成 HTTP DTO
-// (api/engine.SnapshotBackend)时丢了绑定的四个键 —— 真栈上这一轮于是跑回 CLI 自身登录态。
+// 快照正文必须逐字取 HTTP DTO(api/engine.SnapshotBackend)而不是 engine_svc.SnapshotView:
+// DTO 漏掉绑定的键时,这一轮会跑回 CLI 自身登录态,而按 View 写的快照测不出来。
 
 const (
 	modelProviderKey = "01M8CD7TF7KFF4FR3708SQ5SZ8"

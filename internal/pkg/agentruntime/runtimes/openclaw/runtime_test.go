@@ -256,14 +256,14 @@ func TestRuntimeCapabilities(t *testing.T) {
 	assert.True(t, runtime.Capabilities().Has(capability.CapExecApproval))
 	assert.True(t, runtime.Capabilities().Has(capability.CapAnswerUserAsk))
 	assert.False(t, runtime.Capabilities().Has(capability.CapForkSession))
-	// 硬不变量 5:openclaw 不获得思考力度,能力位为假使 composer 整颗控件不渲染。
+	// openclaw 不获得思考力度,能力位为假使 composer 整颗控件不渲染。
 	assert.False(t, runtime.Capabilities().Has(capability.CapReasoningEffort))
 	assert.Equal(t, capability.PluginSkillsRouteNone, runtime.Capabilities().PluginSkillsRoute())
 	var _ agentruntime.Aborter = runtime
 	var _ agentruntime.AskAnswerSink = runtime
 }
 
-// TestRuntimeRunsSelfFingerprintBackendLocally R13 认领后本机 OpenClaw backend 的
+// TestRuntimeRunsSelfFingerprintBackendLocally 认领后本机 OpenClaw backend 的
 // DeviceID 是本机指纹:本地 runtime 必须把它当本机档拨本机网关,而不是在入口就把它
 // 当远端档拦成 "remote secret enrollment is unavailable"。
 func TestRuntimeRunsSelfFingerprintBackendLocally(t *testing.T) {

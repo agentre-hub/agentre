@@ -48,8 +48,8 @@ func startupBackend() *engine_profile_entity.Backend {
 	}
 }
 
-// 开轮前的 exec.approval.list 曾经是致命的:真实网关上这个 RPC 只对创建审批的连接/
-// 管理员返回内容,报错属常态;而一旦报错整轮就以「故障」收场。开轮不该被它打断 ——
+// 开轮前的 exec.approval.list 报错不能是致命的:真实网关上这个 RPC 只对创建审批的连接/
+// 管理员返回内容,报错属常态,开轮不该被它打断 ——
 // 待审批本来也会通过 exec.approval.requested 事件到达。
 func TestRun_ApprovalListErrorDoesNotAbortTurn(t *testing.T) {
 	gatewayURL := runtimeGateway(t, func(conn *websocket.Conn, connection int) {

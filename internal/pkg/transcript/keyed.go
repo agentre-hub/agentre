@@ -52,7 +52,7 @@ type KeyedFrame struct {
 //
 // 两个宿主（桌面端 chat_svc 的对端发布 / agentred 的补齐读侧）共用这一份：位置与
 // 编号挂靠是「同一份内容在宿主重启前后是同一个 seq」的全部依据，复制一份就等于让
-// 两台机器对同一段转录给出两套编号（规格「复用边界」的判据）。
+// 两台机器对同一段转录给出两套编号。
 func ProjectKeyedMessage(conversationID string, msg *transcript_entity.Message) ([]KeyedFrame, error) {
 	if msg == nil {
 		return nil, nil

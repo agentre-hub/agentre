@@ -188,8 +188,7 @@ func DefaultSelfUpdateApply(ctx context.Context, release *update_svc.AgentredRel
 // DefaultSelfUpdateRestart 是 SelfUpdateDeps.Restart 的生产实现:等应答有机会被
 // protorpc 写出连接之后,让这个进程退出——有监管者(systemd / launchd / 容器的
 // restart policy)会把它重新拉起来并带着刚换上的新二进制;没有监管者时它就留在
-// 退出状态,这是决策 7 与「远程一键升级」一节写明的已知代价,界面据此按超时失败
-// 呈现,而不是这里再去猜有没有监管者。
+// 退出状态,界面据此按超时失败呈现,而不是这里再去猜有没有监管者。
 //
 // 这里选择直接退出而不是调用 ServiceManager.Restart:那一套只活在 cmd/agentred
 // (裸二进制、短命进程,专门为了从外部重启另一个正在跑的 daemon 而写),daemon 自己
@@ -207,7 +206,7 @@ func DefaultSelfUpdateRestart() {
 // 数:本仓库写给 systemd 的 unit 是 `Restart=on-failure`
 // (cmd/agentred/service_systemd.go),Windows 那份计划任务同样只在任务失败后重试 ——
 // 干净退出(0)在它们眼里是「这个进程自己不想跑了」,于是一次远程一键升级会把机器停在
-// 升级后的第一秒,而 spec 只把「退出之后不会回来」这条代价留给前台裸跑。launchd 的
+// 升级后的第一秒(「退出之后不会回来」只该是前台裸跑的代价)。launchd 的
 // KeepAlive 与容器的 restart policy 对退出码不敏感,非零对它们无害。
 //
 // 取 75(EX_TEMPFAIL,「暂时性失败,请重试」)而不是随手一个 1:这次退出确实不是正常

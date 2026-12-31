@@ -46,10 +46,10 @@ type ConnectResult struct {
 
 // AccountParams is the payload of an auth.account request (Mode C).
 // Credential is an opaque account credential issued by agentre-server; only
-// the server can say whose it is (spec H1).
+// the server can say whose it is.
 //
 // 它**没有**对端指纹字段:Mode C 的对端身份只从 server 对凭据的核验结论取。
-// 请求体里自报的那个字符串从来没有被任何东西验证过,留着就等于「说了不算」。
+// 请求体里自报的字符串没有任何东西能验证。
 type AccountParams struct {
 	Credential string `json:"credential"`
 }

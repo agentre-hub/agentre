@@ -8,7 +8,7 @@ import cagoblocks "github.com/cago-frame/agents/agent/blocks"
 // 它是挂在调用旁的独立块,而不是 tool_use 块上的一个字段:外层 tool_use 是外部包的
 // cagoblocks.ToolUseBlock,加不了字段。形态照 SubagentStateBlock —— 读回时按
 // ToolCallID 预扫、合进对应工具卡,自己不成卡。Audience=ToUI:它不是对话内容,
-// 不喂给 LLM。只有执行侧确实报了目录时才落这块,没有目录的轮次块序列与从前逐块相同。
+// 不喂给 LLM。只有执行侧确实报了目录时才落这块。
 type ToolCwdBlock struct {
 	ToolCallID string `json:"tool_call_id"`
 	Cwd        string `json:"cwd,omitempty"`

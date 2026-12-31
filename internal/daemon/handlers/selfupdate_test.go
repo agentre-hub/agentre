@@ -106,7 +106,7 @@ func TestSelfUpdate_SecondConcurrentCallIsRejectedAsInProgress(t *testing.T) {
 
 // TestSelfUpdate_RejectsActiveTurnsWithCount 覆盖第三个必须成立的场景:有活跃轮次
 // 时拒绝,且拒绝原因带出确切条数,措辞与 update_svc.ActiveTurnsError(CLI 用的同一个
-// 错误类型)逐字相同 —— 决策 22 要求界面与命令行对同一件事说同一句话。
+// 错误类型)逐字相同 —— 界面与命令行对同一件事说同一句话。
 func TestSelfUpdate_RejectsActiveTurnsWithCount(t *testing.T) {
 	ctx, activeTurns, deps, _ := selfUpdateFixture(t)
 	activeTurns.EXPECT().CountRunning(gomock.Any()).Return(int64(3), nil)

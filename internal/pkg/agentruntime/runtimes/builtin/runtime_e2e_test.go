@@ -74,9 +74,9 @@ func TestRun_HappyPath_EmitsTextDelta(t *testing.T) {
 	}
 }
 
-// TestRun_BatchesConsecutiveSteerConsumed 钉死 Part 0 §1.10 在新子包仍成立:
+// TestRun_BatchesConsecutiveSteerConsumed 钉死:
 // 同安全点连续到达的多条 SteerConsumed 在 Run() 层合并成单个 sealed
-// SteerConsumed{Steers:[batch]} emit,与顶层 builtin.go 等价。
+// SteerConsumed{Steers:[batch]} emit。
 func TestRun_BatchesConsecutiveSteerConsumed(t *testing.T) {
 	t.Setenv("AGENTRE_DATA_DIR", t.TempDir())
 
@@ -202,8 +202,8 @@ func TestCancelSteer_ClearAll(t *testing.T) {
 	assert.Equal(t, []string{"a", "b"}, ids)
 }
 
-// TestRun_UsesProviderModel 锁住 builtin 的模型解析:#26 会话级模型覆盖已移除,
-// effectiveModel 直接回落 provider.Model,经 coding.WithModel 下发给 provider
+// TestRun_UsesProviderModel 锁住 builtin 的模型解析:
+// effectiveModel 取 provider.Model,经 coding.WithModel 下发给 provider
 // (进程内每轮重建,无子进程/缓存问题),RunResult.Model 同步为 effectiveModel。
 func TestRun_UsesProviderModel(t *testing.T) {
 	t.Setenv("AGENTRE_DATA_DIR", t.TempDir())
@@ -262,8 +262,8 @@ func (f *fakeSteerable) ClearPendingSteers() []string {
 func (f *fakeSteerable) TakeUndeliveredSteers() []agent.UndeliveredSteer { return nil }
 
 // TestRun_WebInitiatedFreeSessionResolvesCwdFromSyncID 与 claudecode / codex / piagent
-// 那三条同源(2026-08-22 的 AgentCwd(0) 报错):web 发起的对话在这里同样是 AgentID=0 +
-// Cwd 空,兜底目录改由账号级 AgentSyncID 定。本包没有观察 cwd 的接缝,因此看落地结果 ——
+// 那三条同源:web 发起的对话在这里同样是 AgentID=0 +
+// Cwd 空,兜底目录由账号级 AgentSyncID 定。本包没有观察 cwd 的接缝,因此看落地结果 ——
 // ResolveAgentCwd 会把目录建出来。
 func TestRun_WebInitiatedFreeSessionResolvesCwdFromSyncID(t *testing.T) {
 	dataDir := t.TempDir()

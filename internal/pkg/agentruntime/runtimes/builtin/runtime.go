@@ -33,7 +33,7 @@ func init() {
 	agentruntime.RegisterRuntime(engine_profile_entity.TypeBuiltin, defaultRuntime)
 }
 
-// builtinEffectiveModel 统一模型解析规则(builtin 版):#26 会话级模型覆盖已移除,
+// builtinEffectiveModel 统一模型解析规则(builtin 版):
 // effectiveModel 取执行侧解析结果(EffectiveLLMConfig v1 seam)的 ModelID。builtin
 // 强制要求绑 provider (Run 里 nil 检查),且 backend 无默认模型字段(DefaultModel
 // 仅 claudecode 用)。
@@ -216,7 +216,7 @@ func (r *Runtime) register(sessionID int64, a *builtinActive) {
 //
 // 事件处理:
 //   - 用 translate() 把 cago agent.Event 翻成 0/1 个 sealed Event;
-//   - 同安全点连续到达的多帧 SteerConsumed 在 Run() 层合并(per Part 0 §1.10),
+//   - 同安全点连续到达的多帧 SteerConsumed 在 Run() 层合并,
 //     保持单批 emit 的 wire 行为(避免下游被迫处理多条窄帧)。
 //
 // chat history 由 chat_svc 透传,cago Session 无持久化,所以每轮 LoadConversation

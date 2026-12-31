@@ -35,7 +35,7 @@ import (
 type desktopTranscriptImport struct {
 	// readers 只用它的 Scan / Open / Turns。
 	readers *daemonimport.Handlers
-	// imports 懒解析导入服务,兼容 bootstrap 接线晚于注册面构造的时序
+	// imports 懒解析导入服务,允许 bootstrap 接线晚于注册面构造
 	// (同 protobuf_composition.go 里 chat_svc 的 adapter)。
 	imports func() chat_import_svc.ChatImportSvc
 }
@@ -64,7 +64,7 @@ func (d *desktopTranscriptImport) Turns(ctx context.Context, params importwire.T
 // 三格入参是跨机才有的,逐一说清:
 //   - ConversationID 由调用方铸,本机原样用(发起端铸号、对端从不发号,与
 //     runtime.run 的 RunFresh 同一条规矩)。
-//   - AgentSyncID 是认 Agent 的唯一依据。请求里同时带着的 AgentID 是历史兼容的
+//   - AgentSyncID 是认 Agent 的唯一依据。请求里同时带着的 AgentID 是发起端的
 //     本地主键,跨机一律不采信 —— 这里干脆不往下传。
 //   - PeerFingerprint 语义同 runtime.run:省略 = 调用方自己的对端。桌面端只认得
 //     自己这一个 origin(导进来的会话就落在这台机器上),点名别人一律拒。
@@ -81,7 +81,7 @@ func (d *desktopTranscriptImport) Execute(ctx context.Context, params importwire
 	}
 	if strings.TrimSpace(params.AgentSyncID) == "" {
 		// 缺标识时不退回 params.AgentID:那个号是发起端库里的自增主键,采信它会把
-		// 会话静默落到本机那个碰巧同号的 Agent 名下(6425ba59 / 18b6b9c8)。
+		// 会话静默落到本机那个碰巧同号的 Agent 名下。
 		return nil, &protorpc.Error{Code: protorpc.CodeInvalidParams, Message: "agent sync id required"}
 	}
 	out, err := d.imports().Import(ctx, &chat_import_svc.ImportRequest{

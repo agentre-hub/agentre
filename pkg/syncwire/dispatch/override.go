@@ -84,7 +84,7 @@ func HasModelTarget(o *syncwire.ModelOverride) bool {
 }
 
 // WithUnavailableModelTarget 落下「覆盖指向的固定模型已被停用 / 删除 / 不再属于所选供应商」
-// (规格「不适用的判定」末段,与会话模型选择的失效目标同一处理):这一轮的模型回落到引擎配置
+// (与会话模型选择的失效目标同一处理):这一轮的模型回落到引擎配置
 // p 的值,ModelOverridden 为 false、ModelTargetUnavailable 为 true;力度覆盖照用。目标可不可用
 // 由宿主按自己的目录判定(HasModelTarget 的那一类才需要);模型覆盖本就没用上时原样交回。
 func (m MemberModel) WithUnavailableModelTarget(p OverrideProfile) MemberModel {
@@ -143,7 +143,7 @@ func modelOverrideApplies(m syncwire.ModelOverride, p OverrideProfile) bool {
 	}
 }
 
-// SessionUsesMemberEngine 报告成员覆盖是否轮得到这一轮(规格决策 4):只有会话用的正是成员
+// SessionUsesMemberEngine 报告成员覆盖是否轮得到这一轮:只有会话用的正是成员
 // 生效的那份引擎配置时才用;会话改用了另一份,就完全按那份配置跑。任一方没有引擎配置
 // (K 的零值)都不算。K 是宿主的标识类型(同步标识或本地 id),与 ResolveEngine 同理。
 func SessionUsesMemberEngine[K comparable](session, member K) bool {

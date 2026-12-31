@@ -27,7 +27,7 @@ import (
 // 启动期 flag(WithModel 绑定在 Client 创建时),CLI 子进程又会被 LRU 缓存跨轮复用 ——
 // effectiveModel(解析出的 ModelID → backend.DefaultModel)变化必须 evict + 重 spawn,
 // 否则下一轮复用旧模型进程,新模型不生效(镜像 codex runtime 的 modelChanged 先例)。
-// #26 会话级 override 已移除,模型变化只看解析出的 ModelID / backend.DefaultModel。
+// 模型变化只看解析出的 ModelID / backend.DefaultModel。
 func TestRun_ModelChangeEvictsAndRespawns(t *testing.T) {
 	Convey("Given 一个带 usage 的假 claude 子进程", t, func() {
 		var spawnCount int32
@@ -191,7 +191,7 @@ func TestRun_ModelKeyChangeEvictsAndResumes(t *testing.T) {
 	})
 }
 
-// TestRun_ContextWindowPassedToTheCLIIsNotReportedBackAsMeasured 锁住 sess-4039 的下发那一半:
+// TestRun_ContextWindowPassedToTheCLIIsNotReportedBackAsMeasured:
 // Claude Code 不认识 glm-5.3 这类名字时按 200k 自动压缩,解析出来的窗口(供应商模型上填的,或
 // 从模型资料查到的)必须进子进程 env。它不是后端实测的数字:报回来被存下,之后改配置、改资料
 // 就都跟不上了 —— 展示由宿主按同一份解析结果取。
@@ -269,7 +269,7 @@ func TestRun_ContextWindowPassedToTheCLIIsNotReportedBackAsMeasured(t *testing.T
 	})
 }
 
-// TestRun_ClaudeSettingsAutoCompactWindowDrivesDisplay 锁住 sess-5346:CLI 登录态、
+// TestRun_ClaudeSettingsAutoCompactWindowDrivesDisplay:CLI 登录态、
 // Agentre 没配窗口,用户在 Claude 自己的设置里写了 autoCompactWindow=600000 —— CLI
 // 按 600k 压缩,界面却按模型目录报 claude-opus-5-5 的 1M。没配窗口时展示要报 CLI
 // 实际读到的那个设置值,层级与 CLI 一致:settings.local.json > 项目 settings.json >
@@ -378,7 +378,7 @@ func TestRun_ClaudeSettingsAutoCompactWindowDrivesDisplay(t *testing.T) {
 	})
 }
 
-// TestRun_InjectsSessionCtlCredentials 钉死 spec「会话级 token」：claude 子进程 env 带着
+// TestRun_InjectsSessionCtlCredentials 钉死会话级 token：claude 子进程 env 带着
 // 按本轮 (agent, session) 签的 agrctl 凭证，CLI 登录态（没绑 provider）也一样。
 func TestRun_InjectsSessionCtlCredentials(t *testing.T) {
 	Convey("Given 进程注册了会话凭证来源", t, func() {
@@ -418,12 +418,8 @@ func TestRun_InjectsSessionCtlCredentials(t *testing.T) {
 }
 
 // TestClaudeCodeCapabilities 钉死 claudecode runtime 的能力矩阵 + permission
-// mode 元数据。这些值与 chat_svc / 前端 UI gating 的硬编码 switch 一一对应,
-// 任何一项偏移都意味着 Plan B 切 dispatcher 后会有 UI/dispatch 错乱。
-//
-// 历史:旧实现通过"是否实现 Steerer/Aborter/SetPermissionMode/SubmitAnswer"
-// 接口隐式声明能力 + 把 mode 白名单硬编码在 chat_svc。Plan A 把这些 facts
-// 都收编到 Capabilities() 一个返回值里。
+// mode 元数据。这些值与 chat_svc / 前端 UI gating 一一对应,
+// 任何一项偏移都意味着 UI/dispatch 错乱。
 func TestClaudeCodeCapabilities(t *testing.T) {
 	Convey("claudecode Capabilities 矩阵", t, func() {
 		r := New()
@@ -564,14 +560,10 @@ func TestRun_AutoMemorySettings(t *testing.T) {
 // TestRun_BlockedSpawnDoesNotWedgeOtherSessions 回归「单个 session 卡死 → 整个
 // claudecode runtime 宕掉」。
 //
-// 现场(2026-06-05 sess-453/458):一个带 --mcp-config 的子轮启动 claude CLI,CLI
-// 卡在 MCP 初始化;acquireSession 旧实现持**单把全局 r.mu** 串行化所有 session 的
-// get-or-spawn,并在锁内做阻塞子进程操作(spawn / 同步 SetPermissionMode)。卡住的
-// 那一轮一直占着全局锁 → 之后**每一个**单聊 turn 都堵在 acquireSession 的锁上,既不
-// 输出也停不掉,再发消息报 ChatSendInFlight。codex 走独立 runtime 不受影响。
-//
-// 不变量:一个 session 的 spawn 阻塞,绝不能拖垮其它 session 的 Run。锁必须按
-// session key 分桶,只串行化同一 session 的并发首轮,而非全局互斥。
+// 一个 session 的 spawn 阻塞(如带 --mcp-config 时 CLI 卡在 MCP 初始化),绝不能拖垮
+// 其它 session 的 Run。acquireSession 的锁必须按 session key 分桶,只串行化同一 session
+// 的并发首轮:持单把全局 r.mu 做阻塞子进程操作(spawn / 同步 SetPermissionMode)的话,
+// 卡住的那一轮会让之后**每一个** turn 都堵在锁上,既不输出也停不掉。
 func TestRun_BlockedSpawnDoesNotWedgeOtherSessions(t *testing.T) {
 	Convey("一个 session 的 spawn 阻塞不得拖垮其它 session 的 Run", t, func() {
 		entered := make(chan struct{})
@@ -616,7 +608,7 @@ func TestRun_BlockedSpawnDoesNotWedgeOtherSessions(t *testing.T) {
 
 		// session 1:卡在 factory(模拟带 MCP 注入的子轮 CLI 挂起);Run 同步段会一直阻塞。
 		done1 := run(1, cwd1, "hang")
-		<-entered // 确保 session 1 已进入 factory(bug 下此刻全局锁被它独占)
+		<-entered // 确保 session 1 已进入 factory
 
 		// session 2:不同 session,必须能在 3s 内正常起 turn,不被 session 1 拖死。
 		done2 := run(2, cwd2, "go")
@@ -874,7 +866,7 @@ func (s *busyUntilCCStream) Next() bool {
 func (s *busyUntilCCStream) Event() claudecode.Event { return claudecode.Event{} }
 func (s *busyUntilCCStream) SessionID() string       { return "" }
 
-// TestRun_UserTurnQueuedBehindAutonomousTurnIsNotStartupKilled 钉死 sess-1950:
+// TestRun_UserTurnQueuedBehindAutonomousTurnIsNotStartupKilled 钉死:
 // 用户在「后台任务完成的自主续轮」进行中又发了一条消息。
 //
 // 真实链路(真 CLI 2.1.216 抓帧实证):自主续轮占着 Session 的活跃槽位,新 user Turn
@@ -882,8 +874,8 @@ func (s *busyUntilCCStream) SessionID() string       { return "" }
 // user turn 在自主续轮结束前 **一帧都收不到**。这不是卡死:子进程健康、正在为自主轮
 // 正常产出。
 //
-// 曾经的 startup 看门狗分不清「卡死」和「排在自主续轮后面」,自主轮跑久了就硬杀健康
-// 子进程(user turn 失败,正在流的自主续轮也被腰斩)。看门狗已删除;这里继续钉住
+// 不能按「多久没收到帧」杀子进程:那分不清「卡死」和「排在自主续轮后面」,会硬杀健康
+// 这里钉住「排队的 user turn 等多久都不杀子进程」。
 // 「排队的 user turn 等多久都不杀子进程」。
 func TestRun_UserTurnQueuedBehindAutonomousTurnIsNotStartupKilled(t *testing.T) {
 	Convey("自主续轮在飞时排队的 user turn 不该被硬杀", t, func() {
@@ -935,7 +927,7 @@ func TestRun_UserTurnQueuedBehindAutonomousTurnIsNotStartupKilled(t *testing.T) 
 			}
 		}()
 
-		// 自主续轮跑了一阵(sess-1950 生产里 3m35s)。
+		// 自主续轮跑了一阵。
 		go func() {
 			time.Sleep(300 * time.Millisecond)
 			close(autoEvents) // 自主轮自然收尾
@@ -961,12 +953,12 @@ func TestRun_UserTurnQueuedBehindAutonomousTurnIsNotStartupKilled(t *testing.T) 
 	})
 }
 
-// TestRun_NoChatRepoRegistered 回归 daemon 路径下的 nil panic:
-// agentred daemon 不 bootstrap cago/chat_repo,Runtime.acquireSession 旧实现
+// TestRun_NoChatRepoRegistered 覆盖 daemon 路径:
+// agentred daemon 不 bootstrap cago/chat_repo,Runtime.acquireSession 若
 // 直接调 chat_repo.Session().UpdatePermissionModeAtLaunch,在 chat_repo 未
-// RegisterSession 的进程里(daemon)会触发 nil pointer dereference。
+// RegisterSession 的进程里会触发 nil pointer dereference。
 //
-// 修法:runtime 不再直接写 repository,把 resolvedLaunchMode 通过
+// 所以 runtime 不写 repository,把 resolvedLaunchMode 通过
 // RunResult.LaunchPermissionMode 同步回吐,由 chat_svc(只在主进程跑)落库。
 func TestRun_NoChatRepoRegistered(t *testing.T) {
 	Convey("daemon 路径 (chat_repo 未注册) Run 不应 panic", t, func() {
@@ -1209,11 +1201,11 @@ func TestRuntime_StopBackgroundTask(t *testing.T) {
 	})
 }
 
-// TestRuntime_Abort 钉死决策 8:Abort 的活跃判据放宽为 inTurn || outOfBandActive()。
-// 带外轮(自主续轮 / 后台 subagent 活动轮)独占帧流期间 inTurn 仍是 false —— 此前
-// 会被误判为「无活跃轮」拒绝中断,用户按「停止」停不掉正在飞的带外轮。放宽后
-// outOfBandActive 单独也能触发真正的中断;两者都不活跃时契约不变,仍返回
-// ErrNoActiveTurn。turnToken=0 时语义与旧版一致:「中断当前活跃的那一轮」。
+// TestRuntime_Abort 钉死:Abort 的活跃判据是 inTurn || outOfBandActive()。
+// 带外轮(自主续轮 / 后台 subagent 活动轮)独占帧流期间 inTurn 仍是 false,只看它
+// 会误判为「无活跃轮」,用户按「停止」停不掉正在飞的带外轮;
+// outOfBandActive 单独也能触发真正的中断。两者都不活跃时返回
+// ErrNoActiveTurn。turnToken=0 是「中断当前活跃的那一轮」。
 func TestRuntime_Abort(t *testing.T) {
 	Convey("仅带外轮活跃(inTurn=false, outOfBandActive=true) → 执行中断", t, func() {
 		r := New()
@@ -1244,7 +1236,7 @@ func TestRuntime_Abort(t *testing.T) {
 	})
 }
 
-// TestRuntime_Abort_TurnToken 钉死决策 1 的 per-turn token 语义:Abort 携带 token
+// TestRuntime_Abort_TurnToken 钉死 per-turn token 语义:Abort 携带 token
 // (0=当前活跃轮)精确寻址,非 0 时仅当该轮仍是当前活跃轮才中断,否则 stale no-op
 // 不触碰任何其它轮;并上报被中断轮的类型。
 func TestRuntime_Abort_TurnToken(t *testing.T) {
@@ -1282,7 +1274,7 @@ func TestRuntime_Abort_TurnToken(t *testing.T) {
 		So(outcome.TurnKind, ShouldEqual, agentruntime.TurnKindAutonomous)
 	})
 
-	Convey("turnToken=0 → 中断当前活跃轮(等价旧行为),上报类型", t, func() {
+	Convey("turnToken=0 → 中断当前活跃轮,上报类型", t, func() {
 		r := New()
 		h := &fakeCCHandle{}
 		a := &claudeActive{handle: h}
@@ -1313,10 +1305,10 @@ func TestRuntime_Abort_TurnToken(t *testing.T) {
 	})
 }
 
-// TestRuntime_Abort_ErrInterruptPending 钉死决策 2:Interrupt 有界超时返回的
+// TestRuntime_Abort_ErrInterruptPending 钉死:Interrupt 有界超时返回的
 // ErrInterruptPending 被 Abort 视为「中断已下发、ack 异步到」→ 返回 nil、不 Close
 // 子进程、不逐出缓存;只有写帧失败 / session closed / CLI 拒绝等**真错误**才保留
-// runtime.go:248-252 的 Close+evict 兜底。
+// Close+evict 兜底。
 func TestRuntime_Abort_ErrInterruptPending(t *testing.T) {
 	Convey("Interrupt 返 ErrInterruptPending → 返回 nil、不 Close、不逐出缓存", t, func() {
 		r := New()
@@ -1718,12 +1710,12 @@ func TestClaudeEventShowsProgressAfterError_SubagentModel(t *testing.T) {
 	})
 }
 
-// TestRun_WebInitiatedFreeSessionResolvesCwdFromSyncID 是 2026-08-22 那条报错的回归:
+// TestRun_WebInitiatedFreeSessionResolvesCwdFromSyncID:
 // 从 web 控制台发起一条**不钉项目**的对话,浏览器发 agentId: 0(它没有、也不该编一个
 // 桌面端本地自增主键,见 dispatch.ts)、cwd 空(没选项目就没有路径,见 workspace_svc
-// 的 chosenCwd),daemon 原样转给 runtime,兜底 AgentCwd(0) 直接拒 —— 界面上是
+// 的 chosenCwd),daemon 原样转给 runtime,只认 AgentCwd(0) 就会直接拒 —— 界面上是
 // 「coding 已连接,但 Agent 启动失败:agentruntime: AgentCwd needs agentID > 0」。
-// 身份改由随请求一起到达的 AgentSyncID 承担。
+// 身份由随请求一起到达的 AgentSyncID 承担。
 func TestRun_WebInitiatedFreeSessionResolvesCwdFromSyncID(t *testing.T) {
 	Convey("Given 一条 web 发起的自由会话:AgentID=0、Cwd 空、只带账号级 AgentSyncID", t, func() {
 		dataDir := t.TempDir()
@@ -1766,13 +1758,13 @@ func TestRun_WebInitiatedFreeSessionResolvesCwdFromSyncID(t *testing.T) {
 	})
 }
 
-// TestRun_WebInitiatedFreeSessionWithSystemAgentResolvesCwd 是 2026-09-18 那条报错的
-// 回归:上一条钉的是随机 ULID,系统 Agent(默认 CEO 助手)的同步标识却是固定值
-// agent_entity.DefaultAgentSyncID = "agent:system:default-ceo",带冒号 —— 它恒定过不了
-// 兜底解析的词表,于是控制台对系统 Agent 发起的每一条「不指定项目」的自由对话都死在
+// TestRun_WebInitiatedFreeSessionWithSystemAgentResolvesCwd:
+// 上一条钉的是随机 ULID,系统 Agent(默认 CEO 助手)的同步标识却是固定值
+// agent_entity.DefaultAgentSyncID = "agent:system:default-ceo",带冒号 —— 兜底解析的词表
+// 必须收得下它,否则控制台对系统 Agent 发起的每一条「不指定项目」的自由对话都死在
 // 这里:acquireSession failed,界面上是「docker 已连接,但 Agent 启动失败:
 // agentruntime: ResolveAgentCwd needs agentID > 0 or a syntactically valid agentSyncID」。
-// 选了项目时 req.Cwd 非空、不走兜底,所以这条路径此前一直没人踩到。
+// 选了项目时 req.Cwd 非空、不走兜底。
 func TestRun_WebInitiatedFreeSessionWithSystemAgentResolvesCwd(t *testing.T) {
 	Convey("Given 一条 web 发起、不钉项目的对话,对面是系统 Agent(同步标识带冒号)", t, func() {
 		dataDir := t.TempDir()
@@ -1819,8 +1811,8 @@ func TestRun_WebInitiatedFreeSessionWithSystemAgentResolvesCwd(t *testing.T) {
 }
 
 // TestAutonomousTurns_GivenTurnInFlight_WhenIdleSweeperRuns_ThenSessionIsNotReleased
-// 钉死 sess-3244:CLI 自主跑的那一轮不经过 acquireSession,池里没人替它标成在用
-// —— 条目整轮都停在上一个用户轮结束时标下的 idle,idleFor 接着涨。生产里自主轮跑到
+// 钉死:CLI 自主跑的那一轮不经过 acquireSession,池里没人替它标成在用
+// —— 条目整轮都停在上一个用户轮结束时标下的 idle,idleFor 接着涨。只看 state 的话,自主轮跑到
 // 第 15 分钟时被空闲清扫关掉 stdin:子进程照常跑完(拿到测试结果、提交了代码),
 // 宿主却从此一帧都收不到,界面永远停在最后一个没有 tool_result 的 tool_use,而且
 // 清扫不产生 StopErr,连报错都没有。
@@ -1897,9 +1889,9 @@ func TestAutonomousTurns_GivenTurnInFlight_WhenIdleSweeperRuns_ThenSessionIsNotR
 }
 
 // TestRuntime_GivenBackgroundTaskRunning_WhenIdleSweeperRuns_ThenSessionIsNotReleased
-// 钉死 sess-4629:自主续轮里起了一条超时 1 小时的后台 Bash,那一轮收尾后主线空闲、没有任何
-// 带外轮在流,池里这条是 idle —— 但 CLI 并没闲着,它在等那条 Bash 跑完再自主续轮。空闲清扫
-// 6 分钟后把它回收,测试套件跟着死了;下次 --resume 时 CLI 报「Background shell command
+// 钉死:自主续轮里起了一条超时 1 小时的后台 Bash,那一轮收尾后主线空闲、没有任何
+// 带外轮在流,池里这条是 idle —— 但 CLI 并没闲着,它在等那条 Bash 跑完再自主续轮。此时回收它,
+// 那条 Bash 会跟着死掉;下次 --resume 时 CLI 报「Background shell command
 // didn't finish before the previous session ended」。
 func TestRuntime_GivenBackgroundTaskRunning_WhenIdleSweeperRuns_ThenSessionIsNotReleased(t *testing.T) {
 	Convey("主线空闲但后台任务还在跑时,空闲清扫不该释放这条会话", t, func() {
@@ -1940,15 +1932,15 @@ func TestRuntime_GivenBackgroundTaskRunning_WhenIdleSweeperRuns_ThenSessionIsNot
 	})
 }
 
-// TestRuntime_Steer_OutOfBandTurn 钉死 sess-3321:Steer 的活跃判据必须与 Abort
+// TestRuntime_Steer_OutOfBandTurn 钉死:Steer 的活跃判据必须与 Abort
 // 同一套 —— 「该会话此刻活跃的那一轮」既包括用户轮(inTurn)也包括带外轮
 // (自主续轮 / 后台 subagent 活动轮独占帧流期间 inTurn 仍是 false)。
 //
-// 旧判据只认 inTurn:自主续轮跑着的时候用户发消息,前端 Enqueue 拿到
+// 不能只认 inTurn:自主续轮跑着的时候用户发消息,前端 Enqueue 拿到
 // ErrNoActiveTurn → 按「turn 已结束」回退成普通 Send → 往一个正在跑轮的 CLI 里
 // 写 user 帧。CLI 把它并进当前那一轮(不再单独起 init/result),于是 agentre 这边
-// 登记的 user 轮永远等不到帧:整轮空转到 startup 看门狗超时,把一个健康子进程
-// 杀掉,界面上留下一串空 assistant 气泡,而真正的回答全堆进了带外轮那条消息里。
+// 登记的 user 轮永远等不到帧:整轮空转,界面上留下一串空 assistant 气泡,
+// 而真正的回答全堆进了带外轮那条消息里。
 func TestRuntime_Steer_OutOfBandTurn(t *testing.T) {
 	Convey("仅带外轮活跃(inTurn=false, outOfBandActive=true) → 消息交给 CLI", t, func() {
 		r := New()
@@ -1979,8 +1971,8 @@ func TestRuntime_Steer_OutOfBandTurn(t *testing.T) {
 
 // TestRuntime_Steer_SubagentActivityIsNotMainThread 钉死放宽判据的**边界**:只有
 // 主线带外轮(自主续轮)才让 Steer 认账。后台 subagent 活动轮跑的是子 agent 的内部
-// 循环,CLI 主线此刻空闲 —— 用户新消息该正正经经起一轮(Session.currentTurn 的
-// sess-2974 分支会让位给排队的 user Turn),插进那个子 agent 的上下文里只会被它的
+// 循环,CLI 主线此刻空闲 —— 用户新消息该正正经经起一轮(Session.currentTurn
+// 会让位给排队的 user Turn),插进那个子 agent 的上下文里只会被它的
 // 工具循环吞掉,主线永远看不到。
 func TestRuntime_Steer_SubagentActivityIsNotMainThread(t *testing.T) {
 	Convey("只有后台 subagent 活动轮在流 → 仍返回 ErrNoActiveTurn,让调用方去起新一轮", t, func() {
@@ -2011,7 +2003,7 @@ func TestRuntime_Steer_SubagentActivityIsNotMainThread(t *testing.T) {
 	})
 }
 
-// TestAutonomousTurns_SurfacesConsumedSteer 钉死 sess-3321 归位链路的中间一环:自主
+// TestAutonomousTurns_SurfacesConsumedSteer 钉死:自主
 // 续轮期间 CLI 读走的插话,必须以 SteerConsumed 事件出现在**这一轮**的事件流上。只在
 // Run(用户轮)上记账是不够的 —— 纯自主轮期间根本没有 Run 在飞,那条插话就此无人记账:用户消息一行都不落库,前端排队 chip 等不到 StreamSteerConsumed
 // 永不消失,而 CLI 的回答照样堆进自主轮那条 assistant 里。
@@ -2086,8 +2078,7 @@ func TestAutonomousTurns_SurfacesConsumedSteer(t *testing.T) {
 // Given 同一条会话两轮的推理强度不同, When 第二轮开跑, Then 驱逐并重新 spawn ——
 // --effort 与 --model 一样是启动期 flag,复用旧进程就是拿旧档位跑新一轮。
 //
-// 这一项此前只有 acquireSession 里那段内联比较,没有任何测试钉住;身份收进池之后它是
-// 身份串里最容易被漏掉的一段。
+// 它是启动身份串里最容易被漏掉的一段。
 func TestRun_ReasoningEffortChangeEvictsAndRespawns(t *testing.T) {
 	Convey("Given 同一 claudecode 会话两轮推理强度不同", t, func() {
 		var spawnCount int32
@@ -2139,8 +2130,7 @@ func TestRun_ReasoningEffortChangeEvictsAndRespawns(t *testing.T) {
 // Given 池里那条会话没有记录过启动身份, When 这条会话又来一轮, Then 按「已变」处理:
 // 驱逐并重新 spawn。
 //
-// 三个后端此前对「这个池键没被记录过」给出两种相反答案(codex 判已变、piagent 判未变)。
-// 规则收进池之后统一取「未记录即已变」:误判为变化的代价是多起一次进程,误判为未变化
+// 规则在池里,三个后端统一取「未记录即已变」:误判为变化的代价是多起一次进程,误判为未变化
 // 的代价是整轮跑在上一个供应商/模型上而无人发觉。
 func TestRun_UnrecordedLaunchIdentityEvictsAndRespawns(t *testing.T) {
 	Convey("Given 池里有一条没记录过启动身份的 claudecode 会话", t, func() {
@@ -2239,13 +2229,13 @@ func TestRun_OwnContextWindowReachesRunResult(t *testing.T) {
 	})
 }
 
-// TestRun_DeadSubprocessIsEvictedEvenWhenTurnWasCancelled 钉死 sess-4051 的第三段:
+// TestRun_DeadSubprocessIsEvictedEvenWhenTurnWasCancelled 钉死:
 // 一轮被用户点停止(turnCtx 已 cancel)之后子进程才退出,池里那条 handle 必须被逐出。
 //
-// 旧行为:逐出只挂在 0-frame 兜底那个复合条件上,而它要求 ctx.Err() == nil —— 点过停止
-// 的轮永远走不到,死 handle 就一直留在池里,直到 15 分钟的闲置清扫才被回收。这期间前端
-// 每次发送前下发权限模式都会写进已关闭的管道,chat_svc 把它判成 ChatPermissionModeInternal,
-// 消息在到 chat_svc 之前就被挡掉 —— 用户看到的是「发不出去」,且没有任何出口。
+// 逐出不能要求 ctx.Err() == nil:点过停止的轮永远走不到,死 handle 会一直留在池里,直到
+// 闲置清扫才被回收。这期间前端每次发送前下发权限模式都会写进已关闭的管道,chat_svc 把它判成
+// ChatPermissionModeInternal,消息在到 chat_svc 之前就被挡掉 —— 用户看到的是「发不出去」,
+// 且没有任何出口。
 //
 // 判据只看「子进程死没死」,与这一轮怎么收尾无关:死了的 handle 对池没有任何复用价值。
 func TestRun_DeadSubprocessIsEvictedEvenWhenTurnWasCancelled(t *testing.T) {

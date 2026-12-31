@@ -63,11 +63,10 @@ type NotifierPort interface {
 //     userBlocks 是这一轮随文本一起来的附件(runtime.run 的 userBlocks —— 浏览器
 //     控制台发图走的就是它)。它们与文本落在**同一行**用户消息里,顺序是「文本在前、
 //     附件在后」,与桌面端本机发图那条路一字不差(chat_svc.userBlocksForSend)。
-//     此前这一格不存在,附件只到得了模型、进不了任何宿主的转录。
 //     source 是提交这一轮的对端身份,盖进用户那一行的第一个文本块(没有文本时是第一张图)
 //     —— 与插话那一路(SegmentTurn)和桌面端做宿主时(chat_svc.steerUserMessage)同一份代码、
-//     同一个位置。它必须落在**这一行**上:发起方标识此前只骑在一条另发的预览帧上,
-//     而那条帧不进转录、也不参与补齐,于是转录里没人知道这句话是谁发的。
+//     同一个位置。它必须落在**这一行**上:预览帧不进转录、也不参与补齐,骑在那上面转录里
+//     就没人知道这句话是谁发的。
 //   - Checkpoint:轮内。每个 ToolResult(以及待决策的提出与作答等定稿时刻)之后一次,
 //     只写变化的块行。**在途那一轮抗崩溃只靠它**,不另立 WAL——
 //     同一段内容只存这一种形态。
@@ -138,7 +137,7 @@ type SteerRow struct {
 //
 // 它与 TranscriptPort 分开声明是 ISP:跑一轮的写入侧不必知道怎么在库里定位一张更早的卡,
 // 而轮外改写(这里的完成翻转,以及之后别的轮外更新)只需要这一格。nil = 不接轮外改写,
-// 派遣卡与此前一样停在它收口时的样子。
+// 派遣卡停在它收口时的样子。
 type SubagentCardPort interface {
 	// FindSubagentCard 交回这条对话里承载 parent_tool_call_id==toolCallID 的 subagent_state
 	// 块的那条消息,正文齐全。会话身份是 conversation_id,它到本机数字主键的翻译在实现里
@@ -219,7 +218,7 @@ type DBStatPort interface {
 //
 // Title / AgentSyncID 是会话标题与所属 Agent 的账号级同步标识,每轮由调用方随
 // RunParams 携带、幂等覆盖;调用方没报这两格时保持空串。ProviderSessionID 是
-// daemon 每轮从 RunAck 路径收回并落库的那一格,续话不再需要调用方提供。
+// daemon 每轮从 RunAck 路径收回并落库的那一格,续话不需要调用方提供。
 //
 // 它**不含**「最新 seq」与「是否正在等待输入」:前者由帧编号台账报出(见 DurableFrameReaderPort),
 // 后者由实时 waiter 状态叠加计算、永不落库。
@@ -239,7 +238,7 @@ type SessionRecord struct {
 	// EngineProfileSyncID 是这条会话建立时钉住的账号级引擎配置(同步身份);只有 ID,
 	// 设置本体从不落库。每轮起手随 Upsert 携带,库上先到先得(见 session_repo.Upsert)。
 	EngineProfileSyncID string
-	// LastMessageAt 是这条会话最后一次活动的时刻(Unix 毫秒),R5 的「最后活动时间」。
+	// LastMessageAt 是这条会话最后一次活动的时刻(Unix 毫秒)。
 	LastMessageAt int64
 	// Createtime 是这条会话建立的时刻(Unix 毫秒)。它在起手那一次落下,此后每轮
 	// 幂等覆盖都保留最初的值(session_repo.Upsert),因此是一个**不会变**的事实 ——
@@ -371,8 +370,8 @@ type SessionReasoningEffortPort interface {
 
 // TranscriptPurgePort 删掉某会话的**全部**转录(消息行 + 块行),返回删除的消息行数。
 //
-// 它是会话删除的另一半:只删会话身份行会留下一段没有主人的转录,而会话号是各客户端
-// 本地铸的 —— 那段旧转录下一次就会被当成新会话的历史读走。
+// 它是会话删除的另一半:只删会话身份行会留下一段没有主人的转录,同一条对话再次写入时
+// 它就会被当成历史读走。
 //
 // 与写入侧(TranscriptPort)分开声明是 ISP:一条路径只做一件事,而这条是唯一一条会让
 // 已落库的转录消失的路径。
@@ -402,11 +401,9 @@ type DurableFrameRow struct {
 type DurableFrameReaderPort interface {
 	ListSince(ctx context.Context, peerFingerprint devicefp.Initiator, peerSessionID string, cursor int64, limit int) (rows []DurableFrameRow, hasMore bool, err error)
 	LatestSeq(ctx context.Context, peerFingerprint devicefp.Initiator, peerSessionID string) (int64, error)
-	// LatestSeqs 只对给定的这些行求最新 seq(决策 1 / 要求 8):session.list 传的是它
-	// 刚查出来的**这一页**,而不是这个对端全部会话 —— 取代此前的 LatestSeqByPeer,
-	// 后者会把整个对端重新 ListByPeer 一遍(offset=0/limit=0 = 全表)再逐条投影整段
-	// 转录求 seq,是清单分页时最大的一次白读。返回的 map 按 SessionRecord.PeerSessionID
-	// 键出。
+	// LatestSeqs 只对给定的这些行求最新 seq:session.list 传的是它刚查出来的**这一页**,
+	// 而不是这个对端全部会话 —— 求 seq 要逐条投影整段转录,扫全表是清单分页时最大的一次
+	// 白读。返回的 map 按 SessionRecord.PeerSessionID 键出。
 	LatestSeqs(ctx context.Context, rows []SessionRecord) (map[string]int64, error)
 	// OldestSeq 是该会话现存最老那一帧的 seq,一条都没有时 0。agentred 不回收转录,所以当前实现发过号
 	// 就报 1;补齐的客户端拿它当下界,分辨「游标之后

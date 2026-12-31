@@ -57,7 +57,7 @@ func TestRawStringIsNotAssignableToAnyRole(t *testing.T) {
 }
 
 // TestRolesStayStringsOnTheWire 钉住取值形态：它们只是被命名的 string，
-// JSON / 数据库 / protobuf 上的字节与从前完全一样，换类型不改任何线格式。
+// JSON / 数据库 / protobuf 上的字节就是裸 string 的字节，定义类型不影响任何线格式。
 func TestRolesStayStringsOnTheWire(t *testing.T) {
 	t.Parallel()
 

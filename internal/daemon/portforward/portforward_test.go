@@ -23,7 +23,7 @@ import (
 )
 
 // 本文件测的是**设备侧那一份判定**:声明族的四个方法,以及 open 的授权闸门。
-// 仓储一律走 mockgen 注入的 mock,不连库(AGENTS.md「Task-specific hard boundaries」)。
+// 仓储一律走 mockgen 注入的 mock,不连库。
 
 func setup(t *testing.T, dial Dialer) (context.Context, *mock_port_forward_repo.MockPortForwardRepo, *Handlers) {
 	t.Helper()
@@ -35,7 +35,7 @@ func setup(t *testing.T, dial Dialer) (context.Context, *mock_port_forward_repo.
 
 // refusingDialer 是一个**按下去就判红**的拨号器。它存在是因为「拒绝得对」不等于
 // 「拒绝得够早」:先拨出去再拒,错误码照样是对的,而目标上的服务已经收到了一次
-// 未授权的连接 —— 规格 Hard invariant 要的是闸门在拨号之前。
+// 未授权的连接 —— 闸门必须在拨号之前。
 func refusingDialer(t *testing.T) Dialer {
 	t.Helper()
 	return func(_ context.Context, target Target) (net.Conn, error) {
@@ -290,9 +290,8 @@ func TestCreate_GivenAFreeTarget_WhenCreating_ThenTheStoredRowComesBack(t *testi
 	}
 }
 
-// Given 六种写法各违反一条拒绝规则,When 新增,Then 都回同一个 InvalidTarget——
-// 目标现在是一整条字符串,拒绝的理由不再只有「端口越界」这一种(规格「映射与目标」
-// 一节:路径、查询串、用户信息、非 http(s) 协议、端口越界、主机为空)。
+// Given 六种写法各违反一条拒绝规则(路径、查询串、用户信息、非 http(s) 协议、端口越界、
+// 主机为空),When 新增,Then 都回同一个 InvalidTarget。
 func TestCreate_GivenAnInvalidTarget_WhenCreating_ThenInvalidTarget(t *testing.T) {
 	for name, target := range map[string]string{
 		"空目标":             "",

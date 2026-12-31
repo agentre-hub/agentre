@@ -41,13 +41,13 @@ func TestAllRegisteredRunnersImplementSteerer(t *testing.T) {
 	}
 }
 
-// TestApprovalCapableRunnersImplementWaiterLister 守护 R7:凡是自称支持工具
+// TestApprovalCapableRunnersImplementWaiterLister 守护:凡是自称支持工具
 // 审批协议(CapToolPermission)的 backend,都必须能枚举自己当前阻塞中的
 // waiter。daemon 的待决策查询走 type-assertion,缺一个就让该后端的远端会话在
-// 断连重连后拿到空列表 —— 而 R9 不给 waiter 设任何过期时限,用户永远没有机会
+// 断连重连后拿到空列表 —— 而 waiter 没有任何过期时限,用户永远没有机会
 // 回答,会话就此永久挂起。
 //
-// 不声明该能力的 backend(builtin / piagent)本来就没有审批协议,按 R7 回落
+// 不声明该能力的 backend(builtin / piagent)本来就没有审批协议,回落
 // 空快照即可,不在守护范围内。
 func TestApprovalCapableRunnersImplementWaiterLister(t *testing.T) {
 	for _, bt := range []engine_profile_entity.BackendType{

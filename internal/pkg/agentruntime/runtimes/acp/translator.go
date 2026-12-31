@@ -94,7 +94,7 @@ func translate(u acpsdk.SessionUpdate) ([]agentruntime.Event, usageSnapshot) {
 //
 // Name: ACP tool calls carry `title` + `kind` but no protocol-level tool name;
 // downstream derive.ts and the tool cards render `toolName`, so we pick title,
-// fall back to kind, then to "other" (the kind default) — see §3.7.
+// fall back to kind, then to "other" (the kind default).
 //
 // Input: the rawInput value re-serialized as-is. The SDK already decodes
 // params into Go values, so byte-identical passthrough is not reachable

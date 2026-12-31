@@ -11,7 +11,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
 )
 
-// 规格 2026-12-01 问题 8 / 决策 6:一轮被用户停止或被截断时,本轮的前台任务随这一轮结束(已停止);
+// 一轮被用户停止或被截断时,本轮的前台任务随这一轮结束(已停止);
 // 后台任务不随这一轮结束 —— 中断一轮不等于进程退出:进程还在就还在跑,进程退出时由宿主按归属
 // 收尾;不知道是哪个进程时同样不改,留到下次启动处理。
 func TestSettleInterruptedTurnCards(t *testing.T) {

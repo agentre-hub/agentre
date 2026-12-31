@@ -144,7 +144,7 @@ func (e *unansweredError) Unwrap() error { return e.err }
 // transport. It owns the request id sequence, the pending-response map, event
 // decoding, reverse-request answering and the close signal; a transport only
 // feeds it newline-delimited frames and supplies a serialized writer
-// (WebSocket text frames today).
+// (WebSocket text frames).
 //
 // Keeping the codec separate is what lets the WS client reuse the exact pairing
 // and event semantics of the protocol instead of reimplementing them.

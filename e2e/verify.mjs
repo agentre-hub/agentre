@@ -171,9 +171,9 @@ async function up(flags) {
 }
 
 // 应用进程死掉不等于端口跟着放开:`kill -9` 掉 `wails dev`(比如桌面端崩溃)之后,它编出来
-// 的应用二进制还在同一个进程组里活着、继续持有 devserver 端口,vite 则在另一个组里。此前这里
-// 一律拒绝,于是必须先插一条 `verify-down` 才能重起 —— 而那正好毁掉「崩溃后重启」这类要验的
-// 现场。只收走能被证明属于本 checkout 的孤儿:证不出来就还是拒绝,而且那条路上一个信号都不发。
+// 的应用二进制还在同一个进程组里活着、继续持有 devserver 端口,vite 则在另一个组里。不能
+// 一律拒绝:那样必须先插一条 `verify-down` 才能重起 —— 而那正好毁掉「崩溃后重启」这类要验的
+// 现场。只收走能被证明属于本 checkout 的孤儿:证不出来就拒绝,而且那条路上一个信号都不发。
 async function reclaimDevserverPort(target) {
   const holders = await reapOwnPortHolders(target.devserverPort, repoRoot);
   if (!holders) {

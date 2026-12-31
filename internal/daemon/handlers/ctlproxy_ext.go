@@ -441,7 +441,7 @@ func (p *ctlProxy) serveExtSend(w http.ResponseWriter, r *http.Request, sub exti
 			}
 		}
 		in := req.input()
-		// 插件回复运行中的会话时按规格自动排队，不要求插件显式传 --steer。
+		// 插件回复运行中的会话时自动排队，不要求插件显式传 --steer。
 		if sub.Kind == extidentity.KindPlugin && len(req.Images) == 0 {
 			in.Steer = true
 		}

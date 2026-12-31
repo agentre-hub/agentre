@@ -12,7 +12,7 @@ package remote
 //     ConversationIDResolver 读 chat_sessions.conversation_id),线格式上因此与库里
 //     逐字相同。
 //   - 入线:localSessionID(cid)。只认之前登记过的对话;没登记过的说明本进程从未为它
-//     发过请求,按未知会话丢弃(与今天收到陌生 sid 的行为一致)。
+//     发过请求,按未知会话丢弃。
 
 // ConversationIDResolver 交出一条本地会话在线上的身份 —— 也就是
 // chat_sessions.conversation_id 那一列。

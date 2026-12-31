@@ -19,22 +19,22 @@ import (
 // Given 一段里夹着本仓认不出的转录块的持久化记录,When 折成对端的持久帧,Then 认不出
 // 的那个**如实送到对端**,而不是被丢掉或伪造成一条送不出去的帧。
 //
-// 这条边界踩过两次坑,都记在这里:
+// 两条路都不行:
 //
-//   - 一开始它伪造一条 kind 为 "unrecognized_block" 的事件。那个判别值不在密封
-//     词表里,接收侧 UnmarshalEvent 报 unknown kind,而 flushPeerSubscribers 把
+//   - 伪造一条 kind 为 "unrecognized_block" 的事件:那个判别值不在密封
+//     词表里的话,接收侧 UnmarshalEvent 报 unknown kind,而 flushPeerSubscribers 把
 //     Notify 的错误当成「这个订阅者不行了」直接摘掉 —— 一个认不出的块会让整条
 //     实时流无声中断。
-//   - 于是先改成跳过。流是保住了,但 R8 丢了:对端连「这里有一块我读不懂的东西」
+//   - 跳过:流保住了,但对端连「这里有一块我读不懂的东西」
 //     都看不到。
 //
-// 现在它是真的密封事件类型:带自己的 EventKind、proto 字段与两端生成产物,既送
+// 所以它是真的密封事件类型:带自己的 EventKind、proto 字段与两端生成产物,既送
 // 得出去,又如实。
 // TestProjectMessages_GivenUserImageBlock_ThenProjectsAnImageEvent 钉住一条带图的
 // 用户消息投影出什么。
 //
-// 它此前落 R8 兜底(UnrecognizedBlock):EventForStoredBlock 的 role==user 支只认
-// text / display_text。兜底本身没错 —— 它保住了字节 —— 但消费方那一侧只知道「有一块
+// EventForStoredBlock 的 role==user 支必须认得图片,不能落 UnrecognizedBlock 兜底。
+// 兜底保得住字节 —— 但消费方那一侧只知道「有一块
 // 读不懂的东西」,既不知道这是图,也不知道它是用户贴的,于是画成助手名下的一段 base64。
 //
 // 块序照两个宿主落库的那一份:先文本、后附件。
@@ -151,8 +151,7 @@ func TestProjectMessages_GivenPersistedBlocks_ThenForwardsUnrecognizedBlockVerba
 		Data:      json.RawMessage(`{"nested":{"keep":true}}`),
 	}, frames[4].Event)
 
-	// 每一帧都必须真能过协议边界 —— 从前那条伪造事件正是卡在这里,而当时没有
-	// 任何用例走到这一步。
+	// 每一帧都必须真能过协议边界 —— 伪造的事件正是卡在这里。
 	for i, frame := range frames {
 		_, err := protowire.WireNotificationToProto(wire.NotifyEvent, frame)
 		require.NoErrorf(t, err, "第 %d 帧送不出去,整条实时流会被摘掉", i)

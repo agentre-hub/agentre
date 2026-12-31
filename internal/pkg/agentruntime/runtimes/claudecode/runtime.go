@@ -167,7 +167,7 @@ func (r *Runtime) markIdle(sessionID int64) {
 // subagent 活动轮独占帧流期间 inTurn 仍是 false)。两者都不活跃时才是真的
 // 无轮可中断,返回 ErrNoActiveTurn。
 //
-// turnToken 语义:0 = 中断当前活跃轮(等价旧行为);非 0 = 仅当该轮仍是
+// turnToken 语义:0 = 中断当前活跃轮;非 0 = 仅当该轮仍是
 // 当前活跃轮时才中断,否则 stale no-op、不触碰其它轮。成功中断时上报被中断轮的
 // 类型(curTurnKind)。
 //
@@ -360,7 +360,7 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 		// 与这一轮怎么收尾无关:死了的 handle 对池没有任何复用价值,留着只会让后续的
 		// SetPermissionMode / Steer 写进已关闭的 stdin。
 		//
-		// 不能并进下面的 0-frame 兜底(sess-4051):那个复合条件要求 ctx.Err() == nil,
+		// 不能并进下面的 0-frame 兜底:那个复合条件要求 ctx.Err() == nil,
 		// 用户点过停止的轮永远走不到,死 handle 于是留在池里直到 15 分钟的闲置清扫 ——
 		// 这期间前端每次发送前下发权限模式都会报错,消息在到 chat_svc 之前就被挡掉,
 		// 用户看到的是「发不出去」且没有任何出口。
@@ -448,8 +448,7 @@ func logTurnDone(ctx context.Context, req agentruntime.RunRequest, result *agent
 // --permission-mode 值,Run() 写回 RunResult.LaunchPermissionMode,由 chat_svc
 // 在主进程侧落库到 session.PermissionModeAtLaunch。
 //
-// 历史:旧实现直接调 chat_repo.Session().UpdatePermissionModeAtLaunch 写库,
-// 在 agentred daemon 进程(不 bootstrap cago/chat_repo)里会 nil panic。
+// 这里不能直接写库:agentred daemon 进程不 bootstrap cago/chat_repo,会 nil panic。
 func (r *Runtime) acquireSession(ctx context.Context, req agentruntime.RunRequest) (*claudeActive, string, error) {
 	// 按 session key 加锁(非全局):同一 session 的并发首轮串行化避免 double-spawn,
 	// 不同 session 互不阻塞 —— 一个 session 卡在 spawn / SetPermissionMode 不会拖垮
@@ -472,8 +471,8 @@ func (r *Runtime) acquireSession(ctx context.Context, req agentruntime.RunReques
 	}
 
 	// 分叉（带锚点的「重新生成」、或 ForkSession 的分支首轮）必须逐出原会话的常驻进程：
-	// 它的 stdin 接在原 provider 会话上，复用等于把这一轮写进原会话（spec 2026-12-04
-	// 的硬约束）。即使分叉点就在原会话末尾（无锚点）也不能纯 resume。
+	// 它的 stdin 接在原 provider 会话上，复用等于把这一轮写进原会话。
+	// 即使分叉点就在原会话末尾（无锚点）也不能纯 resume。
 	if plan.ForkSession && cur != nil {
 		r.cache.Remove(key)
 		cur = nil

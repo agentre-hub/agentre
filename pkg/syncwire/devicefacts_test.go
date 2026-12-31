@@ -120,7 +120,7 @@ var secretWords = []string{"apikey", "token", "secret", "password", "passwd", "c
 // When 有人往上报结构里加一个字段,
 // Then 名字像秘密的字段只能是布尔值(只说「有没有」),且整棵结构里没有 map ——
 // 一个字符串 / 字节 / 任意值字段叫 token / env / credential,或一张自由键值表,
-// 就是一条把凭据、token 或环境变量值带出设备的通路(规格「上报的内容」最后一句)。
+// 就是一条把凭据、token 或环境变量值带出设备的通路。
 func TestDeviceFactsReport_GivenEveryField_ThenNoneIsSecretShaped(t *testing.T) {
 	assert.Empty(t, secretShapedFields(reflect.TypeOf(syncwire.DeviceFactsReport{}), "DeviceFactsReport"))
 }

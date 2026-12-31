@@ -38,7 +38,7 @@ import (
 //
 // 同理,**账号内自然键不在载荷里,在列上**:project_location 的(项目同步标识,
 // agentred 指纹)与 device_cli_path 的(运行时类型, agentred 指纹)走
-// ScopeSyncID / AgentredFingerprint 两列,R4b 的合并与那个部分唯一索引认的都是列。
+// ScopeSyncID / AgentredFingerprint 两列,server 的合并与那个部分唯一索引认的都是列。
 //
 // 载荷也**不带本机独有状态**:项目的本机路径、任务的会话与运行态、
 // backend 的 cli_path(每设备覆盖,自成一个 kind)、头像正文(只传内容哈希)。
@@ -77,7 +77,7 @@ type ProjectAgentPayload struct {
 // 上的路径。
 //
 // 只带路径正文。账号内自然键(项目同步标识, agentred 指纹)**在列上**——
-// ScopeSyncID 装项目、AgentredFingerprint 装机器,server 据此按 R4b 合并。
+// ScopeSyncID 装项目、AgentredFingerprint 装机器,server 据此合并。
 type ProjectLocationPayload struct {
 	Path string `json:"path"`
 }
@@ -165,7 +165,7 @@ type MemberOverride struct {
 	ReasoningEffort string `json:"reasoning_effort_override,omitempty"`
 }
 
-// ModelOverride 是成员的模型覆盖,记着它是在哪个来源上选的(规格「不适用」的判定):
+// ModelOverride 是成员的模型覆盖,记着它是在哪个来源上选的:
 //
 //   - Source=provider:ProviderKey 是所选的供应商,ModelKey 是它的某个模型;ModelKey 为空 =
 //     该供应商的「默认模型」(每轮按供应商当前默认解析)。

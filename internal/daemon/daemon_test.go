@@ -163,8 +163,8 @@ func TestDaemon_MigrationsGiveTheSessionALocalKeyAndTheDesktopTranscriptTables(t
 	}
 }
 
-// TestDaemon_SessionUpsertStaysIdempotentOnTheNewKey 在**真库**上钉住换主键那一批
-// 改动里最容易漏的一格:Upsert 的 ON CONFLICT 目标列必须跟着主键一起换。
+// TestDaemon_SessionUpsertStaysIdempotentOnTheNewKey 在**真库**上钉住:
+// Upsert 的 ON CONFLICT 目标列必须与主键一致。
 //
 // SQLite 要求冲突目标逐字落在一个 PK / UNIQUE 约束上,否则每一次起手都在运行期报
 // 「ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint」——
@@ -412,7 +412,7 @@ func TestDaemon_GivenLoggedInAccount_WhenRelayConnectsAndReconnects_ThenPullsEng
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = fmt.Fprintf(w, `{"providers":[{"provider_key":"provider-%d","name":"P-%d","type":"anthropic","base_url":"","default_model_key":"","models":[]}],"engine_profiles":[],"cli_paths":[]}`, pull, pull)
 		case "/v1/devices":
-			// Task 7 shares this same relay-(re)connect hook for direct-credential
+			// This same relay-(re)connect hook also drives direct-credential
 			// reconciliation; this test only cares about the engine-snapshot pull.
 			writeDeviceListResponse(t, w, nil)
 		case syncwire.PathDeviceFacts:
@@ -488,7 +488,7 @@ func accountSyncVersionFrame(t *testing.T, version uint64) []byte {
 }
 
 // TestDaemon_GivenAccountSignalOnTheReservedChannel_WhenReceived_ThenPullsEngineSnapshotWithoutTouchingTheRPCRegistry
-// 是决策 13/14 在 agentred 这一侧的落地:账号信号经由中继连接上的保留通道
+// 是账号信号在 agentred 这一侧的落地:它经由中继连接上的保留通道
 // (relaytransport.SignalChannelID)抵达。serveRelayChannels 不能把 mux.Accept()
 // 交出的每一条通道都无差别地包成 protorpc.Conn 并起 Serve——那对保留通道是错的
 // (它只出不进,服务端也不会在它上面完成鉴权),因此这条测试断言的是「保留通道的信号
@@ -526,7 +526,7 @@ func TestDaemon_GivenAccountSignalOnTheReservedChannel_WhenReceived_ThenPullsEng
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = fmt.Fprintf(w, `{"providers":[{"provider_key":"provider-%d","name":"P-%d","type":"anthropic","base_url":"","default_model_key":"","models":[]}],"engine_profiles":[],"cli_paths":[]}`, pull, pull)
 		case "/v1/devices":
-			// Task 7 shares this same relay-(re)connect hook for direct-credential
+			// This same relay-(re)connect hook also drives direct-credential
 			// reconciliation; this test only cares about the engine-snapshot pull.
 			writeDeviceListResponse(t, w, nil)
 		case syncwire.PathDeviceFacts:
@@ -988,7 +988,7 @@ func TestSessionRouter_RoutesByFrameSessionID(t *testing.T) {
 	assert.Equal(t, []string{wire.NotifyRunResultDone}, nB.methods(), "更不能改推给同设备的另一条连接")
 }
 
-// TestConnRegistry_TunnelTargetForSession_RoutesOnlyToTheOriginatingPeer covers R11:
+// TestConnRegistry_TunnelTargetForSession_RoutesOnlyToTheOriginatingPeer:
 // simultaneous peers each own their session's MCP reverse tunnel; neither can
 // override the other by authenticating or claiming later.
 func TestConnRegistry_TunnelTargetForSession_RoutesOnlyToTheOriginatingPeer(t *testing.T) {
@@ -1022,7 +1022,7 @@ func loggedInRegistry(accountID string) *connRegistry {
 	return &connRegistry{loggedInAccountID: func() string { return accountID }}
 }
 
-// registerAccountAuthed 登记一条走 auth.account 认证的连接:账号门(任务 6)把 daemon
+// registerAccountAuthed 登记一条走 auth.account 认证的连接:账号门把 daemon
 // 此刻的归属账号写进 AuthState.AccountID,订阅资格拿它与 state.AccountID 比。
 func registerAccountAuthed(r *connRegistry, fingerprint, accountID string) (*protorpc.Conn, *recordingNotifier) {
 	c := protorpc.NewConn(nil, protorpc.NewRegistry())
@@ -1077,7 +1077,7 @@ func TestConnRegistry_LoggedInDaemonFansOutSessionEventsToEveryConnOnThatSession
 	pairedOnly, nPairedOnly := authedConn("fp-lan"), &recordingNotifier{}
 	r.add(pairedOnly, nPairedOnly)
 	r.claim(desktop, convID(7))
-	// 手机按 R12 接管这条会话 —— 「同时连着同一个会话」的那一步。别的账号的连接与只走
+	// 手机接管这条会话 —— 「同时连着同一个会话」的那一步。别的账号的连接与只走
 	// LAN 配对的连接同样点名这条会话,验的就是它们过不了账号门。
 	r.claimFor(phone, "fp-desktop", convID(7))
 	r.claimFor(stranger, "fp-desktop", convID(7))
@@ -1096,14 +1096,14 @@ func TestConnRegistry_LoggedInDaemonFansOutSessionEventsToEveryConnOnThatSession
 }
 
 // TestConnRegistry_FanoutReachesOnlyTheConnsOnThatSession 钉死扇出的边界:一条会话的
-// 订阅者是**上过这条会话的**那些连接(发起它、或按 R12 显式接管过它),不是同账号的
+// 订阅者是**上过这条会话的**那些连接(发起它、或显式接管过它),不是同账号的
 // 每一条活连接。
 //
 // 为什么边界必须在这里:推出去的帧只带一个 sessionId(wire.EventFrame),而会话 id 是
 // 各客户端本地自增的 —— daemon 侧的会话主键是 (对端指纹, 会话 id) 两段(见 sessionKey
 // 的注释:「两个对端各自持有同一个 id 时是两条互不相干的会话」),帧上只剩后一段。把
 // 桌面端会话 7 的事件推给一条从没上过这条会话的同账号连接,对方只能按裸 7 去找,于是
-// 落进它**自己**那条同号会话里。R12 明写「放宽的是过滤条件,会话主键结构不变」:同账号
+// 落进它**自己**那条同号会话里。账号级放宽的是过滤条件,会话主键结构不变:同账号
 // 客户端**可以**看到并操作全部会话(list / attach),不等于每条会话都无条件推给它。
 func TestConnRegistry_FanoutReachesOnlyTheConnsOnThatSession(t *testing.T) {
 	r := loggedInRegistry("acct-1")
@@ -1121,14 +1121,14 @@ func TestConnRegistry_FanoutReachesOnlyTheConnsOnThatSession(t *testing.T) {
 }
 
 // TestConnRegistry_AttachJoinsTheSessionFanout 是上一条的另一半,也是用户流程
-// 「桌面与手机**同时连着同一个会话**」的正路:手机按 R12 接管(claimFor)之后,
+// 「桌面与手机**同时连着同一个会话**」的正路:手机接管(claimFor)之后,
 // 桌面端虽然不再是属主,仍留在这条会话的订阅者里,两边同收一条事件。
 func TestConnRegistry_AttachJoinsTheSessionFanout(t *testing.T) {
 	r := loggedInRegistry("acct-1")
 	desktop, nDesktop := registerAccountAuthed(r, "fp-desktop", "acct-1")
 	phone, nPhone := registerAccountAuthed(r, "fp-phone", "acct-1")
 	r.claim(desktop, convID(7))
-	// 手机接管桌面端发起的那条会话:目标对端是桌面端的指纹(R12 的跨对端操作)。
+	// 手机接管桌面端发起的那条会话:目标对端是桌面端的指纹(跨对端操作)。
 	r.claimFor(phone, "fp-desktop", convID(7))
 
 	out := r.routerFor("fp-desktop")
@@ -1139,8 +1139,8 @@ func TestConnRegistry_AttachJoinsTheSessionFanout(t *testing.T) {
 	awaitMethods(t, nDesktop, []string{wire.NotifyEvent}, "接管不把另一方踢下线,它仍是这条会话的订阅者")
 }
 
-// TestConnRegistry_LoggedOutDaemonKeepsPushingOnlyToTheOriginatingPeer 钉死 R13:
-// 未登录 daemon(归属账号为空)行为不变 —— 推送目标仍是发起会话的那**一条**连接,
+// TestConnRegistry_LoggedOutDaemonKeepsPushingOnlyToTheOriginatingPeer 钉死:
+// 未登录 daemon(归属账号为空)的推送目标是发起会话的那**一条**连接,
 // 解析出来的就是它自己的端口本身,没有任何复合出口。
 func TestConnRegistry_LoggedOutDaemonKeepsPushingOnlyToTheOriginatingPeer(t *testing.T) {
 	var r connRegistry // 未登录
@@ -1160,7 +1160,7 @@ func TestConnRegistry_LoggedOutDaemonKeepsPushingOnlyToTheOriginatingPeer(t *tes
 		"未登录 daemon 上另一台已配对设备不得看到别人会话的事件")
 }
 
-// TestConnRegistry_FanoutDoesNotBroadcastTheMCPTunnel 钉死决策 9:扇出只作用于会话
+// TestConnRegistry_FanoutDoesNotBroadcastTheMCPTunnel 钉死:扇出只作用于会话
 // 通知。MCP 反向隧道仍解析到**发起端那一条**连接 —— 内置工具的实现与数据在发起端本地,
 // 广播给同账号的其它客户端就是把 A 的工具请求发给 B。
 func TestConnRegistry_FanoutDoesNotBroadcastTheMCPTunnel(t *testing.T) {
@@ -1278,7 +1278,7 @@ func TestDaemon_BindConnDoesNotMakeUnauthenticatedConnATarget(t *testing.T) {
 }
 
 // TestDaemon_GivenLoggedInAndUnavailableRelay_WhenRunning_ThenLANKeepsServing
-// covers R14's degradation boundary: a relay failure must stay in the outbound
+// covers the degradation boundary: a relay failure must stay in the outbound
 // background loop rather than preventing the daemon's direct LAN server from starting.
 func TestDaemon_GivenLoggedInAndUnavailableRelay_WhenRunning_ThenLANKeepsServing(t *testing.T) {
 	var requests atomic.Int32
@@ -1329,7 +1329,7 @@ func TestDaemon_GivenLoggedInAndUnavailableRelay_WhenRunning_ThenLANKeepsServing
 // relay **traffic** remains gated by account ownership: a configured server URL
 // alone must not get anything dialed.
 //
-// 断言的位置从「链路对象是不是 nil」挪到「端点解析得出来吗」：链路本身现在无条件
+// 断言的是「端点解析得出来吗」而不是「链路对象是不是 nil」：链路本身无条件
 // 存在（否则未登录启动的进程登录之后没有东西会把它建起来，见
 // TestDaemon_GivenLoggedOutAtStartup_...），拦住出站流量的是解析结果为空。
 func TestDaemon_GivenLoggedOutRelayURL_WhenConstructed_ThenKeepsLANOnly(t *testing.T) {
@@ -1495,8 +1495,8 @@ func TestGivenRunningDaemonWhenReadingIPCStatusThenReportsIdentityAndPairing(t *
 	assert.Len(t, code, 6)
 }
 
-// TestDaemon_IPCStatus_ReportsDatabasePathAndSize 覆盖规格「安全、隐私…/磁盘增长」的
-// 那一句:库文件路径与体量必须在 daemon 状态查询里看得见,用户才能自行判断何时清理。
+// TestDaemon_IPCStatus_ReportsDatabasePathAndSize 覆盖:
+// 库文件路径与体量必须在 daemon 状态查询里看得见,用户才能自行判断何时清理。
 //
 // 断言的是可观察事实而不是「有这两个键」:路径要真的指向这个 DataDir 下的库文件,
 // 体量要跟着库一起长 —— 写进去一批通知之后报出来的字节数必须变大,不能是一个常量、
@@ -1647,8 +1647,8 @@ func seedTranscriptTurn(ctx context.Context, d *Daemon, conversationID, text str
 //
 //	桌面端做宿主时(chat_svc.persistPeerMessageSource)同一个位置、同样的键名。
 //
-// 此前它只挂在另发的那条 user_message **预览帧**上,而预览帧不进转录、不带号、也不
-// 参与补齐:重连补齐重放出来的同一句话没有来源,换台机器看就成了「不知道谁说的」。
+// 只挂在预览帧上不行:预览帧不进转录、不带号、也不参与补齐,重连补齐重放出来的同一句话
+// 会没有来源,换台机器看就成了「不知道谁说的」。
 func TestDaemon_StartTurn_StampsTheSubmittingPeerOntoTheUserRow(t *testing.T) {
 	d, err := New(Options{DataDir: t.TempDir()})
 	require.NoError(t, err)
@@ -1701,9 +1701,8 @@ func TestDaemon_GivenAssistantWriteFails_WhenStartingATurn_ThenNoMessageRowOfTha
 }
 
 // TestDaemon_GivenLoggedInDaemon_WhenRunning_ThenItPollsNeitherRevocationsNorVerificationKeys
-// 钉住 H6 的 agentred 侧:账号握手改为在线核验之后,本地没有任何需要保鲜的验证材料 ——
-// 吊销列表轮询与公钥刷新都已删除。一台已登录的 daemon 跑起来去拨中继,但绝不再碰
-// 这两个端点(server 侧也会删掉它们)。
+// 钉住:账号握手是在线核验,本地没有任何需要保鲜的验证材料。
+// 一台已登录的 daemon 跑起来去拨中继,但绝不碰吊销列表与公钥这两个端点。
 func TestDaemon_GivenLoggedInDaemon_WhenRunning_ThenItPollsNeitherRevocationsNorVerificationKeys(t *testing.T) {
 	var relayDials, staleRequests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1747,7 +1746,7 @@ func TestDaemon_GivenLoggedInDaemon_WhenRunning_ThenItPollsNeitherRevocationsNor
 }
 
 // TestDaemon_RefreshAccountCredential_GivenTheRefreshOutcome_ThenMapsItOntoTheHandshakeVocabulary
-// 钉住 Mode C 核验的刷新口(H4):refresh grant 被 server 永久拒绝时,这台 daemon 在重新
+// 钉住 Mode C 核验的刷新口:refresh grant 被 server 永久拒绝时,这台 daemon 在重新
 // 登录之前无法核验任何人,必须被认成「接收方未就绪」(-32001);网络 / 5xx 这种暂时失败
 // 绝不能被认成它,否则一次 server 抖动会被对端当成不可恢复的拒绝。
 func TestDaemon_RefreshAccountCredential_GivenTheRefreshOutcome_ThenMapsItOntoTheHandshakeVocabulary(t *testing.T) {
@@ -1823,7 +1822,7 @@ func requireNextRefreshScheduled(t *testing.T, requested <-chan time.Duration) {
 }
 
 // TestDaemon_RefreshLoop_RefreshesBeforeExpiryAndRelayDialUsesFreshToken is the
-// R4/R14 happy path: with a minute-level access token the daemon must refresh
+// happy path: with a minute-level access token the daemon must refresh
 // well before expiry, rotate both tokens back into state.json, and hand the
 // relay link the freshest access token at its next dial.
 func TestDaemon_RefreshLoop_RefreshesBeforeExpiryAndRelayDialUsesFreshToken(t *testing.T) {
@@ -1949,7 +1948,7 @@ func TestDaemon_RefreshLoop_RefreshesBeforeExpiryAndRelayDialUsesFreshToken(t *t
 }
 
 // TestDaemon_RefreshLoop_ExpiredRefreshTokenStopsWithoutServerCall covers the
-// R4 stop path: an already-expired refresh token must not hit the server, must
+// stop path: an already-expired refresh token must not hit the server, must
 // stop relay renewal (no dead link kept alive forever), and must leave local
 // sessions untouched.
 func TestDaemon_RefreshLoop_ExpiredRefreshTokenStopsWithoutServerCall(t *testing.T) {
@@ -1990,7 +1989,7 @@ func TestDaemon_RefreshLoop_ExpiredRefreshTokenStopsWithoutServerCall(t *testing
 }
 
 // TestDaemon_RefreshLoop_GivenTransientRefreshFailure_WhenRetrySucceeds_ThenCredentialRotated
-// covers the "log + retry with backoff" half of R14: a 5xx refresh failure is
+// covers the "log + retry with backoff" half: a 5xx refresh failure is
 // transient, retried on the configured backoff, and must never propagate to the
 // daemon run loop.
 func TestDaemon_RefreshLoop_GivenTransientRefreshFailure_WhenRetrySucceeds_ThenCredentialRotated(t *testing.T) {
@@ -2069,7 +2068,7 @@ func TestDaemon_RefreshLoop_GivenTransientRefreshFailure_WhenRetrySucceeds_ThenC
 }
 
 // TestCredentialRefresher_RefreshNow_ConcurrentCallersSingleFlightOneHTTPRoundTrip
-// is task 2's own single-flight guarantee (P2): refreshNow is the shared entry
+// is the single-flight guarantee: refreshNow is the shared entry
 // point HubLink's 401 path and the scheduled loop above both call, and two
 // callers racing each other — the scenario a 401 landing mid-scheduled-refresh
 // would create — must share one refresh HTTP round trip rather than each
@@ -2136,7 +2135,7 @@ type refreshRoundTripFunc func(*http.Request) (*http.Response, error)
 func (f refreshRoundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 // TestCredentialRefresher_RefreshNow_GivenPermanentGrantRejection_ThenErrorWrapsRelayCredentialRejected
-// covers the "refresh itself is rejected" half of P2: a confirmed invalid_grant
+// covers the "refresh itself is rejected" half: a confirmed invalid_grant
 // must be reported through the same sentinel HubLink already uses for an
 // unrefreshed 401, so the relay link's 401 handling can tell this apart from a
 // transient failure without a second, parallel error taxonomy.
@@ -2201,11 +2200,10 @@ func TestCredentialRefresher_RefreshNow_GivenTransientFailure_ThenErrorDoesNotWr
 }
 
 // TestDaemon_GivenRelayRejectsTheStoredAccessToken_WhenTheDaemonRefreshesItOnce_ThenTheHubRedialsAndConnects
-// is the end-to-end wiring proof for P2: a real Daemon built by New() — not a
+// is the end-to-end wiring proof: a real Daemon built by New() — not a
 // hand-assembled HubLink/credentialRefresher pair — must route a relay 401
 // through its credential refresher and land connected, without a human
-// re-login. This is the "upgrade without forcing anyone to log in again"
-// scenario the spec's P2 describes.
+// re-login.
 func TestDaemon_GivenRelayRejectsTheStoredAccessToken_WhenTheDaemonRefreshesItOnce_ThenTheHubRedialsAndConnects(t *testing.T) {
 	dir := t.TempDir()
 	st, err := state.Load(dir)
@@ -2752,9 +2750,9 @@ func (p *pooledSession) Close(context.Context) error {
 // Given 这台 daemon 上还留着跨轮常驻的 claude / codex 子进程会话, When daemon 关机,
 // Then 它们必须被收掉。
 //
-// 从前关机只收 Pi generation(closeRuntimeConnections),CLISessionPool 里的 claude /
-// codex 子进程一个都不释放。它们自带进程组,不会被 daemon 退出时的 SIGHUP 连坐 ——
-// 于是每重启一次 agentred 就在机器上多留一批孤儿 CLI,还各自握着 MCP server 与网关 token。
+// 只收 Pi generation(closeRuntimeConnections)不够:CLISessionPool 里的 claude /
+// codex 子进程自带进程组,不会被 daemon 退出时的 SIGHUP 连坐 ——
+// 不收的话每重启一次 agentred 就在机器上多留一批孤儿 CLI,还各自握着 MCP server 与网关 token。
 func TestDaemon_GivenPooledCLISessions_WhenShuttingDown_ThenTheyAreReleased(t *testing.T) {
 	dir := t.TempDir()
 	d, err := New(Options{DataDir: dir})
@@ -2857,8 +2855,8 @@ func TestDaemon_AgentStopHardLimitExceedsTheSharedBudget(t *testing.T) {
 // Given daemon 装配中继链路,When 读取它配下去的帧上限,Then 与直连那条 WebSocket
 // 同值。
 //
-// 两条路收的都是别的设备发来的字节。直连那条早就有界(protorpc/transport.go 的
-// SetReadLimit),中继这条一直没有 —— 对面说多大就分配多大。这条用例钉住的是
+// 两条路收的都是别的设备发来的字节,都得有界(直连那条见 protorpc/transport.go 的
+// SetReadLimit),否则对面说多大就分配多大。这条用例钉住的是
 // 「同一个数」:relaytransport 不 import protorpc(传输层不该反向依赖 RPC 层),
 // 所以同源只能在这个装配点上守。
 // 中继与直连共用同一个**载荷**预算,但两条线上跑的东西不是一回事:直连收裸载荷,
@@ -2875,9 +2873,9 @@ func TestDaemon_RelayLinkSharesTheDirectFrameBound(t *testing.T) {
 // 载荷预算与服务端那侧必须是同一个数(agentre-server 的 relayws.MaxPayloadBytes)。
 // 两个仓各自写一份字面量,没有编译器会替我们发现它们漂开,所以这里把数字本身钉住。
 func TestDaemon_PayloadBudgetMatchesTheRelayServer(t *testing.T) {
-	// 两个数如今各有唯一的主人(pkg/wire 的 wirelimits 与 relayenvelope),三个宿主
-	// 取的是同一个常量,漂移不再靠人记着同时改两处。这里留下的是一条**独立的字面量
-	// 锚**:它不防跨仓漂移(那已经由类型系统防住了),它防的是有人顺手把预算本身改掉。
+	// 两个数各有唯一的主人(pkg/wire 的 wirelimits 与 relayenvelope),三个宿主
+	// 取的是同一个常量。这里留下的是一条**独立的字面量
+	// 锚**:它不防跨仓漂移(那由类型系统防住),它防的是有人顺手把预算本身改掉。
 	require.Equal(t, int64(10<<20), wirelimits.MaxPayloadBytes,
 		"载荷预算是整条链路共用的数,改它要先想清楚 1009 会拆掉整条物理连接")
 	require.Equal(t, int64(2+128), relaytransport.MaxEnvelopeBytes,
@@ -3007,7 +3005,7 @@ func snapshotAgentredDBFile(t *testing.T, path string) sqlitesnap.Snapshot {
 	return sqlitesnap.Take(t, gormDB)
 }
 
-// ---- Task 7: direct-credential reconciliation ----
+// ---- direct-credential reconciliation ----
 //
 // agentred periodically reconciles state.DirectCredentials against the
 // account server's device list (GET /v1/devices, the same shape the desktop
@@ -3053,7 +3051,7 @@ func writeDeviceListResponse(t *testing.T, w http.ResponseWriter, devices []devi
 }
 
 // TestDirectCredentialReconciler_ReconcileOnce_AppliesDeviceListToStoredDirectCredentials
-// covers D12's core mapping: a fingerprint absent from the account's device
+// covers the core mapping: a fingerprint absent from the account's device
 // list, or listed but not active, loses its stored direct credential; a
 // fingerprint listed active under kind=desktop keeps it; a fingerprint
 // reported only under a non-desktop kind must not count as evidence the
@@ -3126,7 +3124,7 @@ func TestDirectCredentialReconciler_ReconcileOnce_AppliesDeviceListToStoredDirec
 }
 
 // TestDirectCredentialReconciler_ReconcileOnce_GivenRequestFailureOfAnyKind_KeepsAllStoredCredentials
-// is D13's floor: a network error, a timeout, a 5xx, a malformed 2xx body, or
+// is the floor: a network error, a timeout, a 5xx, a malformed 2xx body, or
 // a 401 whose refresh itself fails must all leave every stored direct
 // credential untouched — a revocation this reconcile could not actually
 // observe must not take effect.
@@ -3381,7 +3379,7 @@ func TestDirectCredentialReconciler_ReconcileOnce_CredentialIssuedWhileTheListIs
 }
 
 // TestDirectCredentialReconciler_ReconcileOnce_Given2xxWithoutADeviceList_KeepsAllStoredCredentials
-// is D13 for a body that parses but is not the contract (a proxy or gateway
+// covers a body that parses but is not the contract (a proxy or gateway
 // answering 200 with an empty envelope): no device list is not "no devices",
 // so nothing may be deleted.
 func TestDirectCredentialReconciler_ReconcileOnce_Given2xxWithoutADeviceList_KeepsAllStoredCredentials(t *testing.T) {
@@ -3490,7 +3488,7 @@ func TestDirectCredentialReconciler_Run_ReconcilesOnTheSameOneMinuteCadence(t *t
 // is the end-to-end wiring proof: a real Daemon built by New() must reconcile
 // right after a successful relay (re)connect — the same hook that already
 // triggers the engine-snapshot pull — instead of waiting for the next
-// one-minute tick (D12's "重新连上 server 时立即对账").
+// one-minute tick.
 func TestDaemon_GivenRelayReconnects_ThenReconcilesDirectCredentialsImmediately(t *testing.T) {
 	dir := t.TempDir()
 	st, err := state.Load(dir)
@@ -3531,7 +3529,7 @@ func TestDaemon_GivenRelayReconnects_ThenReconcilesDirectCredentialsImmediately(
 			}
 		default:
 			// The engine-snapshot pull the same reconnect hook also triggers
-			// (task 7 shares the hook, not the endpoint) hits its own path;
+			// hits its own path;
 			// this test only cares about /v1/devices.
 			http.NotFound(w, r)
 		}

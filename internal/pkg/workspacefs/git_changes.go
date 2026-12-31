@@ -11,7 +11,7 @@ import (
 )
 
 // maxUntrackedTextSize 是未跟踪文件被判定为二进制前允许读取计行的字节上限
-// (Git 模式设计决策 10:">1MiB ... 判为二进制")。
+// (>1MiB 判为二进制)。
 const maxUntrackedTextSize = 1 << 20 // 1 MiB
 
 // GitChanges 返回 dir 的 git 变动列表(Git 模式)。
@@ -313,7 +313,7 @@ func splitNulTokens(out string) []string {
 	return parts
 }
 
-// countUntrackedFileLines 为未跟踪文件计行(Git 模式设计决策 10)。
+// countUntrackedFileLines 为未跟踪文件计行。
 // >1MiB 的文件在 stat 阶段就判为二进制,不读取全文件内容;≤1MiB 的文件读入
 // 后按是否含 NUL 字节判定二进制。文件在检查途中消失等意外一律降级为
 // "拿不到行数",不报错(与本包其余 git 子命令的容错约定一致)。

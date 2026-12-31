@@ -4,7 +4,7 @@
 //
 // # 它为什么住在 pkg/wire 里
 //
-// 这个 module 名义上承载的是 wire 契约本身(今天已有 wirecall / rpcerror / wirelimits /
+// 这个 module 名义上承载的是 wire 契约本身(另有 wirecall / rpcerror / wirelimits /
 // protorpc / guard 这些手写包),而这个包不是契约,是契约的消费者。它仍然住在这里,
 // 因为**它是 Go 侧唯一被批准的跨仓共享通道**:AGENTS.md 的硬不变量是 agentre-server
 // 不得 import github.com/agentre-hub/agentre,唯一的例外就是这个嵌套 module。

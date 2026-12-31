@@ -29,9 +29,8 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// ctl 代理(规格 2026-09-22 agrctl-resource-management 决策 4「谁拥有会话,请求就交给
-// 谁」):agentred 上 CLI 子进程里的 agrctl 打到本机 gateway 的 /ctl/v1/*,这里凭会话级
-// token 认出会话,再按归属转发:
+// ctl 代理:谁拥有会话,请求就交给谁。agentred 上 CLI 子进程里的 agrctl 打到本机 gateway 的
+// /ctl/v1/*,这里凭会话级 token 认出会话,再按归属转发:
 //
 //   - 桌面端拥有(runtime.run 带来过桌面端的会话 token):读写都经 runtime.mcpProxy 同一条
 //     反向隧道转回发起会话的那台桌面端,Authorization 换成桌面端自己签的 token;审批卡
@@ -59,8 +58,8 @@ const (
 	// ctl_svc.ApprovalPendingHeader、agrctl 的 approvalPendingHeader 同值。
 	ctlApprovalPendingHeader = "Agentre-Ctl-Approval"
 	// ctlBindToolCallHeader / ctlBindBackgroundHeader 把这里绑定的那条 shell 调用(ID 与是否
-	// 后台)带给桌面端(spec 2026-10-27「agrctl send 子代理卡」Remote sessions 第 1 条),与桌面端
-	// ctl_svc 的同名常量同值。只由本代理写:调用方自带的同名头在转发前一律去掉。
+	// 后台)带给桌面端,与桌面端 ctl_svc 的同名常量同值。只由本代理写:调用方自带的同名头在
+	// 转发前一律去掉。
 	ctlBindToolCallHeader   = "Agentre-Ctl-Bind-Tool-Call"
 	ctlBindBackgroundHeader = "Agentre-Ctl-Bind-Background"
 	// ctlMaxBody 是请求正文上限:一次写入只是一份资源文档。
@@ -228,10 +227,10 @@ func (p *ctlProxy) forwardToDesktop(w http.ResponseWriter, r *http.Request, owne
 }
 
 // settleDroppedSend 承载一次已绑定 send 的连接断开了:桌面端那一侧的请求随之取消,子会话被停
-// (spec「Remote sessions」断线期间:按「客户端断开即停止子会话」处理),agrctl 以连接失败退出。
+// (客户端断开即停止子会话),agrctl 以连接失败退出。
 // 卡片按注入方的身份收成已取消 —— 桌面端重启 / 崩溃时它手上的收尾重试一起丢了,agentred 是
-// 此刻唯一看得见这件事的一方,不收这张前台卡就永远停在运行中(Hard invariant「卡片状态
-// 不说谎」)。写入分工照旧(handlers.ApplyAgrctlInfo):后台卡的状态归 CLI,这一帧不动它;
+// 此刻唯一看得见这件事的一方,不收这张前台卡就永远停在运行中。
+// 写入分工照旧(handlers.ApplyAgrctlInfo):后台卡的状态归 CLI,这一帧不动它;
 // 已收尾的卡不被取消覆盖;桌面端若随后送达子轮的真实结果,以它为准。卡还没注入时是空操作。
 func (p *ctlProxy) settleDroppedSend(ctx context.Context, owner ctlSession, toolCallID string) {
 	if p.deps.Cards == nil {
@@ -276,10 +275,9 @@ type ctlSendBody struct {
 
 func (r ctlSendBody) continuing() bool { return strings.TrimSpace(r.ConversationID) != "" }
 
-// bindSend 在转发一次 send 之前,于这条会话当前这一轮里匹配发出它的那条外层 shell 调用
-// (spec 2026-10-27「agrctl send 子代理卡」Remote sessions 第 1 条、Design 12:父轮的宿主
-// 负责绑定),绑上就把调用 ID 与是否后台写进转给桌面端的请求头,交回被占住的调用 ID。
-// 不绑定时交回空串 —— 桌面端照今天的流程执行,父转录不变。
+// bindSend 在转发一次 send 之前,于这条会话当前这一轮里匹配发出它的那条外层 shell 调用(父轮的
+// 宿主负责绑定),绑上就把调用 ID 与是否后台写进转给桌面端的请求头,交回被占住的调用 ID。
+// 不绑定时交回空串 —— 桌面端照常执行,父转录不变。
 func (p *ctlProxy) bindSend(ctx context.Context, owner ctlSession, body []byte, headers map[string][]string) string {
 	var req ctlSendBody
 	if err := json.Unmarshal(body, &req); err != nil {

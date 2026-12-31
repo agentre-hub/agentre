@@ -492,7 +492,7 @@ func TestDefect5_AsyncApplyWaitSettledAndCallWaits(t *testing.T) {
 	}
 }
 
-// TestDefect8_DeliverEventBatchAndContext 验证 Deliver 遵循契约 §10：
+// TestDefect8_DeliverEventBatchAndContext 验证 Deliver 的载荷：
 // EventBatch{Events, Context}、Owned 字段、空 Events + 非空 Context 仍投递、空 Context 被省略、Raw 覆盖。
 func TestDefect8_DeliverEventBatchAndContext(t *testing.T) {
 	stateDir := t.TempDir()

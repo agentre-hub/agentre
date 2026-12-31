@@ -174,15 +174,13 @@ func (s *State) Login(accountID string, credential AccountCredential) {
 // Logout returns the daemon to its pairing-only state. It is
 // intentionally a state-only operation.
 //
-// 它按「留下什么」写，而不是「删掉什么」——这个方向不是风格问题。逐个列举要清的
-// 字段时，**新加的账号绑定字段默认被留下**，而那正是本方法两次漏掉东西的原因：
-// accountServerURL（登录时由 login 写入，logout 从没清过，于是 run 的持久化回退会把
-// 一台已经离开账号的机器又指回旧 server）与 llmProviders（enginesnapshot 从账号
-// 拉下来的整份供应商元数据）。倒过来写之后，往 State 上加字段的默认
+// 它按「留下什么」写，而不是「删掉什么」：逐个列举要清的字段时，**新加的账号绑定字段
+// 默认被留下**（如 accountServerURL：留着它，run 的持久化回退会把一台已经离开账号的
+// 机器又指回那个 server）。倒过来写，往 State 上加字段的默认
 // 结局是「跟着登录一起走」，要留下必须在这里明写并说明理由。
 //
-// 留下的只有与账号无关的本机状态：结构版本、这台机器的身份、监听配置、LAN 配对
-// （R19 的「回到只有配对的状态」指的就是它）、本机偏好。
+// 留下的只有与账号无关的本机状态：结构版本、这台机器的身份、监听配置、LAN 配对、
+// 本机偏好。
 func (s *State) Logout() {
 	s.Mutate(func(st *State) {
 		kept := State{

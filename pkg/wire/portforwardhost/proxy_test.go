@@ -199,7 +199,7 @@ func openForward(t *testing.T, mappingID int64) (string, *scriptedDevice) {
 // 里带着**原样的**路径(含查询串、不剥前缀)与这条映射的 id —— open 按 id 定位,
 // 设备只拨那条声明里存着的目标。
 //
-// 「不剥前缀」是桌面端与控制台的分水岭(规格决策 3):控制台要剥 /fw/<设备>/<端口>,
+// 「不剥前缀」是桌面端与控制台的分水岭:控制台要剥 /fw/<设备>/<端口>,
 // 桌面端这条路根本没有前缀,多剥一层会把 /assets/x.js 变成 /x.js。
 func TestForward_GivenABrowserGET_WhenTheDeviceStreamsBack_ThenTheHeadAndEveryChunkArriveVerbatim(t *testing.T) {
 	t.Parallel()

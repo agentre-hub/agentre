@@ -745,7 +745,7 @@ func (t *subagentTracker) applySnapshotMetadata(index int, snapshot decodedSnaps
 		run.info.Model = snapshot.model
 	}
 	// usage 快照单调递增，但缺失/异常帧会解成 0；0 不覆盖已记录的累计值（与
-	// chat_svc SubagentProgress/Done 的 R4 守卫同一约定）。
+	// chat_svc SubagentProgress/Done 的守卫同一约定）。
 	if snapshot.totalTokens > 0 {
 		run.totalTokens = snapshot.totalTokens
 	}

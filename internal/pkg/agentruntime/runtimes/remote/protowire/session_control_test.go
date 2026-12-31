@@ -47,7 +47,7 @@ func TestPendingWaitersRoundTripPreservesBinaryInputAndQuestions(t *testing.T) {
 }
 
 // Given 一个 backend 没有任何待决策, When 快照过同一条线, Then 两个列表都回空
-// 而不是 nil 解引用 —— R7 明写「未实现审批协议 / 不属于调用方的会话回空列表」,
+// 而不是 nil 解引用 —— 未实现审批协议 / 不属于调用方的会话回空列表,
 // 空快照是这条路径的常态而非异常。
 func TestPendingWaitersEmptySnapshotSurvivesAsEmptyLists(t *testing.T) {
 	encoded, err := proto.Marshal(PendingWaitersResponseToProto(wire.SessionPendingWaitersResult{}))

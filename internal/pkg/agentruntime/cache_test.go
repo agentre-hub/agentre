@@ -141,9 +141,8 @@ func (w *wedgedSession) Kill(_ context.Context) error {
 // Given 一个优雅关闭永不返回的会话, When 池把它 evict 掉, Then 宽限期一过就升级到
 // 硬杀,进程不会被永久留下。
 //
-// 回归的是原来的 closeWithTimeout:名字里写着 timeout,实现却是
-// Close(context.Background()) —— 卡死的 CLI 会让那个 goroutine 和它的子进程一起
-// 永远留着,而 Kill() 就在旁边从没被用过。
+// 不能只调 Close(context.Background()):卡死的 CLI 会让那个 goroutine 和它的子进程一起
+// 永远留着。
 func TestCloseWithTimeout_GivenCloseNeverReturns_WhenGraceExpires_ThenSessionIsKilled(t *testing.T) {
 	p := newPoolWithCloseGrace(8, 20*time.Millisecond)
 	w := newWedgedSession()
@@ -308,7 +307,7 @@ func TestCloseAll_GivenContextExpiresBeforeGrace_WhenClosing_ThenOutstandingSess
 
 // Given 一个已经闲置超过存活期的会话, When 清扫跑过, Then 它被关掉并移出池。
 //
-// 池此前只有条数上限(8 条 idle),没有时间上限:一个开过一次就再没碰过的会话会把
+// 只有条数上限(8 条 idle)不够:一个开过一次就再没碰过的会话会把
 // claude / codex 子进程连同它的 MCP server 一直挂着 —— 只要 idle 条数不到 8,它可以
 // 活到宿主退出为止。
 func TestPruneIdleOlderThan_GivenIdleSessionPastItsTTL_WhenSweeping_ThenItIsReleased(t *testing.T) {
@@ -357,8 +356,7 @@ func TestPruneIdleOlderThan_GivenRecentlyIdledSession_WhenSweeping_ThenItStaysFo
 // Given 池里同时有正在跑的和已经闲下来的会话, When 取快照, Then 每条都带上会话键、
 // 状态与闲置起点,顺序是 LRU 的新到旧。
 //
-// 排查「机器上怎么多了一堆 claude 进程」「这个会话怎么卡住了」此前只能翻日志:池
-// 本身对外一个字都不说,连「现在有几个」都要靠 Len 猜。
+// 它是排查「机器上怎么多了一堆 claude 进程」「这个会话怎么卡住了」的出口。
 func TestSnapshot_GivenMixedStates_WhenObserving_ThenEachEntryIsDescribed(t *testing.T) {
 	p := NewCLISessionPool(8)
 	p.Put("claudecode:1", newFakeSession("one"))
@@ -400,9 +398,9 @@ func (b *busyFakeSession) Busy() bool { return b.busy.Load() }
 // Given 一条状态为 idle、闲置时刻早已过期,但自报正忙的会话(带外轮在飞),
 // When 按时间清扫跑过, Then 它一个都不能动。
 //
-// 钉死 sess-3244:自主续轮不走 acquireSession,池里没人替它标成在用,条目整轮
-// 都是 idle 且 idleFor 从上一个用户轮结束时刻接着涨。15 分钟到点时清扫把 stdin 关了,
-// 子进程继续跑完(甚至提交了代码),但宿主再也收不到一帧 —— 界面永远停在最后一个
+// 自主续轮不走 acquireSession,池里没人替它标成在用,条目整轮
+// 都是 idle 且 idleFor 从上一个用户轮结束时刻接着涨。此时清扫把 stdin 关掉,
+// 子进程会继续跑完,但宿主再也收不到一帧 —— 界面永远停在最后一个
 // 没有 tool_result 的 tool_use,还不报错。
 func TestPruneIdleOlderThan_GivenIdleEntryThatReportsItselfBusy_WhenSweeping_ThenItIsKept(t *testing.T) {
 	p := NewCLISessionPool(8)
@@ -440,10 +438,9 @@ func TestMarkIdle_GivenOldestIdleEntryIsBusy_WhenPruningToCap_ThenTheIdleOneIsEv
 // Given 一条闲置时刻早已过期、期间一直有带外轮在飞的会话, When 带外轮收尾后清扫再跑过,
 // Then 它必须留下 —— 闲置计时从带外轮结束那一刻重新起算。
 //
-// 钉死 sess-3321:自报忙只在带外轮**在飞时**豁免,`idleAt` 从头到尾没人重新打点,于是
+// 自报忙只在带外轮**在飞时**豁免是不够的:`idleAt` 没人重新打点的话,
 // 自主续轮一收尾,条目立刻带着「从上一个用户轮算起」的超龄闲置时长落进下一次 tick 的
-// 射程 —— 实测自主续轮 11:48:16–11:49:57 跑完,11:50:16 那次清扫直接把它回收了,那轮里
-// 刚起的后台任务的完成通知就此没了着落。
+// 射程被回收,那轮里刚起的后台任务的完成通知就此没了着落。
 func TestPruneIdleOlderThan_GivenBusyEntryThatJustFinished_WhenSweeping_ThenItsIdleClockRestarted(t *testing.T) {
 	// 假时钟:两步之间只过测试自己写的时长。用真实时间时,机器停顿超过一个 TTL,
 	// 条目就真的超龄了,用例会在产品没错时红。
@@ -469,9 +466,8 @@ func TestPruneIdleOlderThan_GivenBusyEntryThatJustFinished_WhenSweeping_ThenItsI
 // Given 一条闲置还没到期、某次清扫时正自报忙的会话, When 忙结束后清扫再跑过, Then 闲置
 // 计时要从「最后一次见它忙」重新起算,而不是接着上一个用户轮结束的那一刻。
 //
-// 钉死 sess-4629 的第二层:清扫此前只在条目**已经超龄**时才给自报忙的条目重新打点,没超龄
-// 就原样跳过。于是 17:24 那次 tick 打下的起点一直留着,17:33 自主续轮刚收尾、刚起了一条
-// 1 小时的后台 Bash,17:40 就按「闲了 16 分钟」被回收 —— 忙完之后只活了 6 分半。
+// 清扫要给每个自报忙的条目重新打点,不能只在条目**已经超龄**时才打:没超龄就跳过的话,
+// 自主续轮刚收尾、刚起了一条长后台 Bash 的会话,会按更早那个起点很快被回收。
 func TestPruneIdleOlderThan_GivenBusyEntryWithinTTL_WhenBusyEnds_ThenIdleClockRestartsFromLastBusySweep(t *testing.T) {
 	// 假时钟,理由同上;这里的余量只有半个 TTL。
 	synctest.Test(t, func(t *testing.T) {
@@ -493,9 +489,8 @@ func TestPruneIdleOlderThan_GivenBusyEntryWithinTTL_WhenBusyEnds_ThenIdleClockRe
 
 // Given 一条带启动身份的池内会话, When 下一轮报上同一个身份, Then 复用它。
 //
-// 「启动身份变了就该重开」此前被三个后端各写一遍(claudecode 四段内联比较、codex 一张
-// 带 512 FIFO 上限的旁路表、piagent 一张无上限旁路表),其中两份对「这个池键没记录过」
-// 给出相反答案。规则收在池里之后,三家只提供各自的身份串。
+// 「启动身份变了就该重开」的规则收在池里,三个后端(claudecode / codex / piagent)
+// 只提供各自的身份串。
 func TestGetWithIdentity_GivenSameIdentity_WhenGetting_ThenTheEntryIsReused(t *testing.T) {
 	p := NewCLISessionPool(8)
 	s := newFakeSession("same")
@@ -531,7 +526,7 @@ func TestGetWithIdentity_GivenChangedIdentity_WhenGetting_ThenTheEntryIsEvicted(
 func TestGetWithIdentity_GivenUnrecordedIdentity_WhenGetting_ThenItCountsAsChanged(t *testing.T) {
 	p := NewCLISessionPool(8)
 	s := newFakeSession("unrecorded")
-	p.Put("claudecode:1", s) // 没有身份的老路径:池键存在,身份未记录
+	p.Put("claudecode:1", s) // 不带身份的 Put:池键存在,身份未记录
 
 	got, ok := p.GetWithIdentity("claudecode:1", "model-a|provider-a")
 
@@ -622,7 +617,7 @@ func TestRemoveIf_GivenPooledEntry_WhenRemoving_ThenOnlyTheSameSessionLeaves(t *
 //
 // 这里断言的是登记表本身,不是 runtime.NumGoroutine():后者是整进程口径,GC worker 之类的
 // 运行时 goroutine 会在两次取样之间进出,整包跑时能把 before+1 变成 before,于是这条用例
-// 随机红(在 main 上同样复现)。「同一个退出信号只挂一个等待者」正是 armed 记录的内容。
+// 随机红。「同一个退出信号只挂一个等待者」正是 armed 记录的内容。
 func TestExitWatches_GivenTheSameExitSignal_WhenArmedEveryTurn_ThenOneWaiterRunsOnce(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var w ExitWatches

@@ -12,8 +12,8 @@ import (
 // 落库故意收在这个接口里(而不是整行回写 session):后者会把调用方手上那份实体的
 // 每一列都写回去。**带外轮**(自主续轮 / 后台 subagent 活动轮)
 // 手里的实体是它起步时读出的快照,用户在带外轮进行中发的新一轮刚写好的
-// agent_status=running / last_message_at 会被这份旧快照原样拍回去,会话在库里退回 idle
-// (sess-2974)。实现方只碰 context_window 一列。
+// agent_status=running / last_message_at 会被这份旧快照原样拍回去,会话在库里退回 idle。
+// 实现方只碰 context_window 一列。
 type ContextWindowWriter interface {
 	WriteContextWindow(ctx context.Context, sess any, tokens int) error
 }

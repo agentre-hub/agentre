@@ -14,7 +14,7 @@ import (
 )
 
 // TestRunRequest_EffectiveProviderKey 钉死 claudecode/codex 复用的唯一 provider key
-// 取值口径(spec 2026-08-10 决策 4/6 的 interfaces 说明):Provider==nil(CLI 自身登录态)
+// 取值口径:Provider==nil(CLI 自身登录态)
 // 返回空串,否则返回 Provider.ProviderKey —— env/config 网关门控与 evict 比对键都应读
 // 这同一个值,不各自解析一遍。
 func TestRunRequest_EffectiveProviderKey(t *testing.T) {
@@ -77,7 +77,7 @@ func TestSwapRuntimeForTest_RoundTrip(t *testing.T) {
 	})
 }
 
-// TestWaiterSnapshot_ToolInputCrossesTheWireAsRawJSON 钉住 R7 的载荷形状:
+// TestWaiterSnapshot_ToolInputCrossesTheWireAsRawJSON 钉住载荷形状:
 // 待决策查询要让重连的客户端重建**同一张**审批卡,所以枚举出来的 Input 在
 // JSON 上必须与实时 ToolPermissionRequest 帧里的 input 同形 —— 一个可以直接
 // JSON.parse 的对象,而不是 base64 字符串。

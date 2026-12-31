@@ -425,7 +425,7 @@ func TestRuntime_GivenBackgroundAgentFromEarlierTurn_WhenAutonomousTurnCarriesIt
 // Given 第 N 轮派出的后台 Agent 那张卡早已被收尾成「结果未知」,之后一条更新的消息里另有一张
 // 共用同一个 tool_call_id、已经完成的卡
 // When 自主续轮带来这个任务迟到的明确结果(已完成)
-// Then 它落在「结果未知」的那张上,已完成的那张不被改写(计划 changes 30 的共用规则,与桌面端
+// Then 它落在「结果未知」的那张上,已完成的那张不被改写(共用规则,与桌面端
 // 仓储同一条)
 func TestRuntime_GivenCardsSharingTheToolCallID_WhenAnExplicitResultArrives_ThenItReplacesTheUnknownCardOnly(t *testing.T) {
 	rig := runBackgroundAgentLaunchTurn(t)

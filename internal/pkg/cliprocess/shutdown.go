@@ -36,7 +36,7 @@ type Lease struct {
 // Admit 为一个即将启动的 agent 进程占位;收尾开始后返回 ErrShuttingDown。
 func Admit() (*Lease, error) { return defaultRegistry.admit() }
 
-// Started 交出这个进程的收尾方法:直接发 SIGTERM(Windows 维持各后端原来的关闭方式),
+// Started 交出这个进程的收尾方法:直接发 SIGTERM(Windows 用各后端自己的关闭方式),
 // 进程退出就返回;ctx 结束时强杀并返回。收尾已经开始时当场按收尾的 ctx 调起它。
 func (l *Lease) Started(terminate func(context.Context)) {
 	if l == nil || terminate == nil {

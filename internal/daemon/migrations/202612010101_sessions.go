@@ -28,7 +28,7 @@ import (
 //     CountByPeerLifecycle 的 `peer_fingerprint = ? AND lifecycle_state = ?`(无统计信息的
 //     规划器会把等值条件挪到这条索引上——可接受:同时在跑的会话本来就是个小集合)。
 //   - idx_daemon_sessions_createtime (createtime) 接住 ListCreatedSince 的下界扫描;它不带
-//     排序列,因为该查询已经不再排序。
+//     排序列,因为该查询不排序。
 //   - idx_daemon_sessions_last (last_message_at DESC, id DESC) 接住 ListAll / CountAll 的
 //     全表最近排序(ORDER BY last_message_at DESC, id DESC)。
 //

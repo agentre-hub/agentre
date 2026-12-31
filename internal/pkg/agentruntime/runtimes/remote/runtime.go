@@ -65,7 +65,7 @@ type remoteSession struct {
 	// 不在那条时间线上(RunAck 不带 seq,持久帧载荷里也没有轮次身份),少了它就分不出
 	// 补齐回放上来的一条终态帧到底是谁的。见 handleRunResultDone 与 turnStartFloor。
 	//
-	// 0 表示未知(没装重连端口 / 这一次没读到),此时守卫退化成今天的行为。
+	// 0 表示未知(没装重连端口 / 这一次没读到),此时守卫不起作用。
 	// 发布进 r.sessions 之前赋值,之后不再改写;读方一律在 r.mu 下。
 	startSeq int64
 
@@ -184,7 +184,7 @@ type Runtime struct {
 	// 而落库是防抖的(见 recordCursor):failSession 只收尾一条会话、并不 flushCursors
 	// (failAllSessions 才会),此刻删掉条目就把最后 cursorFlush 窗口里那截游标推进丢了
 	// —— 同一条会话下一轮起来时按库里那个旧游标补洞,已经交付过的通知会被再重放一遍,
-	// 直接破「无重复」这条硬不变量。空间是有界的:一个 *Runtime 按设备缓存,它的条目数
+	// 空间是有界的:一个 *Runtime 按设备缓存,它的条目数
 	// 至多等于这台 daemon 上被本进程碰过的远端会话数,而最后一条会话引用释放时整个
 	// Runtime 连同这张表一起被丢掉(见 chat_svc.releaseRemoteRuntime)。
 	stateMu      sync.Mutex
@@ -198,12 +198,12 @@ type Runtime struct {
 	cursorFlushMu sync.Mutex
 
 	// originMu / origins 记录每条**对话**的发起对端 —— sessionSummaries 从清单里学到的
-	// SessionSummary.PeerFingerprint(R12 桌面侧)。已登录 daemon 上同账号客户端要操作
+	// SessionSummary.PeerFingerprint。已登录 daemon 上同账号客户端要操作
 	// 别的对端发起的会话,attach / pull / pendingWaiters / 控制请求必须把 origin 原样
 	// 带过去;空 = 自己对端(未登录 daemon 恒空),这时省略该字段。
 	//
 	// 键是 conversation_id 而不是裸会话号:同一个号在两个对端上是两条毫不相干的对话,
-	// 按号索引会让别的对端那条把自己的顶掉(那正是本轮由构造消灭掉的那类并轨)。
+	// 按号索引会让别的对端那条把自己的顶掉。
 	originMu sync.Mutex
 	origins  map[string]devicefp.Initiator
 
@@ -281,7 +281,7 @@ func New(c client.ProtobufConnection, opts ...Option) *Runtime {
 // 一遍 —— 新连接自带一张空的 handler 表。
 //
 // 五类通知统一经 dispatchNotification 入口,补齐重放走的也是它:实时与补齐因此共用
-// 同一套 handler,R5 的等价性是结构性成立的,不只是被测试覆盖。
+// 同一套 handler,两者的等价性是结构性成立的,不只是被测试覆盖。
 func (r *Runtime) registerHandlers(c client.ProtobufConnection) {
 	c.Conn().Registry().RegisterNotification(func(ctx context.Context, notification *agentrewire.RpcNotification) {
 		r.dispatchProtobufNotification(ctx, notification)
@@ -323,11 +323,11 @@ var ErrDaemonDisconnected = errors.New("agentruntime/runtimes/remote: daemon con
 
 const generationControlTimeout = 5 * time.Second
 
-// ErrRunInterrupted 这一轮在远端**被打断**了:daemon 重启后按 R10 把非终态会话标成
+// ErrRunInterrupted 这一轮在远端**被打断**了:daemon 重启后把非终态会话标成
 // 中断态(接管回 ErrNoActiveTurn / ErrSessionNotFound),或那台 daemon 的实例标识对不上
-// 导致游标失效(R12 判「按已中断处理」)。连接本身是好的,只是这一轮接不回去了。
+// 导致游标失效。连接本身是好的,只是这一轮接不回去了。
 //
-// 它必须与 ErrDaemonDisconnected 分开:R15 规定中断沿用既有的 error 态、**由消息文案
+// 它必须与 ErrDaemonDisconnected 分开:中断沿用 error 态、**由消息文案
 // 区分其与真实错误**,而上层能拿到的唯一依据就是 StopErr。折成同一个哨兵,「被打断」
 // 与「连不上了」就是同一句话,用户分不出发生了什么。
 var ErrRunInterrupted = errors.New("agentruntime/runtimes/remote: run interrupted by daemon restart")
@@ -681,7 +681,7 @@ func (r *Runtime) runDirect(ctx context.Context, req agentruntime.RunRequest) (<
 		r.mu.Unlock()
 	}
 	// 宿主为这一轮的用户消息分配的持久帧号:把游标推进到「我已经持有的内容」,
-	// 补齐从此不再把这条本端自己写下的用户消息交回来。
+	// 补齐不会再把这条本端自己写下的用户消息交回来。
 	// 必须用翻译过的 ackSid —— 游标是按本地会话键存的。
 	r.adoptDispatchedUserMessageSeq(ctx, ackSid, ack.UserMessageMinSeq, ack.UserMessageSeq)
 	logger.Ctx(ctx).Info("remote.Runtime: session started",
@@ -695,15 +695,14 @@ func (r *Runtime) runDirect(ctx context.Context, req agentruntime.RunRequest) (<
 // 有账号级同步标识时**不发**:对端按 ResolveAgentCwd 解析 Agent 工作目录,agent_id > 0
 // 就用它拼 <AppDataDir>/agents/<agent_id>/ —— 而这个号是发起端库里的自增主键,两台桌面
 // 端各自从 1 开始。同一个 agentred 上,桌面端 A 的 agent#3 与桌面端 B 的 agent#3 会静默
-// 落进同一个目录,两个毫不相干的 Agent 的文件混在一起(SyncAccountID 记下的「两套自建
-// 部署的第一个用户都是 1」是同一形状的事故)。省掉它,对端就走 agents/sync-<syncID>/,
+// 落进同一个目录,两个毫不相干的 Agent 的文件混在一起。省掉它,对端就走 agents/sync-<syncID>/,
 // 目录名由跨机唯一的那个标识决定。
 //
-// 标识为空时照旧发:sync_id 在 DDL 上是 not null default ”,老库里可能留空,两个身份都
-// 不发会让对端两头落空直接报错 —— 把一条本来能跑的执行变成失败。那种库上撞号无解,但
+// 标识为空时照旧发:sync_id 可能留空,两个身份都
+// 不发会让对端两头落空直接报错 —— 把一条本来能跑的执行变成失败。这种行上撞号无解,但
 // 不该由这里制造新的失败路径。
 //
-// 只作用于跨机边界。本机执行不经过 wire,照旧用 agents/<agentID>/,老目录不搬家。
+// 只作用于跨机边界。本机执行不经过 wire,用 agents/<agentID>/。
 func crossHostAgentID(agentID int64, agentSyncID string) int64 {
 	if strings.TrimSpace(agentSyncID) != "" {
 		return 0
@@ -760,7 +759,7 @@ func (r *Runtime) buildRunParams(req agentruntime.RunRequest) (wire.RunParams, e
 		ContextWindow:     remoteContextWindow(req),
 		CLIModelMode:      req.CLIModelMode,
 		CLIModel:          req.CLIModel,
-		// 本轮有效力度已由发起端的那一个边界函数合成进 Backend 副本(硬不变量 2),
+		// 本轮有效力度已由发起端的那一个边界函数合成进 Backend 副本,
 		// 这里只把它单列过线 —— 浏览器端发的 backend 负载是空壳,只塞负载到不了执行侧。
 		ReasoningEffort:  remoteReasoningEffort(req),
 		DesktopCtlToken:  desktopCtlToken,
@@ -789,7 +788,7 @@ func remoteContextWindow(req agentruntime.RunRequest) int {
 }
 
 // remoteReasoningEffort 取本轮交给 runtime 的 Backend 上那一格力度。不在这里重算
-// 「会话覆盖 > 后端配置」:那条合成只允许发生在发起端的一个边界函数里(硬不变量 2)。
+// 「会话覆盖 > 后端配置」:那条合成只允许发生在发起端的一个边界函数里。
 func remoteReasoningEffort(req agentruntime.RunRequest) string {
 	if req.Backend == nil {
 		return ""
@@ -864,9 +863,8 @@ func usageFromWire(u *wire.UsageWire) *provider.Usage {
 
 // remoteEventLogFields 给一条远端事件配上可安全落日志的身份。
 //
-// 事件到这里已经是密封值,不再是一段不可信 JSON:类型名由 Go 类型系统给出,
-// 天然在词表内,所以原先那道「白名单过滤 kind 字符串」的清洗步骤连同它守护的
-// 攻击面一起没有了(载荷也不再有字节数可报)。
+// 事件到这里是密封值而不是一段不可信 JSON:类型名由 Go 类型系统给出,
+// 天然在词表内,不需要清洗(载荷也没有字节数可报)。
 func remoteEventLogFields(event agentruntime.Event) []zap.Field {
 	if event == nil {
 		return nil
@@ -910,7 +908,7 @@ func (r *Runtime) handleEvent(ctx context.Context, params any) (any, error) {
 		// 预览帧只用于即时呈现:它**不进这条会话的事件流**,因为那条流就是消费方的
 		// 转录来源(chat_svc 的累积器逐条追加)。同一段内容随后会以持久帧的身份再来
 		// 一次,两条都累积就是同一段话记两遍 —— 而它正是重连补齐「重发已看过内容」
-		// 的另一半(规格 2026-09-05「两级帧与补齐」第 1/2 条)。
+		// 的另一半。
 		r.deliverPreview(sid, frame.Event)
 		return nil, nil
 	}
@@ -984,10 +982,9 @@ func (r *Runtime) handleEvent(ctx context.Context, params any) (any, error) {
 	// 停的是整条连接:所有会话的通知与所有在飞 RPC 的应答一起停,而解除阻塞要等消费方
 	// 先走,消费方却可能正等着一个回不来的应答 —— 闭环。
 	//
-	// 旧实现用「有界 128 + 溢出取消这一个 generation」达到同样的不阻塞,但代价太重:
-	// 消费方(chat_svc 的 turn 循环)只要卡一下 —— 一条 12MB 的 blocks_json 检查点就够
-	// —— 用户这一轮就被判死,前端拿到一句 "event delivery exceeded bounded buffer"。
-	// 128 帧在流式回复里不过一两秒的量。管道两头都占:读循环照样不阻塞,慢消费方只是
+	// 「有界缓冲 + 溢出取消这一个 generation」同样不阻塞,但代价太重:
+	// 消费方(chat_svc 的 turn 循环)只要卡一下,用户这一轮就被判死。管道两头都占:
+	// 读循环照样不阻塞,慢消费方只是
 	// 慢。代价是消费方真停摆时缓冲无上限,那是 bug 不是稳态(见 orderedpipe 包注释)。
 	sess.events.Push(ev)
 	sess.mu.Unlock()
@@ -1219,7 +1216,7 @@ func (r *Runtime) CancelSteer(ctx context.Context, sessionID int64, queuedID str
 }
 
 // 这里刻意**没有** DrainPending(不实现 agentruntime.SteerDrainer):一轮收尾时还没送进去
-// 的插话由执行这一轮的 agentred 自己按原顺序开下一轮送出(spec 2026-11-25 Design 10),
+// 的插话由执行这一轮的 agentred 自己按原顺序开下一轮送出,
 // 那一轮以 autonomousTurn.* 推上来。桌面端再取一次就是把同一条插话送两遍 —— chat_svc
 // 只在 runner 实现 SteerDrainer 时补发,所以缺这个方法就是「远端会话由 agentred 补发」。
 
@@ -1231,7 +1228,7 @@ func (r *Runtime) Abort(ctx context.Context, sessionID int64, turnToken uint64) 
 	if sess != nil && sess.backendType == engine_profile_entity.TypePiAgent {
 		return r.abortGeneration(ctx, sess, turnToken)
 	}
-	// 其余会话(含补齐进 tracked / autoSessions 的 R12 远端会话):用 HEAD 的
+	// 其余会话(含补齐进 tracked / autoSessions 的远端会话):按
 	// hasSession 判定 + origin 路由,避免把无本地 Run 的会话拦成 ErrNoActiveTurn。
 	if !r.hasSession(sessionID) {
 		return agentruntime.AbortOutcome{}, agentruntime.ErrNoActiveTurn
@@ -1268,7 +1265,7 @@ func (r *Runtime) SetCLIModel(ctx context.Context, sessionID int64, value string
 }
 
 // InjectSubagentEvents 把 `agrctl send --wait` 子会话的一批事件交给 agentred,由它写进这条会话
-// 的父转录(spec 2026-10-27「agrctl send 子代理卡」Remote sessions 第 2 条):进行中的轮直接写,
+// 的父转录:进行中的轮直接写,
 // 已结束的轮写回原消息。一批一次往返;不看本机是否还登记着这条会话的轮次 —— 后台 shell 调用
 // 的卡在父轮结束后照样要更新,只要认得这条会话的线上身份即可。
 func (r *Runtime) InjectSubagentEvents(ctx context.Context, sessionID int64, toolCallID string, events []agentruntime.Event) error {
@@ -1582,8 +1579,8 @@ func (r *Runtime) hasSession(sid int64) bool {
 // method 收的是 wirecall 里那个方法的**函数本身**,不是方法号 —— 「方法号 ↔ 消息
 // 类型」的配对因此一次都不在这里出现,它在 pkg/wire/wirecall 里。
 //
-// 失败时交回的是应答的零值(nil 指针)。调用方照旧可以对它取值:生成的 getter 对
-// nil 接收者返回零值,与从前那种「先分配好、失败时保持空」的形状等价。
+// 失败时交回的是应答的零值(nil 指针)。调用方可以直接对它取值:生成的 getter 对
+// nil 接收者返回零值。
 func callSentinel[Req proto.Message, Resp proto.Message](
 	ctx context.Context, r *Runtime,
 	method func(context.Context, wirecall.Caller, Req) (Resp, error), request Req,
@@ -1607,8 +1604,8 @@ func callSession[Req proto.Message, Resp proto.Message](
 	method func(context.Context, wirecall.Caller, Req) (Resp, error), label string, request Req,
 ) (Resp, error) {
 	resp, err := callSentinel(ctx, r, method, request)
-	// canReconnect 同时管住两件事:没装重连端口的调用方(老接线、单测)一律走今天
-	// 的路径,不会凭空多出一次 attach。
+	// canReconnect 同时管住两件事:没装重连端口的调用方(如单测)一律
+	// 原样返回,不会凭空多出一次 attach。
 	if err == nil || !errors.Is(err, agentruntime.ErrNoActiveTurn) || !r.canReconnect() {
 		return resp, err
 	}

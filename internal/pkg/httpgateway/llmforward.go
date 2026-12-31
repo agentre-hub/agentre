@@ -26,10 +26,10 @@ type ProviderLookup interface {
 
 // ModelLookup 是 ProviderLookup 的可选扩展：能按稳定 model_key 解析真实 Model 记录。
 //
-// 桌面端注入的 llm_provider_repo.LLMProvider() 天然实现它，因此本地网关能在请求时
-// 解析 provider-default 的当前默认模型 / fixed-model 的指定模型（provider-default
-// 必须本轮解析当前默认）。旧实现（daemon 侧 state-backed lookup）未实现时，网关退化为
-// 不重写 body —— 由 CLI 侧 --model 已带解析结果兜底；daemon 的模型解析能力由远端任务补齐。
+// 桌面端的 llm_provider_repo.LLMProvider() 与 daemon 的 ProviderLookup 都实现它，因此
+// 本地网关能在请求时解析 provider-default 的当前默认模型 / fixed-model 的指定模型
+// （provider-default 必须本轮解析当前默认）。注入的 lookup 未实现时，网关退化为
+// 不重写 body —— 由 CLI 侧 --model 已带解析结果兜底。
 type ModelLookup interface {
 	FindModelByKey(ctx context.Context, modelKey string) (*llm_provider_model_entity.LLMProviderModel, error)
 }

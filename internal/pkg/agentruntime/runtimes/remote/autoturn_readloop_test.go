@@ -40,12 +40,11 @@ func readLoopAlive(t *testing.T, r *Runtime, within time.Duration) error {
 //
 // 这一条是 runtime.go 那句「notify handler(read loop 直接调用)做 non-blocking
 // send ... 而不是阻塞 WebSocket 读循环」在自主续轮这一侧的同款要求:同一条读循环、
-// 同一个危险,per-Run 那条路径早就守住了,自主续轮这条没有。
+// 同一个危险。
 //
 // 后果不止是「慢」:读循环停了,这条连接上**所有**会话的通知和**所有**在飞 RPC 的
 // 应答一起停。而解除阻塞要等消费方先往前走,消费方要往前走却可能正等着一个走不回来
-// 的 RPC 应答 —— 闭环。sess-3110 在 claudecode 的 readLoop 上就是这么冻死五个多
-// 小时的。
+// 的 RPC 应答 —— 闭环。
 func TestAutonomousTurnEvent_SlowConsumerDoesNotStallTheReadLoop(t *testing.T) {
 	_, _, capture, rt := setupRemote(t)
 	const sid = int64(4101)
@@ -108,12 +107,11 @@ func TestAutonomousTurnStarted_UndrainedTurnsDoNotStallTheReadLoop(t *testing.T)
 // When  daemon 连着推来的事件远超过任何固定缓冲;
 // Then  这一轮必须照常跑完:一条事件都不少,StopErr 干净。
 //
-// 旧实现是「有界 128 + 溢出就取消这一个 generation」。不阻塞读循环这一半是对的,
-// 代价那一半太重:用户的一轮会因为消费方**慢了一下**而直接判死,前端拿到的是
-// 「event delivery exceeded bounded buffer」。128 帧在流式回复里不过一两秒的量。
+// 「有界缓冲 + 溢出就取消这一个 generation」不行:用户的一轮会因为消费方**慢了一下**
+// 而直接判死,而 128 帧在流式回复里不过一两秒的量。
 //
-// 换成 orderedpipe 之后两头都占:读循环照样永不阻塞(见上面那两条用例的同款判据),
-// 而慢消费方只是慢,不再丢轮。代价是消费方真的停摆时缓冲无上限 —— 那是 bug 不是
+// orderedpipe 两头都占:读循环永不阻塞(见上面那两条用例的同款判据),
+// 而慢消费方只是慢,不丢轮。代价是消费方真的停摆时缓冲无上限 —— 那是 bug 不是
 // 稳态,详见 orderedpipe 的包注释。
 func TestPrepareRun_SlowConsumerKeepsItsTurnAndLosesNoEvents(t *testing.T) {
 	_, cli, capture, rt := setupRemote(t)
@@ -148,7 +146,7 @@ func TestPrepareRun_SlowConsumerKeepsItsTurnAndLosesNoEvents(t *testing.T) {
 		})
 	}
 	require.NoError(t, readLoopAlive(t, rt, 3*time.Second),
-		"读循环必须照常推进 —— 这一半旧实现也是对的,不能因为换实现丢掉")
+		"读循环必须照常推进")
 
 	capture.deliver(t, wire.NotifyRunResultDone, wire.RunResultDoneFrame{ConversationID: convOf(sid)})
 

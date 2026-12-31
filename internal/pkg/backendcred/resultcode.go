@@ -17,8 +17,7 @@ import (
 //
 // 它因此住在这个无副作用的叶子包里,而不是各自抄一份:agentred 不能 import 桌面端的
 // 服务包(会把它的 init 连同两种 runtime 拖进 daemon),但两边都已经 import 本包。
-// 手抄过的那一份已经漏过一次 —— gateway 拨不上时桌面端把 dial 原话当正文递了出去,
-// 而 agentred 那一侧早就回 HERMES_UNREACHABLE。
+// 手抄会漏:一侧把 dial 原话当正文递出去,而另一侧回 HERMES_UNREACHABLE。
 
 // Hermes 认证 / 网关失败的结果码。
 const (

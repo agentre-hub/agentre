@@ -47,7 +47,7 @@ func TestTranslate_PreToolUseRawTools(t *testing.T) {
 }
 
 // TestTranslate_FileChangeCanonical file_change 工具 → ToolCall.Canonical =
-// FileEdit(per-Kind dispatch via diff.FromFileChange;Plan A 不细分 FileWrite
+// FileEdit(per-Kind dispatch via diff.FromFileChange;不细分 FileWrite
 // for created,统一走 FileEdit 保留 diff 表示)。
 func TestTranslate_FileChangeCanonical(t *testing.T) {
 	Convey("file_change with modified diff → canonical.FileEdit", t, func() {
@@ -243,7 +243,7 @@ func TestTranslate_ApprovalRequest(t *testing.T) {
 }
 
 // TestTranslate_Usage_OpenAIFamily TotalInputTokens 按 OpenAI family 聚合 =
-// PromptTokens(不区分 cached / cacheCreation)。spec §A token contract。
+// PromptTokens(不区分 cached / cacheCreation)。
 func TestTranslate_Usage_OpenAIFamily(t *testing.T) {
 	Convey("EventUsage → UsageUpdate.TotalInputTokens = PromptTokens", t, func() {
 		out, _, _ := translate(codex.Event{

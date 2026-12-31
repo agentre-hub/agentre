@@ -24,8 +24,7 @@ import (
 // ErrToolApprovalExpired 表示等待中的插件工具审批因轮次收口或会话停止而作废。
 var ErrToolApprovalExpired = errors.New("tool approval expired")
 
-// CtlSessions 是 agentred 上 agrctl 会话调用的那张表(规格 2026-09-22
-// agrctl-resource-management「Executors / agentred」):
+// CtlSessions 是 agentred 上 agrctl 会话调用的那张表:
 //
 //   - 注入:runtime.run 为本轮 CLI 子进程签一个绑定 (agent, backend 会话键) 的会话级
 //     token,连同本机 gateway 端点经 agentruntime.RegisterCtlCredentialSource 注入
@@ -73,7 +72,7 @@ type ctlSession struct {
 }
 
 // ctlSendBook 是一轮里 send --wait 绑定的账,让并发的几个 send 守住「不挂错卡」与「一条调用
-// 最多绑一个子会话」(spec「Binding」规则 2、5)。
+// 最多绑一个子会话」。
 type ctlSendBook struct {
 	// bound 是已经交给桌面端绑定子代理卡的 shell 调用。桌面端注入的 overlay 要过一跳才回到
 	// 累加器里,在那之前同一条命令里的下一个 send 只能靠这张表认出它。
@@ -514,7 +513,7 @@ func (c *CtlSessions) awaitCtlSendBinding(ctx context.Context, owner ctlSession,
 // 转录锁与会话表的锁不嵌套:先在 t.mu 下取候选,再在 c.mu 下核对这一轮仍是当前轮、候选
 // 取出之后没有新的外层调用到达(到达了就重取 —— 歧义按此刻的全部调用判),并与已占住的调用、
 // 别的在等的 send 一起判定、占位。命中的调用若也是别的在等的 send 会认的(MatchPending),它
-// 是谁发的说不准:记成 contested,两边都不绑(Hard invariant「不挂错卡」)。
+// 是谁发的说不准:记成 contested,两边都不绑。
 func (c *CtlSessions) bindCtlSend(owner ctlSession, target ctlbind.Target, self *ctlSendWaiter, match ctlSendMatcher) (ctlbind.Binding, string, <-chan struct{}) {
 	src, ok := owner.turn.(ctlSendTurn)
 	if !ok {
@@ -598,7 +597,7 @@ func (c *CtlSessions) forgetCtlSendWaiter(owner ctlSession, self *ctlSendWaiter)
 	}
 }
 
-// unbindCtlSend 放掉一次没有成交的占位(桌面端拒绝了这次 send,规则 4)。桌面端若已把
+// unbindCtlSend 放掉一次没有成交的占位(桌面端拒绝了这次 send)。桌面端若已把
 // overlay 注入进那一轮,累加器里的 overlay 照样挡住重绑。
 func (c *CtlSessions) unbindCtlSend(owner ctlSession, toolCallID string) {
 	c.mu.Lock()

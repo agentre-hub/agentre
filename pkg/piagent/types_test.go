@@ -34,9 +34,8 @@ func TestBuildRPCArgsResumesSession(t *testing.T) {
 	}, args)
 }
 
-// TestBuildRPCArgsPassesThroughMaxThinking 锁住 spec 2026-09-01「三后端下发档位的
-// 收敛」:max 原样下发 --thinking max,不再被本地兼容折叠成 xhigh —— pi --help 明写
-// --thinking 支持 max。
+// TestBuildRPCArgsPassesThroughMaxThinking 锁住:max 原样下发 --thinking max,
+// 不折叠成 xhigh —— pi --help 明写 --thinking 支持 max。
 func TestBuildRPCArgsPassesThroughMaxThinking(t *testing.T) {
 	args := buildRPCArgs(&Client{thinking: "max"})
 	assert.Equal(t, []string{"--mode", "rpc", "--thinking", "max"}, args)

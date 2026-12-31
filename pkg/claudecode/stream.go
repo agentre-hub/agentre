@@ -583,7 +583,7 @@ func (d *frameDecoder) decodeLine(line []byte) ([]Event, bool) {
 }
 
 // parseStreamEvent 处理 type=stream_event 帧。语义与 Session.parseStreamEvent
-// 等价(详见 session.go 同名方法注释);把 frameDecoder 改造成 receiver,与既有
+// 等价(详见 session.go 同名方法注释);它是 frameDecoder 的方法,与
 // d.lastAssistantUsage 状态共享同一个 lifecycle。
 func (d *frameDecoder) parseStreamEvent(f rawFrame) []Event {
 	return parseStreamEventFrame(f, d.sessionID, d.model, &d.partials, nil, func(u *rawUsage) {

@@ -120,8 +120,7 @@ type EffectiveLLMConfigInput struct {
 }
 
 // NewEffectiveLLMConfig 装配执行侧 EffectiveLLMConfig（EffectiveLLMConfig v1 seam 的
-// 唯一构造口）。桌面与 daemon 给同一组入参必须得到逐字段相同的配置 —— daemon 曾因自己
-// 手写这段装配而漏填 ContextWindow / MaxOutput。
+// 唯一构造口）。桌面与 daemon 给同一组入参必须得到逐字段相同的配置。
 func NewEffectiveLLMConfig(in EffectiveLLMConfigInput) *EffectiveLLMConfig {
 	return &EffectiveLLMConfig{
 		Mode:                        EffectiveModeFor(in.ProviderKey, in.TargetModelKey),

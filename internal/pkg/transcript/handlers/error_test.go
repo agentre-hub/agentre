@@ -29,8 +29,8 @@ func TestErrorHandler(t *testing.T) {
 			nil, emit, tc)
 		So(err, ShouldBeNil)
 		So(wr.text, ShouldEqual, "boom")
-		// 同 usage:error_text 走单列写,不整行回写 —— TurnContext 上那个通用的
-		// 「整行 Save」端口已经删掉,这条约束现在由类型系统兜着。
+		// 同 usage:error_text 走单列写,不整行回写 —— TurnContext 上没有通用的
+		// 「整行 Save」端口,这条约束由类型系统兜着。
 
 		p := emit.events[0].payload.(map[string]any)
 		So(p["kind"], ShouldEqual, "error")

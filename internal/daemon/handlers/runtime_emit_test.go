@@ -93,7 +93,7 @@ func TestRuntime_Emit_EventFramesAreMarkedPreview(t *testing.T) {
 // TestNotifierPort_TakesAnAlreadyConvertedNotification 钉死推送端口的契约:它收的是
 // **已经转换好**的 Protobuf 通知,不是「method + 随便什么 params」。
 //
-// 这条不是文字狱式的源码断言,而是这次改动要守的那个不变量本身:只要端口收的是
+// 这条不是文字狱式的源码断言,而是要守的那个约束本身:只要端口收的是
 // *agentrewire.RpcNotification,任何一个实现(真连接 / 扇出队列 / 会话路由)都没有东西
 // 可以再转换一次;把参数放宽回 any,重复转换就会立刻悄悄长回来 —— 它不改变任何可观察
 // 行为,除了让每个 token 多付一次 JSON 解码与整棵消息树的构造,没有别的测试会因此变红。

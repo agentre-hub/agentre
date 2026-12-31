@@ -17,7 +17,7 @@ func cliOverride(runtime, model string) *syncwire.ModelOverride {
 	return &syncwire.ModelOverride{Source: syncwire.ModelOverrideSourceCLI, Runtime: runtime, CLIModel: model}
 }
 
-// 成员覆盖只在引擎配置的同一个模型来源里适用(规格「不适用」的判定):供应商覆盖要同一个
+// 成员覆盖只在引擎配置的同一个模型来源里适用:供应商覆盖要同一个
 // 供应商,CLI 覆盖要走 CLI 自身登录且运行时类型相同,力度覆盖要运行时支持思考力度;
 // openclaw / hermes / acp 一项都不适用。不适用的那一项按引擎配置的值跑。
 func TestApplyMemberOverride(t *testing.T) {
@@ -179,7 +179,7 @@ func TestOverrideProfileFrom(t *testing.T) {
 	}, got)
 }
 
-// 规格决策 4:成员覆盖只在会话用的正是成员生效的那份引擎配置时适用;会话改用另一份、
+// 成员覆盖只在会话用的正是成员生效的那份引擎配置时适用;会话改用另一份、
 // 或任一方没有引擎配置时都不适用。
 func TestSessionUsesMemberEngine(t *testing.T) {
 	cases := []struct {
@@ -201,7 +201,7 @@ func TestSessionUsesMemberEngine(t *testing.T) {
 	assert.False(t, dispatch.SessionUsesMemberEngine[int64](0, 0))
 }
 
-// 覆盖指向的固定模型被停用 / 删除时(规格「不适用的判定」末段):宿主按自己的目录核对,目录
+// 覆盖指向的固定模型被停用 / 删除时:宿主按自己的目录核对,目录
 // 判不可用就用 WithUnavailableModelTarget 落成「这一轮模型回落到引擎配置、标为目标失效」,
 // 力度覆盖照用。只有供应商来源的固定模型有可失效的目标。
 func TestModelTargetUnavailable(t *testing.T) {

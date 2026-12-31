@@ -70,8 +70,8 @@ func (h *SkillsHandlers) List(ctx context.Context, p SkillsListParams) (SkillsLi
 // 与 desktop 共用 agentskill.MergeCatalog 那一份实现,两条路不会各自漂开。
 //
 // 三种 discovery 判别值必须分得干净(见 wire 的常量注释):**空目录绝不能冒充
-// 「这台机器上没有技能」**。答不出时回 nil error 而不是 RPC 错误,是因为规格要求
-// 「列不出可添加的包,已授权的仍可移除」—— 整块报错会把已授权的那半边一起打掉。
+// 「这台机器上没有技能」**。答不出时回 nil error 而不是 RPC 错误:
+// 列不出可添加的包时,已授权的仍可移除 —— 整块报错会把已授权的那半边一起打掉。
 func (h *SkillsHandlers) Catalog(ctx context.Context, req *agentrewire.SkillCatalogRequest) (*agentrewire.SkillCatalogResponse, error) {
 	empty := func(discovery string) *agentrewire.SkillCatalogResponse {
 		return &agentrewire.SkillCatalogResponse{Packs: []*agentrewire.SkillPackSummary{}, Discovery: discovery}

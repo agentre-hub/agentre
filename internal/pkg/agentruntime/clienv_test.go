@@ -50,7 +50,7 @@ func TestBuildClaudeCodeEnv_Basic(t *testing.T) {
 		assert.False(t, hasAuth, "CLI 登录模式不能设 ANTHROPIC_AUTH_TOKEN")
 	})
 	t.Run("backend 未绑定但会话选了 agentre 供应商（deps.ProviderKey 非空）：仍注入 ANTHROPIC_*", func(t *testing.T) {
-		// spec 2026-08-10 决策 6/问题 3：CLI 登录态后端上，会话级 provider_key 也要
+		// CLI 登录态后端上，会话级 provider_key 也要
 		// 能接管网关路由 —— 门控必须看本轮 effective provider（deps.ProviderKey），
 		// 不能再看 backend 绑定（b.LLMProviderKey）。
 		b := &engine_profile_entity.Backend{
@@ -98,7 +98,7 @@ func TestBuildClaudeCodeEnv_Basic(t *testing.T) {
 
 // TestBuildClaudeCodeEnv_ContextWindow Claude Code 不认识的模型名(glm-5.3 等)一律按
 // 200k 窗口自动压缩;只有 CLAUDE_CODE_MAX_CONTEXT_TOKENS 能告诉它真实窗口。供应商模型上
-// 配了窗口就必须随 env 带下去,否则配置只停留在 agentre 自己的展示里(sess-4039)。
+// 配了窗口就必须随 env 带下去,否则配置只停留在 agentre 自己的展示里。
 func TestBuildClaudeCodeEnv_ContextWindow(t *testing.T) {
 	t.Run("配置了窗口 → 注入 CLAUDE_CODE_MAX_CONTEXT_TOKENS", func(t *testing.T) {
 		env, err := BuildClaudeCodeEnv(&engine_profile_entity.Backend{}, CLIDeps{ContextWindow: 400000})
@@ -148,8 +148,8 @@ func TestBuildCodexEnv_Basic(t *testing.T) {
 }
 
 // TestCodexReasoningEffortConfigValue 锁住 codex 启动层的 reasoning effort 转译：
-// 六档原样透传（含 max —— codex-cli 本地不做枚举校验，spec 2026-09-01「三后端下发
-// 档位的收敛」已否决旧的 max→high 兼容折叠）；非法值（含大小写错、含空格）→ 空串
+// 六档原样透传（含 max —— codex-cli 本地不做枚举校验，不折叠成 high）；
+// 非法值（含大小写错、含空格）→ 空串
 // （不下发，走 CLI 自身默认）。
 func TestCodexReasoningEffortConfigValue(t *testing.T) {
 	cases := map[string]string{
@@ -275,7 +275,7 @@ func TestAntigravityClearedEnv(t *testing.T) {
 	assert.NotContains(t, AntigravityClearedEnv(), "MUTATED", "callers get a copy")
 }
 
-// TestCLIEnv_InjectsSessionCtlCredentials 钉死 spec「会话级 token」：四类 CLI 子进程 env
+// TestCLIEnv_InjectsSessionCtlCredentials 钉死会话级 token：四类 CLI 子进程 env
 // 都带上 AGENTRE_CTL_ENDPOINT + 会话级 AGENTRE_CTL_TOKEN，与是否绑 provider 无关；没有
 // 会话凭证（探测类调用点）时一个都不写；用户 env_json 盖不掉会话身份。
 func TestCLIEnv_InjectsSessionCtlCredentials(t *testing.T) {

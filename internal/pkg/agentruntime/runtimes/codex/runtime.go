@@ -97,7 +97,7 @@ type Runtime struct {
 
 // launchIdentity 拼出 codex 的启动身份:ReasoningEffort(-c model_reasoning_effort=
 // 覆盖项)、--model(解析出的 ModelID)、稳定 ModelKey 与 effectiveProviderKey
-// (model_provider/base_url 的 -c 覆盖项)、是否打开沙箱网络(决策 21 的 -c 覆盖项)都绑定
+// (model_provider/base_url 的 -c 覆盖项)、是否打开沙箱网络(-c 覆盖项)都绑定
 // 在 Client 创建时,而 app-server 进程会被池跨轮复用 —— 任一变化都必须驱逐重开,否则这一轮复用的是拿旧
 // 参数起来的进程:换了供应商仍打旧的、换了模型 RunResult.Model 仍是旧模型、改了力度仍
 // 用旧力度跑。ModelKey

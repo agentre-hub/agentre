@@ -15,7 +15,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
 
-// 规格 2026-12-01「什么时候处理」→ 点「停止」而 agent 已经不在时(agentred 一侧):桌面端的停止
+// 点「停止」而 agent 已经不在时(agentred 一侧):桌面端的停止
 // 只带 task_id。agentred 的 agent 已不在时,按 task_id 找到那张卡,按「任务的最终状态」收尾、取号
 // 并推给对端,然后才回答;回答仍是「没有活跃轮次」,桌面端据此不再自己改卡(远端的卡归 agentred,
 // 它的状态随推过去的持久帧到达)。收尾落库失败时回答那个错误。agent 还在时行为不变。

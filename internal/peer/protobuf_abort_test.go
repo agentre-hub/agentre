@@ -10,11 +10,8 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
 )
 
-// 控制台对桌面端会话的「停止」此前是一颗死按钮。
-//
-// SessionDetailHeader 无条件渲染它,按下去发 runtime.abort;桌面端不认识这个方法,
-// -32601 被 :135 的 catch{} 吞掉 —— 界面上什么都不会发生,那一轮继续跑。桌面端
-// 已经接得住同一条会话的 run / steer / 回答提问,唯独停不下来。
+// 控制台的 SessionDetailHeader 无条件渲染「停止」,按下去发 runtime.abort;桌面端不认识
+// 这个方法的话,-32601 被前端 catch{} 吞掉 —— 界面上什么都不会发生,那一轮继续跑。
 func TestDesktopServesRuntimeAbort(t *testing.T) {
 	var stopped string
 	deps := peerSessionWireDeps()

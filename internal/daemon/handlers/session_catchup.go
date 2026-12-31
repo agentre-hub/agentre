@@ -78,7 +78,7 @@ func NewSessionCatchupHandlers(deps SessionCatchupDeps) *SessionCatchupHandlers 
 // 可见性的判据一个字不变,两支都收同一份条件。
 //
 // 每条会话的「最新 seq」取自帧编号台账(见 DurableFrameReaderPort.LatestSeqs),且只对
-// **这一页**求(要求 8)。会话一帧持久帧都还没有时报 0。「是否正在等待输入」现算,见
+// **这一页**求。会话一帧持久帧都还没有时报 0。「是否正在等待输入」现算,见
 // waitingForInput。标题 / Agent 同步标识 /
 // provider_session_id原样回传;行上这几格为空时如实留空。
 func (h *SessionCatchupHandlers) List(ctx context.Context, request *agentrewire.SessionListRequest) (*agentrewire.SessionListResponse, error) {
@@ -130,9 +130,7 @@ func (h *SessionCatchupHandlers) List(ctx context.Context, request *agentrewire.
 	if limit <= 0 {
 		total = int64(offset + len(rows))
 	}
-	// 两个分支统一走 LatestSeqs、只带这一页 rows(要求 8):此前 accountWide 分支在
-	// 下面的循环里逐行现叫 LatestSeq,是「按页」与「按对端全表」之外的第三种代价 ——
-	// 条数与本页大小成正比没错,但仍是 N 次调用而不是一次。
+	// 两个分支统一走 LatestSeqs、只带这一页 rows:逐行现叫 LatestSeq 是 N 次调用而不是一次。
 	latest, err := h.deps.DurableFrames.LatestSeqs(ctx, rows)
 	if err != nil {
 		return nil, fmt.Errorf("read latest seq: %w", err)
@@ -195,8 +193,7 @@ func (h *SessionCatchupHandlers) List(ctx context.Context, request *agentrewire.
 		// 控制请求。把调用方自己的指纹写进来,它就会在**配对鉴权**的连接上也点名一个
 		// origin,而配对身份点名任何 origin 都被 ResolveSessionPeer 拒掉;桌面端同时握
 		// 着两条路径(直连有配对令牌时走 auth.connect,中转恒走 auth.account,谁先到谁
-		// 胜),路径一切换就连自己的会话都补不齐 —— 规格的硬不变量正是「路径切换不得使
-		// 事件游标失效」。
+		// 胜),路径一切换就连自己的会话都补不齐 —— 路径切换不得使事件游标失效。
 		if accountWide && row.PeerFingerprint != peer {
 			summary.PeerFingerprint = string(row.PeerFingerprint)
 		}
@@ -458,7 +455,7 @@ func (h *SessionCatchupHandlers) waitingForInput(ctx context.Context, row Sessio
 }
 
 // pendingWaiters 问该会话的 backend 要一份 waiter 快照。backend 没注册、或没实现审批
-// 协议时回零值 —— 未实现者返回空列表而非报错是 R7 明写的。
+// 协议时回零值 —— 未实现者返回空列表而非报错。
 //
 // 问的是**折算过的进程内会话键**(runtimeSessionID):backend 的 waiter 表是进程内一份、
 // 只按 int64 索引,而线上的身份是一个 uuid。

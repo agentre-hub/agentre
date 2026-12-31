@@ -358,7 +358,7 @@ func TestReady_DeliverablesAndChecklistIDReuse(t *testing.T) {
 		require.ErrorIs(t, err, review.ErrNothingNew)
 	})
 
-	// 规格「没有代码的审阅没有「已合并」，「已通过」就是终点（仍可改为需修改）」：不能再请求重审
+	// 没有代码的审阅没有「已合并」，「已通过」就是终点（仍可改为需修改），不能再请求重审
 	t.Run("approved no-code review is terminal and refuses ready", func(t *testing.T) {
 		approved, _, err := review.Submit(snap.Review, userActor(), review.SubmitInput{
 			Verdict: review.VerdictApprove, ViewedRound: 1,

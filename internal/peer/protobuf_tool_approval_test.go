@@ -19,7 +19,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
 )
 
-// 控制台答工具审批(spec 问题 5 / 决策 13):toolApproval.answer 按 (对话, requestId)
+// 控制台答工具审批:toolApproval.answer 按 (对话, requestId)
 // 回答任意 toolKey 的 tool_approval 卡。桌面端作为 relay 目标时,这一答必须落到本机
 // UI 批准时走的**同一个入口**(chat_svc.Chat().AnswerToolApproval,Wails 的
 // AnswerToolApproval 绑定调的就是它)—— 另起一套审批存储,两边就会各自以为那张卡还挂着。

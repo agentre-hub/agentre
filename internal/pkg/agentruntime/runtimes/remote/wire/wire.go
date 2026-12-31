@@ -74,7 +74,7 @@ const (
 	//
 	// 它必须独立存在,不能并进 list / pull:list 只是看一眼有哪些会话(看一眼不该改变
 	// 任何东西),pull 是只读补齐(它在补齐**完成前**就改推送目标才对,不然补齐期间的
-	// 实时通知会只落库不推送)。今天 daemon 侧的认领是隐式的 —— 任何被受理的 runtime.*
+	// 实时通知会只落库不推送)。daemon 侧其余的认领是隐式的 —— 任何被受理的 runtime.*
 	// 都会把流指向发起它的那条连接,哪怕那条连接根本不打算消费它。补齐族不走这条隐式
 	// 路径,所以重连的客户端需要一个不含副作用的入口明说这件事。
 	MethodSessionAttach = "runtime.session.attach"
@@ -86,8 +86,8 @@ const (
 	MethodSessionDelete = "runtime.session.delete"
 
 	// MethodSkillsCatalog 列出**这台机器上**某一类运行时的技能目录:已装包(含全局
-	// 启用态)并上 agentre 的推荐包,逐行标注这个成员授权了没有。它替掉浏览器控制台里
-	// 「手打 skill id」——浏览器此前没有任何办法知道那台机器上到底装了什么。
+	// 启用态)并上 agentre 的推荐包,逐行标注这个成员授权了没有。浏览器只能经它知道
+	// 那台机器上到底装了什么。
 	//
 	// 它**不在** runtime.* 下:技能装在机器上,与任何一轮执行无关,问它不需要、也不该
 	// 需要一条会话。
@@ -114,7 +114,7 @@ const (
 	MethodSkillsCommands = "skills.commands"
 
 	// MethodProjectSetLocalPath / MethodProjectClearLocalPath 配置**这台机器上**某个
-	// 项目的本机路径（规格 agentre-server 2026-08-21「桌面端的项目路径也能从 web 配」）。
+	// 项目的本机路径。
 	//
 	// 它们同样**不在** runtime.* 下,理由与 skills.catalog 同一条:项目落在机器上,
 	// 与任何一轮执行无关。
@@ -135,9 +135,8 @@ const (
 
 	// NotifyTurnStarted 是「客户端要的这一轮开始了」。
 	//
-	// 自主续轮那一路一直有开始通知,客户端发起的这一路此前没有,而缺的这一半是看得
-	// 见的:不是自己发起这一轮的订阅者 —— 账号镜像、第二台桌面端、手机 —— 无从知道
-	// 这条会话回到了 running。它只看得到轮次**结束**(NotifyRunResultDone),于是整轮
+	// 不是自己发起这一轮的订阅者 —— 账号镜像、第二台桌面端、手机 —— 靠它知道
+	// 这条会话回到了 running。没有它只看得到轮次**结束**(NotifyRunResultDone),整轮
 	// 里都把这条对话显示成闲着,等它跑完了才承认它刚才忙过。
 	NotifyTurnStarted = "runtime.turnStarted"
 
@@ -189,8 +188,7 @@ const (
 	// 与上面五个不同,它**不进 SentinelFromCode**:那张表翻的是 daemon 回给
 	// remote 客户端的 agentruntime sentinel,而这一条是桌面端 peer 回给浏览器的,
 	// 两条链路不同。放这里的唯一理由是让它跟着 wire 一起生成给 TS ——
-	// 浏览器要靠它把「执行目标不可用」(停用写入 + 状态横幅)与普通拒绝区分开,
-	// 此前是在 agentre-server 里手抄的一个魔数,改了这边不会有任何地方变红。
+	// 浏览器要靠它把「执行目标不可用」(停用写入 + 状态横幅)与普通拒绝区分开。
 	//
 	// 应答里同时带类型化 data(accepted / historyAvailable / executionUnavailable)。
 	ErrCodePeerExecutionUnavailable = rpcerror.CodeRuntimePeerExecutionUnavailable
@@ -395,14 +393,14 @@ type RunParams struct {
 	// 的唯一来源;省略 = 调用方自己的对端,与控制族(attach / pull / abort / submit)
 	// 同一条 ResolveSessionPeer 约定 —— 点名别人的 origin 是账号级能力,配对身份点名
 	// 一律被拒。不点名地给别人的会话开新一轮,会在调用方名下另建一条同号会话:上下文
-	// (决策 8 的 provider_session_id)续不上,事件也落到另一条会话的转录里,发起端与
-	// 它的其余订阅者一条都收不到(R6 / R18 的前提)。
+	// (provider_session_id)续不上,事件也落到另一条会话的转录里,发起端与
+	// 它的其余订阅者一条都收不到。
 	PeerFingerprint devicefp.Initiator `json:"peerFingerprint,omitempty"`
 	Cwd             string             `json:"cwd,omitempty"`
 	// Title 是该会话此刻的标题。桌面端每轮携带当前值,daemon 幂等覆盖;调用方
 	// 不带这一格时保持空串。改名后最多滞后一轮生效。
 	Title string `json:"title,omitempty"`
-	// AgentSyncID 是该会话所属 Agent 的账号级同步标识(块 1,决策 3 的 ULID,不是本地
+	// AgentSyncID 是该会话所属 Agent 的账号级同步标识(ULID,不是本地
 	// 自增 agent_id)。会话列表按它解析 Agent 名与头像。
 	AgentSyncID string `json:"agentSyncId,omitempty"`
 	// ProjectSyncID 是该会话所属项目的账号级同步标识。它与 AgentSyncID 同批携带、
@@ -415,12 +413,12 @@ type RunParams struct {
 	SystemPrompt      string `json:"systemPrompt,omitempty"`
 	ProviderSessionID string `json:"providerSessionId,omitempty"`
 	// FreshSession 声明这一轮**必须起全新会话**:即使 daemon 在自家落库里存了这条会话
-	// 的 provider_session_id,也不许续(挂账修复)。决策 8 之后「空
-	// ProviderSessionID」的语义被重载成「用落库那份续话」,而 regenerate 与 provider 会话
+	// 的 provider_session_id,也不许续。「空
+	// ProviderSessionID」表示「用落库那份续话」,而 regenerate 与 provider 会话
 	// 失效恢复这两条路径的空字段本意是「全新」—— 两者在 wire 上不可区分,daemon 拿旧 id
 	// 顶掉:regenerate 退化成续旧上下文、gone 恢复永远撞同一个失效 id。本字段是那个
 	// 「全新」意图的显式出口。三种取值:ProviderSessionID 非空 = resume;空 +
-	// FreshSession=false(缺省)= 决策 8 续话(daemon 续落库那份);空 + FreshSession=true
+	// FreshSession=false(缺省)= 续话(daemon 续落库那份);空 + FreshSession=true
 	// = 全新,忽略落库。浏览器续话不置它;桌面端在本地 sess.ProviderSessionID 为空时置它。
 	FreshSession bool                 `json:"freshSession,omitempty"`
 	UserText     string               `json:"userText,omitempty"`
@@ -443,7 +441,7 @@ type RunParams struct {
 	EnabledPlugins map[string]bool `json:"enabledPlugins,omitempty"`
 	// LLMProviderKey 是 desktop 端关联的 provider stable key（UUID）。
 	// daemon 用它做 ProviderLookup（FindByKey），不需要 desktop 越线传 APIKey。
-	// 决策 9 后它携带 effectiveProviderKey（会话 provider_key 优先），daemon 自解。
+	// 它携带 effectiveProviderKey（会话 provider_key 优先），daemon 自解。
 	LLMProviderKey string `json:"llmProviderKey,omitempty"`
 	// LLMModelKey 是执行侧目标的稳定 ModelKey：空 = provider-default
 	// （daemon 解析该 Provider 当前默认模型），非空 = fixed-model（daemon 精确解析
@@ -460,7 +458,7 @@ type RunParams struct {
 	// 路径上恒为空。
 	//
 	// 空串在这里是「调用方什么都没说」,**不是**「用户选了默认档」:执行侧取值时
-	// run 参数非空优先、为空回落 backend 负载里的力度(硬不变量 6)。留空的是没有会话级
+	// run 参数非空优先、为空回落 backend 负载里的力度。留空的是没有会话级
 	// 覆盖的轮次,以及尚未接线该字段的浏览器派发。会话真的改回「跟随后端配置」时,
 	// 发起端合成出来的仍是后端配置那个值,两者不冲突。
 	ReasoningEffort string `json:"reasoningEffort,omitempty"`
@@ -469,11 +467,10 @@ type RunParams struct {
 	CLIModel     string `json:"cliModel,omitempty"`
 	// SourceDevice / SourceDeviceName 是「开新一轮」发起方的设备身份。
 	// 浏览器**每轮**随 runtime.run 声明自己的设备指纹与显示名（如「Chrome · macOS」）：
-	// 握手（auth.account）只带指纹、不带显示名，而 R19 要的是「人能认出的名字」，所以
+	// 握手（auth.account）只带指纹、不带显示名，而转录要的是「人能认出的名字」，所以
 	// 名字走这里而不是握手。宿主据此把来源盖进**用户那一行**（transcript.StampUserMessageSource），
 	// 它随该行的持久帧投影给同一条会话的其余订阅者，转录里因此看得出「这句话是谁发的」，
-	// 补齐重放出来的那一份也一样。桌面端自己发消息不传这两个字段 → 不盖来源，单端界面
-	// 零变化（R17 既有承诺不变）。
+	// 补齐重放出来的那一份也一样。桌面端自己发消息不传这两个字段 → 不盖来源。
 	SourceDevice     devicefp.Initiator `json:"sourceDevice,omitempty"`
 	SourceDeviceName string             `json:"sourceDeviceName,omitempty"`
 	// OriginatorServerURL / OriginatorAccountID 是发起这一轮的桌面端此刻登录的服务器与账号,
@@ -483,7 +480,7 @@ type RunParams struct {
 	OriginatorAccountID string `json:"originatorAccountId,omitempty"`
 	// DesktopCtlToken / DesktopSessionID 是发起这一轮的桌面端签给本会话的 agrctl
 	// 会话级 token(绑定 (agent, 桌面会话),用桌面进程级密钥签)与它绑定的桌面本地
-	// 会话 id(spec 2026-09-22「Routing and approval」会话级 token)。两者成对:
+	// 会话 id。两者成对:
 	// token 为空时 id 为 0。agentred 不验它,只在它的 ctl 代理把 agrctl 调用经同一条
 	// 连接转回拥有会话的桌面端时带上,由桌面端校验;空 = 这一轮不是会签 ctl token
 	// 的桌面端发的(浏览器/控制台派发),会话在 agrctl 路由上不归桌面端。
@@ -534,10 +531,10 @@ type MCPProxyResponse struct {
 // session.PermissionModeAtLaunch。空串 = runtime 未指定(其它 backend / 复
 // 用现有 CLI 进程)。
 //
-// ProviderFallbackKey 是决策 9 的回退信号:wire 带 effectiveProviderKey(会话
+// ProviderFallbackKey 是回退信号:wire 带 effectiveProviderKey(会话
 // provider_key 优先),daemon 自解时该 key 缺失/非 active → 回退 agent 绑定(或 CLI
 // 登录态)执行,并把被回退的 key 放进此字段回传。非空时桌面端据此追加一条持久
-// notice(与本地 Q3 一致);空串 = 未回退。
+// notice;空串 = 未回退。
 type RunAck struct {
 	ConversationID       string `json:"conversationId"`
 	ProviderSessionID    string `json:"providerSessionId,omitempty"`
@@ -547,8 +544,8 @@ type RunAck struct {
 	// 「我已经持有的内容」,补齐于是不再把这条它自己写下的用户消息交回来。一条用户消息可能不止一个块
 	// ,所以是最高的那个号。
 	//
-	// 0 = 宿主没给:拒绝该轮、落库前失败,或对端是不认这一格的旧构建。发起方此时
-	// 不推进游标 —— 行为退回本轮之前,而不是推进到一个它并不持有的位置。
+	// 0 = 宿主没给:拒绝该轮或落库前失败。发起方此时
+	// 不推进游标,而不是推进到一个它并不持有的位置。
 	UserMessageSeq int64 `json:"userMessageSeq,omitempty"`
 	// UserMessageMinSeq 是同一条用户消息的**最低持久帧号**。带附件的一条用户消息占
 	// 不止一帧,只有最高号时闸门(「号正好接在游标之后才推进」)再也不成立 —— 带附件
@@ -711,7 +708,7 @@ type SubmitToolPermissionParams struct {
 // → interrupted。
 //
 // interrupted 是这条链的终点:那一轮的子进程随上一个 daemon 进程消亡了,会话的历史
-// 仍可拉取,但接不回实时流(MethodSessionAttach 拒绝它),对它提交决策按 R8 返回成功
+// 仍可拉取,但接不回实时流(MethodSessionAttach 拒绝它),对它提交决策返回成功
 // 且无副作用。
 //
 // failed 与 interrupted 是**两件事**,不能合并成一个值:
@@ -723,9 +720,8 @@ type SubmitToolPermissionParams struct {
 // 合并的代价是硬的:消费方对 interrupted 的既定纪律是**不去 attach**(agentred 的
 // session_catchup、桌面端的 remote/catchup、控制台的 relayClient 都按这一条写),
 // 所以拿 interrupted 表达「跑挂了」就等于让一条跑挂一次的会话再也接不上实时流。
-// 桌面端此前正是这么映射的(chat_svc 的 peerSessionLifecycle),这一档就是它的出路。
 //
-// 老消费方不认识 failed:它们的 switch 落进 default,按「不认识的状态」如实显示原文
+// 不认识这个取值的消费方落进 switch 的 default,按「不认识的状态」如实显示原文
 // ——这是刻意的,好过把它冒充成 idle 让失败静默消失。
 //
 // 「正在等待输入」**不在**这条链上:它是 running 之上的一层实时叠加,由 daemon 在
@@ -770,7 +766,7 @@ type SessionSummary struct {
 	ConversationID  string             `json:"conversationId"`
 	PeerFingerprint devicefp.Initiator `json:"peerFingerprint,omitempty"`
 	AgentID         int64              `json:"agentId,omitempty"`
-	// Title / AgentSyncID / ProviderSessionID 是 R7 + 决策 8 的新列:会话标题、所属
+	// Title / AgentSyncID / ProviderSessionID 是会话标题、所属
 	// Agent 的账号级同步标识、以及续话要用的 provider 原生会话身份。三者每轮由调用
 	// 方携带、幂等覆盖,所以还没跑过第一轮的会话这几格就是空的(标题由首条消息派生)。
 	// 缺这些字段时如实留空(空串,不猜、不填占位名)。
@@ -788,7 +784,7 @@ type SessionSummary struct {
 	// 对话」。真正流动的事实是项目同步标识本身,所以它自己说出来。
 	//
 	// 交出的是同步标识而不是本地自增主键:那是账号里跨机通用的那个名字。项目还没
-	// 认领同步标识时(未登录期间建的行,R12a 之前)如实留空 —— 拿本地主键凑一个,
+	// 认领同步标识时(未登录期间建的行)如实留空 —— 拿本地主键凑一个,
 	// 账号那边会照它建出一个永远配不上真项目的组。自由会话同样留空。
 	ProjectSyncID   string `json:"projectSyncId,omitempty"`
 	BackendType     string `json:"backendType,omitempty"`
@@ -952,7 +948,7 @@ func (n *DurableNotification) UnmarshalJSON(data []byte) error {
 
 // DecodeNotificationParams 按 method 把一段 params 解成对应的帧。
 //
-// 认不出的 method **不是错误**:新版 daemon 可能加了第六类通知,而整段补齐不该
+// 认不出的 method **不是错误**:比客户端新的 daemon 可能多一类通知,而整段补齐不该
 // 因此失败(补齐停在这里会让它后面每一条已知通知也一起丢掉)。这种情况返回 nil
 // 帧,由调用方按「跳过这一格游标」处理。
 func DecodeNotificationParams(method string, params json.RawMessage) (any, error) {
@@ -1011,7 +1007,7 @@ func DecodeNotificationParams(method string, params json.RawMessage) (any, error
 // 唯一理由是转录的老前缀可能不在了 —— agentred 自己不回收,但库可能被从外部恢复或截断:
 // 客户端的游标会落在那段已经不存在的区间里,补洞拉取因此
 // 永远拉不到 游标+1 那一条 —— 每一页的第一条都被判成跳号丢弃,游标原地不动,此后连
-// 实时通知也全被当成跳号,会话没有错误、没有跳号地冻住(与 8496c291 修的越界冻结同类)。
+// 实时通知也全被当成跳号,会话没有错误、没有跳号地冻住。
 // 客户端据它把游标复位到 OldestSeq-1(那截尾巴是真的没有了),照 dropCursorAboveHighWater
 // 的样子留一条 Warn,然后从现存最老的一行接着补。
 type SessionPullResult struct {
@@ -1079,9 +1075,8 @@ type SessionDeleteResult struct {
 
 // 发现的结果判别值(SkillCatalogResult.Discovery)。**空目录必须自带理由**:
 // 「这台机器上真的一个包都没有」与「压根没问出来」对用户是两回事 —— 前者该请他去
-// 装包,后者该告诉他这台机器现在答不了、已授权的仍然可以移除。此前 desktop 侧的
-// 远端发现器把拨号失败软降级成空列表(engine_profile_svc.RemoteSkillDiscoverer),
-// 界面上因此看不出区别;这条 wire 不重复那个错误。
+// 装包,后者该告诉他这台机器现在答不了、已授权的仍然可以移除。把拨号失败软降级成
+// 空列表,界面上就看不出区别。
 const (
 	// SkillDiscoveryOK 目录是问出来的,可以照它增删。
 	SkillDiscoveryOK = "ok"
@@ -1119,7 +1114,7 @@ type SkillCatalogParams struct {
 // skillPacksToCatalog → CapabilityPicker 的 CatalogItem)。
 //
 // 它刻意**不是** skill_svc.SkillPackDTO 的照搬:source / recommended /
-// effectiveEnabled 都是桌面端内部口径,浏览器一格也没读,搬过来只会变成两份要同步
+// effectiveEnabled 都是桌面端内部口径,浏览器一格也没读,放进来只会变成两份要同步
 // 的真相。
 type SkillPackSummary struct {
 	ID   string `json:"id"`

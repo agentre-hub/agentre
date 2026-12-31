@@ -126,8 +126,8 @@ func TestTokenRegistry_ZeroTTLNeverExpires(t *testing.T) {
 	assert.True(t, ok)
 }
 
-// TestTokenRegistry_IssueUsesEffectiveProviderKey 钉死决策 3 的签发侧：token 的主供应商
-// 来源是**签发时传入的 effective key**（会话 provider_key > agent 绑定），不再由 backend
+// TestTokenRegistry_IssueUsesEffectiveProviderKey 钉死签发侧：token 的主供应商
+// 来源是**签发时传入的 effective key**（会话 provider_key > agent 绑定），不由 backend
 // 实体自己派生 —— 会话切了供应商之后，同一条 backend 签出来的 token 必须打到会话选的
 // 那家，否则 `--model` 换了、请求还打在 agent 绑定那家上。
 func TestTokenRegistry_IssueUsesEffectiveProviderKey(t *testing.T) {
@@ -152,10 +152,9 @@ func TestTokenRegistry_IssueUsesEffectiveProviderKey(t *testing.T) {
 	}
 }
 
-// TestTokenRegistry_SetTokenTargetKeepsTokenString 钉死决策 3/9 的切换侧：token 字符串是
+// TestTokenRegistry_SetTokenTargetKeepsTokenString 钉死切换侧：token 字符串是
 // **会话级常驻**、首轮就烤进 CLI 子进程 env 的，切换 ModelTarget 只改它在网关里的路由目标
-// （ProviderKey + ModelKey），绝不重签（重签 = 在跑的子进程手里那个立刻失效，正是被修过的
-// 401 事故）。
+// （ProviderKey + ModelKey），绝不重签（重签 = 在跑的子进程手里那个立刻失效、401）。
 func TestTokenRegistry_SetTokenTargetKeepsTokenString(t *testing.T) {
 	r := NewTokenRegistry()
 	b := &engine_profile_entity.Backend{

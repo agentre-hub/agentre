@@ -13,7 +13,7 @@ import (
 
 // TestSessionStream_CarriesTurnModelWithoutRestart 锁住 codex 换模型的唯一入口：
 // TurnStartParams.model「Override the model for this turn and subsequent turns」。
-// 首轮帧与今天逐字相同（不下发 model），其后各轮在同一 app-server 与线程上带上选择，
+// 首轮帧不下发 model，其后各轮在同一 app-server 与线程上带上选择，
 // 启动参数一个字都不变（会话内切换不重启 CLI）。
 func TestSessionStream_CarriesTurnModelWithoutRestart(t *testing.T) {
 	runner := &fakeAppServerRunner{t: t}

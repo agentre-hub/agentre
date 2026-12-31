@@ -228,7 +228,7 @@ func TestToolPermissionResolvedHandler_ExitPlanMode_CanonicalNoActions(t *testin
 }
 
 // 回放路径只看持久化块:按钮组取决于这一轮的启动权限模式,它必须随块落库,
-// 否则重开会话后计划卡没有按钮可点(sess-5405)。
+// 否则重开会话后计划卡没有按钮可点。
 func TestToolPermissionRequestHandler_RecordsLaunchPermissionMode(t *testing.T) {
 	Convey("ExitPlanMode 审批块落库时记下这一轮的启动权限模式", t, func() {
 		acc := turn.New()

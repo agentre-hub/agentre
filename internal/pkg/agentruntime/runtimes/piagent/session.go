@@ -426,8 +426,7 @@ func providerRunConfig(cfg *agentruntime.EffectiveLLMConfig, gatewayURL string, 
 // piModelFallback 未绑 provider（或解析出的 ModelID 空）时的 --model 取值：
 // firstNonEmpty(会话固定模型, backend.DefaultModel)。裸 CLI 模型 id（pi 的
 // "provider/id"）直接作 --model 下发，走 pi 自身登录/配置，不经 agentre 网关
-// （绑了供应商时该值被忽略）。两者皆空 → 不下发，帧与
-// 今天逐字相同。
+// （绑了供应商时该值被忽略）。两者皆空 → 不下发。
 func piModelFallback(req agentruntime.RunRequest) string {
 	if model := strings.TrimSpace(req.EffectiveModelID()); model != "" {
 		return model

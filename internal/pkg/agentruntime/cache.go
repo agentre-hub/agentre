@@ -291,7 +291,7 @@ type sessionPIDProvider interface {
 // 不到的那一块:CLI 自己发起的带外轮(后台任务完成后的自主续轮 / 后台 subagent 活动
 // 轮)不经过 acquireSession,没有任何人替它标成在用 —— 条目整轮停在上一个用户轮
 // 结束时标下的 idle,闲置计时接着涨。清扫只看 state 就会在这种轮子中途把 stdin 关掉
-// (sess-3244:子进程照常跑完,宿主再也收不到一帧,界面永远停在最后一个 tool_use)。
+// (子进程照常跑完,宿主再也收不到一帧,界面永远停在最后一个 tool_use)。
 type sessionBusyReporter interface {
 	Busy() bool
 }
@@ -314,8 +314,8 @@ const DefaultIdleSessionTTL = 15 * time.Minute
 // (sessionBusyReporter:带外轮在飞,或挂着后台任务)不但不动,还就地把 idleAt 重新打点
 // —— 它们的 state 停在 idle 只是因为没人替它们标成在用,闲置计时也就一直从上一个
 // 用户轮结束时刻往上涨。只做「在飞豁免」不够:忙一结束,条目立刻带着那份超龄闲置时长落进
-// 下一次 tick 的射程(sess-3321)。打点也不能只给已超龄的条目打:没超龄就跳过的话,
-// 早先某次 tick 打下的起点会一直留着,忙完之后剩下的寿命只有零头(sess-4629,6 分半)。
+// 下一次 tick 的射程。打点也不能只给已超龄的条目打:没超龄就跳过的话,
+// 早先某次 tick 打下的起点会一直留着,忙完之后剩下的寿命只有零头。
 // 每次见它忙都打点,闲置计时就从最后一次见它忙(误差一个清扫间隔)重新起算。
 func (p *CLISessionPool) PruneIdleOlderThan(ttl time.Duration) int {
 	now := time.Now()

@@ -14,10 +14,8 @@ import (
 
 // 每个 RPC 方法都要有一个 typed 调用函数,而且只有一个。
 //
-// 守的是一类具体的漂移:从前 method ID 与消息类型的配对散在两个仓库的十几个文件里
-// (桌面端的 service 层、Wails 绑定层、两个 internal/pkg 包,以及 agentre-server 的
-// machineConn),同一对配了好几遍。漏一个方法没什么可见后果 —— 直到有人第二次手写它,
-// 而两处写得不一样。
+// 守的是一类具体的漂移:method ID 与消息类型的配对散在两个仓库的调用处各写各的。
+// 漏一个方法没什么可见后果 —— 直到有人第二次手写它,而两处写得不一样。
 func TestCoverage_GivenTheMethodEnum_ThenEveryMethodHasExactlyOneTypedCaller(t *testing.T) {
 	t.Parallel()
 
@@ -93,7 +91,7 @@ func TestPairing_GivenAMethod_ThenItsRequestTypeFollowsTheNamingConvention(t *te
 }
 
 // 响应类型同理。分开写是因为响应共用得多(控制类方法都答 Empty),但**不检查**它的
-// 代价是真的:MCP_PROXY 一度被配成 SkillCatalogResponse,请求那条守卫看不出来。
+// 代价是真的:MCP_PROXY 被错配成 SkillCatalogResponse 时,请求那条守卫看不出来。
 func TestPairing_GivenAMethod_ThenItsResponseTypeFollowsTheNamingConvention(t *testing.T) {
 	t.Parallel()
 

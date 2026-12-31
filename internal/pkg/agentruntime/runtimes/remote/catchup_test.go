@@ -116,8 +116,7 @@ func takeTurn(t *testing.T, turns <-chan agentruntime.AutonomousTurn) agentrunti
 // Given 一台已登录的 daemon 交回账号级会话清单(每条都带它的发起对端 PeerFingerprint,
 // 本客户端自己的会话为空),When 对它们跑补齐三步,Then attach / pull / pendingWaiters
 // 请求把清单里的 PeerFingerprint 原样带过去 —— 同账号客户端因此能按 origin 操作别的对端
-// 发起的会话(R12 桌面侧);origin 为空的会话则省略该字段(未登录 daemon / 自己对端,
-// 行为与今天完全一致)。
+// 发起的会话;origin 为空的会话则省略该字段(未登录 daemon / 自己对端)。
 func TestCatchUpSessions_PeerOrigin_CarriedIntoRequests(t *testing.T) {
 	const (
 		peerSession int64 = 77 // 对端 A 发起
@@ -155,10 +154,9 @@ func TestCatchUpSessions_PeerOrigin_CarriedIntoRequests(t *testing.T) {
 // Given 两个不同对端各在这台 daemon 上有一条会话,When 本客户端问一眼清单,Then 两条
 // 各占一格、各自带回自己的 origin。
 //
-// 这里守的是一件**由构造消失**的事:会话号从前是各客户端本地自增的主键,两个对端的
-// 42 号会话会在清单里撞成一格 —— 高水位取错会让自己的会话不报错地冻住,origin 取错会
-// 把别人的持久帧重放进自己的转录。对话身份全局唯一之后,那种"同号会话"根本构造不
-// 出来:同一个 (对端, 会话号) 只对应一个 uuid,两个对端算出的 uuid 必然不同。
+// 清单若把两条撞成一格:高水位取错会让自己的会话不报错地冻住,origin 取错会
+// 把别人的持久帧重放进自己的转录。对话身份全局唯一:同一个 (对端, 会话号) 只对应一个
+// uuid,两个对端算出的 uuid 必然不同。
 func TestSessionSummaries_GivenTwoPeersOnTheSameDaemon_ThenNeitherConversationDisplacesTheOther(t *testing.T) {
 	const (
 		own  int64 = 42
@@ -345,7 +343,7 @@ func TestCatchUpSessions_GivenAnotherPeersConversation_ThenCatchesUpOnlyItsOwn(t
 	}
 }
 
-// ── F6:App 重启后的补齐 ────────────────────────────────────────────────────
+// ── App 重启后的补齐 ────────────────────────────────────────────────────
 
 // Given 桌面 App 退出后重开,本进程内一轮都没有在跑,而 daemon 上这条会话在这段时间
 // 里又跑完了一整轮,When 按 exec_device_id 重新连上同一台 daemon 并对它跑补齐三步,
@@ -494,11 +492,10 @@ func TestCatchUpSessions_SessionListDecidesWhoNeedsPulling(t *testing.T) {
 // Given 一段补齐正在写进合成轮,When 重放到一条 autonomousTurn.started(daemon 在
 // 那之后自主起了新的一轮),Then 先把手上这一轮收尾再开新的。
 //
-// 这是 F2 留下的第二个缺口:handleAutonomousTurnStarted 无条件覆盖 a.cur。旧的那轮
-// events 因此永远关不掉 —— 上层 driveAutonomousTurn 卡在 `for ev := range at.Events`
+// 无条件覆盖 a.cur 的话,旧的那轮
+// events 永远关不掉 —— 上层 driveAutonomousTurn 卡在 `for ev := range at.Events`
 // 上不返回,它那条 assistant 消息永久停在 running,界面上就是一张永远转圈的卡片,
-// 旁边又多出一张新卡片。App 重启后「回放一整段历史」变成常态,这一幕随之从边角变成
-// 常见路径。
+// 旁边又多出一张新卡片。App 重启后「回放一整段历史」是常态,这一幕并不罕见。
 func TestAutonomousTurnStarted_ClosesTheOpenTurnFirst(t *testing.T) {
 	conn := newFakeConn()
 	rt, _, _ := newRestartRuntime(t, conn, 0)
@@ -519,16 +516,16 @@ func TestAutonomousTurnStarted_ClosesTheOpenTurnFirst(t *testing.T) {
 	assert.NotEqual(t, TriggerCatchUp, second.Trigger)
 }
 
-// Given daemon 那边游标之后的那截尾巴已经不在了(agentred 自己不再回收日志 —— 规格
+// Given daemon 那边游标之后的那截尾巴已经不在了(agentred 自己不回收日志,
 // 但库可能被从外部恢复或截断),When 客户端回来补齐,
 // Then 按 daemon 交回的「现存最老 seq」把游标复位,现存的那段照常重放进转录。
 //
 // 不复位的后果不是「少几条」而是这条会话就此静默冻住:每一页的第一条都比 游标+1 大,
 // 被 dispatchNotification 判成跳号丢弃并触发补洞拉取,补洞又原样拉回同一页 —— 游标
 // 永远停在那个已经不存在的位置,此后连实时通知也全被当成跳号,没有错误、没有跳号,
-// 会话就是再也不出字(与 8496c291 修的越界冻结同类)。
+// 会话就是再也不出字。
 func TestCatchUpSessions_ReclaimedPrefix_ResetsCursorInsteadOfFreezing(t *testing.T) {
-	// 日志曾经是 seq 1..11,留存回收掉了 10 以下的前缀:现存最老的一行是 10。
+	// 日志原本有 seq 1..11,10 以下的前缀已经不在:现存最老的一行是 10。
 	durable := []wire.DurableNotification{
 		durableEvent(10, "survivor"),
 		durableDone(11, "sonnet"),
@@ -674,13 +671,13 @@ func TestCatchUpSessions_GivenAPageOfOnlyUnmappableFrames_ThenTheCursorReachesIt
 	assert.Equal(t, int64(6), saved.Seq, "映射不出来的通知也要占掉它那一格,连同页里跳过的号")
 }
 
-// Given daemon 进程在桌面端离线期间重启过,把这条会话按 R10 标成了中断态,
+// Given daemon 进程在桌面端离线期间重启过,把这条会话标成了中断态,
 // When App 重开后补齐,Then 中断前的历史仍然补回来,但不发 attach(已经没有推送流可
 // 接管),补完把会话按**被打断**收尾。
 //
-// 规格对中断态的要求是「历史可读、不可续跑」:只标终态而不补历史,用户丢的正是
+// 中断态的会话「历史可读、不可续跑」:只标终态而不补历史,用户丢的正是
 // daemon 挂掉之前那一段——恰恰是最需要看到的那段。终止理由用 ErrRunInterrupted 而不
-// 是 ErrDaemonDisconnected:连接明明是通的,说「连不上了」是错的(R15 要求这两种情形
+// 是 ErrDaemonDisconnected:连接明明是通的,说「连不上了」是错的(两种情形
 // 由文案区分,而文案的唯一依据就是这个哨兵)。
 func TestCatchUpSessions_InterruptedSession_ReadsHistoryThenEndsAsInterrupted(t *testing.T) {
 	conn := restartConn([]wire.SessionSummary{{

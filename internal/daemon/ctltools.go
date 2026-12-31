@@ -17,9 +17,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/paths"
 )
 
-// CtlTools 是一次 agrctl + ctlskill 安装的全部输入(规格 2026-09-22
-// agrctl-resource-management「Executors / agentred」:agentred 启动时把 agrctl 和
-// ctlskill 装到该主机用户的目录下,与桌面端的安装位置相同)。
+// CtlTools 是一次 agrctl + ctlskill 安装的全部输入:agentred 启动时把 agrctl 和
+// ctlskill 装到该主机用户的目录下,与桌面端的安装位置相同。
 type CtlTools struct {
 	// Home 是主机用户的 home 目录(ctlskill 的两种形态都在它下面)。
 	Home string

@@ -170,7 +170,7 @@ func (h *RuntimeHandlers) resolveTurnEngineProfile(
 // 桌面端交来的完整配置不走这里:桌面端已经按三层解析好了。
 //
 // 覆盖指向的固定模型已不在这台机器看得到的供应商目录里(被删 / 停用)时,这一轮的模型回落到
-// 跟随(规格「不适用的判定」末段):不把失效的 key 交给这一轮去硬失败,力度覆盖照用。
+// 跟随:不把失效的 key 交给这一轮去硬失败,力度覆盖照用。
 func (h *RuntimeHandlers) withMemberOverride(
 	ctx context.Context, profile enginesnapshot.Profile, profileSyncID, agentSyncID string,
 ) enginesnapshot.Profile {

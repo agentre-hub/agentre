@@ -83,7 +83,7 @@ func (r *Runtime) SubmitAnswer(ctx context.Context, sessionID int64, requestID s
 // emitUserAskResolved 把答案终态 emit 回 **发起该请求的那一轮** 的 drain 通道
 // (waiter.out)。用 session 全局的单槽出口做不到:自主续轮 / 后台 subagent 活动轮
 // 与 user turn 各有各的通道,投错通道 = 事件被丢 = chat_svc 收不到 UserAskResolved,
-// 会话永久停在 waiting(sess-2425)。那一轮已结束时 emitTo 静默丢弃。
+// 会话永久停在 waiting。那一轮已结束时 emitTo 静默丢弃。
 func emitUserAskResolved(a *claudeActive, w *askWaiter, requestID string, skipped bool, answers []agentruntime.AskAnswer) {
 	a.emitTo(w.out, agentruntime.UserAskResolved{
 		RequestID: requestID,
@@ -144,8 +144,7 @@ func (r *Runtime) SubmitToolPermission(ctx context.Context, sessionID int64, req
 }
 
 // emitToolPermissionResolved 把决策终态 emit 回发起该请求的那一轮的 drain 通道
-// (理由同 emitUserAskResolved)。DenyReason 透传(review finding #11 修复后,
-// 新 sealed Event 携带 DenyReason)。
+// (理由同 emitUserAskResolved)。DenyReason 透传。
 func emitToolPermissionResolved(a *claudeActive, w *permWaiter, requestID string, allowed, alwaysAllow bool, denyReason string) {
 	a.emitTo(w.out, agentruntime.ToolPermissionResolved{
 		RequestID:   requestID,

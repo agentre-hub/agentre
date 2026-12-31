@@ -89,7 +89,7 @@ func (c *Client) Stream(ctx context.Context, prompt string, opts ...RunOption) (
 // PrepareStream starts/restores the Pi RPC process, completes any requested
 // native fork, and requires an exact pre-prompt tree boundary without sending
 // the prompt. Start must be called only after the caller has durably recorded
-// the turn. Ordinary Stream calls retain the R6 metadata-degradation behavior
+// the turn. Ordinary Stream calls retain the metadata-degradation behavior
 // for non-replacement turns that cannot capture a boundary.
 func (c *Client) PrepareStream(ctx context.Context, prompt string, opts ...RunOption) (*PreparedStream, error) {
 	return c.prepareStream(ctx, prompt, true, opts...)

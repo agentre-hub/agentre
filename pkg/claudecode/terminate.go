@@ -27,7 +27,7 @@ var (
 // 进程提前退出就立刻结束等待、不再发信号;SIGTERM 这一步对一个进程只做一次,并发或
 // 重复调用都等同一次收尾。ctx 结束时不再等,直接强杀。
 //
-// Windows 没有 SIGTERM:平时关闭维持原来的「关 stdin → 等 3 秒 → 强杀」;直接收尾也先关
+// Windows 没有 SIGTERM:平时关闭走「关 stdin → 等 3 秒 → 强杀」;直接收尾也先关
 // stdin,再最多等 terminateWait。
 func (p *process) shutdown(ctx context.Context, viaStdin bool) error {
 	stdinWait, termWait := closeStdinWait, terminateWait

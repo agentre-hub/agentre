@@ -98,7 +98,7 @@ func TestBuildArgs_BypassPermissionMode(t *testing.T) {
 		"agentre must not emit --dangerously-skip-permissions; bypass is reached via --permission-mode")
 }
 
-// TestBuildArgs_AllowedToolsCommaSeparated 覆盖 joinComma 拼接，原来 0% 覆盖。
+// TestBuildArgs_AllowedToolsCommaSeparated 覆盖 joinComma 拼接。
 // 单元素：不能有多余逗号；多元素：分隔符正确。
 func TestBuildArgs_AllowedToolsCommaSeparated(t *testing.T) {
 	single := strings.Join(buildArgs(runSpec{allowedTools: []string{"Read"}}), " ")
@@ -142,7 +142,7 @@ func indexOf(xs []string, target string) int {
 // TestBuildArgs_ForkWithoutAnchor_NoResumeSessionAt 锁住分支对话首轮的 argv:「分叉点
 // 是原会话末尾」没有锚点,只能 `--resume <src> --fork-session`;多带一个空的
 // --resume-session-at 会让 CLI 把 fork 点退到会话开头(丢上下文),不加 --fork-session
-// 则直接改写源会话(spec 2026-12-04 决策 9 的硬约束)。
+// 则直接改写源会话。
 func TestBuildArgs_ForkWithoutAnchor_NoResumeSessionAt(t *testing.T) {
 	got := buildArgs(runSpec{resumeID: "sess-old", forkSession: true})
 	joined := strings.Join(got, " ")

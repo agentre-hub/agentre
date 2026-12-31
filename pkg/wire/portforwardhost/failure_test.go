@@ -67,7 +67,7 @@ func openForwardRendered(t *testing.T, mappingID int64) (string, *scriptedDevice
 // 是该次失败的种类、这条映射的 id 与默认状态码,正文完全由宿主写出。
 //
 // 八种的来路刻意各不相同:五种来自设备按 rpcerror 码回绝 open(其中三种是「目标连不
-// 上」的三种原因),三种来自 closed 通知的 reason token —— 那正是今天这一层用来分辨
+// 上」的三种原因),三种来自 closed 通知的 reason token —— 那正是这一层用来分辨
 // 它们的两个真实判据。
 func TestFailure_GivenAHostRenderer_WhenTheProxyItselfFails_ThenItIsAttributed(t *testing.T) {
 	t.Parallel()
@@ -189,8 +189,8 @@ func TestFailure_GivenAHostRenderer_WhenTheProxyItselfFails_ThenItIsAttributed(t
 // Given 宿主装了渲染钩子, When 设备那一侧的服务**自己**答出一个 5xx, Then 钩子一次
 // 都不被调用,状态码与正文逐字节原样透传。
 //
-// 这条是控制台那个缺陷的回归守卫:改写层按状态码猜"这是不是代理自己的失败",于是把
-// 被转发应用自己的 502 换成了「端口上没有服务」那张页 —— 服务在跑,却叫用户去起它。
+// 不能按状态码猜"这是不是代理自己的失败":那样会把被转发应用自己的 502 换成
+// 「端口上没有服务」那张页 —— 服务在跑,却叫用户去起它。
 func TestFailure_GivenTheForwardedAppAnswersItself_ThenTheRendererIsNeverCalled(t *testing.T) {
 	t.Parallel()
 	for _, status := range []int{http.StatusBadGateway, http.StatusNotFound, http.StatusInternalServerError} {
@@ -452,7 +452,7 @@ func TestFailure_GivenTheBrowserLeavesWhileTheOpenIsStillInFlight_ThenNothingIsA
 // 那条专属监听、控制台收回租约走的都是它), Then 钩子拿到的是「设备够不着」。
 //
 // 这条 closed 的 reason 是 host_gone,与 connection_closed 共用 closedFailureKind 里
-// 同一条分支,而它此前没有任何用例走到:漏掉那条分支,这次收场就会落到兜底的「转发
+// 同一条分支:漏掉那条分支,这次收场就会落到兜底的「转发
 // 没完成」上 —— 用户被告知的是「重试一下」,而事实是这条转发已经被收走了,重试也不会
 // 再有第二个结果。
 func TestFailure_GivenTheHostClosesTheForwardWhileARequestWaits_ThenItIsDeviceUnreachable(t *testing.T) {

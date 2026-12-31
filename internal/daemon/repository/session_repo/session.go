@@ -32,9 +32,9 @@ import (
 
 // DaemonSession 对应 daemon_sessions 的一行。主键 (ConversationID)。
 //
-// Title / AgentSyncID 是 R7 的新列:会话标题与所属 Agent 的账号级同步标识,每轮由调用
-// 方携带、幂等覆盖;调用方没报时保持空串。ProviderSessionID 是决策 8 的新列:daemon
-// 每轮从 RunAck 路径收回并落库,续话不再需要调用方提供。
+// Title / AgentSyncID 是会话标题与所属 Agent 的账号级同步标识,每轮由调用
+// 方携带、幂等覆盖;调用方没报时保持空串。ProviderSessionID 由 daemon
+// 每轮从 RunAck 路径收回并落库,续话不需要调用方提供。
 type DaemonSession struct {
 	// ID 是这条对话在**本机**的数字主键,与全局标识 ConversationID 是两件事。它存在的理由只有一个:两
 	// 个宿主共用的消息实体
@@ -56,9 +56,8 @@ type DaemonSession struct {
 	AgentSyncID     string             `gorm:"column:agent_sync_id"`
 	// ProjectSyncID 是这条会话所属项目的账号级同步标识,由发起方在起手时携带。
 	//
-	// 此前这一列不存在,项目归属只能由服务端按 (指纹, cwd) 反推(agent_sessions 的
-	// 决策 12)。反推那条路要求 cwd 上行,而日活跃统计走的是一条不带任何路径的纯计数
-	// 通道 —— 项目因此必须在发起那一刻就记下来,而不是事后从路径猜。
+	// 服务端按 (指纹, cwd) 反推项目要求 cwd 上行,而日活跃统计走的是一条不带任何路径的
+	// 纯计数通道 —— 项目因此必须在发起那一刻就记下来,而不是事后从路径猜。
 	//
 	// 空串 = 发起方没报(那条会话本来就不属于任何项目),不是「未知待推导」。
 	ProjectSyncID     string `gorm:"column:project_sync_id"`
@@ -190,7 +189,7 @@ type SessionRepo interface {
 	Delete(ctx context.Context, peerFingerprint devicefp.Initiator, conversationID string) (int64, error)
 
 	// InterruptAll 把库中所有还不是 interruptedState 的会话一次改成该状态,返回受影响
-	// 行数(R10 的启动清扫)。它按状态而不是按对端 / 会话枚举:daemon 刚起时内存里一条
+	// 行数(启动清扫)。它按状态而不是按对端 / 会话枚举:daemon 刚起时内存里一条
 	// 会话都没有,库里的行就是唯一的来源。
 	InterruptAll(ctx context.Context, interruptedState string) (int64, error)
 
@@ -465,8 +464,7 @@ func (r *sessionRepo) ListCreatedSince(ctx context.Context, createdFromMs int64)
 	}
 	// 无 ORDER BY:唯一调用方(handlers.ActivityHandlers.ActivityRollup)把整份结果直接
 	// 喂进 activityrollup.Aggregate 按天/维度计数,从不读行的返回顺序 —— 排序的输出没有
-	// 消费者,留着只是白算一次 TEMP B-TREE(决策 5 之外的另一处「不是活动」:这里干脆
-	// 是不需要顺序)。
+	// 消费者,留着只是白算一次 TEMP B-TREE。
 	if err := q.Find(&rows).Error; err != nil {
 		return nil, err
 	}
@@ -503,9 +501,9 @@ func (r *sessionRepo) Delete(ctx context.Context, peerFingerprint devicefp.Initi
 }
 
 func (r *sessionRepo) InterruptAll(ctx context.Context, interruptedState string) (int64, error) {
-	// 只写 lifecycle_state(用户决定):启动清扫不是「活动」。写 last_message_at
+	// 只写 lifecycle_state:启动清扫不是「活动」。写 last_message_at
 	// 会把这一批会话真实的活动顺序拍平到重启那一毫秒,清单排序与「最后活动」的展示都会
-	// 因为一次重启而失真(要求 7)。
+	// 因为一次重启而失真。
 	tx := db.Ctx(ctx).Model(&DaemonSession{}).
 		Where("lifecycle_state <> ?", interruptedState).
 		Updates(map[string]any{

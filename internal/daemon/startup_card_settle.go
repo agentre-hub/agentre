@@ -93,8 +93,7 @@ func listedCard(c transcript_repo.UnfinishedCard) handlers.UnfinishedSubagentCar
 	}
 }
 
-// settleUnfinishedCards 是 agentred 启动清理收尾原生任务卡的那一步(规格 2026-12-01「什么时候处理」
-// → agentred 启动时),交回实际改了的张数。
+// settleUnfinishedCards 是 agentred 启动清理收尾原生任务卡的那一步,交回实际改了的张数。
 //
 // 它在 New 里、接受连接之前跑:此刻没有任何新进程,库里没有结果的原生卡都属于上一个 agentred
 // 进程(连同它的 agent 进程),再没有谁会给它们写终态。按共用规则收尾(子代理已停止,命令与认不出

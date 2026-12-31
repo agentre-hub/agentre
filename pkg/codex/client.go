@@ -24,8 +24,8 @@ type Client struct {
 	config       []string
 	extraArgs    []string
 	killGrace    time.Duration
-	// interruptGrace 是点「停止」发出 turn/interrupt 之后等 Codex 收尾这一轮的时限(沿用
-	// 原来的 10 秒);等不到才结束进程,结束进程用 killGrace。
+	// interruptGrace 是点「停止」发出 turn/interrupt 之后等 Codex 收尾这一轮的时限;
+	// 等不到才结束进程,结束进程用 killGrace。
 	interruptGrace time.Duration
 	runner         appServerRunner
 

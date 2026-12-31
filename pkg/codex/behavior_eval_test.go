@@ -333,9 +333,8 @@ type evalScript func(*testing.T, *fakeAppServerHandle, *bufio.Scanner, string, s
 // evalFakeServerGrace 是行为评估假 app server 的 kill grace。假服务端同步应答、
 // 真实往返是亚毫秒级，因此 grace 给到秒级后，drain 在 Interrupt 时启动的 grace
 // 定时器在测试生命周期内按构造不可能触发，也就不会抢占 interrupt RPC 往返而
-// 偶发 ErrNoActiveTurn（曾用 20ms，CI 负载下的调度延迟会超过它，见
-// evalInterrupt 的 flake）。真实中断语义仍由 TestStream_InterruptForwardsRPC
-// 独立验证。
+// 偶发 ErrNoActiveTurn（20ms 这样的值在 CI 负载下会被调度延迟超过）。真实中断语义
+// 仍由 TestStream_InterruptForwardsRPC 独立验证。
 const evalFakeServerGrace = time.Second
 
 func runEvalStream(t *testing.T, suffix string, script evalScript, opts []Option) *Stream {

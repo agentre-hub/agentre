@@ -3,8 +3,7 @@ package agentruntime
 import "encoding/json"
 
 // 模型降级没有自己的线上判别值:它以落库 notice 块的原件(unrecognized_block + "notice")跨
-// 进程,与供应商回退、模型偏离等持久提示同一条路。加一条新的 oneof 会让旧版对端整页拉取
-// 失败,抬协议版本则会让两端在都更新之前完全连不上。解码侧用 EventFromStoredNotice 认回来。
+// 进程,与供应商回退、模型偏离等持久提示同一条路。解码侧用 EventFromStoredNotice 认回来。
 
 // ModelFallbackNoticeKind 是这条提示的 noticeKind,前端据它选文案。
 const ModelFallbackNoticeKind = "model_fallback"

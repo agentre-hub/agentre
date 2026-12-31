@@ -261,13 +261,13 @@ func TestDiscoverCommands(t *testing.T) {
 	})
 }
 
-// TestDiscover_FindsCLIOutsideProcessPath 复现「plugin 技能一个都不剩」:
+// TestDiscover_FindsCLIOutsideProcessPath:
 // 从 Finder / Dock 起的 app bundle 只继承 launchd 的最小 PATH
 // (/usr/bin:/bin:/usr/sbin:/sbin),而 claude 常装在 ~/.local/bin、Homebrew、
 // volta 之类的地方。把裸名字直接交给 exec 查的是**本进程**的 PATH,必然 not
-// found,而 Discover 对 CLI 不可用是软降级成空发现 —— 于是插件包整段消失,只剩
-// 文件系统扫出来的 standalone skill,用户看到的正是这个。真正跑 CLI 的那条路
-// (clienv)早就为此把 PATH 补齐了,发现这条路必须用同一套解析。
+// found,而 Discover 对 CLI 不可用是软降级成空发现 —— 插件包会整段消失,只剩
+// 文件系统扫出来的 standalone skill。真正跑 CLI 的那条路
+// (clienv)把 PATH 补齐了,发现这条路必须用同一套解析。
 func TestDiscover_FindsCLIOutsideProcessPath(t *testing.T) {
 	Convey("Given the CLI lives in a user tool dir that a GUI-launched app's PATH does not contain", t, func() {
 		home := t.TempDir()

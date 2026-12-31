@@ -20,7 +20,7 @@ import (
 // 零值刻意不是其中任何一种:一个忘了赋值的 Failure 不该恰好等于「映射不存在」。
 type FailureKind int
 
-// noFailure 是那个零值,包内用它说「这次收场**不是**一种失败」——今天只有一件事落在
+// noFailure 是那个零值,包内用它说「这次收场**不是**一种失败」——只有一件事落在
 // 这上面:浏览器自己先走了,没有人还在等一个答复。它不导出:宿主永远不会收到它,
 // FailureRenderer 只在真的失败上被调用。
 const noFailure FailureKind = 0
@@ -131,7 +131,7 @@ func (k FailureKind) defaultStatus() int {
 // 自己的话说清下一步。
 //
 // 它们是**默认值**,不是这一层对用户的承诺:要自己说话的宿主装 WithFailureRenderer。
-// 措辞是桌面端口径(「回到 agentre 里」),因为不装钩子的宿主今天只有桌面端一个。
+// 措辞是桌面端口径(「回到 agentre 里」),因为不装钩子的宿主只有桌面端一个。
 const (
 	msgNotDeclared        = "这台设备上已经没有这条映射了。回到 agentre 里重新打开它。"
 	msgDisabled           = "这条端口映射已经停用。到 agentre 里把它启用之后再打开。"

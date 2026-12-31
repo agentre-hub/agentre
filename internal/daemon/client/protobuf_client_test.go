@@ -222,7 +222,7 @@ func TestRaceProtobuf_GivenWinningPath_WhenDaemonSendsReverseRequest_ThenHandler
 }
 
 // TestAuthAccount_GivenResponderStatesTheCallerIdentity_ThenSelfFingerprintComesFromTheResponse
-// 钉住决策 8 的客户端半边:auth.account 请求体里已经没有本端指纹可报了,本端在这条
+// 钉住客户端半边:auth.account 请求体里没有本端指纹可报,本端在这条
 // 连接上的身份只能由**对端在应答里认定的那个值**说了算。它是 conversation_id 的派生
 // 输入(SelfFingerprint 的注释:「对端眼里的本端身份」),自解自己的凭据不行 —— 那假定
 // 两端对 claim 的读法永远一致。
@@ -268,7 +268,7 @@ func TestAuthAccount_GivenResponderStatesTheCallerIdentity_ThenSelfFingerprintCo
 }
 
 // TestAuthAccount_GivenTheResponseCarriesAutomaticDirectDelivery_ThenTheConnectionExposesIt
-// 钉住 D3 消费侧的第一段(task 9):agentred 在 auth.account 应答里额外下发的 wss
+// 钉住消费侧的第一段:agentred 在 auth.account 应答里额外下发的 wss
 // 地址列表、证书 PEM 与本地直连凭据,必须能从这条连接上原样取出来——它是这份内容
 // 唯一走出握手函数的载体(DaemonDialPort.OpenAccount 的返回类型仍是
 // client.ProtobufConnection,不能多一个返回值)。
@@ -321,7 +321,7 @@ func TestAuthAccount_GivenTheResponseCarriesAutomaticDirectDelivery_ThenTheConne
 }
 
 // TestAuthAccount_GivenTheResponseCarriesNoDelivery_ThenAccountDirectDeliveryReportsNotOK
-// 是任务 9 的另一半(D5 消费侧):agentred 没有可路由地址时应答不带下发内容,
+// 是消费侧的另一半:agentred 没有可路由地址时应答不带下发内容,
 // AccountDirectDelivery 必须交出 ok=false,调用方据此不记录任何东西。
 func TestAuthAccount_GivenTheResponseCarriesNoDelivery_ThenAccountDirectDeliveryReportsNotOK(t *testing.T) {
 	upgrader := websocket.Upgrader{Subprotocols: []string{protorpc.Subprotocol}}

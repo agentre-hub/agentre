@@ -92,8 +92,8 @@ func (a *Accumulator) PrepareCheckpoint(baseline string) (*Checkpoint, error) {
 //
 // 与 PrepareCheckpoint 不同,它把 final 的每一块都重新编码、与已提交版本逐块比较:收尾时
 // 有不经累加器的就地改写(SettleInterruptedTurnCards / MarkRunningForegroundSubagentsCancelled
-// 直接改 Finalize 交回的块指针),只看脏标记会漏掉它们。一轮只做一次,编码代价与原先
-// SetBlocks(final) 相同;省下的是写:只交出内容变了的块,不再整条删了重插。
+// 直接改 Finalize 交回的块指针),只看脏标记会漏掉它们。一轮只做一次,省下的是写:
+// 只交出内容变了的块,不整条删了重插。
 //
 // baseline 与提交语义同 PrepareCheckpoint。
 func (a *Accumulator) PrepareFinalCheckpoint(baseline string, final []cagoblocks.ContentBlock) (*Checkpoint, error) {

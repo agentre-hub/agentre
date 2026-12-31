@@ -1,7 +1,7 @@
 // 分支对话的只读 SQLite 取证口。
 //
 // `e2e/fixtures/db.ts` 仍是桌面冒烟的主 oracle：会话 id / 消息计数 / provider 会话都从
-// 那里拿。这里只补分叉规格要看、别处用不到的五列（来源会话与分叉点、待派生的来源与
+// 那里拿。这里只补分叉断言要看、别处用不到的五列（来源会话与分叉点、待派生的来源与
 // 锚点），让 spec 自己一行 SQL 都不写。只读打开运行清单里的那份库，与邻座的
 // fixtures 一样：不写、不建、不改 PRAGMA 之外的任何东西。
 import { DatabaseSync } from "node:sqlite";

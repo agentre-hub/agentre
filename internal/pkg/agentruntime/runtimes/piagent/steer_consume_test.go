@@ -61,7 +61,7 @@ func TestDrainStream_RetainsContextWindowCarriedByUsage(t *testing.T) {
 }
 
 // 绑了供应商时窗口是 Agentre 写进 Pi 的模型配置的,Pi 原样报回来不算它自己的数字:存成实测值,
-// 之后改配置、改模型资料就跟不上了。此前存下的也要作废。Pi 报的与下发的不同才是它自己的。
+// 之后改配置、改模型资料就跟不上了;已经存下的也要作废。Pi 报的与下发的不同才是它自己的。
 func TestDrainStream_GivenPiEchoesTheWindowItWasLaunchedWith_ThenItIsNotReportedAsPisOwn(t *testing.T) {
 	bound := &agentruntime.EffectiveLLMConfig{ProviderKey: "pk", ModelID: "glm-5.4", ContextWindow: 1_000_000}
 	for name, tc := range map[string]struct {

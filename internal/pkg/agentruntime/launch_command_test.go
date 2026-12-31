@@ -52,7 +52,7 @@ func TestBuildLaunchCommand_ClaudeCodeWithTokenAndModel(t *testing.T) {
 	assert.NotContains(t, cmd, "\n", "命令必须是单行")
 	assert.True(t, strings.HasPrefix(cmd, "cd '"+cwd+"' && "), "前缀应为 cd '<cwd>' && ，got %q", cmd)
 
-	// 真实 token 内联，不再是 <TOKEN>
+	// 真实 token 内联，不是 <TOKEN> 占位符
 	assert.Contains(t, cmd, "ANTHROPIC_AUTH_TOKEN='real-secret-token'")
 	assert.NotContains(t, cmd, "<TOKEN>")
 
@@ -72,7 +72,7 @@ func TestBuildLaunchCommand_ClaudeCodeWithTokenAndModel(t *testing.T) {
 }
 
 func TestBuildLaunchCommand_ClaudeCodePlaceholderToken(t *testing.T) {
-	// 调用方不传 Token 时仍保留 <TOKEN> 占位（让兼容路径继续工作）。
+	// 调用方不传 Token 时仍保留 <TOKEN> 占位。
 	// LLMProviderKey != "" → 命令里包含 ANTHROPIC_*；CLI 登录模式见
 	// TestBuildLaunchCommand_ClaudeCodeNoProviderWithGateway。
 	_ = agentCwdFor(t, 12)
@@ -234,8 +234,7 @@ func TestBuildLaunchCommand_ClaudeCodeOmitsEffortWhenEmpty(t *testing.T) {
 }
 
 // TestBuildLaunchCommand_CodexReasoningEffort 验证 codex shell 命令的 reasoning effort：
-// low/medium/high/xhigh/max 六档原样直传（spec 2026-09-01「三后端下发档位的收敛」已
-// 否决旧的 max→high 兼容折叠）；off 不下发。
+// low/medium/high/xhigh/max 六档原样直传（max 不折叠成 high）；off 不下发。
 func TestBuildLaunchCommand_CodexReasoningEffort(t *testing.T) {
 	cases := []struct {
 		effort string
@@ -305,8 +304,8 @@ func TestBuildLaunchCommand_PiAgentUsesNativeSessionID(t *testing.T) {
 	assert.NotContains(t, cmd, "ANTHROPIC_AUTH_TOKEN")
 }
 
-// TestBuildLaunchCommand_PiAgentMaxThinkingPassesThrough 锁住 spec 2026-09-01「三
-// 后端下发档位的收敛」:max 原样下发 --thinking max,不再被本地兼容折叠成 xhigh。
+// TestBuildLaunchCommand_PiAgentMaxThinkingPassesThrough:
+// max 原样下发 --thinking max,不折叠成 xhigh。
 func TestBuildLaunchCommand_PiAgentMaxThinkingPassesThrough(t *testing.T) {
 	_ = agentCwdFor(t, 45)
 	cmd, err := BuildLaunchCommand(LaunchCommandSpec{

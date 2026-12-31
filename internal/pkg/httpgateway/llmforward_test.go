@@ -192,7 +192,7 @@ func TestForwarder_AnthropicHappyPath(t *testing.T) {
 	assert.Equal(t, "claude-sonnet-4-6", body["model"]) // model 已按默认模型改写
 }
 
-// TestForwarder_ProviderDefaultFollowsCurrentDefault 钉死 spec 决策 8/9：provider-default
+// TestForwarder_ProviderDefaultFollowsCurrentDefault 钉死：provider-default
 // 的 model 在本轮按 Provider 当前默认模型解析 —— Provider 默认模型变化后，同一 token 的
 // 下一条请求必须改写为新的默认模型，而不是沿用旧值。
 func TestForwarder_ProviderDefaultFollowsCurrentDefault(t *testing.T) {
@@ -233,7 +233,7 @@ func TestForwarder_ProviderDefaultFollowsCurrentDefault(t *testing.T) {
 	assert.Equal(t, "claude-sonnet-4-7", send()["model"], "默认切换后同一 token 必须解析到新默认")
 }
 
-// TestForwarder_FixedModelRoutesToSpecifiedModel 钉死 spec 决策 9：token 的可变路由目标
+// TestForwarder_FixedModelRoutesToSpecifiedModel 钉死：token 的可变路由目标
 // 是 ProviderKey+ModelKey —— 主目标带具体 ModelKey（fixed-model）时，请求必须改写为
 // 指定 Model 的 ModelID，而不是 Provider 当前默认模型。
 func TestForwarder_FixedModelRoutesToSpecifiedModel(t *testing.T) {
@@ -513,7 +513,7 @@ func TestForwarder_UnknownTokenReturns401(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, w.Code)
 }
 
-// TestForwarder_ProviderDefaultMissingModelKeeps502 钉死决策 7 的网关侧：Provider 存在
+// TestForwarder_ProviderDefaultMissingModelKeeps502 钉死网关侧：Provider 存在
 // 但没有合法启用的默认模型（配置损坏）时转发端点 502，不静默把 alias 原样透传。
 func TestForwarder_ProviderDefaultMissingModelKeeps502(t *testing.T) {
 	upstream, _ := newRecordingUpstream(t, `{"ok":"x"}`)

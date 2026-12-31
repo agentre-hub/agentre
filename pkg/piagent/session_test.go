@@ -23,9 +23,8 @@ func scriptedTurn() []string {
 // Given 一个会话上刚跑完一轮, When 同一个会话上再跑一轮, Then 两轮由同一个 RPC 进程
 // 服务 —— 没有第二次 spawn。
 //
-// pi 此前每轮起一个进程、轮末就关(进程归 Stream 所有,Client 只是工厂),所以它既进不了
-// CLISessionPool,也在每轮开头付一次进程启动 + 扩展加载的代价。跨轮复用的前提就是这条:
-// 进程活过 Stream,由会话拥有。
+// 每轮起一个进程、轮末就关的话,它进不了 CLISessionPool,还要在每轮开头付一次
+// 进程启动 + 扩展加载的代价。跨轮复用的前提就是这条:进程活过 Stream,由会话拥有。
 func TestSession_GivenACompletedTurn_WhenTheNextTurnRuns_ThenOneRPCProcessServesBoth(t *testing.T) {
 	lines := append(scriptedTurn(), scriptedTurn()...)
 	client, _, runner := newSingleProcessCaptureClient(strings.Join(append(lines, ""), "\n"))

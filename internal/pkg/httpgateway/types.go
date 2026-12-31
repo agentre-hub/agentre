@@ -54,7 +54,7 @@ type TokenIssuer interface {
 //   - SetTokenTarget：**不换 token 字符串**地改既有 token 的路由目标。
 //
 // 之所以是会话切换的唯一手段：token 是会话级常驻、首轮就烤进 CLI 子进程 env 的，重签会
-// 让在跑的子进程立刻 401（被修过的事故）。*Gateway 自然满足本接口。
+// 让在跑的子进程立刻 401。*Gateway 自然满足本接口。
 type TokenRouter interface {
 	TokenIssuer
 	IssueTokenFor(

@@ -88,7 +88,7 @@ func buildGoldenFrames(t *testing.T) []goldenFrame {
 		provSess  = "sess_abc123"
 	)
 
-	// 一条带 R7 + 决策 8 全字段的会话(浏览器看到的「新」会话)。
+	// 一条带全字段的会话。
 	newSummary := SessionSummary{
 		ConversationID:    sid,
 		AgentID:           agentID,
@@ -188,7 +188,7 @@ func buildGoldenFrames(t *testing.T) []goldenFrame {
 				SourceDeviceName: "Chrome · macOS",
 			},
 		},
-		// 挂账修复的 freshSession 场景:regenerate 无锚点 / provider 会话失效
+		// freshSession 场景:regenerate 无锚点 / provider 会话失效
 		// 恢复 —— 空 providerSessionId + FreshSession=true,daemon 据此起全新会话而不是拿
 		// 落库旧 id 续话。
 		{

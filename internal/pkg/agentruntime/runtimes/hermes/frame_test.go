@@ -143,7 +143,7 @@ func TestRPCConn_EventsAndGatewayReady(t *testing.T) {
 // the known-unsupported methods answered immediately (see below) — must be
 // answered with the SAME id and -32601 right away, so Hermes never waits on it,
 // and the turn still learns of it (method only, never params) so it can leave
-// the transcript notice spec 2026-09-17 "Unsupported Hermes requests" requires
+// the transcript notice
 // for methods Agentre does not recognize.
 func TestRPCConn_UnroutedReverseRequestAnsweredWithSameIDAndMethodNotFound(t *testing.T) {
 	Convey("Given a gateway that sends a reverse request without a host seam", t, func() {
@@ -218,8 +218,8 @@ func TestRPCConn_UnsupportedReverseRequestAnsweredImmediatelyWithEmptyValue(t *t
 }
 
 // An unrecognized reverse request must still be refused -32601, not treated as
-// unsupported-but-answerable — the closed vocabulary in design decision 4 is
-// exhaustive, and anything outside it keeps today's behavior.
+// unsupported-but-answerable — the closed vocabulary is
+// exhaustive.
 func TestRPCConn_UnknownReverseRequestStillMethodNotFound(t *testing.T) {
 	Convey("Given a gateway that sends a totally unknown reverse request", t, func() {
 		transport := &scriptedTransport{}

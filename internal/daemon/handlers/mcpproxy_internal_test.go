@@ -113,7 +113,7 @@ func TestMCPTunnelHandler_ForwardsRequestAndWritesResponse(t *testing.T) {
 	require.NotContains(t, fwd.Headers, "Content-Length")
 }
 
-// TestMCPTunnelHandler_NoActiveConn_ReturnsReadableToolError covers R17: when the
+// TestMCPTunnelHandler_NoActiveConn_ReturnsReadableToolError: when the
 // tunnel has no live desktop connection to route to, the CLI subprocess's MCP client
 // must get back something it can hand to the model as an ordinary tool-call error —
 // not a bare HTTP 503 whose body a JSON-RPC/MCP client discards as a transport
@@ -164,7 +164,7 @@ func TestMCPTunnelHandler_NoActiveConn_ReturnsReadableToolError(t *testing.T) {
 // 埋点 3(降级 / 回落 / 重试):隧道无目标是这条路径唯一的降级分支,而它此刻**没有任何
 // 其它可见痕迹**——应答只进 CLI 子进程,发起端按定义已经离线,daemon 侧运维想事后回答
 // 「为什么 agent 说这个工具不可用」只能靠日志。对面同一跳的 desktop 侧
-// (remote.handleMCPProxy 的无 dispatcher 分支)本来就打了这条 Warn。
+// (remote.handleMCPProxy 的无 dispatcher 分支)同样打这条 Warn。
 func TestMCPTunnelHandler_NoActiveConn_LogsTheDegradation(t *testing.T) {
 	var buf bytes.Buffer
 	log.SetOutput(&buf)
@@ -182,14 +182,14 @@ func TestMCPTunnelHandler_NoActiveConn_LogsTheDegradation(t *testing.T) {
 	require.NotContains(t, line, "org_get", "must not log the request body")
 }
 
-// TestMCPTunnelHandler_TargetLostMidCall_ReturnsReadableToolError 覆盖 R17 的第二个
-// 失败点:目标连接是在隧道调用**途中**没的(桌面端进程被杀 / 链路被 RST,daemon 侧
+// TestMCPTunnelHandler_TargetLostMidCall_ReturnsReadableToolError 覆盖第二个失败点:
+// 目标连接是在隧道调用**途中**没的(桌面端进程被杀 / 链路被 RST,daemon 侧
 // 等应答的那次 Call 拿到 rpc.ErrConnClosed)。对模型来说这与「调用之前就没有目标」
 // 是同一件事——发起端不在线——所以答回 CLI 的必须是同一个可读形状。
 //
-// 真机复现里这里回的是 `502 text/plain: mcp tunnel: rpc: connection closed`,正是
-// R17 明令禁止的裸 HTTP 形状:非 2xx 会让 CLI 内嵌的 MCP 客户端把整条应答当传输层
-// 故障丢弃,模型最后只拿到一句读不懂的基础设施错误。
+// 不能回裸 HTTP 错误(如 `502 text/plain: mcp tunnel: rpc: connection closed`):
+// 非 2xx 会让 CLI 内嵌的 MCP 客户端把整条应答当传输层故障丢弃,模型最后只拿到一句
+// 读不懂的基础设施错误。
 func TestMCPTunnelHandler_TargetLostMidCall_ReturnsReadableToolError(t *testing.T) {
 	var buf bytes.Buffer
 	log.SetOutput(&buf)
@@ -242,7 +242,7 @@ func TestMCPTunnelHandler_TargetLostMidCall_ReturnsReadableToolError(t *testing.
 // TestMCPTunnelHandler_NoActiveConn_UnparsableBodyStillAnswers covers the edge case
 // where the request body isn't valid JSON-RPC (or has no id): the handler must still
 // answer with a well-formed JSON-RPC error (id degrades to null) instead of panicking
-// or falling back to the old bare-503 behavior.
+// or falling back to a bare 503.
 func TestMCPTunnelHandler_NoActiveConn_UnparsableBodyStillAnswers(t *testing.T) {
 	h := NewMCPTunnelHandler(func(devicefp.Initiator, string) NotifierPort { return nil })
 	rec := httptest.NewRecorder()

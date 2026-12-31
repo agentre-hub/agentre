@@ -39,7 +39,7 @@ import (
 )
 
 const (
-	// 设备情况上报里应用一节的字节与条数上限（契约 §3）。
+	// 设备情况上报里应用一节的字节与条数上限。
 	maxFactApps         = 100
 	maxFactAppDescBytes = 2048
 	maxFactAppIconBytes = 8 * 1024
@@ -318,7 +318,7 @@ func (da *daemonApps) RequestAppAccess(ctx context.Context, appID string) error 
 	return nil
 }
 
-// DeviceFactsApps 返回满足契约 §3 上限的本机程序应用状态列表（含 pending 标记）。
+// DeviceFactsApps 返回满足上报上限的本机程序应用状态列表（含 pending 标记）。
 func (da *daemonApps) DeviceFactsApps() []syncwire.DeviceApp {
 	if da == nil || da.manager == nil {
 		return nil
@@ -367,7 +367,7 @@ func (da *daemonApps) cancelPendingAccess() {
 	}
 }
 
-// sanitizeDeviceAppFacts 按契约 §3 截断应用上报字段，避免超限导致整份设备情况上报被拒。
+// sanitizeDeviceAppFacts 按上报上限截断应用上报字段，避免超限导致整份设备情况上报被拒。
 func sanitizeDeviceAppFacts(apps []apphost.App, pendingFn func(appID string) bool) []syncwire.DeviceApp {
 	if len(apps) == 0 {
 		return nil

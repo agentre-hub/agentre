@@ -157,7 +157,7 @@ func TestBuildLaunchSpec_ProviderModel(t *testing.T) {
 
 // TestBuildLaunchSpec_BackendDefaultModel 锁住 codex 后端默认模型：
 // CLI 登录态下后端设的 defaultModel 就是 thread/start|resume 携带的模型；绑了供应商时它被
-// 忽略（执行侧解析结果说了算）；两者都没有时帧与今天逐字相同（不下发 model）。
+// 忽略（执行侧解析结果说了算）；两者都没有时不下发 model。
 func TestBuildLaunchSpec_BackendDefaultModel(t *testing.T) {
 	Convey("Given CLI 登录态的后端设了 defaultModel", t, func() {
 		backend := &engine_profile_entity.Backend{
@@ -229,8 +229,7 @@ func TestBuildLaunchSpec_EnabledPlugins(t *testing.T) {
 	})
 }
 
-// TestBuildLaunchSpec_ReasoningEffort 锁住 spec 2026-09-01「三后端下发档位的收敛」:
-// max 原样下发,不再被本地兼容折叠成 high;非法值仍不下发。
+// TestBuildLaunchSpec_ReasoningEffort:max 原样下发,不折叠成 high;非法值不下发。
 func TestBuildLaunchSpec_ReasoningEffort(t *testing.T) {
 	Convey("Given 会话有效力度为 max", t, func() {
 		spec := buildLaunchSpec(agentruntime.RunRequest{

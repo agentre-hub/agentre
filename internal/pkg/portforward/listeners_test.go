@@ -18,7 +18,7 @@ import (
 // 本文件钉的是**这条专属监听的生命周期**,不是它转发了什么(那在
 // pkg/wire/portforwardhost 里,两个宿主共用那一份)。
 //
-// 规格「访问与鉴权」桌面端那一段给了这条监听四件必须成立的事:只绑环回、跟随这次
+// 这条监听有四件必须成立的事:只绑环回、跟随这次
 // 打开、映射停用/删除或设备离线即关、App 退出即全部释放。四件里有三件是「什么时候
 // 消失」——而 Gateway.Stop 在生产路径上一个调用点都没有(靠进程退出释放),所以这里
 // 一件都不能只写在代码里而不证。
@@ -31,7 +31,7 @@ func target(deviceID int64, mappingID string) portforward.Target {
 // 专属监听地址。
 //
 // 「只绑环回」不能靠读代码里写没写 127.0.0.1 来证:`net.Listen("tcp", ":0")` 一样跑得
-// 通,一样能从本机连上,区别只在局域网里的别人也连得上 —— 那正是规格里这条限制要挡
+// 通,一样能从本机连上,区别只在局域网里的别人也连得上 —— 那正是这条限制要挡
 // 的事。所以这里既看交出来的地址是不是环回,也真的从一个非环回的本机地址上打过去。
 func TestOpen_GivenAMapping_WhenTheDesktopOpensIt_ThenItBindsALoopbackOnlyListener(t *testing.T) {
 	t.Parallel()
@@ -189,7 +189,7 @@ func firstNonLoopbackIPv4(t *testing.T) string {
 // 上面那条 CloseMapping 用例走的是**本机发起**的那一路(用户就在这台桌面端上点停用 /
 // 删除,绑定层顺手关掉监听)。别的客户端 —— 浏览器控制台,或另一台桌面端 —— 改同一条
 // 声明时,这台桌面端不在那次调用里,没人来调 CloseMapping,而地址还留在用户手上。
-// 规格「断开与失败」要的是「桌面端那条专属监听一并关掉」,所以这条监听必须自己听设备
+// 那条专属监听也要一并关掉,所以这条监听必须自己听设备
 // 发来的撤销通知。
 //
 // 通知按**映射 id** 认人(见 wire.proto 里 PortForwardRevokedNotification 的理由)。
@@ -238,12 +238,12 @@ func TestOpen_GivenAnotherClientRevokesTheMapping_ThenOnlyThatListenerGoesAway(t
 	}
 }
 
-// Given 对面是一个不认识这条通知的旧构建, When 它收到 / 发出这条协议上多出来的通知,
-// Then 这一侧的监听照旧、连接照旧,能力退化成本任务之前的样子(地址还在,访问被设备侧
+// Given 对面是一个不认识这条通知的构建, When 它收到 / 发出这条协议上多出来的通知,
+// Then 这一侧的监听照旧、连接照旧(地址还在,访问被设备侧
 // 闸门挡下),而不是崩溃或把连接拆掉。
 //
 // 这里用一条 payload 空着的通知代表「不认识」:protobuf 把不认识的 oneof 字段号收进
-// unknown fields,GetPayload() 因此返回 nil —— 与旧构建解出来的形状逐字相同。后半段
+// unknown fields,GetPayload() 因此返回 nil —— 与那种构建解出来的形状逐字相同。后半段
 // 再发一条真的撤销通知,是为了证明前一条没有把这条连接的派发弄坏(只断言「监听还在」
 // 的话,一个把连接拆掉的实现同样过得去)。
 func TestOpen_GivenAPeerThatDoesNotKnowThisNotification_ThenTheListenerAndTheConnectionSurvive(t *testing.T) {
@@ -261,7 +261,7 @@ func TestOpen_GivenAPeerThatDoesNotKnowThisNotification_ThenTheListenerAndTheCon
 
 	// 通知在读循环里按序派发,所以「另一条监听因为它后面那条撤销而关掉了」就证明这条
 	// 读不懂的通知已经被派发过了 —— 少了这一步,下面那句断言只是抢在派发之前问的,
-	// 一个「见到通知就关」的实现照样蒙混过去(这条用例最初就是这么写的,变异检查判绿)。
+	// 一个「见到通知就关」的实现照样蒙混过去。
 	revokeMapping(t, far[7], 12, "mapping_disabled")
 	requireGone(t, barrier)
 

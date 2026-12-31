@@ -48,7 +48,7 @@ func isSubagentCard(b *blocks.SubagentStateBlock) bool {
 // 优先最新的还没有结果的卡;否则最新的一张 CardTakesUpdate 的卡。update 为空表示不带结果的
 // 读写(进度、步骤、查状态)。
 //
-// 改动帧不带块的归属(决策 8 不改协议),桌面端的库(transcript_repo)、远端卡片写回与前端
+// 改动帧不带块的归属,桌面端的库(transcript_repo)、远端卡片写回与前端
 // background-tasks/flip-subagent-status.ts 的 pickSharedCard 都按这一条挑:界面与库改的是同一张。
 func RouteSharedCard(statuses []string, update string) int {
 	if len(statuses) == 1 {
@@ -68,7 +68,7 @@ func RouteSharedCard(statuses []string, update string) int {
 }
 
 // CardTakesUpdate 报告一张状态为 card 的卡(它与别的卡共用 tool_call_id)能否接住状态为 update
-// 的改写(规格 2026-12-01「之后又收到消息」与硬约束「已有结果的任务不被改写」):没有结果的卡
+// 的改写。已有结果的任务不被改写:没有结果的卡
 // 什么都接;不带结果的改写(进度、重新叫起)哪张都能接;已有结果的卡只让明确的结果(已完成、
 // 失败)替换「已停止」「结果未知」—— 收尾一类的结果不改写已有结果的卡。
 func CardTakesUpdate(card, update string) bool {

@@ -531,7 +531,7 @@ func (a *Client) continueSession(ctx context.Context, in SendInput) (Reply, erro
 	}
 	s := h.summary
 	// 这一轮照会话记下的设置跑（与控制台每轮带上会话的有效设置同一条）：runtime.run 只按
-	// 请求上的值执行，不带就退回 agent 绑定，此前钉住的覆盖就在之后的轮次里丢了。
+	// 请求上的值执行，不带就退回 agent 绑定，会话钉住的覆盖就在之后的轮次里丢了。
 	req := &agentrewire.RuntimeRunRequest{
 		ConversationId: s.GetConversationId(), PeerFingerprint: s.GetPeerFingerprint(), Cwd: s.GetCwd(), Title: s.GetTitle(),
 		AgentSyncId: s.GetAgentSyncId(), ProjectSyncId: s.GetProjectSyncId(), EngineProfile: &agentrewire.EngineProfile{Type: s.GetBackendType()},

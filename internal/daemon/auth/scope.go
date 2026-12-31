@@ -32,7 +32,7 @@ const (
 )
 
 // methodScopes is the single table of what a personal token may call on this
-// daemon over relay RPC, and the scope each call needs (design decision 16: the
+// daemon over relay RPC, and the scope each call needs (the
 // server cannot see relay RPC contents, so agentred checks here). A method that
 // is not listed — terminal, filesystem, port forward, LLM upsert, session
 // delete, transcript import … — is refused to every personal token.

@@ -10,16 +10,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// —— readLoop 的推进不得依赖消费方的节奏(sess-3110)——
+// —— readLoop 的推进不得依赖消费方的节奏 ——
 //
 // readLoop 是单 goroutine,并且是**唯一**能 close 各轮事件 channel 的人。只要它在
 // 「投递事件」或「交出新一轮」这两件事上会阻塞,而解除阻塞又要等消费方先把另一路
 // drain 完 —— 消费方却在等 readLoop 去 close 那一路 —— 就是一个闭环死锁。
 //
-// 现场 sess-3110:自主续轮活跃期间 5 个后台 subagent 按 owner 各开一路旁路活动轮
+// 例:自主续轮活跃期间多个后台 subagent 按 owner 各开一路旁路活动轮
 // (sideActivities),而消费方(Runtime.SubagentActivity / startSubagentActivityWatcher)
 // 是**串行 inline** drain 的:一路没 close 就轮不到下一路。第二路灌满缓冲后 readLoop
-// 卡死在 feed 上,整条会话冻结 5 小时 —— CLI 还在跑,agentre 一帧都收不到,会话
+// 若卡死在 feed 上,整条会话就冻结 —— CLI 还在跑,agentre 一帧都收不到,会话
 // agent_status 永久停在 running,派遣卡的工具数永远停在卡死那一刻。
 //
 // 下面两个用例分别压住闭环里的两个阻塞点:每轮的事件投递、旁路活动轮的交出。
@@ -46,7 +46,7 @@ func writeSubagentFrame(stdout io.Writer, owner, id string) {
 	writeFrame(stdout, `{"type":"assistant","parent_tool_use_id":%q,"message":{"id":%q,"content":[{"type":"text","text":"x"}]}}`, owner, id)
 }
 
-// fakeTwoBackgroundSubagentsDuringAutonomousTurn 复刻 sess-3110 的帧序:自主续轮
+// fakeTwoBackgroundSubagentsDuringAutonomousTurn 复刻这样的帧序:自主续轮
 // (主线轮)开着,两个上一轮派出的后台 subagent 交错吐内部活动,第二个吐得远多于
 // 单轮 channel 缓冲。收尾的 result 帧排在最后 —— readLoop 卡住就永远送不到,
 // 两路旁路活动轮也就永远不会被 close。
@@ -97,7 +97,7 @@ func awaitActivities(t *testing.T, finished <-chan string, want int, d time.Dura
 	}
 }
 
-// TestSession_ReadLoopNotBlockedByUndrainedSideActivity 锁定 sess-3110 的第一个阻塞点:
+// TestSession_ReadLoopNotBlockedByUndrainedSideActivity 锁定第一个阻塞点:
 // Given 自主续轮活跃、两路旁路活动轮并发开着,When 消费方串行 drain(第一路没 close
 // 就轮不到第二路)且第二路的事件远超单轮缓冲,Then readLoop 仍必须把 result 帧读到,
 // 把两路活动轮一并收尾。
@@ -136,8 +136,7 @@ func fakeManyBackgroundSubagentsDuringAutonomousTurn(stdin io.Reader, stdout io.
 }
 
 // manyBackgroundSubagents 取得比 SubagentActivity() 出口缓冲大一截 —— 一轮里同时挂
-// 十几个 run_in_background subagent 在真实现场里很常见(sess-3110 当时 5 个,同一批
-// 派遣里再多几个就撞上出口缓冲)。
+// 十几个 run_in_background subagent 很常见,足以撞上出口缓冲。
 const manyBackgroundSubagents = 24
 
 // TestSession_ReadLoopNotBlockedHandingOffSideActivities 锁定第二个阻塞点:

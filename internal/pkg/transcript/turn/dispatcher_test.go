@@ -68,10 +68,9 @@ func TestDispatcher_NilEventNoOp(t *testing.T) {
 
 // 计时归 Dispatcher,不归各个 handler。
 //
-// 从前 NoteVisibleToken / Suspend / Resume 散落在 TextDelta / ThinkingDelta /
-// OutputActivity / ToolCall / ToolResult 五个 handler 里,而 agentred 的 fanout
-// 要在**没有 chat_svc**的前提下算出同一份数(浏览器的转录只有事件流可读)。两处
-// 各写一份映射必然漂,于是映射统一收进 turnstats.ObserveAt,由这里逐帧调一次。
+// agentred 的 fanout 要在**没有 chat_svc**的前提下算出同一份数(浏览器的转录只有事件流
+// 可读)。散在各 handler 里、两处各写一份映射必然漂,映射因此统一收进 turnstats.ObserveAt,
+// 由这里逐帧调一次。
 //
 // 门槛因此是「事件经过 dispatcher」,而不是「事件有 handler」:未注册的事件照样要
 // 动表 —— 否则某个 backend 的一跳里恰好全是未注册事件,那段耗时就凭空消失。

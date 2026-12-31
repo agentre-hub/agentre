@@ -44,9 +44,9 @@ func TestGitState_EmptyDir_NotARepo(t *testing.T) {
 	assert.True(t, st.NotARepo)
 }
 
-// TestGitState_WorktreeSharesCommonDirWithMain 是本任务的核心断言:同一主仓库的
-// 主 checkout 与其 attached worktree 必须共享同一个 CommonDir——下游任务(工作根
-// 认领,spec 任务 2)据此判定"指回同一主仓库",而不是去比较各自互不相同的路径。
+// TestGitState_WorktreeSharesCommonDirWithMain:同一主仓库的
+// 主 checkout 与其 attached worktree 必须共享同一个 CommonDir——工作根
+// 认领据此判定"指回同一主仓库",而不是去比较各自互不相同的路径。
 func TestGitState_WorktreeSharesCommonDirWithMain(t *testing.T) {
 	main := initRepo(t)
 	wt := filepath.Join(t.TempDir(), "wt-feat")

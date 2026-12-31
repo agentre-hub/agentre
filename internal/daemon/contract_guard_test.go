@@ -12,7 +12,7 @@ import (
 //
 // **要取两级的并集。** agentred 把方法挂在两处:目录/补齐族在 daemon 级注册面上,
 // 运行时族在**每条连接**的注册面上(bindProtobufConn)。只问其中一处会把另一半误判
-// 成缺口 —— 而这正是本轮重构之所以成立的那个性质:端口缺席就不注册,所以同一个
+// 成缺口 —— 端口缺席就不注册,所以同一个
 // RegisterSessionMethods 在两处各挂各的。
 func TestContract_AgentredRegistersWhatCallersSend(t *testing.T) {
 	t.Parallel()

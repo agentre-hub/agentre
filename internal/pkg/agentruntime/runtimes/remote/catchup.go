@@ -5,7 +5,7 @@
 // 而用户故事恰恰是「退出桌面 App 后下次打开看到这段时间发生的全部内容」。
 //
 // 所以补齐要能由**外部点名**发起:上层(chat_svc)按 chat_sessions.exec_device_id
-// 找出「这些会话跑在那台 daemon 上」,把会话号交进来,本文件走规格的三步走 ——
+// 找出「这些会话跑在那台 daemon 上」,把会话号交进来,本文件分三步走 ——
 // 先取清单与状态,再逐条按游标拉增量并按序重放,最后取待决策清单。
 //
 // 重放出来的内容没有在飞的一轮可交付,落点是**合成的一轮**(TriggerCatchUp),经既有
@@ -39,7 +39,7 @@ const TriggerCatchUp = "catchup"
 // **本地那一行该不该收尾**用的 —— 桌面 App 重启后,库里的 running 既可能是这台 daemon
 // 上真的还在跑,也可能是上一个进程留下的遗孤,而只有 daemon 分得清。有内容可重放的会话
 // 由重放自己写终态;一个字都没产出的会话没有任何东西会改写它,这份名单是它唯一的判据
-// (见 chat_svc.CatchUpRemoteSessions)。出错时 live 为空:什么都不知道就按今天的语义
+// (见 chat_svc.CatchUpRemoteSessions)。出错时 live 为空:什么都不知道就
 // 全部收尾,而不是把它们永远留在 running 上。
 func (r *Runtime) CatchUpSessions(ctx context.Context, sessionIDs []int64) (live []int64, err error) {
 	if len(sessionIDs) == 0 {
@@ -106,7 +106,7 @@ func (r *Runtime) CatchUpSessions(ctx context.Context, sessionIDs []int64) (live
 // 自主续轮要落在这里)。最后一类只留轮次流,补齐登记照摘:断线要不要重连看它的工作还在不在。
 //
 // 终止理由是 nil:daemon 说这条会话没在跑了,补齐的内容按重放区间天然完整 —— 说
-// 「被打断」或「连不上了」都是错的(R15 靠这个哨兵分文案)。
+// 「被打断」或「连不上了」都是错的(文案靠这个哨兵区分)。
 func (r *Runtime) releaseCaughtUp(all, live []int64) {
 	liveSet := make(map[int64]struct{}, len(live))
 	for _, sid := range live {
@@ -169,12 +169,12 @@ func liveOnDaemon(sum wire.SessionSummary) bool {
 	return sum.LifecycleState == wire.SessionLifecycleRunning || sum.WaitingForInput
 }
 
-// catchUpInterrupted 中断态会话(daemon 进程重启后按 R10 标的终态):没有实时推送可
-// 接管、不能续跑,但**中断前的历史仍要补回来** —— 规格明写「能读到中断前的全部历史」。
+// catchUpInterrupted 中断态会话(daemon 进程重启后标的终态):没有实时推送可
+// 接管、不能续跑,但**中断前的历史仍要补回来**。
 //
 // 所以跳过 attach(接管的是推送目标,而这条会话已经没有推送了)直接按游标拉,拉完
 // 按中断收尾:失败理由用 ErrRunInterrupted 而不是 ErrDaemonDisconnected,连接明明是
-// 通的,说「连不上了」是错的(R15 要求这两种情形由文案区分)。
+// 通的,说「连不上了」是错的(这两种情形由文案区分)。
 func (r *Runtime) catchUpInterrupted(ctx context.Context, sid int64, sum wire.SessionSummary) {
 	ss, pinned, err := r.pinCursorFor(ctx, sid)
 	if err == nil {

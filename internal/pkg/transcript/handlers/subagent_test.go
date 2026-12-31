@@ -163,7 +163,7 @@ func TestSubagentDone_DefaultStatus(t *testing.T) {
 	})
 }
 
-// TestSubagentModelHandler_RecordsModelAndEmits 覆盖 R2/R6 的 chat_svc 一半:
+// TestSubagentModelHandler_RecordsModelAndEmits 覆盖 chat_svc 一半:
 // SubagentModel 事件到达时,模型并入既有 overlay 的 Model 字段(供 replay),并 emit
 // 一个只带 toolUseId + model 的流事件(不是整个 info/block 快照)。
 func TestSubagentModelHandler_RecordsModelAndEmits(t *testing.T) {
@@ -197,7 +197,7 @@ func TestSubagentModelHandler_RecordsModelAndEmits(t *testing.T) {
 	})
 }
 
-// TestSubagentModelHandler_FirstWins 覆盖 R3:同一次派遣只认第一个实际模型,
+// TestSubagentModelHandler_FirstWins:同一次派遣只认第一个实际模型,
 // 后续内部帧(如子代理内部用小模型做摘要)到达时不得改写已记录的模型。
 func TestSubagentModelHandler_FirstWins(t *testing.T) {
 	Convey("同一 ToolCallID 第二个模型事件不改写已记录模型", t, func() {
@@ -222,7 +222,7 @@ func TestSubagentModelHandler_FirstWins(t *testing.T) {
 	})
 }
 
-// TestSubagentModelHandler_EmptyModelNoOp 防御性兜底:任务 1 的契约是 claudecode
+// TestSubagentModelHandler_EmptyModelNoOp 防御性兜底:契约是 claudecode
 // 只在 message.model 非空时才产出 SubagentModel 事件,但 handler 自己不应该假设
 // 上游永远守约 —— 空模型不该写入累计态,也不该 emit 一个「宣称观测到模型」但其实
 // 什么都没有的事件。
@@ -260,7 +260,7 @@ func TestSubagentModelHandler_OrphanNoEmit(t *testing.T) {
 	})
 }
 
-// TestSubagentModelHandler_DoesNotClobberProgress 覆盖 R4:模型事件只更新
+// TestSubagentModelHandler_DoesNotClobberProgress:模型事件只更新
 // Model 字段,已累计的 toolUses/totalTokens/status 三处都不得被清零或改写。
 func TestSubagentModelHandler_DoesNotClobberProgress(t *testing.T) {
 	Convey("模型事件到达前后,既有累计态原样保留", t, func() {
@@ -285,9 +285,8 @@ func TestSubagentModelHandler_DoesNotClobberProgress(t *testing.T) {
 	})
 }
 
-// TestSubagentProgressHandler_CopiesDurationMs 覆盖 R10/A11:task_progress 帧携带的
-// duration_ms 必须并入累计态,运行中的耗时才能跳动(此前 SubagentProgressHandler 只抄
-// TotalTokens/LastToolName/ToolUses,DurationMs 只在 Done 时才写入)。
+// TestSubagentProgressHandler_CopiesDurationMs:task_progress 帧携带的
+// duration_ms 必须并入累计态,运行中的耗时才能跳动。
 func TestSubagentProgressHandler_CopiesDurationMs(t *testing.T) {
 	Convey("Progress 帧的 DurationMs 写入累计态", t, func() {
 		acc := turn.New()
@@ -305,8 +304,7 @@ func TestSubagentProgressHandler_CopiesDurationMs(t *testing.T) {
 }
 
 // TestSubagentProgressHandler_ZeroDurationMsDoesNotClobber 边界:同一子代理稍后一帧
-// DurationMs 为 0(帧未带该字段/异常帧)不应把已记录的耗时清零 —— 与 R4 的
-// "不得清空既有累计态" 同一思路。
+// DurationMs 为 0(帧未带该字段/异常帧)不应把已记录的耗时清零。
 func TestSubagentProgressHandler_ZeroDurationMsDoesNotClobber(t *testing.T) {
 	Convey("后续 Progress 帧 DurationMs=0 不清空已记录耗时", t, func() {
 		acc := turn.New()
@@ -329,12 +327,10 @@ func TestSubagentProgressHandler_ZeroDurationMsDoesNotClobber(t *testing.T) {
 	})
 }
 
-// TestSubagentDoneHandler_ZeroDurationMsDoesNotClobber 覆盖 wrap-up 复审 Finding 2:
-// SubagentProgressHandler 的 DurationMs 写入已经有零值守卫(见上面
-// TestSubagentProgressHandler_ZeroDurationMsDoesNotClobber),但 SubagentDoneHandler 仍是
-// 无条件赋值 `b.DurationMs = r.Info.DurationMs`。一帧不带 usage 对象的 task_notification
-// 解码成零值 taskUsage{}(DurationMs==0)到达 Done 时,会把 Progress 阶段已累计的耗时清零 ——
-// 与 R4「部分更新不得清空既有累计态」同一条不变量,两个 handler 的守卫必须对齐。
+// TestSubagentDoneHandler_ZeroDurationMsDoesNotClobber:SubagentDoneHandler 的
+// DurationMs 与 SubagentProgressHandler 一样要有零值守卫。一帧不带 usage 对象的
+// task_notification 解码成零值 taskUsage{}(DurationMs==0)到达 Done 时,无条件赋值会把
+// Progress 阶段已累计的耗时清零。
 func TestSubagentDoneHandler_ZeroDurationMsDoesNotClobber(t *testing.T) {
 	Convey("Done 帧 DurationMs=0 不清空 Progress 阶段已累计的耗时", t, func() {
 		acc := turn.New()
@@ -606,12 +602,11 @@ func (f *fakeSubagentFlipper) ResumeSubagentByTaskID(_ context.Context, taskID, 
 	return f.resumeOwner, f.err
 }
 
-// TestSubagentDone_CrossTurn_FlipsEarlierMessage 是 sess-2825 的回归:一次
+// TestSubagentDone_CrossTurn_FlipsEarlierMessage:一次
 // run_in_background 派遣的 subagent,其完成通知(CLI system.task_notification)可能在
 // **别人的轮**进行中到达 —— 此时 pkg/claudecode 不另起自主续轮,而是把这一帧并进当前
 // 活跃轮。派遣卡的 subagent_state 块住在更早那条消息里,过不了本轮 accumulator,
-// turn.Mutate 必然落空。旧实现在落空时静默 return,该块就永远停在 running:
-// FlipSubagentStatus 那条跨轮通路只挂在自主续轮上,这一帧根本走不到。
+// turn.Mutate 必然落空。落空时静默 return 的话,该块就永远停在 running。
 func TestSubagentDone_CrossTurn_FlipsEarlierMessage(t *testing.T) {
 	Convey("Given 派遣卡在更早的消息里(本轮 accumulator 既无 overlay 也无该 tool_use)", t, func() {
 		acc := turn.New()
@@ -708,7 +703,7 @@ func TestSubagentDone_CrossTurn_NilFlipperNoPanic(t *testing.T) {
 
 // MarkRunningForegroundSubagentsCancelled 是**正常**收尾用的补救。后台任务(Agent
 // 默认后台 / run_in_background 的 Bash)有权活过发起它的那一轮,不能跟着前台 subagent
-// 一起判死 —— 否则卡片显示「已停止」而任务还在跑(sess-3275)。
+// 一起判死 —— 否则卡片显示「已停止」而任务还在跑。
 func TestMarkRunningForegroundSubagentsCancelled(t *testing.T) {
 	Convey("Given a clean turn end with both foreground and background subagents still running", t, func() {
 		acc := turn.New()
@@ -798,7 +793,7 @@ func subagentStates(blks []cagoblocks.ContentBlock) []*blocks.SubagentStateBlock
 }
 
 // 真实 CLI 在 subagent 被 SendMessage 恢复时,用**同一个 task_id**、**新的 tool_use_id**
-// 再发一遍 task_started/task_notification(sess-3504 实测帧序:
+// 再发一遍 task_started/task_notification(实测帧序:
 // task_started(A) → task_notification(A,failed) → task_started(B) → task_notification(B,completed))。
 // overlay 若只按 tool call 归集,恢复后的这一段会另起一块挂在 SendMessage 那次调用上 ——
 // 而 SendMessage 不是 agent.spawn 工具名,那块永远没有卡片渲染它:原卡永远停在 failed,
@@ -944,9 +939,9 @@ func TestSubagentResume_EmitsTheOriginalToolUseID(t *testing.T) {
 	})
 }
 
-// 恢复发生在**后一轮**:原卡早已落库、不在本轮 accumulator 里。此前这种情况会给
-// 恢复段另起一块挂在 SendMessage 那次调用上,而 SendMessage 不是 agent.spawn 工具名,
-// 那块永远没有卡片渲染它 —— 与同轮恢复修复前的症状一模一样,只是换了个时机。
+// 恢复发生在**后一轮**:原卡早已落库、不在本轮 accumulator 里。这时不能给
+// 恢复段另起一块挂在 SendMessage 那次调用上:SendMessage 不是 agent.spawn 工具名,
+// 那块永远没有卡片渲染它。
 //
 // 同 task 同 tool_use 的再次 task_started 见文件末尾
 // TestSubagentStarted_CrossTurnRestartUnderTheSameToolCall_ReopensTheEarlierCard。
@@ -1009,11 +1004,11 @@ func TestSubagentStarted_CrossTurnResume_NoEarlierCardFallsBackToNewOverlay(t *t
 }
 
 // 真实 CLI 会对**同一个 task、同一个 tool_use_id** 再发 task_started:后台 subagent 完成
-// 之后被继续(sess-4198 日志:task_started(A) → task_notification(A,completed) →
+// 之后被继续(实测:task_started(A) → task_notification(A,completed) →
 // task_started(A) → task_notification(A,completed),同一 task 最多三遍)。这不是新派遣,
-// 是原卡的又一段。此前它在后一轮里被当成新派遣另起一块 overlay,原卡却已经被
-// ResumeSubagentByTaskID 推回 running;完成帧随后只翻了这块副本,而界面只渲染与
-// tool_use 同消息的那张原卡 —— 原卡永远停在 running,后台任务胶囊一直算它「运行中」。
+// 是原卡的又一段。若在后一轮里当成新派遣另起一块 overlay,原卡却已经被
+// ResumeSubagentByTaskID 推回 running;完成帧只翻了这块副本,而界面只渲染与
+// tool_use 同消息的那张原卡 —— 原卡会永远停在 running,后台任务胶囊一直算它「运行中」。
 func TestSubagentStarted_CrossTurnRestartUnderTheSameToolCall_ReopensTheEarlierCard(t *testing.T) {
 	Convey("Given 原卡(task T / tool call A)在更早的消息里,本轮没有它的 overlay", t, func() {
 		ctx := context.Background()
@@ -1079,7 +1074,7 @@ func TestSubagentStarted_InTurnRestartUnderTheSameToolCall_ReusesTheOverlay(t *t
 }
 
 // SendMessage 恢复与它的完成落在不同的轮里时,恢复那一轮记下的别名已经随轮丢失:完成帧
-// 只带着新 tool call,本轮也没有它。只有 task_id 还认得原卡,必须交给 flipper(sess-4198)。
+// 只带着新 tool call,本轮也没有它。只有 task_id 还认得原卡,必须交给 flipper。
 func TestSubagentDone_CrossTurnAfterResumeInAnEarlierTurn_PassesTheTaskID(t *testing.T) {
 	Convey("Given 本轮既没有这张卡也没有别名", t, func() {
 		flipper := &fakeSubagentFlipper{}
@@ -1306,8 +1301,8 @@ func TestAgrctlOverlay_Background(t *testing.T) {
 	})
 }
 
-// TestAgrctlOverlay_OutlivesTheParentTurn 钉住「卡片状态不说谎」在父轮先结束时的那一半
-// (spec Card lifecycle「前台与后台」):agrctl 卡的子任务不随父轮结束 —— 前台卡由注入方用
+// TestAgrctlOverlay_OutlivesTheParentTurn 钉住「卡片状态不说谎」在父轮先结束时的那一半:
+// agrctl 卡的子任务不随父轮结束 —— 前台卡由注入方用
 // 子轮结果收尾,后台卡由 CLI 收尾。父轮正常收尾(含自主续轮)不能把它翻成已取消,即便
 // 它是前台 kind(Codex 的命令在父轮结束后仍在跑)。
 func TestAgrctlOverlay_OutlivesTheParentTurn(t *testing.T) {
@@ -1333,7 +1328,7 @@ func TestAgrctlOverlay_OutlivesTheParentTurn(t *testing.T) {
 	})
 }
 
-// TestAgrctlOverlay_WriteConflicts 钉住 spec「写入冲突」里落在累加器这一侧的情形,以及
+// TestAgrctlOverlay_WriteConflicts 钉住写入冲突里落在累加器这一侧的情形,以及
 // 供宿主在父轮结束后改写原消息时复用的同一套写入分工(ApplyAgrctlInfo)。
 func TestAgrctlOverlay_WriteConflicts(t *testing.T) {
 	Convey("Given 已完成的后台 agrctl 卡(单运行快照)", t, func() {
@@ -1396,7 +1391,7 @@ func TestAgrctlOverlay_WriteConflicts(t *testing.T) {
 	})
 }
 
-// TestAgrctlOverlay_SingleRunSnapshot 钉住「重载」那一半(spec Card lifecycle「升级」「重载」):
+// TestAgrctlOverlay_SingleRunSnapshot 钉住「重载」那一半:
 // SubagentStateBlock 不持久化 SubagentType,重载后卡片名只能取 Runs[0].Agent。单运行快照
 // (Mode/Runs[0])由这一层随每次写入维护,本机与 agentred 共用同一套 handler,两边都拿得到。
 func TestAgrctlOverlay_SingleRunSnapshot(t *testing.T) {
@@ -1518,7 +1513,7 @@ func TestAgrctlOverlay_SingleRunSnapshot(t *testing.T) {
 	})
 }
 
-// TestAgrctlOverlay_Async 钉住 spec 决策 5、6 与 Card lifecycle「与父轮无关」:异步 send 的
+// TestAgrctlOverlay_Async:异步 send 的
 // 卡状态一律归注入方 —— 承载它的后台 Bash 在 send 返回后立刻结束,CLI 为这条 shell 调用
 // 发的 local_bash 帧(完成 / 停止 / 跨消息翻转)都不能改它。
 func TestAgrctlOverlay_Async(t *testing.T) {

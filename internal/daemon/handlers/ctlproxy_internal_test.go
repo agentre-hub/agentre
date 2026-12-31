@@ -33,9 +33,8 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
 )
 
-// 规格 2026-09-22 agrctl-resource-management 决策 4 + 「Executors / agentred」:agentred
-// 在自己的 gateway 上挂一个 ctl 代理,按会话归属转发 —— 桌面端拥有的会话经反向隧道转回
-// 桌面端,控制台拥有的会话交给 server(写入先在本会话里审批)。
+// agentred 在自己的 gateway 上挂一个 ctl 代理,按会话归属转发 —— 桌面端拥有的会话经反向隧道
+// 转回桌面端,控制台拥有的会话交给 server(写入先在本会话里审批)。
 
 const (
 	ctlTestConversation = "00000000-0000-7000-8000-000000000077"
@@ -392,8 +391,8 @@ func TestCtlProxy_GivenConsoleOwnedSession_WhenReading_ThenServerAnswersDirectly
 }
 
 func TestCtlProxy_GivenConsoleOwnedSession_WhenSending_ThenTheServerIsNeverAskedToDispatch(t *testing.T) {
-	// 控制台拥有的会话里的 send 由这台 agentred 以账号对端身份执行(Design 12),不再交给
-	// server 的 /v1/ctl/send。
+	// 控制台拥有的会话里的 send 由这台 agentred 以账号对端身份执行,不交给 server 的
+	// /v1/ctl/send。
 	server := &fakeCtlServer{answer: func(string) (int, string) {
 		return http.StatusUnprocessableEntity, `{"error":"send is not supported"}`
 	}}
@@ -920,7 +919,7 @@ func TestCtlProxy_GivenSessionToken_WhenAnsweringItsOwnApproval_ThenRefusedAndCa
 	requestID := <-sink.begunC
 
 	body := `{"conversationId":"` + ctlTestConversation + `","requestId":"` + requestID + `","allow":true}`
-	// 列出待处理项是读(Design 18,会话级 token 可以),回答不是。
+	// 列出待处理项是读(会话级 token 可以),回答不是。
 	for _, path := range []string{"/ctl/v1/answer", "/ctl/v1/answer-permission", "/ctl/v1/approvals/answer"} {
 		status, _, _ := postCtl(t, srv.URL+path, tok, body)
 		assert.Equal(t, http.StatusForbidden, status, path)

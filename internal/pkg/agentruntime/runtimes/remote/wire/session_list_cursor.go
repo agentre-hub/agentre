@@ -30,7 +30,7 @@ func ClampSessionListLimit(limit int) int {
 
 // EncodeSessionListCursor 把一页的起点编成游标。
 //
-// 游标对调用方**不透明**(协议里写明了):今天它就是偏移量的十进制写法,来日换成
+// 游标对调用方**不透明**(协议里写明了):它是偏移量的十进制写法,换成
 // keyset 时调用方一行都不用改。所以两端都只经这一对函数进出,不在别处解析它。
 func EncodeSessionListCursor(offset int) string {
 	return strconv.Itoa(offset)

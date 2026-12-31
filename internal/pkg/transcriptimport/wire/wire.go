@@ -2,15 +2,13 @@
 // 参数 / 结果、错误 sentinel 与 typed RPC error code 的双向翻译。daemon 端 handler
 // 与 host 端服务共享这一份类型,避免 Protobuf shape 漂移。
 //
-// 导入是独立的方法族,不给别的方法族加字段(spec 硬约束 3)。
+// 导入是独立的方法族,不给别的方法族加字段。
 //
 // 命名约定与 internal/pkg/workspacefs/wire 一致:
 //   - 方法在 "transcriptimport.*" 命名空间下
 //   - 字段名 lowerCamelCase
 //   - 错误码是稳定 wire 值,主人是 pkg/wire/rpcerror(段位表与撞号守卫都在那里)。
-//     这里曾经自己声明 -32050..-32052,而那正是 project.* 的段位 —— 两个族共用
-//     同一个数字,两边都没有编译器或守卫看得见。搬过去之后守卫立刻判红,这一段
-//     因此重新分到 -32060..-32062。
+//     不在这里自己声明:段位与别的族撞了号时,两边都没有编译器或守卫看得见。
 //
 // ok / unavailable 是按后端答的,在 BackendScan.Status 里如实往返:
 // 某台机器上没装 codex,只有 codex 那一档 unavailable,claude 照常出结果。

@@ -535,8 +535,8 @@ func indexTranscript(path string, sessionIndex map[string]sessionIndexEntry) (tr
 					meta.ToolCalls++
 					openToolCalls[p.CallID] = struct{}{}
 					if p.Name == "spawn_agent" {
-						// codex 子代理有时另起自己的 rollout 文件,本任务不追进去,
-						// 只声明缺口(见 spec 决策边界)。
+						// codex 子代理有时另起自己的 rollout 文件,这里不追进去,
+						// 只声明缺口。
 						subagentSpawns++
 					}
 				}

@@ -274,7 +274,7 @@ func TestCCBuildClientOpts_MCPTimeoutEnv(t *testing.T) {
 // 工作流的承重柱:permission_mode_at_launch 必须 == bypass, 才能让 bypass-lockout
 // 解锁 + PlanApproveCard 主按钮走 Bypass 分支。
 //
-// 其它 backend default 走原来的"perTurn → backendDefault → ”"优先级。
+// 其它 backend default 走"perTurn → backendDefault → ”"优先级。
 func TestResolveLaunchMode_BypassDefaultLocksLaunchToBypass(t *testing.T) {
 	Convey("Given backendDefault=bypassPermissions", t, func() {
 		Convey("When perTurn=plan, Then launch=bypassPermissions", func() {

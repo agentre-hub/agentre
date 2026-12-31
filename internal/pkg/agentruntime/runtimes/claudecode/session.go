@@ -67,7 +67,7 @@ type ccSessionHandle interface {
 	// tool_use(不是后台任务 / 会话被 evict 重开)。
 	BackgroundTaskID(toolUseID string) (string, bool)
 	// HasBackgroundTasks 报告子进程最近一次报出的后台任务全集是否非空:主线空闲时它仍在
-	// 等这些任务跑完再自主续轮,不算闲着(sess-4629)。
+	// 等这些任务跑完再自主续轮,不算闲着。
 	HasBackgroundTasks() bool
 	// ExitErr 子进程已退出时返其分类后的退出错误(如 claudecode.ErrSessionNotFound
 	// 或 *claudecode.ProcessExitError);还活着 / 没 spawn 返 nil。
@@ -106,7 +106,7 @@ type ccLaunchSpec struct {
 }
 
 // ccClientAdapter 把 *claudecode.Session 适配成 ccSessionHandle。
-// 与之前每个 turn spawn 一次不同:现在 OpenSession 在 factory 里发生一次,
+// OpenSession 在 factory 里发生一次,
 // Stream 实际上调用 Session.Turn,跨多个 turn 复用同一个子进程。
 type ccClientAdapter struct {
 	sess *claudecode.Session
@@ -369,9 +369,9 @@ func resolveLaunchMode(perTurn, backendDefault string) string {
 // runner 会缓存返回的 handle 给后续 Turn 复用。
 // ccBuildClientOpts 把 ccLaunchSpec 翻译成 claudecode.Client 选项列表。抽成
 // 独立函数是为了让单测在不 spawn 真子进程的前提下断言「绑了 provider 的后端
-// 会下发 --model」这条不变量(spec §B token contract;Bug 1 防回归)。
+// 会下发 --model」这条不变量。
 // binary 由 caller 决定:真路径走 ccSessionFactory 解析,测试可以传 stub 串。
-// claudeEffectiveModel 统一模型解析规则:#26 会话级模型覆盖已移除,effectiveModel =
+// claudeEffectiveModel 统一模型解析规则:effectiveModel =
 // firstNonEmpty(解析出的 ModelID, backend.DefaultModel),TrimSpace 后返回。
 // 绑了 Agentre 供应商时取执行侧解析结果(EffectiveLLMConfig v1 seam)的 ModelID；
 // CLI 登录态(无供应商)回退 backend.DefaultModel —— Claude 的 DefaultModel 是

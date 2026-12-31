@@ -145,7 +145,7 @@ func (r *TokenRegistry) Resolve(token string) (TokenEntry, bool) {
 // 主供应商与是否命中（未签发过 / 已过期 → ("", false)）。
 //
 // 会话中途换 target 走这里而不是重签：token 是会话级常驻、首轮就烤进 CLI 子进程 env 的，
-// 重签会让在跑的子进程手里那个立刻失效（曾经的 401 事故）。tier 路由（Routes）不动。
+// 重签会让在跑的子进程手里那个立刻失效（401）。tier 路由（Routes）不动。
 func (r *TokenRegistry) SetTokenTarget(token, providerKey, modelKey string) (previous string, ok bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

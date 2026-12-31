@@ -18,7 +18,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/wirecall"
 )
 
-// protobuf_account_stop_test.go 钉住 F4:账号模式下 `agrctl send`(异步,发起的那条连接随即关掉)
+// protobuf_account_stop_test.go 钉住:账号模式下 `agrctl send`(异步,发起的那条连接随即关掉)
 // 之后再 `agrctl stop`(一条新连接:先 attach,再 CancelSteer + Abort),这一轮按用户停止落 idle,
 // 而不是 failed —— agrctl get session / list sessions 与 agentred 的会话生命周期都是。
 // backend 被中断时像 Claude CLI 那样收场:一条不带停止 sentinel 的诊断(码 0)。没有 stop 的同样

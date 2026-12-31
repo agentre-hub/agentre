@@ -109,9 +109,9 @@ func TestAcquireSession_InlineJSON_NoFilesWritten(t *testing.T) {
 // Given claudeActive 是 CLISessionPool 里存的那个条目, When 优雅关闭超过宽限期、
 // 池升级到硬杀, Then 这一刀必须真的落到 CLI 子进程上。
 //
-// 池的升级靠条目实现 Kill(ctx) error 来认领。claudeActive 从前只有 Close ——
-// 而 claudecode 恰恰是唯一一个 Close 会永久阻塞的后端(关 stdin 后等一个根本不读
-// stdin 的 CLI 退出),升级路径对它整个是空转。
+// 池的升级靠条目实现 Kill(ctx) error 来认领。claudecode 是唯一一个 Close
+// 会永久阻塞的后端(关 stdin 后等一个根本不读
+// stdin 的 CLI 退出),claudeActive 只有 Close 的话升级路径对它整个是空转。
 func TestClaudeActive_GivenPoolEscalatesAfterGrace_WhenKilled_ThenSubprocessGetsTheSignal(t *testing.T) {
 	Convey("claudeActive 作为池条目", t, func() {
 		handle := &fakeCCHandle{killed: make(chan struct{})}

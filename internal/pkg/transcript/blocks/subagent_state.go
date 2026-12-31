@@ -31,7 +31,7 @@ type SubagentStateBlock struct {
 	// 覆盖,这个数组是它唯一的留存处 —— 卡片据此显示「中断 N 次后恢复」,而不是
 	// 把失败发生过这件事抹掉。长度即恢复次数。
 	Resumes []SubagentInterruption `json:"resumes,omitempty"`
-	// Model 是子代理内部 assistant 帧解析出的实际模型(R2 覆盖派遣瞬间的入参别名)。
+	// Model 是子代理内部 assistant 帧解析出的实际模型(覆盖派遣瞬间的入参别名)。
 	// first-wins:一经记录不再改写,由 SubagentModelHandler 负责。随本块一起
 	// 落 blocks_json,replay 时随 subagentStateToChatBlockSubagent 一并投影。
 	Model string `json:"model,omitempty"`

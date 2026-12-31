@@ -26,7 +26,7 @@ type plainRuntime struct{ agentruntime.Runtime }
 // Given 注册表里既有认领会话释放口的 runtime 也有不认领的, When 一条会话被删除,
 // Then 认领的那些都要收到释放,不认领的被跳过而不是让调用方崩掉。
 //
-// 调用方从前是逐个后端硬写的(chat_svc.Delete 只点名 claudecode 与 codex):再加一个
+// 调用方不能逐个后端硬写:再加一个
 // 有常驻子进程的后端就会静默漏掉一处,而漏掉的表现是机器上多一个永不退出的 CLI。
 func TestCloseSessionEverywhere_GivenMixedRuntimes_WhenClosing_ThenOnlyClaimantsAreReleased(t *testing.T) {
 	claimant := &closeRecordingRuntime{}
@@ -59,7 +59,7 @@ func (r *closeAllRecordingRuntime) CloseAllSessions(context.Context) { r.calls++
 // Given 注册表里既有认领批量收尾口的 runtime 也有不认领的, When 宿主关机, Then 认领的
 // 都要收到,不认领的被跳过。
 //
-// 宿主此前只扫 CLISessionPool,而 pi 的进程根本不进池 —— 关机路径够不着它。
+// 只扫 CLISessionPool 不够:认领了收尾口的后端未必在池里。
 func TestCloseAllSessionsEverywhere_GivenMixedRuntimes_WhenHostShutsDown_ThenOnlyClaimantsAreClosed(t *testing.T) {
 	claimant := &closeAllRecordingRuntime{}
 	defer agentruntime.SwapRuntimeForTest(engine_profile_entity.TypePiAgent, claimant)()

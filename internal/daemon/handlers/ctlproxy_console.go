@@ -133,7 +133,7 @@ func (p *ctlProxy) serveConsoleSend(w http.ResponseWriter, r *http.Request, owne
 		zap.String("conversationId", owner.conversationID), zap.String("childConversationId", child),
 		zap.Bool("continue", req.continuing()), zap.Bool("steered", reply.Steered), zap.Bool("wait", req.Wait))
 	if !req.Wait {
-		// 异步 send:卡片起来就脱离,跟着子会话到它真正收口;应答与今天逐字节相同。
+		// 异步 send:卡片起来就脱离,跟着子会话到它真正收口;应答不因绑定改变。
 		if bound {
 			p.startConsoleCard(ctx, owner, binding, req, reply, acct).detach()
 		} else {
@@ -451,7 +451,7 @@ func (p *ctlCardProgress) doneInfo(status, finalText string, startedAt time.Time
 
 // ── 只读的会话端点 ──────────────────────────────────────────────────────────
 
-// serveConsoleRead:会话级 token 的读取、等待(spec Design 18)—— 范围是账号下这台 agentred
+// serveConsoleRead:会话级 token 的读取、等待 —— 范围是账号下这台 agentred
 // 看得见的全部会话,由它代为查询。形状与桌面端 ctl_svc 的同名端点相同。
 func (p *ctlProxy) serveConsoleRead(w http.ResponseWriter, r *http.Request, owner ctlSession, path string, body []byte) {
 	ctx := r.Context()

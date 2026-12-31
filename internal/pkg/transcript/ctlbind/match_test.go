@@ -151,7 +151,7 @@ func TestMatch(t *testing.T) {
 			reason: ReasonAlreadyBound,
 		},
 		{
-			// 规则 5 + 不挂错卡:已绑过的 sh-1 仍开着,它命令里的第二个 send 与 sh-2 的 send
+			// 不挂错卡:已绑过的 sh-1 仍开着,它命令里的第二个 send 与 sh-2 的 send
 			// 认不出来是谁发的 —— 已绑过的调用照样算候选,歧义就不绑。
 			name: "已绑过的调用仍算候选:与另一条开着的调用分不清 → 歧义不绑",
 			calls: []turn.OuterToolUse{

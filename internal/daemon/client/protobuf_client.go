@@ -194,7 +194,7 @@ type ProtobufClient struct {
 	// hostRun 是对端在握手应答里报出的进程号,见 AuthAccountResponse.host_run_id。
 	hostRun string
 
-	// accountDirectURLs/CertPEM/Credential 是 D3 的自动直连下发内容——只有
+	// accountDirectURLs/CertPEM/Credential 是自动直连的下发内容——只有
 	// auth.account 握手、且对端应答携带时才非空;auth.pair / auth.connect 从不
 	// 写它们。这里只负责"接住并原样交出"(AccountDirectDelivery),校验与落地由
 	// 调用方(remote_device_svc 的连接池)决定,见该包 conn_pool.go 的

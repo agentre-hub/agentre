@@ -34,16 +34,16 @@ func (h *callStubHandle) Wait() error              { return nil }
 func (h *callStubHandle) Kill() error              { return nil }
 func (h *callStubHandle) Signal(_ os.Signal) error { return nil }
 
-// TestAppClient_CallPrefersBufferedResponseOverProcessDeath 回归：进程在响应已
+// TestAppClient_CallPrefersBufferedResponseOverProcessDeath：进程在响应已
 // 到达、但 Call 尚未醒来时退出。readLoop 只在把读到的响应全部 route 完之后才
 // close(done)，因此一旦 done 关闭，任何已到达的响应必然已缓冲在 pending 通道
 // 里 —— Call 必须把它取回来，而不是被 ErrNoActiveTurn 吞掉。否则一次成功的中
-// 断/转向会偶发误报 no active turn（evalInterrupt 在高并发下的 flake）。
+// 断/转向会偶发误报 no active turn。
 //
 // 交错构造：Call 阻塞在 writeJSON（pipe 无人读）→ 测试先把响应 route 进 pending
 // 通道、再 close(done) → 读走 pipe 放行 Call → Call 进入 select 时 ch 与 done
-// 同时 ready。旧实现（直接 return ErrProcessDead）在这里随机选中 done，循环里
-// 每轮约一半概率失败，25 轮全过的概率约 2^-25；修复后必然取回响应。
+// 同时 ready。直接 return ErrProcessDead 的实现会在这里随机选中 done，循环里
+// 每轮约一半概率失败，25 轮全过的概率约 2^-25。
 func TestAppClient_CallPrefersBufferedResponseOverProcessDeath(t *testing.T) {
 	for i := 0; i < 25; i++ {
 		h := newCallStubHandle()

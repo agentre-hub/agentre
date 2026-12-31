@@ -16,7 +16,7 @@ import (
 )
 
 // SettleInterruptedTurnCards 在一轮被用户停止、或被截断(以错误收场)时收尾本轮里还没有结果的
-// 卡(规格 2026-12-01 问题 8 / 决策 6)。已完成、失败、取消、跳过或 unknown 的证据原样保留。
+// 卡。已完成、失败、取消、跳过或 unknown 的证据原样保留。
 //
 //   - 前台任务随这一轮结束:改为已停止(canceled),连同没有结果的运行。
 //   - agrctl 卡按它现有的规则,同样改为已停止(异步 agrctl 卡除外,见下)。
@@ -42,7 +42,7 @@ func SettleInterruptedTurnCards(acc *turn.Accumulator, finalBlocks []cagoblocks.
 // MarkRunningForegroundSubagentsCancelled 是**正常**收尾用的同款补救,但只翻前台
 // subagent。后台任务(Agent 默认后台 / run_in_background 的 Bash)本就有权活过发起
 // 它的那一轮 —— runtime 随后另开旁路活动轮继续收它的帧 —— 跟着一起翻成 canceled 会
-// 让派遣卡显示「已停止」、后台任务胶囊算进「已完成」,而任务其实还在跑(sess-3275)。
+// 让派遣卡显示「已停止」、后台任务胶囊算进「已完成」,而任务其实还在跑。
 //
 // 判据与前端 background-tasks/derive.ts 的 isBackground 同源,读的是发起它的
 // tool_use 入参;判不出来(kind 未知)时按前台处理,宁可翻 canceled 也不让卡片永远转。
@@ -74,7 +74,7 @@ func markSubagentCancelled(sb *blocks.SubagentStateBlock) {
 // 其它 kind(含空 kind)一律按前台处理。
 //
 // agrctl 绑定的卡(Origin = agrctl)例外:它的子任务不随父轮结束,前台卡由注入方用子轮结果
-// 收尾、后台卡由 CLI 收尾(spec「agrctl send 子代理卡」Card lifecycle「前台与后台」)。父轮
+// 收尾、后台卡由 CLI 收尾。父轮
 // 正常结束时 Codex 的命令可能还在跑,翻成已取消就是在说谎。
 func isBackgroundSubagent(acc *turn.Accumulator, sb *blocks.SubagentStateBlock) bool {
 	if sb.Origin == agentruntime.SubagentOriginAgrctl {
@@ -240,10 +240,10 @@ func startSubagentCard(ctx context.Context, r agentruntime.SubagentStarted, acc 
 }
 
 // adoptResumedSubagent 认领本轮已有 overlay 的那个 task 再发的 task_started —— 无论它换了
-// 新的 tool_use_id(SendMessage 恢复),还是沿用原来那个(完成后被继续,sess-4198)。
+// 新的 tool_use_id(SendMessage 恢复),还是沿用原来那个(完成后被继续)。
 //
 // CLI 恢复一个子代理(SendMessage)时不会新起一个 task,而是用原 task_id 重发一遍
-// task_started/task_notification,只换 tool_use_id(sess-3504 实测)。overlay 若只按
+// task_started/task_notification,只换 tool_use_id(实测)。overlay 若只按
 // tool call 归集,恢复后的那一段会另起一块挂在 SendMessage 那次调用上 —— 而
 // SendMessage 不是 agent.spawn 工具名(canonical/from_tool_use.go 只认 task/agent),
 // 那块永远没有卡片渲染:原卡永远停在 failed,恢复后跑出来的结论一个字都看不到。
@@ -285,7 +285,7 @@ func adoptResumedSubagent(acc *turn.Accumulator, r agentruntime.SubagentStarted,
 // 不会发生这次仓储查询。
 //
 // CLI 会用同一个 task、同一个 tool_use_id 再发 task_started(后台 subagent 完成后被继续,
-// sess-4198 实测同一 task 最多三遍)。那也是认领:交回的 owner 与它自身相等,不记别名。
+// 实测同一 task 最多三遍)。那也是认领:交回的 owner 与它自身相等,不记别名。
 func adoptCrossTurnResume(
 	ctx context.Context, r agentruntime.SubagentStarted, status string, tc *turn.TurnContext,
 ) (owner string, resumed bool) {
@@ -302,7 +302,7 @@ func adoptCrossTurnResume(
 		return "", false
 	}
 	// 同一个 tool call 的重开(got == r.ToolCallID)同样是认领:原卡已被推回运行态,
-	// 本轮不能再起一块副本,否则完成帧只翻副本、原卡永远停在 running(sess-4198)。
+	// 本轮不能再起一块副本,否则完成帧只翻副本、原卡永远停在 running。
 	// 它不需要别名 —— 完成帧带的就是原卡的 tool call,落空后直接跨消息翻到原卡上。
 	if got != r.ToolCallID {
 		tc.AliasSubagentToolCall(r.ToolCallID, got)
@@ -483,8 +483,8 @@ func (SubagentDoneHandler) Apply(ctx context.Context, ev agentruntime.Event, acc
 //   - 发起它的 tool_use **不在本轮** —— 后台任务(run_in_background 的 bash / subagent)
 //     在别人的轮里完成了。它的派遣卡住在更早那条消息里,过不了 per-turn accumulator。
 //
-// 后一种此前被一并静默丢弃,派遣卡就永远停在 running(sess-2825)。跨消息翻转那条通路
-// 当时只挂在自主续轮上,而完成通知只有在**会话空闲**时才起得了自主续轮;若它在某一轮
+// 后一种不能一并静默丢弃,否则派遣卡永远停在 running。自主续轮只有在**会话空闲**时
+// 才起得了;完成通知若在某一轮
 // 进行中到达,CLI 会把这一帧并进当前活跃轮,此处便是该终态唯一的落点。
 func flipSubagentOutsideTurn(
 	ctx context.Context, acc *turn.Accumulator, tc *turn.TurnContext, r agentruntime.SubagentDone,
@@ -504,7 +504,7 @@ func flipSubagentOutsideTurn(
 		status = "completed" // 与命中路径同一默认,否则空 status 会被 flipper 直接丢弃
 	}
 	// 跨轮恢复过的 task:本轮这个新 tool call 是原卡的别名,终态要翻在原卡上。恢复若发生在
-	// 更早的轮里,别名已随那一轮丢失,只能靠 task_id 让 flipper 找回原卡(sess-4198)。
+	// 更早的轮里,别名已随那一轮丢失,只能靠 task_id 让 flipper 找回原卡。
 	return tc.SubagentFlipper.FlipSubagentStatus(
 		ctx, tc.ResolveSubagentToolCall(r.ToolCallID), r.Info.TaskID, status, r.Info.Summary)
 }
@@ -696,7 +696,7 @@ func FlipAgrctlCard(b *blocks.SubagentStateBlock, status, summary string) bool {
 	return accepted && (applied.Status != "" || applied.Summary != "" || applied.TaskID != "")
 }
 
-// mergeAgrctlContent 落注入方拥有的内容字段;0 / 空值不覆盖已记录值(同 R4 守卫)。
+// mergeAgrctlContent 落注入方拥有的内容字段;0 / 空值不覆盖已记录值。
 func mergeAgrctlContent(b *blocks.SubagentStateBlock, info agentruntime.SubagentInfo) agentruntime.SubagentInfo {
 	applied := agentruntime.SubagentInfo{Origin: info.Origin}
 	if info.ToolUses != 0 {

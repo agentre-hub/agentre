@@ -70,7 +70,7 @@ func (p *ProcessExitSource) MarkExited() {
 
 // Open 登记一条即将交出的 stream 类的流,交回「这条流已关闭」时要调的函数(可重复调用,只算
 // 一次)。必须在流交给消费方之前登记,否则进程退出时它可能被当成已经交完。已经交完的那一类
-// (进程已退出、此前登记的都已关闭)不再重开:进程不在了,迟到的流不会再有帧。nil 记录
+// (进程已退出、登记过的都已关闭)不再重开:进程不在了,迟到的流不会再有帧。nil 记录
 // (runner 不报进程)上什么都不登记。
 func (p *ProcessExitSource) Open(stream ProcessStream) func() {
 	if p == nil {

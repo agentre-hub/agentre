@@ -21,8 +21,8 @@ import (
 )
 
 // 有设备事实的引擎配置类型。其余类型(Claude Code、Codex 等)在这台设备上能不能跑,
-// 已经由运行时那一项回答;builtin 与 OpenClaw 只能在桌面端运行是运行时自身的限制
-// (规格决策 12),不是要探测的事实。
+// 已经由运行时那一项回答;builtin 与 OpenClaw 只能在桌面端运行是运行时自身的限制,
+// 不是要探测的事实。
 const (
 	runtimeACP      = "acp"
 	runtimeHermes   = "hermes"
@@ -71,7 +71,7 @@ type Sources struct {
 // 读不出引擎配置或本机路径时报错,而不是交出一份空情况:那份空情况上报之后,server
 // 与派发函数会把它读成「这台设备上没有任何 ACP 能解析、没有任何项目」,把会话从一台
 // 本来跑得了的设备上挪走。调用方据此保留上一份。技能包列不出来只少那一组 —— 缺包
-// 不阻塞派发(规格决策 9)。
+// 不阻塞派发。
 func Collect(ctx context.Context, src Sources) (syncwire.DeviceFactsReport, error) {
 	now := time.Now
 	if src.Now != nil {

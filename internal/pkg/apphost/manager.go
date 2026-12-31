@@ -334,7 +334,7 @@ func (m *Manager) Install(ctx context.Context, req InstallRequest) (App, error) 
 	m.mu.Unlock()
 	m.emitChange(snap)
 
-	// 规格要求安装后立即启动；启动结果（运行中或失败原因）反映在返回的应用快照上。
+	// 安装后立即启动；启动结果（运行中或失败原因）反映在返回的应用快照上。
 	started, startErr := m.startLocked(ctx, manifest.ID, true)
 	if startErr != nil && ctx.Err() != nil {
 		return started, ctx.Err()

@@ -26,8 +26,8 @@ type SessionTokenRouter interface {
 // sessionTokenTTL 是会话常驻 token 的 TTL：0 = 永久。
 //
 // 这条是硬不变量,不是可调参数:token 在首轮 spawn 时烤进 CLI 子进程 env
-// （AGENTRE_GATEWAY_TOKEN）,子进程跨轮复用时 env 不重建。旧实现每轮重签 15min TTL
-// 的新 token、却只有首轮那个被烤进去,导致长会话(>15min)子进程手里的 token 过期、
+// （AGENTRE_GATEWAY_TOKEN）,子进程跨轮复用时 env 不重建。给它有限 TTL,
+// 长会话子进程手里的 token 就会过期、
 // PostToolUse hook 撞 401、工具跑完之后的目录报不上来。
 const sessionTokenTTL time.Duration = 0
 
