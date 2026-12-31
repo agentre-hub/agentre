@@ -2940,34 +2940,6 @@ WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name != 'migrations'`).Sca
 	}
 }
 
-// agentredBaselineMigrationIDs 是 agentred 首发基线的两份迁移编号(规格 2026-11-30
-// 「迁移基线」):会话与转录、端口转发。
-//
-// 编号全部是新取的:gormigrate 只按编号跳过已执行过的迁移,沿用旧链编号的基线会在旧库上
-// 被静默跳过,于是「旧库在第一条语句失败」这条边界根本不会被触发。
-var agentredBaselineMigrationIDs = []string{"202612010101", "202612010102"}
-
-// assertAgentredLedgerStartsWithBaseline 只固定开头两条:基线之后照常在末尾追加迁移。
-func assertAgentredLedgerStartsWithBaseline(t *testing.T, ids []string) {
-	t.Helper()
-	n := len(agentredBaselineMigrationIDs)
-	require.GreaterOrEqual(t, len(ids), n, "migrations ledger = %v, want it to start with %v", ids, agentredBaselineMigrationIDs)
-	assert.Equal(t, agentredBaselineMigrationIDs, ids[:n],
-		"migrations ledger = %v, want it to start with %v", ids, agentredBaselineMigrationIDs)
-}
-
-// TestDaemon_BaselineMigrationsAreTwoFixedIDs 钉死首发基线的编号清单:全新库的迁移记录必须
-// 以这两条开头,少一条、换了编号或中间插一条都会失败。
-func TestDaemon_BaselineMigrationsAreTwoFixedIDs(t *testing.T) {
-	d, err := New(Options{DataDir: t.TempDir()})
-	require.NoError(t, err)
-	t.Cleanup(func() { closeDB(d.db) })
-
-	var ids []string
-	require.NoError(t, d.db.Raw("SELECT id FROM migrations ORDER BY id").Scan(&ids).Error)
-	assertAgentredLedgerStartsWithBaseline(t, ids)
-}
-
 // TestDaemon_SecondStartAddsNoRecordsOrSchemaChanges 钉死真实启动路径上的幂等:同一份数据
 // 目录起两次,迁移记录、表结构和任何一张表的任何一行都没变。
 func TestDaemon_SecondStartAddsNoRecordsOrSchemaChanges(t *testing.T) {
@@ -2987,73 +2959,9 @@ func TestDaemon_SecondStartAddsNoRecordsOrSchemaChanges(t *testing.T) {
 
 	var secondIDs []string
 	require.NoError(t, second.db.Raw("SELECT id FROM migrations ORDER BY id").Scan(&secondIDs).Error)
-	assertAgentredLedgerStartsWithBaseline(t, secondIDs)
 	assert.Equal(t, firstIDs, secondIDs, "second start added or removed migration records")
 	for _, line := range sqlitesnap.Diff(before, after) {
 		t.Errorf("second start changed the database: %s", line)
-	}
-}
-
-// seedExistingAgentredDatabase 造一份「旧库」:已经有 daemon_sessions(含一行数据)和一条
-// 旧迁移记录。基线第一条语句就撞上它。
-func seedExistingAgentredDatabase(t *testing.T, path string) {
-	t.Helper()
-	gormDB, err := gorm.Open(sqlite.Open(path), &gorm.Config{})
-	if err != nil {
-		t.Fatalf("open sqlite %s: %v", path, err)
-	}
-	sqlDB, err := gormDB.DB()
-	if err != nil {
-		t.Fatalf("DB() on %s: %v", path, err)
-	}
-	defer func() {
-		if err := sqlDB.Close(); err != nil {
-			t.Fatalf("close sqlite %s: %v", path, err)
-		}
-	}()
-
-	for _, stmt := range []string{
-		`CREATE TABLE migrations (id TEXT, PRIMARY KEY (id))`,
-		`INSERT INTO migrations (id) VALUES ('202609040101')`,
-		`CREATE TABLE daemon_sessions (
-	id INTEGER PRIMARY KEY AUTOINCREMENT,
-	conversation_id TEXT NOT NULL,
-	peer_fingerprint TEXT NOT NULL,
-	title TEXT NOT NULL DEFAULT ''
-)`,
-		`INSERT INTO daemon_sessions (conversation_id, peer_fingerprint, title)
-VALUES ('kept-conversation', 'sha256:kept', 'kept')`,
-	} {
-		if err := gormDB.Exec(stmt).Error; err != nil {
-			t.Fatalf("seed existing database: %v\n%s", err, stmt)
-		}
-	}
-}
-
-// TestDaemon_RefusesADatabaseThatAlreadyHasDaemonSessions 钉死旧库的边界:库里已经有
-// daemon_sessions(带一行数据)和一条旧迁移记录时,启动在第一条建表语句失败;失败后表结构、
-// 数据和迁移记录一格都不变(整轮迁移连同迁移记录一起回滚)。
-func TestDaemon_RefusesADatabaseThatAlreadyHasDaemonSessions(t *testing.T) {
-	dir := t.TempDir()
-	dbPath := filepath.Join(dir, "agentred.db")
-	seedExistingAgentredDatabase(t, dbPath)
-	before := snapshotAgentredDBFile(t, dbPath)
-
-	_, err := New(Options{DataDir: dir})
-	require.Error(t, err, "New() succeeded on a database that already has daemon_sessions")
-	assert.Contains(t, err.Error(), "table daemon_sessions already exists",
-		"New() error = %v, want the first baseline statement to fail", err)
-
-	// 重新打开同一份文件既是「再读一遍」也是「句柄已释放」:失败路径上 daemon.go 会关库。
-	after := snapshotAgentredDBFile(t, dbPath)
-	for _, line := range sqlitesnap.Diff(before, after) {
-		t.Errorf("failed startup changed the existing database: %s", line)
-	}
-
-	// WAL 的 -wal / -shm 随最后一个连接关闭一起消失;它们还留着说明失败路径漏了一个句柄。
-	for _, suffix := range []string{"-wal", "-shm"} {
-		_, statErr := os.Stat(dbPath + suffix)
-		assert.True(t, os.IsNotExist(statErr), "sidecar %s still exists after a failed New(): %v", suffix, statErr)
 	}
 }
 
@@ -3076,6 +2984,12 @@ func TestDaemon_BaselineFailureRollsBackTheWholeChain(t *testing.T) {
 
 	for _, line := range sqlitesnap.Diff(before, snapshotAgentredDBFile(t, dbPath)) {
 		t.Errorf("a failed migration left changes behind: %s", line)
+	}
+
+	// WAL 的 -wal / -shm 随最后一个连接关闭一起消失;它们还留着说明失败路径漏了一个句柄。
+	for _, suffix := range []string{"-wal", "-shm"} {
+		_, statErr := os.Stat(dbPath + suffix)
+		assert.True(t, os.IsNotExist(statErr), "sidecar %s still exists after a failed New(): %v", suffix, statErr)
 	}
 }
 

@@ -5,11 +5,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// migration202612010101 是 agentred 首发基线(两份,按领域划分)的第一份:会话与转录。
-//
-// 第一条语句建 daemon_sessions:首发前的每一份 agentred 库里都有它,所以拿旧库启动会在
-// 这里直接失败,旧表、旧数据和迁移记录都不变。建表语句一律不带 IF NOT EXISTS——
-// 静默跳过会让旧库「启动成功」却跑在半旧的结构上。
+// migration202612010101 建会话与转录。
 //
 // daemon_sessions——会话表。行身份是自增的 id:库里每一张表的行身份都是一个与业务取值无关
 // 的数字(同一条约定见 desktop 的 internal/bootstrap 与 entity 的
@@ -26,7 +22,7 @@ import (
 // 随后端能力演进,写死在表结构里改一次要重写整张表。cli_model_mode / cli_model 是 CLI 三态
 // 选择,空串表示跟随 Agent——列上的 DEFAULT 已经把这句话说完。
 //
-// 下面三条索引接住会话列表三条主要读路径(规格 2026-09-11「数据库性能」):
+// 下面三条索引接住会话列表三条主要读路径:
 //   - idx_daemon_sessions_lifecycle_last (lifecycle_state, last_message_at DESC, id DESC)
 //     接住 ListAllByLifecycle / CountByLifecycle 与 ListByPeerLifecycle /
 //     CountByPeerLifecycle 的 `peer_fingerprint = ? AND lifecycle_state = ?`(无统计信息的
@@ -36,8 +32,7 @@ import (
 //   - idx_daemon_sessions_last (last_message_at DESC, id DESC) 接住 ListAll / CountAll 的
 //     全表最近排序(ORDER BY last_message_at DESC, id DESC)。
 //
-// chat_messages / chat_message_blocks / chat_frame_seqs 是消息行 + 块行 + 帧台账——规格
-// 2026-09-05 决策 1 / 8 / 9。DDL 逐字取自桌面端(migrations/202612010105_sessions.go):
+// chat_messages / chat_message_blocks / chat_frame_seqs 是消息行 + 块行 + 帧台账。DDL 逐字取自桌面端(migrations/202612010105_sessions.go):
 // 两个宿主共用同一份实体(transcript_entity)与仓储(transcript_repo)代码,表结构错一格就是
 // 同一行代码在两台机器上写出两种结果。两个进程各一个库,所以这里是**复制 DDL** 而不是共享
 // 一张表;两边形状是否真的一致由 transcript_parity_test.go 盯着。

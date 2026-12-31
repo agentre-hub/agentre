@@ -5,7 +5,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// migration202612010106 是首发基线的第六份：账号与同步 —— 当前 Server 连接状态、
+// migration202612010106 建账号与同步：当前 Server 连接状态、
 // 同步失效记录与进出站队列、本机的账号代理键。
 //
 // server_state 建完立即写进唯一的 id=1 行：业务代码总是 Save() 更新它，不留

@@ -7,7 +7,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/issue_entity"
 )
 
-// migration202612010104 是首发基线的第四份：项目与看板 —— 项目、项目成员、项目位置、
+// migration202612010104 建项目与看板：项目、项目成员、项目位置、
 // 看板任务、标签与任务标签。
 //
 // 建完后 seed 五个内置标签（issue_entity.BuiltinLabelNames 那一份目录与它那套确定性

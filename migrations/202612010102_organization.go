@@ -7,7 +7,11 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 )
 
-// migration202612010102 是首发基线的第二份：组织域 —— 部门、成员、记忆。
+// migration202612010102 建组织域：部门、成员、记忆。
+//
+// agents 的 model_override_* 与 reasoning_effort_override 是成员在引擎配置之上的模型 / 力度覆盖，
+// 空串 = 不覆盖。它们和 engine_profile_id / exec_constraint_json / skill_grants_* 一样是执行设置，
+// 只由 agent_repo.UpdateEngineSettings 写，整行回写一律 Omit。
 //
 // 建完后 seed 一条 CEO 助手（固定同步身份、默认入口、org 工具）。它是全新安装唯一
 // 自动创建的成员，部门与记忆都不 seed。
@@ -60,6 +64,12 @@ ON departments(sync_id) WHERE sync_id != ''`,
 	exec_constraint_json TEXT NOT NULL DEFAULT '{}',
 	skill_grants_runtime TEXT NOT NULL DEFAULT '',
 	skill_grants_json TEXT NOT NULL DEFAULT '[]',
+	model_override_source TEXT NOT NULL DEFAULT '',
+	model_override_provider_key TEXT NOT NULL DEFAULT '',
+	model_override_model_key TEXT NOT NULL DEFAULT '',
+	model_override_runtime TEXT NOT NULL DEFAULT '',
+	model_override_cli_model TEXT NOT NULL DEFAULT '',
+	reasoning_effort_override TEXT NOT NULL DEFAULT '',
 	status INTEGER NOT NULL DEFAULT 1,
 	createtime INTEGER NOT NULL DEFAULT 0,
 	updatetime INTEGER NOT NULL DEFAULT 0,
