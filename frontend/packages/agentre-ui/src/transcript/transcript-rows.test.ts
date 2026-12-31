@@ -9,8 +9,8 @@ import {
   estimateRowSize,
   estimateRowSizeWithSpacing,
   isLastRowOfMessage,
-  NEW_ROW_END_PADDING_PX,
-  NEW_ROW_MID_PADDING_PX,
+  ROW_END_PADDING_PX,
+  ROW_MID_PADDING_PX,
   ROW_END_PAD_CLASS,
   ROW_END_PADDING_DELTA,
   ROW_MID_PAD_CLASS,
@@ -991,7 +991,7 @@ describe("estimateRowSize", () => {
 
   // [item.type, 缩放前(字号 14/1.625)的基准估值],
   // 用来断言"估值 = 基准 × 比例"而非凭空数字。
-  const PRE_CALIBRATION_BASELINE: [TranscriptRowItem["type"], number][] = [
+  const BASELINE: [TranscriptRowItem["type"], number][] = [
     ["text", 132],
     ["placeholder", 132],
     ["image", 160],
@@ -1046,14 +1046,14 @@ describe("estimateRowSize", () => {
   }
 
   it("每一档都等于基准值按 25.5/22.75 的比例缩放并四舍五入", () => {
-    for (const [type, before] of PRE_CALIBRATION_BASELINE) {
+    for (const [type, before] of BASELINE) {
       const expected = Math.round(before * ROW_SIZE_SCALE);
       expect(estimateRowSize(row(makeItem(type)))).toBe(expected);
     }
   });
 
   it("估值严格大于基准值(防止漏掉某个 case 导致的系统性偏小)", () => {
-    for (const [type, before] of PRE_CALIBRATION_BASELINE) {
+    for (const [type, before] of BASELINE) {
       expect(estimateRowSize(row(makeItem(type)))).toBeGreaterThan(before);
     }
   });
@@ -2010,8 +2010,8 @@ describe("transcriptRowPadClass", () => {
     // 已核实),所以这个换算是确定的。
     const px = (cls: string) => Number(cls.replace(/^pb-/, "")) * 4;
 
-    expect(px(ROW_END_PAD_CLASS)).toBe(NEW_ROW_END_PADDING_PX);
-    expect(px(ROW_MID_PAD_CLASS)).toBe(NEW_ROW_MID_PADDING_PX);
+    expect(px(ROW_END_PAD_CLASS)).toBe(ROW_END_PADDING_PX);
+    expect(px(ROW_MID_PAD_CLASS)).toBe(ROW_MID_PADDING_PX);
     // 末行必须比块内行疏,否则「还是刚才那条」与「换人了」读不出差别。
     expect(px(ROW_END_PAD_CLASS)).toBeGreaterThan(px(ROW_MID_PAD_CLASS));
   });

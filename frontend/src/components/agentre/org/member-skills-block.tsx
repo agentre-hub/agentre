@@ -18,10 +18,7 @@ import { CapabilityPicker } from "../capability/capability-picker";
 import { FailureBody } from "../failure-body";
 import { failureDescription } from "../failure-toast";
 
-import {
-  skillPackDisplayName,
-  skillPacksToCatalog,
-} from "./skill-catalog";
+import { skillPackDisplayName, skillPacksToCatalog } from "./skill-catalog";
 
 /**
  * 成员「技能」一块的桌面端宿主：芯片由共享包画，目录（按生效运行时从一台能跑它的在线设备

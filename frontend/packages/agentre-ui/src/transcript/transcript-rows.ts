@@ -1366,19 +1366,19 @@ export function estimateRowSize(row: TranscriptRow): number {
 // 用它缩放那份 padding 只会放大到 20×SCALE≈22.4px / 8×SCALE≈8.97px,分别比实际少
 // ≈5.6px / ≈1px —— 这正是下面两个常量要在 estimateRowSize() 之上补回的差值,与具体
 // item 类型无关(类型差异已经在 estimateRowSize 里算过了)。
-const OLD_ROW_END_PADDING_PX = 20; // 基准估值里隐含的消息末行 padding
-const OLD_ROW_MID_PADDING_PX = 8; // 基准估值里隐含的消息内分片行 padding
+const BASE_ROW_END_PADDING_PX = 20; // 基准估值里隐含的消息末行 padding
+const BASE_ROW_MID_PADDING_PX = 8; // 基准估值里隐含的消息内分片行 padding
 // 这两个值与下面的 ROW_*_PAD_CLASS 是同一件事的两种写法(px 给虚拟化估高、类名给
 // 实际渲染),导出是为了让 transcript-rows.test.ts 能把这层对应关系钉成断言。
-export const NEW_ROW_END_PADDING_PX = 28; // 对应 ROW_END_PAD_CLASS 的 pb-7
-export const NEW_ROW_MID_PADDING_PX = 10; // 对应 ROW_MID_PAD_CLASS 的 pb-2.5
+export const ROW_END_PADDING_PX = 28; // 对应 ROW_END_PAD_CLASS 的 pb-7
+export const ROW_MID_PADDING_PX = 10; // 对应 ROW_MID_PAD_CLASS 的 pb-2.5
 
 /** 消息末行间距增量,≈5.6px(28 - 20×ROW_SIZE_SCALE)。 */
 export const ROW_END_PADDING_DELTA =
-  NEW_ROW_END_PADDING_PX - OLD_ROW_END_PADDING_PX * ROW_SIZE_SCALE;
+  ROW_END_PADDING_PX - BASE_ROW_END_PADDING_PX * ROW_SIZE_SCALE;
 /** 消息内分片行间距增量,≈1px(10 - 8×ROW_SIZE_SCALE)。 */
 export const ROW_MID_PADDING_DELTA =
-  NEW_ROW_MID_PADDING_PX - OLD_ROW_MID_PADDING_PX * ROW_SIZE_SCALE;
+  ROW_MID_PADDING_PX - BASE_ROW_MID_PADDING_PX * ROW_SIZE_SCALE;
 
 // isLastRowOfMessage:该虚拟行是否为其所属消息的最后一行(下一行不存在,或属于另一
 // 条消息 / local_command)。与 transcriptRowPadClass 选 pb-7 还是 pb-2.5 用的是
@@ -1396,9 +1396,9 @@ export function isLastRowOfMessage(
 // estimateRowSizeWithSpacing:virtualizer estimateSize 回调用的完整估值 ——
 // estimateRowSize 只负责按 item 类型估内容高度,这里再按 isLastRowOfMessage 补上
 // 对应的间距增量(消息末行 / 块内行)。index 越界(row 不存在)时回退到 148。
-/** 消息末行的下间距类名(28px)。与 NEW_ROW_END_PADDING_PX 是同一件事。 */
+/** 消息末行的下间距类名(28px)。与 ROW_END_PADDING_PX 是同一件事。 */
 export const ROW_END_PAD_CLASS = "pb-7";
-/** 消息内分片行的下间距类名(10px)。与 NEW_ROW_MID_PADDING_PX 是同一件事。 */
+/** 消息内分片行的下间距类名(10px)。与 ROW_MID_PADDING_PX 是同一件事。 */
 export const ROW_MID_PAD_CLASS = "pb-2.5";
 
 // transcriptRowPadClass:一行的下间距类名。收 (rows, index) 而不是一个算好的

@@ -89,9 +89,7 @@ export function loadShortcutsState(): ShortcutsState {
       }
       const chord = parseChord(rawChord);
       if (!chord) {
-        console.warn(
-          `[shortcuts] invalid chord for "${id}"; using default.`,
-        );
+        console.warn(`[shortcuts] invalid chord for "${id}"; using default.`);
         continue;
       }
       bindings.set(id, chord);

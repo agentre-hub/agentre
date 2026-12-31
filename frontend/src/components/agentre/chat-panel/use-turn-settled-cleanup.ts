@@ -77,10 +77,9 @@ export function useTurnSettledCleanup({
       setMessages((prev) => applyTurnEnd(prev, ev));
       void reloadSession();
       if (turnEnded) onSidebarShouldReload?.();
-    } else if (ev.kind === "closed") {
-      // closed 单独出现(没先来 done/error)通常意味着 wails 端被关掉,不算 turn 结束,
-      // 不主动 reload 也不动 errorText —— 与旧版行为对齐。
     }
+    // closed 单独出现(没先来 done/error)通常意味着 wails 端被关掉,不算 turn 结束:
+    // 不主动 reload 也不动 errorText。
   }, [
     doneTick,
     lastDoneEvent,
