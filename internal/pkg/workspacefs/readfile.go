@@ -19,7 +19,7 @@ var ErrNoCwd = errors.New("workspacefs: no cwd")
 
 // maxImageSize 是图片(扩展名 allowlist)被判定为过大前允许读取的字节上限。
 // 与文本阈值 maxUntrackedTextSize 分开:图片是唯一允许传输的二进制,阈值单列,
-// 给真实照片留余量(spec 设计决策 4)。
+// 给真实照片留余量。
 const maxImageSize = 10 << 20 // 10 MiB
 
 // ReadFileResult 是 ReadFile 的返回结果。
@@ -44,7 +44,7 @@ type ReadFileResult struct {
 //     NUL 判 Binary 不返回正文,否则返回 UTF-8 正文。
 //   - 图片:扩展名 allowlist(png/jpg/jpeg/gif/webp/avif/bmp/ico/svg)判定,是
 //     图片则 >10MiB 判 TooLarge,否则返回 base64 内容 + MIME;图片是唯一允许
-//     传输的二进制(设计决策 4)。
+//     传输的二进制。
 //   - 纯读:不写文件、不改 git 状态;正文与图片内容不进日志(本包无日志)。
 func ReadFile(ctx context.Context, root, relPath string) (*ReadFileResult, error) {
 	if root == "" {

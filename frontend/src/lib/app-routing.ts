@@ -24,7 +24,7 @@ import {
 
 import { getBrowserStorage } from "./platform";
 
-/** 记忆页：侧栏在自动化之后（spec 2026-11-11「记忆页」）。 */
+/** 记忆页：侧栏在自动化之后。 */
 const memoryPath = "/memory";
 
 /** 应用页根路径；单个应用详情路由为 `/apps/<id>`。 */

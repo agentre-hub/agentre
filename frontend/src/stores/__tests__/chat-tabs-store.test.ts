@@ -113,7 +113,7 @@ describe("chat-tabs-store · openSessionInNewTab", () => {
     expect(useChatTabsStore.getState().tabs).toHaveLength(1);
   });
 
-  // spec 2026-12-04「分叉流程」3：分叉出来的新 tab 一打开就把焦点交给输入框。
+  // 分叉出来的新 tab 一打开就把焦点交给输入框。
   // 请求按会话记一条、只能被那一个会话消费一次，别的打开路径不受影响。
   it("focusComposer 选项留下一条一次性聚焦请求，只有该会话能消费它", () => {
     useChatTabsStore
@@ -1122,7 +1122,7 @@ describe("chat-tabs-store · setNewSessionSelection", () => {
   });
 });
 
-// 空白页：没有标签页时显示的新建对话页，不在 tabs 里（规格 2026-12-23-home-redesign）。
+// 空白页：没有标签页时显示的新建对话页，不在 tabs 里。
 describe("chat-tabs-store · blankTab", () => {
   beforeEach(() => {
     useChatTabsStore.setState({ tabs: [], activeTabId: null });

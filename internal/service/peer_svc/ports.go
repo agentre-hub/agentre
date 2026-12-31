@@ -2,10 +2,10 @@
 // R18/R19 的出站半边；入站半边在 internal/peer 的 Inbound）。
 //
 // 传输层复用 server_svc 经账号中继产出的已握手连接：DialDesktopRelay 把「目标桌面
-// 端 App 没运行」映射成 ErrDesktopAppNotRunning（与 agentred 离线是两种说法，R2），
+// 端 App 没运行」映射成 ErrDesktopAppNotRunning（与 agentred 离线是两种说法），
 // peer.NewOutbound 再把 wire 会话族（list / run / attach / pull / steer / answer /
 // tool-permission）包装成类型化方法。本包持有一台远端桌面端一条常驻中继连接：
-// Attach 登记实时订阅后，canonical 事件帧经 Emitter 推给前端（R19 / R6）。
+// Attach 登记实时订阅后，canonical 事件帧经 Emitter 推给前端。
 package peer_svc
 
 import (
@@ -95,7 +95,7 @@ type PeerDisconnected struct {
 	ConversationIDs []string         `json:"conversationIds"`
 }
 
-// RunFreshRequest 是「把一条新对话派到一台具名桌面端」（R18）的入参。peer_svc 把
+// RunFreshRequest 是「把一条新对话派到一台具名桌面端」的入参。peer_svc 把
 // agentId / projectId 翻成本机已知的账号级 AgentSyncID 与该项目在本机的 cwd，
 // 然后走 wire runtime.run（FreshSession 恒置 true）。返回对端建出的真实会话 id。
 // ListSessionsRequest 是设备页下钻要的那一页：哪台机器、从哪接着翻、一页几条。
@@ -115,7 +115,7 @@ type RunFreshRequest struct {
 	PermissionMode string           `json:"permissionMode,omitempty"`
 	ProviderKey    string           `json:"providerKey,omitempty"`
 	ModelKey       string           `json:"modelKey,omitempty"`
-	// ReasoningEffort 是草稿态选中的思考力度（spec 2026-09-01「新建会话」）：与上面
+	// ReasoningEffort 是草稿态选中的思考力度：与上面
 	// 那对瞬态 ModelTarget 同一条规则，仅新建会话（这条派发本就恒为新建）随首条消息
 	// 过线；空串 = 跟随对端那一档 backend 的配置。
 	ReasoningEffort string `json:"reasoningEffort,omitempty"`
@@ -130,13 +130,13 @@ type RunFreshRequest struct {
 	Images []chat_svc.SendImage `json:"images,omitempty"`
 }
 
-// AttachRequest 是「接入对端一条会话并开始接收实时流」（R19 / R6）的入参。
+// AttachRequest 是「接入对端一条会话并开始接收实时流」的入参。
 type AttachRequest struct {
 	Fingerprint    devicefp.Carrier `json:"fingerprint"`
 	ConversationID string           `json:"conversationId"`
 }
 
-// PullRequest 是「按游标拉一页对端会话历史」（R19 / R7）的入参。
+// PullRequest 是「按游标拉一页对端会话历史」的入参。
 type PullRequest struct {
 	Fingerprint    devicefp.Carrier `json:"fingerprint"`
 	ConversationID string           `json:"conversationId"`
@@ -144,7 +144,7 @@ type PullRequest struct {
 	Limit          int              `json:"limit,omitempty"`
 }
 
-// SteerRequest 是「向已接入的对端会话发一条新消息」（R19 / R9）的入参。
+// SteerRequest 是「向已接入的对端会话发一条新消息」的入参。
 type SteerRequest struct {
 	Fingerprint    devicefp.Carrier `json:"fingerprint"`
 	ConversationID string           `json:"conversationId"`
@@ -197,7 +197,7 @@ type PeerAnswer struct {
 	OtherText     string   `json:"otherText,omitempty"`
 }
 
-// SubmitAnswerRequest 是「回答对端会话上挂起的用户提问」（R10）的入参。应答携带
+// SubmitAnswerRequest 是「回答对端会话上挂起的用户提问」的入参。应答携带
 // AlreadyHandled：同一待决策已被别的端处理过时如实报告，而非报错或静默成功。
 type SubmitAnswerRequest struct {
 	Fingerprint    devicefp.Carrier `json:"fingerprint"`
@@ -207,7 +207,7 @@ type SubmitAnswerRequest struct {
 	Skipped        bool             `json:"skipped,omitempty"`
 }
 
-// SubmitToolPermissionRequest 是「决定对端会话上挂起的工具权限」（R10）的入参。
+// SubmitToolPermissionRequest 是「决定对端会话上挂起的工具权限」的入参。
 type SubmitToolPermissionRequest struct {
 	Fingerprint        devicefp.Carrier `json:"fingerprint"`
 	ConversationID     string           `json:"conversationId"`
@@ -225,7 +225,7 @@ type PeerSvc interface {
 	//
 	// 分页参数原样过线：设备页下钻按页要，不再把对端的整张会话表搬回本机。
 	ListSessions(ctx context.Context, req ListSessionsRequest) (*wire.SessionListResult, error)
-	// RunFresh 在远端桌面端上新建一条会话并跑首轮（R18），返回对端真实会话 id。
+	// RunFresh 在远端桌面端上新建一条会话并跑首轮，返回对端真实会话 id。
 	RunFresh(ctx context.Context, req RunFreshRequest) (wire.RunAck, error)
 	// Run 在对端一条**已经存在**的会话上起新一轮（长连接）。对端会话空闲时 Steer
 	// 无轮次可插，这一条是它的出路，见 run.go。
@@ -253,7 +253,7 @@ type PeerSvc interface {
 	// SubmitToolPermission 决定对端会话上挂起的工具权限（长连接），语义同 SubmitAnswer。
 	SubmitToolPermission(ctx context.Context, req SubmitToolPermissionRequest) (*wire.PeerSessionControlResult, error)
 	// Detach 结束本端对一条对端会话的接入（长连接）。只解除本地订阅，不删除对端会话
-	// （R19：关闭 Tab 只结束本端接入）。该指纹名下没有其它接入会话时关闭中继连接。
+	// （关闭 Tab 只结束本端接入）。该指纹名下没有其它接入会话时关闭中继连接。
 	Detach(ctx context.Context, fingerprint devicefp.Carrier, conversationID string) error
 	// Close 关闭全部对端中继连接（App 退出）。
 	Close() error

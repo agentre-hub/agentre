@@ -9,11 +9,11 @@ import type { IndexAxis } from "./axis-groups";
 /**
  * 会话索引的分组维度选择器。
  *
- * 决策 3：这里**只放「图标 + 当前值 + chevron」，不带「分组」二字**。320px 侧栏减
+ * 这里**只放「图标 + 当前值 + chevron」，不带「分组」二字**。320px 侧栏减
  * px-4 只剩 288px，带标签时「分组 Agent」这一档会把同一行的「未读 N」chip 挤到第二
  * 行（mockup 实测）。可发现性交给 `title` —— 它不占行内像素。
  *
- * **可选轴清单由宿主传入**（决策 17）：桌面端只 offer 项目 / Agent / 时间，server
+ * **可选轴清单由宿主传入**：桌面端只 offer 项目 / Agent / 时间，server
  * 控制台四档全给。包里写死一份清单的话，多出来的那一档在桌面端选得着却取不到数。
  *
  * 用 radix 的 DropdownMenu 而不是自己拿 Popover 摞几个按钮：菜单的键盘语义

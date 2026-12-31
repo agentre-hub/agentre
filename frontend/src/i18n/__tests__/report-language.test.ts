@@ -10,7 +10,7 @@ function installBinding(setUILanguage: unknown) {
   };
 }
 
-// 后端要知道界面语言：注入会话的记忆段落里的固定文字跟随它（spec 2026-11-11 决策 16）。
+// 后端要知道界面语言：注入会话的记忆段落里的固定文字跟随它。
 describe("界面语言上报给后端", () => {
   afterEach(() => {
     delete (window as unknown as WailsWindow).go;

@@ -34,7 +34,7 @@ import (
 )
 
 // TestProjectAdapter_LoadTranslatesParentToSyncIDAndOmitsLocalPath R2：项目的父项目
-// 在载荷里是父项目的**同步标识**，不是本地自增 ID；本机路径（决策 6）与状态位一律
+// 在载荷里是父项目的**同步标识**，不是本地自增 ID；本机路径与状态位一律
 // 不进载荷。
 func TestProjectAdapter_LoadTranslatesParentToSyncIDAndOmitsLocalPath(t *testing.T) {
 	ctrl := gomock.NewController(t)
@@ -62,7 +62,7 @@ func TestProjectAdapter_LoadTranslatesParentToSyncIDAndOmitsLocalPath(t *testing
 	var payload map[string]any
 	require.NoError(t, json.Unmarshal(out.Payload, &payload))
 	assert.Equal(t, "proj-parent", payload["parent_sync_id"])
-	assert.NotContains(t, payload, "path", "本机路径只上报、不同步（决策 6）")
+	assert.NotContains(t, payload, "path", "本机路径只上报、不同步")
 	assert.NotContains(t, payload, "parent_id", "载荷里不出现任何本地自增 ID")
 	assert.NoError(t, syncwire.GuardPayload(syncwire.KindProject, out.Payload))
 }
@@ -89,7 +89,7 @@ func TestProjectAdapter_ApplyLandsAsLocalPathMissing(t *testing.T) {
 
 	require.NoError(t, err)
 	require.NotNil(t, created)
-	assert.Equal(t, "proj-1", created.SyncID, "沿用源端的同步标识（R1）")
+	assert.Equal(t, "proj-1", created.SyncID, "沿用源端的同步标识")
 	assert.Empty(t, created.Path)
 	assert.True(t, created.LocalPathMissing)
 	assert.Equal(t, consts.ACTIVE, created.Status)
@@ -445,8 +445,8 @@ func TestProjectLocationAdapter_ApplyLeavesDeviceIDEmptyWhenUnpaired(t *testing.
 }
 
 // TestProjectLocationAdapter_GivenNaturalKeyHeldLocally_TakesOverThatRow 两端各自为
-// 同一个（项目, agentred 指纹）建了一行，带着不同的同步标识落在同一个自然键上
-// （R4b）。本机那一行还占着 uniq_project_locations_proj_fingerprint，硬插会撞唯一
+// 同一个（项目, agentred 指纹）建了一行，带着不同的同步标识落在同一个自然键上。本机那一行还占着
+// uniq_project_locations_proj_fingerprint，硬插会撞唯一
 // 索引，抛出一个原始的 SQLite 错误——而这正好发生在「合并落败方」这一类行上。
 //
 // 自然键就是身份：接管本机那一行（改写正文并让它跟随账号里胜出的那个同步标识），

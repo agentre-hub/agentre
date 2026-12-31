@@ -101,7 +101,7 @@ type autonomousTurnRun struct {
 // 不产生宿主副作用,所以只在两级帧那一路(previews 非 nil;补齐只发生在远端执行)成立。
 //
 // 其余照旧立刻落行:真·自主续轮(background_task 等)是 CLI 真跑的一轮;带发起方标记的
-// 那一轮要先落用户行(R18);本地有派发时建下、还在飞的那一行时,补齐要立刻认领它
+// 那一轮要先落用户行;本地有派发时建下、还在飞的那一行时,补齐要立刻认领它
 // (adoptInFlightAssistant)。判不出有没有可认领的那一行时也照旧,失败处置归 open。
 //
 // 那一行属于本进程里一轮还没收尾的用户轮时不认领:它有主,那一轮自己会定稿它。远端先说完
@@ -248,7 +248,7 @@ func (t *autonomousTurnRun) persistTurnMessages(ctx context.Context) error {
 		txCtx := db.WithContextDB(ctx, tx)
 		// 补齐重放的一轮可能是**本端自己派发过**的那一轮:派发时这里已经建过一行
 		// assistant,断线期间宿主把它跑完了。续写那一行,不另起一行 —— 否则一个
-		// prompt 底下挂两个助手回合,其中一个空白无解释(spec 2026-09-07 决策 2)。
+		// prompt 底下挂两个助手回合,其中一个空白无解释。
 		adopted, err := t.adoptInFlightAssistant(txCtx)
 		if err != nil {
 			return err
@@ -263,9 +263,9 @@ func (t *autonomousTurnRun) persistTurnMessages(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		// R18:浏览器发起的一轮先落 user 行(seq 在 assistant 之前),转录顺序才正确。
+		// 浏览器发起的一轮先落 user 行(seq 在 assistant 之前),转录顺序才正确。
 		if len(t.opening) > 0 {
-			// R18/R21:来源标识必须**写进落库的 block data**,与 Send / consumed-steer
+			// 来源标识必须**写进落库的 block data**,与 Send / consumed-steer
 			// 几条同类路径同一个写点(steerUserMessage)。只把它挂在实时事件上的话,刷新 /
 			// 重开会话后转录读路径(toChatMessage)读不到来源,那行用户消息看起来像本机自己
 			// 打的字;下游 peer 补齐读同一批字段,同样拿不到。R22:本机发起(来源为空)时
@@ -301,7 +301,7 @@ func (t *autonomousTurnRun) persistTurnMessages(ctx context.Context) error {
 //   - 这一轮是**补齐重放**(TriggerCatchUp)。真·自主续轮是后端自发的**新**一轮,
 //     把它塞进上一轮那一行会把两轮内容并成一条。
 //   - 重放的头一帧不是发起方标记(prelude 为 nil)。带标记的那一路是「别的对端在一条
-//     空闲会话上开了新一轮」(R18),本地本来就没有这一轮,该新建。
+//     空闲会话上开了新一轮」,本地本来就没有这一轮,该新建。
 //   - 本地最后那一行 assistant 既没定稿、也还没落过正文(见 assistantRowStillInFlight)。
 //     懒开的一轮在开轮时已经判过没有这样一行(opensLazily),落行时不再认领 —— 那时最后
 //     一行可能已经是之后另起的一轮。
@@ -372,7 +372,7 @@ func (t *autonomousTurnRun) emitStarted(ctx context.Context) {
 		zap.Int64("sessionId", t.sessionID),
 		zap.Int64("assistantMsgId", t.assistantMsg.ID),
 		zap.String("trigger", t.at.Trigger))
-	// R18:浏览器发起的一轮,把刚落的 user 行随 started 事件带给前端(带来源标识)。
+	// 浏览器发起的一轮,把刚落的 user 行随 started 事件带给前端(带来源标识)。
 	var userEvents []ChatMessage
 	if t.userMsg != nil {
 		um, err := toChatMessage(t.userMsg)
@@ -538,8 +538,7 @@ func (t *autonomousTurnRun) consumeSteer(ctx context.Context, ev agentruntime.Ev
 		return false
 	}
 	t.svc.settleSteers(t.sessionID, sc.Steers)
-	// 预览帧只驱动呈现:落库归 at.Events 上的持久帧,理由与 turnRun 那一处同源
-	// (spec 2026-09-07-host-transcript-user-input 决策 2)。chip 仍在这一刻清掉 ——
+	// 预览帧只驱动呈现:落库归 at.Events 上的持久帧,理由与 turnRun 那一处同源。chip 仍在这一刻清掉 ——
 	// 它是呈现,不是转录。
 	if preview {
 		t.previewAcc = nil
@@ -556,7 +555,7 @@ func (t *autonomousTurnRun) consumeSteer(ctx context.Context, ev agentruntime.Ev
 
 // consumeEvents 消费本轮事件流直到 at.Events 关闭(首条已被上游先读走)。
 //
-// 远端执行那一路是**两级帧**(规格 2026-09-05「两级帧与补齐」):at.Events 上到的是
+// 远端执行那一路是**两级帧**:at.Events 上到的是
 // 宿主实时发布的持久帧,只累积、不呈现;逐 token 的呈现走预览流。两条流在这一个
 // goroutine 上消费 —— dispatcher 会动 turnCtx 与前端流,两个 goroutine 同时进去
 // 就是一场数据竞争。

@@ -14,8 +14,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/project_svc"
 )
 
-// TestProjectSvcGateway_CarriesLocalPathMissing 锁住 R11 的读取点语义(决策 21):
-// 控制 API 的项目清单不能只把空 Path 原样透出 —— 「本机未配置路径」(R10)必须
+// TestProjectSvcGateway_CarriesLocalPathMissing 锁住 R11 的读取点语义:
+// 控制 API 的项目清单不能只把空 Path 原样透出 —— 「本机未配置路径」必须
 // 显式标注,否则外部脚本(agrctl)分不清"这个项目本来就没配路径"与"字段没读到"。
 func TestProjectSvcGateway_CarriesLocalPathMissing(t *testing.T) {
 	ctrl := gomock.NewController(t)

@@ -232,7 +232,7 @@ describe("IndexGroupRow regressions", () => {
   });
 
   it("Given a free session on the time axis, When its second line renders, Then the project half says 随手对话 with the muted glyph instead of going blank", () => {
-    // 决策 7：「随手对话」是一个正当的去处，不是分类失败的残留。留半行空白会让
+    // 「随手对话」是一个正当的去处，不是分类失败的残留。留半行空白会让
     // 自由会话看起来像「项目丢了」，而它本来就不该有项目。
     seed(1, { agentId: 7, projectId: 0, lastMessageAt: 100 });
 
@@ -360,10 +360,10 @@ describe("IndexGroupRow regressions", () => {
 });
 
 /**
- * 「导入本地会话…」的入口（规格 2026-08-26，决策 13）：四条轴的组头各挂一条，
+ * 「导入本地会话…」的入口：四条轴的组头各挂一条，
  * 各按自己那一维预填；宿主没声明这个能力时**整条不出现**（不置灰）。
  *
- * 时间轴没有组头（决策 5），所以那一条轴天然没有入口 —— 这里钉的是有组头的四种。
+ * 时间轴没有组头，所以那一条轴天然没有入口 —— 这里钉的是有组头的四种。
  */
 describe("组头上的导入入口", () => {
   const importable: IndexGroupHandlers = {

@@ -55,7 +55,7 @@ type Runtime struct {
 	// turnSeq 会话无关的轮计数器:每轮 Run 入口递增一次,赋给 activeTurn.turnToken,
 	// 值随 RunResult 暴露给 chat_svc。openclaw 每会话同时至多一轮(register 会拒绝
 	// 重入),token 用于区分「调用方想中断的那一轮」与「当前活跃轮」:旧轮已结束、
-	// 新轮已起时带旧 token 的 abort 是 stale no-op(决策 1)。
+	// 新轮已起时带旧 token 的 abort 是 stale no-op。
 	turnSeq atomic.Uint64
 	// spend 按会话 id 存 *sessionSpend(见 history_usage.go)。
 	spend sync.Map

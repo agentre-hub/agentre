@@ -1,5 +1,5 @@
 // Package port_forward_entity 维护「设备端口转发映射」的实体：一条声明，即这台设备
-// 允许把某个目标转出去（规格「映射的声明与生命周期」「映射与目标」）。
+// 允许把某个目标转出去。
 //
 // 映射存在**被访问的那台设备上**，两个宿主（桌面端 / agentred）各自一个 SQLite 库，
 // 共用同一份实体与仓储代码（决策 1、与 transcript_entity 同一条路子）；对应的两条
@@ -32,11 +32,9 @@ type PortForward struct {
 	// 折成这个规范形）。同一台设备下唯一（库上的 UNIQUE 索引兜底，见迁移），且
 	// **不可编辑**：要换目标就删掉重建，重建后是一条新映射。
 	Target string `gorm:"column:target;type:text;not null;default:''"`
-	// Insecure 只对 https 目标有意义：为真时这条映射拨号不校验目标的证书（规格
-	// 决策「https 目标默认校验证书，每条映射可以单独勾选忽略证书错误」）。
+	// Insecure 只对 https 目标有意义：为真时这条映射拨号不校验目标的证书。
 	Insecure bool `gorm:"column:insecure;type:boolean;not null;default:0"`
-	// Enabled 是这条映射的启用开关。停用时声明保留，但访问一律拒绝
-	// （规格「映射的声明与生命周期」）。
+	// Enabled 是这条映射的启用开关。停用时声明保留，但访问一律拒绝。
 	//
 	// **这一格不带 default 标注。** gorm 会把 default 当成「零值即未填」的替换值：
 	// 带上 default:1，Create 一条 Enabled=false 的行会被就地改写成 true 再写出去

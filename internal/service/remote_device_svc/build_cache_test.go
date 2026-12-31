@@ -10,8 +10,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/paired_agentred_entity"
 )
 
-// 设备行要显示远端 agentred 的真实版本,而版本号与短 commit 是两件事(决策 4):
-// 版本号要能比较,短 commit 为空才是「非发布构建」的判据(决策 5)。合并成一个展示串
+// 设备行要显示远端 agentred 的真实版本,而版本号与短 commit 是两件事:
+// 版本号要能比较,短 commit 为空才是「非发布构建」的判据。合并成一个展示串
 // 会把展示格式变成契约,所以两者各自成字段、各自投影。
 //
 // 与能力位同类:这两个值描述的是当前那个 daemon 进程,进程内缓存、不落库 ——

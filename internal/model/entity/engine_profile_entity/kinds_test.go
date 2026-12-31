@@ -120,8 +120,8 @@ func TestPiAgentValidateExtra(t *testing.T) {
 func TestPiAgentValidateExtra_DefaultModel(t *testing.T) {
 	ctx := context.Background()
 
-	// piagent 走 CLI 登录态时可以保存一个 CLI 自带模型作为默认模型（spec 2026-10-26
-	// 决策 7：三种 CLI 都能在后端设置里指定默认模型，pi 的值是 "provider/id"）。
+	// piagent 走 CLI 登录态时可以保存一个 CLI 自带模型作为默认模型（三种 CLI 都能在后端设置里指定默
+	// 认模型，pi 的值是 "provider/id"）。
 	assert.NoError(t, piAgentKind{}.ValidateExtra(ctx, &Backend{
 		EngineProfile: EngineProfile{
 			DefaultModel: "zhipu/glm-5.3",
@@ -150,8 +150,7 @@ func TestPiAgentValidateExtra_DefaultModel(t *testing.T) {
 func TestCodexValidateExtra_DefaultModel(t *testing.T) {
 	ctx := context.Background()
 
-	// codex 走 CLI 登录态时可以保存一个 CLI 自带模型作为默认模型（spec 2026-10-26
-	// 决策 7：三种 CLI 都能在后端设置里指定默认模型）。
+	// codex 走 CLI 登录态时可以保存一个 CLI 自带模型作为默认模型（三种 CLI 都能在后端设置里指定默认模型）。
 	assert.NoError(t, codexKind{}.ValidateExtra(ctx, &Backend{
 		EngineProfile: EngineProfile{
 			DefaultModel: "gpt-6-luna",

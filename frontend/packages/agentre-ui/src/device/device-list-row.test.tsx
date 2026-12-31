@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { DeviceListRow } from "./device-list-row";
 import type { DeviceFactsReportDTO, DeviceListItemView } from "./types";
 
-// spec 2026-11-25「设备页」：每行显示在线状态、设备类型图标、名称、标签、类型与版本、
+// 每行显示在线状态、设备类型图标、名称、标签、类型与版本、
 // 系统、装有的运行时摘要；离线时写「离线 · 上次在线 <时间>」。
 
 const NOW = 1_800_000_000_000;

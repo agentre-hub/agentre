@@ -558,7 +558,7 @@ func TestSessionCatchup_Pull_KeepsAnUnreportedCreatetimeZero(t *testing.T) {
 // TestSessionCatchup_Pull_ReportsTheSurvivingFloor 覆盖老前缀不在了的那一半:一页补齐
 // 除了内容,还要交出这条会话此刻**现存最老**的 seq。
 //
-// agentred 自己已经不回收日志(规格 2026-08-18 决策 8),但库可能被从外部恢复或截断,
+// agentred 自己已经不回收日志,但库可能被从外部恢复或截断,
 // 游标正落在消失了的那一段里。不报下界,它拉到的每一页第一条都比 游标+1 大,只能当成
 // 跳号丢弃、再拉一次同一页 —— 游标永远推不动,此后连实时通知也全被判成跳号,会话没有
 // 错误、没有跳号地冻住。报了它,客户端就知道那截尾巴是真的没有了,复位游标接着补。
@@ -655,7 +655,7 @@ func TestSessionCatchup_Pull_LimitIsClampedToTheDaemonCap(t *testing.T) {
 	})
 }
 
-// ── 待决策查询(R7)────────────────────────────────────────────────────────
+// ── 待决策查询────────────────────────────────────────────────────────
 
 // TestSessionCatchup_PendingWaiters_ResolvesBackendFromThePersistedRow 覆盖 R7 的
 // 重连场景:待决策查询按**库里的会话行**解 backend,而不是按某条连接的内存会话表 ——
@@ -866,7 +866,7 @@ func TestSessionCatchup_List_PushesKeywordDownToTheStore(t *testing.T) {
 }
 
 // TestSessionCatchup_List_ReportsSessionReasoningEffort 覆盖「会话级思考力度随清单
-// 回传」(规格 2026-09-01「跨宿主:agentred 与 agentre-server」):浏览器在列表与重开
+// 回传」:浏览器在列表与重开
 // 时显示的是这台机器记下的那一档。
 //
 // 与 ProviderKey/ModelKey 同一条路、同一个位置:这一格只供显示,执行路径不读它 ——

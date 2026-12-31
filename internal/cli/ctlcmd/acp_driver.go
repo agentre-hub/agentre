@@ -13,7 +13,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/ctlclient"
 )
 
-// agrctl acp 的账号模式（spec 决策 11）：acp 经标准输入输出被编辑器拉起，没有终端，所以
+// agrctl acp 的账号模式：acp 经标准输入输出被编辑器拉起，没有终端，所以
 // 账号模式只认个人 token（chat + approve）。会话操作与 `agrctl send / tail / stop / answer`
 // 同一套——本文件只是把 accountChat 包成 acp 要的形状，不另写一遍 relay 派发。
 

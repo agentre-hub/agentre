@@ -1,5 +1,4 @@
-// ModelTargetPicker 共享类型（spec 2026-08-11-llm-provider-models「ModelTarget
-// contract / UI, accessibility and recent targets」）。
+// ModelTargetPicker 共享类型。
 //
 // 业务身份只有 providerKey + modelKey：
 //   - 两个都空 = native（backend）/ inherit-agent（chat）/ inherit-main（route）；

@@ -327,7 +327,7 @@ func TestDispatcherEmitter_Subagent_AttachesAgentSpawn(t *testing.T) {
 
 // TestDispatcherEmitter_SubagentModel 验证 kind=subagent_model 只透传 toolUseId +
 // model,不像 subagent_started/progress/done 那样走 subagentInfoMapToChatBlock 的
-// 整份快照投影(R4:避免混进 toolUses/totalTokens/status 等累计态字段)。
+// 整份快照投影(避免混进 toolUses/totalTokens/status 等累计态字段)。
 func TestDispatcherEmitter_SubagentNormalizedRunsAndChildGrouping(t *testing.T) {
 	Convey("normalized subagent snapshot exposes mode/runs in both state DTO and canonical AgentSpawn", t, func() {
 		de, em := newTestDispatcherEmitter()

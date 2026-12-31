@@ -21,9 +21,9 @@ import (
 // 本文件是决策 13/10 在桌面端这一侧的落地:桌面端作为中继**客户端**(观察/驱动别的
 // 机器)只保留一条常驻的多路复用连接 —— 不管此刻在看零台还是 N 台机器的对话,物理
 // socket 数恒为 1。每台想接的机器/对话开一条虚拟通道,目标声明为通道的第一帧载荷
-// (conversation:<uuid> 或 machine:<fingerprint>,决策 10/11),不再出现在 URL 里。
+// (conversation:<uuid> 或 machine:<fingerprint>),不再出现在 URL 里。
 // 账号信号(sync_version 等)经由这条连接上的保留通道抵达(relaytransport.SignalChannelID
-// = agentre-server relay_svc.SignalChannelID 的逐字同值,决策 14)。
+// = agentre-server relay_svc.SignalChannelID 的逐字同值)。
 //
 // 它与中继的另一条连接(server_svc/relay.go 用不到、internal/peer.Inbound 用的
 // NewInboundHubLink)彼此独立:那条是桌面端**自己**作为可寻址目标被别人连(登记 +
@@ -66,15 +66,15 @@ const accountChannelBuffer = 16
 // 等长的 ctx 上,不随某一条虚拟通道的借用/归还而起停 —— 借用一台机器只多开/关一条
 // 虚拟通道,绝不触碰这条物理连接。
 //
-// 「常驻」的条件是**登录态**而不是进程活着(规格「常驻与空闲宽限的冲突要裁决」):
+// 「常驻」的条件是**登录态**而不是进程活着:
 // 登出由 Logout 调 dropRelay 把它整条收掉,下一次登录时 ensureRelay 重新懒建。
 // 换账号必然经过登出(StartLogin 对已登录的桌面端直接拒绝,见 login.go),所以
 // 「换了服务端而旧 socket 还挂在旧账号上」那条路由构造不存在。
 type residentRelay struct {
 	link *relaytransport.HubLink
 	mux  *relaytransport.Multiplexer
-	// stop 收掉这条常驻连接。常驻的条件是**登录态**（规格「常驻与空闲宽限的冲突
-	// 要裁决」），不是进程活着：登出之后凭据提供者交回空串，再拨下去就是一串注定
+	// stop 收掉这条常驻连接。常驻的条件是**登录态**，不是进程活着：登出之后凭据提供者交回空串，再拨
+	// 下去就是一串注定
 	// 401 的、不带身份的请求。见 service.dropRelay。
 	stop context.CancelFunc
 
@@ -151,7 +151,7 @@ func (r *residentRelay) waitConnected(ctx context.Context) error {
 	}
 }
 
-// serveAccepted 消费这条客户端链路上**服务端主动开的**通道。决策 13/14:这条链路
+// serveAccepted 消费这条客户端链路上**服务端主动开的**通道。这条链路
 // 上只有一种服务端会开的通道——保留通道 SignalChannelID,承载账号信号。任何别的
 // 号是协议漂移(服务端不该在客户端链路上开别的通道,这条链路上的普通通道永远是
 // 本端自己 Open() 出来的),关掉它而不是当 RPC 连接用。
@@ -309,7 +309,7 @@ func (s *service) DialAccountChannel(ctx context.Context) (<-chan localsync.Acco
 }
 
 // ensureRelay 懒创建并返回这台桌面端唯一的常驻中继客户端连接;未登录时不创建
-// 任何东西(R12:未登录一个请求都不发)。多次调用只创建一次——这正是「N 台机器
+// 任何东西(未登录一个请求都不发)。多次调用只创建一次——这正是「N 台机器
 // 同时观察,socket 数恒为 1」的落地点。
 func (s *service) ensureRelay(ctx context.Context) (*residentRelay, error) {
 	row, err := server_state_repo.ServerState().Get(ctx)
@@ -531,7 +531,7 @@ type relayChannelConn struct {
 	// hostRun 见 client.ProtobufClient.HostRunID。
 	hostRun string
 	// accountDirectURLs/CertPEM/Credential 与 client.ProtobufClient 同名字段同一
-	// 用途(D3):这条中继虚拟通道上的 auth.account 应答携带的自动直连下发内容。
+	// 用途:这条中继虚拟通道上的 auth.account 应答携带的自动直连下发内容。
 	accountDirectURLs       []string
 	accountDirectCertPEM    string
 	accountDirectCredential string

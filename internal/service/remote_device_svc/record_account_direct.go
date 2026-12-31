@@ -16,13 +16,13 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// AccountDirectDelivery 是账号握手下发的自动直连内容（D3/D6）：一台 agentred 的
+// AccountDirectDelivery 是账号握手下发的自动直连内容：一台 agentred 的
 // 全部可路由地址、固定校验用的证书 PEM，以及本地直连凭据（opaque，不落库，只进
 // 系统钥匙串）。
 type AccountDirectDelivery struct {
 	DaemonFingerprint devicefp.Carrier
 	// URLs 是下发的全部可路由地址；顺序由调用方（task 9）决定，首次记录时取第一个
-	// 作为地址位的初值（D6：尚未直连成功过时显示列表中的第一个）。
+	// 作为地址位的初值（尚未直连成功过时显示列表中的第一个）。
 	URLs []string
 	// CertPEM 是这台 agentred 的证书，pin-cert 固定校验用。
 	CertPEM string
@@ -38,7 +38,7 @@ func (s *service) RecordAccountDirect(ctx context.Context, d AccountDirectDelive
 		return i18n.NewError(ctx, code.InvalidParameter)
 	}
 
-	// D15：用户手动移除过这台机器（软删行留在 ListDeleted 里），后续下发不得把它
+	// 用户手动移除过这台机器（软删行留在 ListDeleted 里），后续下发不得把它
 	// 悄悄收回来——与 AdoptAccountDevices 的墓碑判据同一条规则，但这里只判定一个
 	// 指纹、不做批量回收：tombstonedFingerprints 那种"清单里没有就回收墓碑"的逻辑
 	// 需要完整的账号设备清单才安全，拿它跑单指纹调用会把其它无关指纹的墓碑一并
@@ -173,7 +173,7 @@ func (s *service) RecordDirectSuccess(ctx context.Context, deviceID int64, addre
 	return s.repo.UpdateDirectAddress(ctx, deviceID, address)
 }
 
-// addressSlot 决定一次下发之后的地址位（D6）：一行已有的账号直连行，地址位要么是
+// addressSlot 决定一次下发之后的地址位：一行已有的账号直连行，地址位要么是
 // 最近一次直连成功的地址（RecordDirectSuccess 写入），要么是上一次下发的第一个。它仍在
 // 这次下发的列表里就原样保留——中转赢下竞速时的再下发不能把最近成功的地址打回第一个；
 // 不在了（新行、收编行、地址已变）才取这次列表的第一个。

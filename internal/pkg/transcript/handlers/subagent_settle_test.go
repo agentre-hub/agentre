@@ -9,7 +9,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 )
 
-// 规格 2026-12-01「任务的最终状态」:agent 进程已不在、任务没有结果时,子代理(含 Pi 的
+// agent 进程已不在、任务没有结果时,子代理(含 Pi 的
 // 多运行卡)改为已停止,命令与认不出类型的任务改为结果未知;旧状态 stopped 一律改为已停止;
 // 已有结果的卡、agrctl 卡不动;只改状态。
 func TestSettleUnfinishedSubagent(t *testing.T) {
@@ -91,7 +91,7 @@ func TestSettleUnfinishedSubagent(t *testing.T) {
 	})
 }
 
-// 同一会话里几张卡共用一个 tool_call_id 时一次改写落到哪张(计划 changes 30):优先最新的还没有
+// 同一会话里几张卡共用一个 tool_call_id 时一次改写落到哪张:优先最新的还没有
 // 结果的卡;收尾一类的结果不改写已有结果的卡;明确的结果仍可替换「已停止」「结果未知」;只有一张
 // 卡时总是它。
 func TestRouteSharedCard(t *testing.T) {

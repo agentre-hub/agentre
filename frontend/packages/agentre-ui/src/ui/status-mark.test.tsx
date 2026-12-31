@@ -229,7 +229,7 @@ const TABLE: ReadonlyArray<{
     en: "Undone",
   },
   {
-    // 机器离线（决策 15）：在线不画标记，离线才画；名字是被替换掉的「离线」。
+    // 机器离线：在线不画标记，离线才画；名字是被替换掉的「离线」。
     state: "offline",
     icon: "lucide-server-off",
     tone: "text-muted-foreground",

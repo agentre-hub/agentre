@@ -64,7 +64,7 @@ describe("agentredVersionState", () => {
     });
   });
 
-  // 决策 19：拿不到最新版信息与「已是最新」必须分得开，两者都不出徽标，
+  // 拿不到最新版信息与「已是最新」必须分得开，两者都不出徽标，
   // 但前者不许借「没有徽标」冒充已是最新。
   it("keeps 'latest unknown' apart from 'already current'", () => {
     expect(agentredVersionState({ ...release, latest: "" })).toEqual({
@@ -73,7 +73,7 @@ describe("agentredVersionState", () => {
     });
   });
 
-  // 决策 5：未注入版本的构建自称 1.0.0，比任何 0.x 正式版都「新」——
+  // 未注入版本的构建自称 1.0.0，比任何 0.x 正式版都「新」——
   // 短 commit 为空是唯一判据，缺了它就会把本地构建判成最新、把正式版判成过期。
   it("treats an empty short commit as a development build and never nudges it", () => {
     expect(
@@ -165,7 +165,7 @@ describe("latestKnownVersion", () => {
   });
 
   // 桌面端自己不是发布构建时它的版本号不可比（决策 5 的同一道闸）：
-  // 没有检查结果就如实回空串，界面据此什么都不说（决策 19）。
+  // 没有检查结果就如实回空串，界面据此什么都不说。
   it("reports nothing when neither source is usable", () => {
     expect(latestKnownVersion("", { version: "dev", commit: "" })).toBe("");
     expect(latestKnownVersion("", { version: "1.0.0", commit: "" })).toBe("");

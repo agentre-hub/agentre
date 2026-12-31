@@ -40,7 +40,7 @@ func (s *projectLocationImpl) ListByProject(ctx context.Context, projectID int64
 	for _, r := range rows {
 		dv, resolved := byFingerprint[r.DeviceFingerprint]
 		if !resolved {
-			// R2b：本机配对表里查不到这个指纹——该行本机不参与解析、也不出现在
+			// 本机配对表里查不到这个指纹——该行本机不参与解析、也不出现在
 			// 路径列表里；若此前缓存过 device_id 先清空退回，行本身与 path 不丢。
 			if r.DeviceID != "" {
 				if err := project_location_repo.ProjectLocation().UpdateDeviceID(ctx, r.ID, ""); err != nil {

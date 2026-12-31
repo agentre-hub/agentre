@@ -15,7 +15,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 )
 
-// 规格 2026-12-01「任务的最终状态」「桌面端启动时」:启动清理只找本机会话里、这次启动前
+// 启动清理只找本机会话里、这次启动前
 // 创建的、没有结果(或旧状态 stopped)的原生卡;改卡时只动状态与消息版本,未知字段原样
 // 保留,压缩过的记录照样能改。
 

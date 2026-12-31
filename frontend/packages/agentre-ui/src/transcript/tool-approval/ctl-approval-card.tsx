@@ -9,8 +9,8 @@ import type { TranscriptBlockToolApproval } from "../dto";
 import { useTranscriptPorts } from "../ports-context";
 import { TranscriptCard, TranscriptCardBody } from "../transcript-card";
 
-// CtlApprovalCard 渲染 toolKey="ctl" 的「变更清单卡」(spec 2026-09-22 决策 6,
-// mockup CtlApprovalCard/ChangeRow)。agrctl 一次写命令对应一张卡:完整命令行
+// CtlApprovalCard 渲染 toolKey="ctl" 的「变更清单卡」(mockup CtlApprovalCard/ChangeRow)。agrctl 一
+// 次写命令对应一张卡:完整命令行
 // + 每条变更的操作/类型/名字/字段前后值,密钥字段只写「已更新（值不显示）」,
 // 带 --cascade 的删除写明连带删除的子部门/Agent 数。
 //

@@ -14,7 +14,7 @@ const UnsupportedRequestNoticeKind = "hermes_unsupported_request"
 // answer (agentruntime.UnsupportedRequestNotice). Purpose mirrors
 // agentruntime.UnsupportedRequestPurpose's closed vocabulary — never the
 // protocol method name or raw params, which must never enter the transcript
-// or a log line (spec 2026-09-17 "Unsupported Hermes requests"). agentre-ui
+// or a log line. agentre-ui
 // resolves the sentence through i18n keyed on Purpose, never rendering a
 // backend-supplied string directly.
 type UnsupportedRequestNoticePayload struct {

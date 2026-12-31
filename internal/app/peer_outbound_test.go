@@ -155,7 +155,7 @@ func TestAppPeerBindings_GivenWiredService_WhenCalled_ThenPassThrough(t *testing
 }
 
 // Given the desktop App on the target is not running, when the binding calls
-// peer_svc, then the distinct sentinel is what the frontend sees (R2).
+// peer_svc, then the distinct sentinel is what the frontend sees.
 func TestAppPeerBindings_GivenDesktopAppNotRunning_ThenSentinelSurfaces(t *testing.T) {
 	stub := &stubPeerSvc{err: errPeerServiceUnavailable}
 	previous := peerSvcAccessor

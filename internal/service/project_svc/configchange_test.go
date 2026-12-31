@@ -194,7 +194,7 @@ func TestProjectSvcReorder_GivenRepoFails_DoesNotEmitConfigChanged(t *testing.T)
 	assert.Empty(t, *got)
 }
 
-// SetLocalPath/ClearLocalPath 不参与跨端同步（决策 6），但仍是这台桌面端项目树
+// SetLocalPath/ClearLocalPath 不参与跨端同步，但仍是这台桌面端项目树
 // 要展示的字段——config:changed 与「要不要同步」是两条独立的判据（见协调者对
 // 「project Merge or local-path writes」不豁免的澄清）。
 func TestProjectSvcSetLocalPath_EmitsConfigChanged(t *testing.T) {

@@ -258,7 +258,7 @@ func (m *Multiplexer) detach(channel *VirtualChannel) (notify bool) {
 	// 断线时不发:链路已经没了,而对端那侧的整条连接收尾会一并清掉全部通道。
 	connected := m.connected && !m.closed
 	m.mu.Unlock()
-	// 保留通道只出不进(决策 14):往它写任何东西——包括这一帧关闭信号——服务端都按
+	// 保留通道只出不进:往它写任何东西——包括这一帧关闭信号——服务端都按
 	// 协议违例处理,而它本来就是服务端开、服务端关的。
 	return active && connected && !strings.HasPrefix(channel.id, ReservedChannelPrefix)
 }

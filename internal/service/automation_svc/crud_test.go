@@ -153,7 +153,7 @@ func TestCreate_GivenLoggedInAndValidDraft_ThenItemIsBuiltFromStoredRows(t *test
 	require.NotNil(t, item.ExecutionDevice)
 	assert.True(t, item.ExecutionDevice.IsCurrent)
 	assert.Equal(t, "本机 Mac", item.ExecutionDevice.Name)
-	// 2026-12-10 09:00 +08:00 = 2026-12-10 01:00 UTC。
+	// 00 +08:00 = 2026-12-10 01:00 UTC。
 	assert.Equal(t, time.Date(2026, 12, 10, 1, 0, 0, 0, time.UTC).UnixMilli(), item.NextRunAt)
 	require.Len(t, item.Source.Env, 2)
 	assert.Equal(t, "********", item.Source.Env[0].Value, "密钥只回占位")

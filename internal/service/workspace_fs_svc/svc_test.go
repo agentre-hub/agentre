@@ -339,7 +339,7 @@ func TestWorkspaceResolution_Degrades(t *testing.T) {
 			assert.ErrorIs(t, err, sentinel)
 		})
 
-		// R10: 「本机未配置路径」在文件面板上必须是一个专用、可与
+		// 「本机未配置路径」在文件面板上必须是一个专用、可与
 		// WorkspaceFsNoCwd 区分的错误 —— resolver 返回该错误时(chat_svc 的
 		// ResolveSessionWorkspace 经 resolveSessionCwd 传上来)必须原样透出,
 		// 不能落进「cwd 为空」那个通用分支被吞成 WorkspaceFsNoCwd(三种「没有
@@ -602,7 +602,7 @@ func TestGitChanges_BranchScope_BaselineResolution(t *testing.T) {
 		assert.Equal(t, "develop", view.BaseRef)
 	})
 
-	convey.Convey("持久化的基线已不存在 → 回落默认推断(设计决策 9)", t, func() {
+	convey.Convey("持久化的基线已不存在 → 回落默认推断", t, func() {
 		r := newRig(t, 7, "/remote/work")
 		r.expectCall("workspacefs.gitBranches", wire.GitBranchesReq{Root: "/remote/work"}).
 			DoAndReturn(branchesResp("main", "main"))

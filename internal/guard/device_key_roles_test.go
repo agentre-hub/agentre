@@ -14,7 +14,7 @@ import (
 //
 // 两个键同源看起来像:
 //   - 会话那侧的设备键是**承载者指纹**(chat_svc 把会话钉住的设备经
-//     remote_device_svc.ExternalDeviceID 交出来;成员自己不再带设备,spec 2026-11-25);
+//     remote_device_svc.ExternalDeviceID 交出来;成员自己不再带设备);
 //   - 路径那侧的 ProjectLocationView.DeviceID 是 paired_agentreds 的**数字 id**
 //     字符串,而且只是个会被清空的本地缓存。
 //

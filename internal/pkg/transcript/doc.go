@@ -1,5 +1,5 @@
 // Package transcript 是「事件 → 块」的累积与「块 → 帧」的投影这一层的唯一实现，
-// 桌面端（chat_svc）与 agentred 共用一份（决策 2）。先例：internal/pkg/turnstats
+// 桌面端（chat_svc）与 agentred 共用一份。先例：internal/pkg/turnstats
 // 的注释即「与 chat_svc 共用一份」。
 //
 // 这里有什么：

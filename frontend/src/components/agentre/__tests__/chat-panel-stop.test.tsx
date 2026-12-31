@@ -1,6 +1,6 @@
 /**
  * chat-panel-stop.test.tsx — 停止的两个入口（输入框提交位 + 顶带）由 ChatPanel 接到
- * 同一个 doStop 与同一份 stopping 态（C2）。
+ * 同一个 doStop 与同一份 stopping 态。
  *
  * 只桩掉 RPC、会话数据与重组件；顶带是真的，ChatComposer 换成记录 props 的桩 ——
  * 它自己的三种提交位形态由共享包的 chat-composer.test.tsx 覆盖。

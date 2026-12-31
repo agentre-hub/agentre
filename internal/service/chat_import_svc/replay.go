@@ -135,7 +135,7 @@ type turnPair struct {
 // emit 传 nil:导入不是实时流,没有订阅方;handler 一律 `if emit != nil` 守卫。
 // view 传 nil:与线上路径一致(canonical 投影在读回时做)。
 // 计时字段(duration_ms / first_token_ms / tokens_per_sec)一律留零 —— 磁盘上没有
-// 「减去工具空档的生成耗时」这个量,按墙上时钟现算就是编一个数(spec:没有的字段留零)。
+// 「减去工具空档的生成耗时」这个量,按墙上时钟现算就是编一个数(没有的字段留零)。
 func (s *chatImportSvc) replayTurn(
 	ctx context.Context,
 	sess *chat_entity.Session,

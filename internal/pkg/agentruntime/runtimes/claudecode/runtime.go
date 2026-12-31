@@ -167,7 +167,7 @@ func (r *Runtime) markIdle(sessionID int64) {
 // subagent 活动轮独占帧流期间 inTurn 仍是 false)。两者都不活跃时才是真的
 // 无轮可中断,返回 ErrNoActiveTurn。
 //
-// turnToken 语义(决策 1):0 = 中断当前活跃轮(等价旧行为);非 0 = 仅当该轮仍是
+// turnToken 语义:0 = 中断当前活跃轮(等价旧行为);非 0 = 仅当该轮仍是
 // 当前活跃轮时才中断,否则 stale no-op、不触碰其它轮。成功中断时上报被中断轮的
 // 类型(curTurnKind)。
 //
@@ -611,7 +611,7 @@ func watchProcessExit(pid agentruntime.ProcessID, exited <-chan struct{}) *agent
 // 稳定 ModelKey、effectiveProviderKey 与上下文窗口(CLAUDE_CODE_MAX_CONTEXT_TOKENS)都是 spawn 时一次性下发、运行时改不掉的参数
 // (ANTHROPIC_BASE_URL/AUTH_TOKEN 是启动期 env),而 CLI 子进程会被池跨轮复用 ——
 // 任何一项变了就必须重开一个,否则这一轮跑的是拿旧参数起来的进程:换了供应商仍打旧
-// 的、换了模型仍是旧模型(spec 2026-08-10 决策 4)。ModelKey 单列一项,因为两行不同的
+// 的、换了模型仍是旧模型。ModelKey 单列一项,因为两行不同的
 // 稳定模型可以解析到同一个上游 ModelID。
 //
 // 比对交给 CLISessionPool.GetWithIdentity —— 三个后端共用同一条规则,各自只决定自己

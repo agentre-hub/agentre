@@ -1,6 +1,6 @@
 // Package workspacefs 是 agentred daemon 端 workspacefs.* RPC 的 handler 实现。
 // 薄封装 internal/pkg/workspacefs 的 ListDir / GitChanges / GitBranches /
-// ReadFile / GitFileContent / GitState(设计决策 4:核心逻辑放叶子包,host 的
+// ReadFile / GitFileContent / GitState(核心逻辑放叶子包,host 的
 // 本机分支与 daemon handler 共用同一份实现),把 sentinel 错误映射到 wire 层,
 // 由 register 把 sentinel 翻成 *rpc.Error 返给 dispatcher。
 package workspacefs

@@ -81,7 +81,7 @@ const defaultDialTimeout = 15 * time.Second
 //   - Release() 幂等。
 type Lease interface {
 	Client() client.ProtobufConnection
-	// SelfUpdate 触发远程一键升级 RPC(spec「远程一键升级」)。应答只回受理结果:
+	// SelfUpdate 触发远程一键升级 RPC。应答只回受理结果:
 	// 受理之后 daemon 会重启,这条连接大概率立刻失效,调用方不应该在这次调用里
 	// 依赖 lease 还能继续用。
 	SelfUpdate(context.Context, *agentrewire.AgentredSelfUpdateRequest) (*agentrewire.AgentredSelfUpdateResponse, error)
@@ -109,7 +109,7 @@ func withIdleAfterFunc(fn func(time.Duration, func()) idleTimer) Option {
 }
 
 // WithRelayDial 注入账号中转拨号端口。注入后 Borrow 会并发发起直连与中转两条
-// 尝试、先到者胜（R6），任一路径不可用不构成失败；未注入时保持纯 LAN 行为。
+// 尝试、先到者胜，任一路径不可用不构成失败；未注入时保持纯 LAN 行为。
 func WithRelayDial(relay RelayDialPort) Option {
 	return func(p *pool) { p.relay = relay }
 }
@@ -120,7 +120,7 @@ func WithAccountCredential(credentials AccountCredentialPort) Option {
 	return func(p *pool) { p.credentials = credentials }
 }
 
-// WithAccountDirectRecorder 注入账号握手下发内容的落地端口（D3/D4,task 9）。
+// WithAccountDirectRecorder 注入账号握手下发内容的落地端口（task 9）。
 // 生产装配不必调它——New() 拿到已构造的 pool 后会把 service 自己接进去（见
 // impl.go）；这里导出主要给 pool 自身的单测直接构造一个假记录器。
 func WithAccountDirectRecorder(r AccountDirectRecorderPort) Option {
@@ -187,8 +187,8 @@ func (p *pool) setAccountDirectRecorder(r AccountDirectRecorderPort) {
 
 // accountDirectDeliverer 是 client.ProtobufConnection 的一个可选接口:一条连接
 // 若是由 auth.account 握手产生（direct 路径的 client.ProtobufClient、relay 路径
-// server_svc 的 relayChannelConn 都实现它），就能原样交出应答里的自动直连下发内容
-// （D3）。LAN 配对的 auth.connect 连接、单测里的普通假连接都不实现它——类型断言
+// server_svc 的 relayChannelConn 都实现它），就能原样交出应答里的自动直连下发内容。LAN 配对的
+// auth.connect 连接、单测里的普通假连接都不实现它——类型断言
 // 失败时 recordAccountDirect 直接跳过，不必让 client.ProtobufConnection 这个到处
 // 都有实现者的接口多长一个方法（见该接口自己的注释:测试假连接、watcher 的探活
 // 连接等广泛实现者都不该被迫跟着长出这个方法）。
@@ -547,7 +547,7 @@ func (p *pool) openTarget(ctx context.Context, target dialTarget, credential str
 	return c, "", err
 }
 
-// recordDirectSuccess 把直连赢下的地址记成设备面板的最近地址(D6)。与
+// recordDirectSuccess 把直连赢下的地址记成设备面板的最近地址。与
 // recordAccountDirect 同理:记录失败只记日志,不让已经成功的连接失败。
 func (p *pool) recordDirectSuccess(ctx context.Context, deviceID int64, address string) {
 	if err := p.recorder.RecordDirectSuccess(ctx, deviceID, address); err != nil {
@@ -565,11 +565,11 @@ func (p *pool) accountCredential() string {
 }
 
 // openAny 拨一台 daemon：未注入 relay 时只走 LAN 直连；注入了 relay 时并发发起
-// 直连与中转两条路径、先到者胜（R6）。两条路径解析出的对端标识（DeviceFingerprint）
+// 直连与中转两条路径、先到者胜。两条路径解析出的对端标识（DeviceFingerprint）
 // 相同——该硬不变量由 client.Race 守卫。
 //
-// 直连的凭据优先级：该指纹有本地配对就沿用 auth.connect（R2，行为不变）；没有配对
-// 才用账号凭据走 auth.account（R3）。中转路径恒用 auth.account，不受影响。
+// 直连的凭据优先级：该指纹有本地配对就沿用 auth.connect（行为不变）；没有配对
+// 才用账号凭据走 auth.account。中转路径恒用 auth.account，不受影响。
 func (p *pool) openAny(ctx context.Context, args ConnectArgs, credential string) (client.ProtobufConnection, error) {
 	// 账号来源收编的行没有 LAN 地址（paired_agentred_entity.IsRelayOnly）：直连不是
 	// 「拨了没通」而是**根本不存在**这条路。拿空地址去竞速只会白等一次拨号超时，
@@ -616,8 +616,8 @@ func (p *pool) openAny(ctx context.Context, args ConnectArgs, credential string)
 // （D3/task 9）落到设备行，daemon 指纹就是这次 Borrow 已经解析出的那个
 // （args.ExpectedDaemonFingerprint）——不必再猜是哪一台，这正是把它放在 pool 这层
 // 而不是 dial.go / relayclient.go 的理由。c 不实现 accountDirectDeliverer（LAN
-// 配对的 auth.connect 连接、单测里的普通假连接）或对端应答没带下发内容（D5：
-// agentred 没有可路由地址）时，ok 为 false，什么都不记——这正是任务 9 的另一半：
+// 配对的 auth.connect 连接、单测里的普通假连接）或对端应答没带下发内容（agentred 没有可路由地址）
+// 时，ok 为 false，什么都不记——这正是任务 9 的另一半：
 // 「应答无下发内容时不记录」。
 //
 // 记录失败只记日志、不让这次已经成功的连接失败：这份内容是锦上添花的自动直连，

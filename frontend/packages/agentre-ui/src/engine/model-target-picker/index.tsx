@@ -1,4 +1,4 @@
-// 共享 ModelTargetPicker（spec「UI, accessibility and recent targets」）。
+// 共享 ModelTargetPicker。
 //
 // 三处复用同一主体，只替换顶部特殊项（scenario）：
 //   - backend：顶部特殊项 = CLI 自身登录态（native）；
@@ -172,7 +172,7 @@ export function ModelTargetPicker({
   // CLI 目录与顶部特殊项同在一个 listbox 里（chat / member）：特殊项单起一行 CLI 行。
   const cliInList =
     Boolean(cliState) && (scenario === "chat" || scenario === "member");
-  // 成员覆盖只能在引擎配置那一个模型来源里选（规格 2026-12-10 决策 2）：CLI 来源下没有
+  // 成员覆盖只能在引擎配置那一个模型来源里选：CLI 来源下没有
   // 供应商这一段，「没有兼容供应商」也就无从说起。
   const providerSection = !(cliState && scenario === "member");
 

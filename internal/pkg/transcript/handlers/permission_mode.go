@@ -22,7 +22,7 @@ type PermissionModeChangedHandler struct {
 }
 
 // Apply 落 PermissionModeChangeBlock + 通过 PermissionModeWriter 持久化
-// sess.PermissionMode(走 context.WithoutCancel 抗 turn cancel,spec §1.4)。
+// sess.PermissionMode(走 context.WithoutCancel 抗 turn cancel)。
 // emit StreamSessionStatus patch。
 //
 // 幂等:r.Mode == sess.PermissionMode 时不写 / 不 emit。

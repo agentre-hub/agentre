@@ -621,7 +621,7 @@ describe("ChatTranscript image blocks", () => {
   });
 });
 
-describe("ChatTranscript source device pill (R17)", () => {
+describe("ChatTranscript source device pill", () => {
   // 测试 mock 里 RemoteDeviceFingerprint 返回 "sha256:test-local-device"(wailsApp.ts)。
   const LOCAL_FP = "sha256:test-local-device";
 
@@ -757,7 +757,7 @@ describe("ChatTranscript source device pill (R17)", () => {
     expect(screen.queryByText(/^From /)).toBeNull();
   });
 
-  // R18:浏览器在空闲会话上「开新一轮」跑起的一轮,user 行带发起方设备名到达转录 ——
+  // 浏览器在空闲会话上「开新一轮」跑起的一轮,user 行带发起方设备名到达转录 ——
   // 渲染层复用同一枚 inline pill,不新造控件;本机消息零变化由上面两个守卫锁住。
   it("renders the source pill for a browser-initiated round and keeps the user row before the assistant", async () => {
     render(
@@ -3164,7 +3164,7 @@ describe("ChatTranscript subagent blocks", () => {
     // 子 Bash 不应出现在与 Agent 同级的位置 —— 没有独立的 Bash 工具卡。
     expect(screen.queryByRole("region", { name: "Tool call Bash" })).toBeNull();
 
-    // 完整的工具数没有从卡片里彻底丢失 —— 只是挪进了展开区 meta 行(R8)。
+    // 完整的工具数没有从卡片里彻底丢失 —— 只是挪进了展开区 meta 行。
     fireEvent.click(within(card).getAllByRole("button")[0]);
     expect(within(card).getByTestId("agent-spawn-meta-tools").textContent).toBe(
       "1",
@@ -3558,7 +3558,7 @@ describe("ChatTranscript plan.update rendering", () => {
       "update_plan",
     );
     expect(screen.queryByText("plan.update")).toBeNull();
-    // 成功态没有状态标记 ——「没有标记 = 成功」(spec 决策 10)。
+    // 成功态没有状态标记 ——「没有标记 = 成功」。
     expect(screen.queryByText("DONE")).toBeNull();
   });
 });
@@ -3769,7 +3769,7 @@ describe("ChatTranscript read-only mode (no onRerun / no onEdit)", () => {
   });
 });
 
-// 转录的正文窗口(spec 2026-08-27 决策 6)。
+// 转录的正文窗口。
 //
 // 读路径改成「元数据全量 + 块按需取」之后,窗口外的消息手上只有派生视图点名的那几类
 // 块(text / tool_use),工具结果、思考、嵌套卡都还没取。把这样一条消息当整条渲染,

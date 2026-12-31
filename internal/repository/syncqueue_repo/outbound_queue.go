@@ -10,7 +10,7 @@ import (
 
 //go:generate mockgen -source outbound_queue.go -destination mock_syncqueue_repo/mock_outbound_queue.go
 
-// OutboundQueueRepo 出站方向同步队列的持久化访问（R7）：本地待上行的改动。
+// OutboundQueueRepo 出站方向同步队列的持久化访问：本地待上行的改动。
 type OutboundQueueRepo interface {
 	// CreateMany 一条语句写一批(超过 CreateManyBatchSize 自动分批,整体仍在一个
 	// 事务里)。一次入队(改动本身 + 从属行)与一轮认领/补齐同一 kind 的多行都走它:

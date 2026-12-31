@@ -400,7 +400,7 @@ func (t *turnRun) splitBefore(ctx context.Context, ev agentruntime.Event) {
 
 // consumeEvents 消费本轮的事件流直到 runner 那条 channel 关闭。
 //
-// 远端执行那一路是**两级帧**(规格 2026-09-05「两级帧与补齐」):预览帧只用于即时
+// 远端执行那一路是**两级帧**:预览帧只用于即时
 // 呈现、不进转录,持久帧是转录与游标的唯一来源。两条流在这一个 goroutine 上消费 ——
 // handler 会动 turnCtx 与前端流,两个 goroutine 同时进去就是一场数据竞争。
 func (t *turnRun) consumeEvents(ctx context.Context) {
@@ -592,9 +592,8 @@ func (t *turnRun) applyLive(ctx context.Context, ev agentruntime.Event, preview 
 	switch e := ev.(type) {
 	case agentruntime.SteerConsumed:
 		t.svc.settleSteers(t.sess.ID, e.Steers)
-		// 两级帧:预览帧**只驱动呈现**(规格 2026-09-05)。远端那一路的插话由宿主
-		// 落进转录、取号,再作为持久帧回来 —— 在这里落库会把同一段写两遍
-		// (spec 2026-09-07-host-transcript-user-input 决策 2)。chip 仍在这一刻清掉:
+		// 两级帧:预览帧**只驱动呈现**。远端那一路的插话由宿主
+		// 落进转录、取号,再作为持久帧回来 —— 在这里落库会把同一段写两遍。chip 仍在这一刻清掉:
 		// 它是呈现,不是转录。
 		if preview {
 			if steerEventOrigin := t.svc.queuedEventOrigin(t.sess.ID, e.Steers); steerEventOrigin != nil {
@@ -759,13 +758,13 @@ func (t *turnRun) finalize(ctx context.Context) {
 		if t.result.ContextWindow > 0 {
 			t.sess.ContextWindow = t.result.ContextWindow
 		}
-		// 会话所选供应商缺失/停用/不兼容、本轮回退 agent 绑定(spec 决策 8,本地):追加
+		// 会话所选供应商缺失/停用/不兼容、本轮回退 agent 绑定(本地):追加
 		// 一条持久 notice。必须排在 assistantMsg.Model 被 result.Model 覆盖之后与
 		// 落库之前。
 		if t.extras.providerFallbackNotice != nil {
 			finalBlocks = append(finalBlocks, *t.extras.providerFallbackNotice)
 		}
-		// 远端(决策 9):daemon 按 wire 的 effectiveProviderKey 自解失败、回退 agent
+		// 远端:daemon 按 wire 的 effectiveProviderKey 自解失败、回退 agent
 		// 绑定后经 ack 回传被回退的 provider_key,这里据此追加同一条持久 notice(与
 		// 本地 Q3 一致;provider_key 不清除)。wire 只带 key 不带展示名(远端不在本轮
 		// 范围内,见 spec Out of scope),notice 保持只显示 key。

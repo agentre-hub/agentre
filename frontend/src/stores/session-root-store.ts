@@ -5,7 +5,7 @@ import type { workspace_fs_svc } from "@/../wailsjs/go/models";
 
 export type WorkRoot = workspace_fs_svc.WorkRootView;
 
-/** 「已跟随 / 已移除」提示在胶囊下方停留多久（spec：约 5 秒）。 */
+/** 「已跟随 / 已移除」提示在胶囊下方停留多久（约 5 秒）。 */
 export const SESSION_ROOT_NOTICE_MS = 5000;
 
 /**
@@ -114,7 +114,7 @@ function nextNoticeId(): number {
 }
 
 /**
- * 一份新集合落到会话状态上。规则（spec「跟随」「worktree 被移除」）：
+ * 一份新集合落到会话状态上。规则：
  *   - 第一次拿到集合：跟随开着就落在 AI 所在的根，不提示（推送除外，见 applyRoots）；
  *   - 当前根从集合里消失：回到主根，提示一次移除；
  *   - 跟随开着且 AI 所在的根不是当前根：切过去，提示「已跟随」并记下原根；
@@ -247,7 +247,7 @@ export const useSessionRootStore = create<State>()((set) => {
 });
 
 /**
- * 会话级当前工作根（spec 决策 7、12）。
+ * 会话级当前工作根。
  *
  * - `current` 是当前根的**绝对路径**（拼本机路径、显示用）；还没有集合时是会话 cwd。
  * - `rootArg` 是当前根的**规范标识**：主根恒为空串，其余根是绝对路径。交给

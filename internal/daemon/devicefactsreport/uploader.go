@@ -1,5 +1,5 @@
-// Package devicefactsreport 把 agentred 的设备情况交给账号 server(规格「设备情况
-// 上报」)。只做 HTTP:什么时候报、报哪一份由 devicefacts.Reporter 决定。
+// Package devicefactsreport 把 agentred 的设备情况交给账号 server。只做 HTTP:什么时候报、报哪一份由
+// devicefacts.Reporter 决定。
 package devicefactsreport
 
 import (

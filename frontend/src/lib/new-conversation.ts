@@ -1,4 +1,4 @@
-// 新建对话页的选择项与初始选择（规格 2026-12-23-home-redesign「初始选择」）：把桌面端
+// 新建对话页的选择项与初始选择：把桌面端
 // 的 Agent 列表与项目树翻成共享包认识的形状，规则本身在共享包的 resolveInitialSelection。
 import {
   resolveInitialSelection,

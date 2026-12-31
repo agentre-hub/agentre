@@ -61,7 +61,7 @@ func (s *Publisher) WithOriginLookup(fn SessionOriginLookup) *Publisher {
 	return s
 }
 
-// BackgroundWork 是本机会话的后台工作（规格 2026-12-22），由 chat_svc 汇总。
+// BackgroundWork 是本机会话的后台工作，由 chat_svc 汇总。
 type BackgroundWork interface {
 	Counts(sessionID int64) bgwork.Counts
 	// SessionsWorkingOutsideTurns 数主对话那一轮已经结束、但还有 AI 在干活的会话。

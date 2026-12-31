@@ -35,7 +35,7 @@ func allRefFieldsPayload(t *testing.T) json.RawMessage {
 // 类型不得互相把对方当作阻塞引用**。
 //
 // resolveRefs 把任何一个解析不出的非空引用变成 errRefMissing，applyInbound 据此把
-// 整行挂进入站队列暂缓落地（R2a）。replayDeferred 只在「有一条落地成功」时才再来
+// 整行挂进入站队列暂缓落地。replayDeferred 只在「有一条落地成功」时才再来
 // 一轮，因此当 A 的落地等 B、B 的落地又等 A 时，两边永远都不会有第一条落地成功——
 // 八轮重放全部空转，两行一起在队列里躺满 30 天，然后被 gcDeferred 当成「引用丢失」
 // 丢掉。整个过程没有任何错误：SyncOnce 返回 nil。

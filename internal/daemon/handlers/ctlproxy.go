@@ -170,7 +170,7 @@ func (p *ctlProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			p.serveConsoleRead(w, r, owner, r.URL.Path, body)
 			return
 		}
-		// 会话级 token 做不了 answer / stop 这类控制(spec「会话级 token」)。
+		// 会话级 token 做不了 answer / stop 这类控制。
 		writeCtlErr(w, http.StatusForbidden, "not allowed with a session token")
 	}
 }

@@ -164,7 +164,7 @@ func (s *engineDeviceSvc) LoginHermes(ctx context.Context, req *LoginHermesReque
 		return nil, err
 	}
 	if remote {
-		// 密码只以内存形态穿过中继,登录由那台设备完成,refresh token 落在它那里(决策 3)。
+		// 密码只以内存形态穿过中继,登录由那台设备完成,refresh token 落在它那里。
 		response, err := s.credentials().HermesLogin(ctx, deviceID, &agentrewire.HermesLoginRequest{
 			HermesUrl: base, Provider: req.Provider, Username: req.Username, Password: req.Password,
 		})

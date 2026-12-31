@@ -2,7 +2,7 @@ package agentruntime
 
 import "github.com/agentre-hub/agentre/internal/pkg/bgwork"
 
-// BackgroundWork 是一个 agent 进程此刻仍在跑的后台工作(规格 2026-12-22),总是完整的当前值。
+// BackgroundWork 是一个 agent 进程此刻仍在跑的后台工作,总是完整的当前值。
 type BackgroundWork struct {
 	// ProcessID 是报出它的本机进程:同一会话换过进程时,各进程互不覆盖。远程会话为 0,由
 	// 执行端合计。

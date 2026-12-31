@@ -101,14 +101,14 @@ func (r *automationRepo) Create(ctx context.Context, a *automation_entity.Automa
 		a.Createtime = now
 	}
 	a.Updatetime = now
-	// 同步标识在行创建时就地生成，未登录期间也照常写入（R1/R12a）。
+	// 同步标识在行创建时就地生成，未登录期间也照常写入。
 	a.EnsureSyncID()
 	return db.Ctx(ctx).Create(a).Error
 }
 
 func (r *automationRepo) Update(ctx context.Context, a *automation_entity.Automation) error {
 	a.Updatetime = time.Now().UnixMilli()
-	// 还没有标识的行在下一次落库时补齐（JIT），已有标识原样保留（R1）。
+	// 还没有标识的行在下一次落库时补齐（JIT），已有标识原样保留。
 	a.EnsureSyncID()
 	// 运行期列（next_run_at / last_checked_at / state_json）只由 UpdateRuntimeState
 	// 写：整行回写一份读得早的实体或同步下行出来的实体会把调度状态拍回旧值。

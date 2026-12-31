@@ -123,7 +123,7 @@ const emptyMemberEngine = () =>
     constraint: { mode: "any", labels: [], devices: [] },
     skillGrants: [],
     invalidSkillGrants: [],
-    // 成员的模型 / 力度覆盖（spec 2026-12-10）：缺省 = 都跟随引擎配置。
+    // 成员的模型 / 力度覆盖：缺省 = 都跟随引擎配置。
     modelOverride: null,
     modelOverrideApplicable: false,
     reasoningEffortOverride: "",

@@ -1177,7 +1177,7 @@ describe("EngineProfilesPanel", () => {
       expect(
         within(dialog).getByRole("button", { name: "Model binding" }),
       ).toHaveTextContent(
-        // CLI 自带模型段按 backendType 通用渲染（spec 2026-10-26 决策 7）：三种 CLI 的
+        // CLI 自带模型段按 backendType 通用渲染：三种 CLI 的
         // 登录态主行都是「<CLI 名> login account + 跟随/固定」。
         type === "claudecode"
           ? /Claude Code login account.*Follow default/
@@ -1555,7 +1555,7 @@ describe("EngineProfilesPanel", () => {
     ).not.toBeInTheDocument();
   });
 
-  // spec 2026-09-01「三后端下发档位的收敛」+ 设计决策 2:档位表统一六档,
+  // 档位表统一六档,
   // codex 不再被单独藏 max——本机实测 codex-cli 对 model_reasoning_effort
   // 不做本地枚举校验、原样透传,旧的「保存了 max 实际上下发 high」的迷惑前提
   // 已不成立。

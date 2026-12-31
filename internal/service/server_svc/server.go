@@ -48,21 +48,21 @@ type ServerSvc interface {
 	NewInboundHubLink(ctx context.Context) (*relaytransport.HubLink, error)
 	// DialDaemonRelay connects to the given daemon through the account relay,
 	// presenting peerFingerprint (the desktop's own device fingerprint) to
-	// auth.account — the same identity the LAN path presents (R5/R6).
+	// auth.account — the same identity the LAN path presents.
 	DialDaemonRelay(ctx context.Context, daemonFingerprint devicefp.Carrier, peerFingerprint devicefp.Initiator) (client.ProtobufConnection, error)
 	// DialDesktopRelay connects to a desktop App through the account relay. A
 	// registered desktop with no live App maps to ErrDesktopAppNotRunning,
 	// distinct from the existing agentred offline result.
 	DialDesktopRelay(ctx context.Context, desktopFingerprint devicefp.Carrier, peerFingerprint devicefp.Initiator) (client.ProtobufConnection, error)
-	// SyncPush 上行一批本地改动；超窗口设备返回 internal/pkg/syncwire.ErrResyncRequired（R6a）。
+	// SyncPush 上行一批本地改动；超窗口设备返回 internal/pkg/syncwire.ErrResyncRequired。
 	SyncPush(ctx context.Context, items []syncwire.PushItem) ([]syncwire.PushResult, error)
 	// SyncPull 按版本游标增量下行；cursor = 0 拉全量快照。
 	SyncPull(ctx context.Context, cursor int64, limit int) (*syncwire.PullPage, error)
-	// ReportLocalPaths 上报本机路径整份快照（R16）。
+	// ReportLocalPaths 上报本机路径整份快照。
 	ReportLocalPaths(ctx context.Context, items []syncwire.LocalPathItem) error
-	// PutAvatar 把本机持有的头像正文按内容哈希推给对端（R16a）。
+	// PutAvatar 把本机持有的头像正文按内容哈希推给对端。
 	PutAvatar(ctx context.Context, contentHash, contentType, content string) error
-	// GetAvatar 取一份尚未持有的头像正文（R16a）。
+	// GetAvatar 取一份尚未持有的头像正文。
 	GetAvatar(ctx context.Context, contentHash string) (content, contentType string, err error)
 	// IntrospectCredential 问 agentre-server 一枚凭据是否属于本机当前登录的账号
 	// (H1,桌面端入站侧)。成功缓存 60 秒、失败不缓存、server 够不着答
@@ -93,7 +93,7 @@ type service struct {
 	emitState     func(any) // 由 bootstrap 注入的 Wails 事件发射器；测试时可为 nil
 	// sleepFn 是退避等待，单测注入假等待用；返回 false 表示 ctx 结束、别再试了。
 	sleepFn func(ctx context.Context, d time.Duration) bool
-	// relay 是这台桌面端唯一的常驻中继客户端连接（决策 13），懒创建，见 relayclient.go
+	// relay 是这台桌面端唯一的常驻中继客户端连接，懒创建，见 relayclient.go
 	// 的 ensureRelay。受 s.mu 保护，与 client / loginInFlight / emitState 同一把锁。
 	relay *residentRelay
 	// refreshMu 单独护着刷新的单飞状态（refresh.go）：refresh_token 是一次性的，

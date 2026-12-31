@@ -104,7 +104,7 @@ export type PreviewTabStripProps = {
 };
 
 /**
- * PreviewTabStrip 是预览面板 header 之上的标签条（spec「多标签预览」）：只在标签数
+ * PreviewTabStrip 是预览面板 header 之上的标签条：只在标签数
  * ≥ 2 时渲染——单文件路径与改造前完全一致，不为多标签能力给单文件用户加一行 chrome。
  *
  * 语义与应用内既有的会话标签条（桌面端 chat-tabs/tab-strip.tsx）保持一致：临时标签

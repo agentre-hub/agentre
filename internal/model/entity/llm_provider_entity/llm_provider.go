@@ -66,7 +66,7 @@ type LLMProvider struct {
 	// 库上的 DEFAULT 1 仍留给 INSERT 省略这一列时使用。
 	Enabled         int    `gorm:"column:enabled;type:int;not null"`
 	DefaultModelKey string `gorm:"column:default_model_key;type:text;not null;default:''"`
-	// ReachMode / ReachDevicesJSON 是「谁能连到」（spec 2026-11-25 决策 14）：任何设备
+	// ReachMode / ReachDevicesJSON 是「谁能连到」：任何设备
 	// （默认）或只有这些设备（本地端点只在特定机器上可达）。本地整行回写不碰它们；
 	// 下行由 UpsertFromSync 把校验过的值随整行写在同一事务里。
 	ReachMode        string `gorm:"column:reach_mode;type:text;not null;default:'any'"`

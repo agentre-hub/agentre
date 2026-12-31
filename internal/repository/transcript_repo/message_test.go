@@ -847,7 +847,7 @@ func TestPatchSubagentProgressInBlockData(t *testing.T) {
 		assert.False(t, ok)
 	})
 
-	// 后台子代理跨轮写回模型(R6/A9):子代理在会话空闲活动轮解出实际模型,靠这条
+	// 后台子代理跨轮写回模型:子代理在会话空闲活动轮解出实际模型,靠这条
 	// 定向 patch 落回发起消息;其它字段(status/kind/进度数字)必须原样保留。
 	t.Run("模型字段被写入且不影响其它字段", func(t *testing.T) {
 		out, ok, err := transcript_repo.PatchSubagentProgressInBlockData([]byte(base), transcript_repo.SubagentProgress{
@@ -1392,7 +1392,7 @@ func sharedCardRows(cards ...sharedCard) *sqlmock.Rows {
 
 // 同一会话里几张卡共用一个 tool_call_id 时(常见的是新的那张已完成、旧的那张仍在运行),按
 // tool_call_id 的读写落到能合法接住这次改动的那张(规格 2026-12-01「之后又收到消息」与硬约束
-// 「已有结果的任务不被改写」;计划 changes 30):优先最新的还没有结果的卡;收尾一类的结果不改写
+// 「已有结果的任务不被改写」):优先最新的还没有结果的卡;收尾一类的结果不改写
 // 已有结果的卡;明确的结果(已完成、失败)仍可替换「已停止」「结果未知」。只有一张卡时照旧。
 func TestMessageRepo_SharedToolCallID_RoutesToTheCardThatCanTakeTheUpdate(t *testing.T) {
 	const (

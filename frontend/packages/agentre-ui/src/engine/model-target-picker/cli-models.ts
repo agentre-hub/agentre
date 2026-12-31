@@ -30,8 +30,8 @@ export type ListCliModels = (request: {
   refresh: boolean;
 }) => Promise<CliModelCatalog>;
 
-// 一轮进行中改了选择：这一轮仍用 current 跑完，next 从下一轮起生效（spec「会话：composer
-// 模型 pill」）。nextLabel 为空时按 nextMode 写跟随文案。
+// 一轮进行中改了选择：这一轮仍用 current 跑完，next 从下一轮起生效。nextLabel 为空时按 nextMode 写
+// 跟随文案。
 export type CliModelPendingSwitch = {
   currentModelId: string;
   currentLabel: string;
@@ -93,7 +93,7 @@ export function resolveCLIPillState(input: {
   const { catalog, choice, actualModelId = "", boundValue = "" } = input;
   const selectedValue =
     choice?.mode === "fixed" ? choice.value : choice ? "" : boundValue;
-  // 跟随 Agent 绑定的值还在等 CLI 目录（spec「尚未解析」）：原样值不是展示名，宁可转圈不写；
+  // 跟随 Agent 绑定的值还在等 CLI 目录：原样值不是展示名，宁可转圈不写；
   // 目录到了仍查不到才是手输值，照原样显示。
   const awaitingCatalog =
     !choice &&

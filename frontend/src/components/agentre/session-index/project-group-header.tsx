@@ -75,7 +75,7 @@ export type ProjectGroupHeaderProps = {
   ) => void;
   onMergeInto: (projectID: number, name: string) => void;
   onDelete: (projectID: number, name: string) => void;
-  /** 「导入本地会话…」。可选即能力开关：不给就整条不出现（规格 2026-08-26）。 */
+  /** 「导入本地会话…」。可选即能力开关：不给就整条不出现。 */
   onImportLocalSession?: () => void;
 };
 

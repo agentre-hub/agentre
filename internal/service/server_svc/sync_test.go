@@ -61,7 +61,7 @@ func TestSyncPush(t *testing.T) {
 		So(first["payload"].(map[string]any)["name"], ShouldEqual, "Alpha")
 	})
 
-	Convey("墓碑上行不带 payload 字段，而不是发一个 JSON null（R6）", t, func() {
+	Convey("墓碑上行不带 payload 字段，而不是发一个 JSON null", t, func() {
 		// server 的 GuardPayload 只把「空」当合法（墓碑不带正文），JSON null 不是对象、
 		// 会被单独拒掉 —— 这次删除就传不到别的设备。
 		var raw []byte
@@ -91,7 +91,7 @@ func TestSyncPush(t *testing.T) {
 		So(string(raw), ShouldNotContainSubstring, `"payload":null`)
 	})
 
-	Convey("超窗口设备的上行翻成 ErrResyncRequired（R6a）", t, func() {
+	Convey("超窗口设备的上行翻成 ErrResyncRequired", t, func() {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusBadRequest)
@@ -106,7 +106,7 @@ func TestSyncPush(t *testing.T) {
 		So(err, ShouldEqual, localsync.ErrResyncRequired)
 	})
 
-	Convey("未登录时一个网络请求都不发（R12）", t, func() {
+	Convey("未登录时一个网络请求都不发", t, func() {
 		called := false
 		srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true }))
 		defer srv.Close()
@@ -121,7 +121,7 @@ func TestSyncPush(t *testing.T) {
 }
 
 func TestSyncPull(t *testing.T) {
-	Convey("SyncPull 按游标增量下行，墓碑也在其中（R6）", t, func() {
+	Convey("SyncPull 按游标增量下行，墓碑也在其中", t, func() {
 		var gotQuery, gotPath string
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			gotPath = r.URL.Path

@@ -1565,7 +1565,7 @@ describe("CommandPalette — navigation source (BDD)", () => {
     // 空输入时不列页面
     expect(screen.queryByText("Board")).toBeNull();
 
-    // 输入页面名 → 出现匹配页面，「项目」不再是一个导航目的地（决策 1）
+    // 输入页面名 → 出现匹配页面，「项目」不再是一个导航目的地
     const input = screen.getByRole("combobox");
     fireEvent.change(input, { target: { value: "Board" } });
     await flush();

@@ -1,6 +1,6 @@
 // frontend/src/components/agentre/peer/peer-transcript.ts
 //
-// Peer Tab 的**帧来源**（R19 / R8）：对端桌面端经 peer_svc 推来的 canonical 事件帧
+// Peer Tab 的**帧来源**：对端桌面端经 peer_svc 推来的 canonical 事件帧
 // （wire EventFrame 同形，带 fingerprint / conversationId / seq）在这里去重、累积，归约本身
 // 交给共享包的 `reduceFrames`。
 //

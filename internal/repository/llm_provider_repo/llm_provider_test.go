@@ -163,7 +163,7 @@ func TestLLMProviderRepo_DeleteWithModels(t *testing.T) {
 	convey.Convey("DeleteWithModels", t, func() {
 		ctx, mock, repo := setupLLMProviderRepoTest(t)
 
-		convey.Convey("Provider 与其 Models 在同一事务内原子软删除（spec：无引用 Provider 的删除事务同时移除其 Models）", func() {
+		convey.Convey("Provider 与其 Models 在同一事务内原子软删除（无引用 Provider 的删除事务同时移除其 Models）", func() {
 			mock.ExpectQuery("SELECT `provider_key` FROM `llm_providers` WHERE id = \\?").
 				WillReturnRows(sqlmock.NewRows([]string{"provider_key"}).AddRow("pk"))
 			mock.ExpectBegin()
@@ -462,7 +462,7 @@ func TestLLMProviderRepo_UpsertFromSync(t *testing.T) {
 			assert.Equal(t, int64(1000), p.Createtime, "createtime 保留原值，不被下行覆盖成 0")
 			assert.GreaterOrEqual(t, p.Updatetime, before, "updatetime 记为本次落地时刻")
 			assert.Equal(t, int64(7), p.SyncAccountID, "同步元数据保留原值")
-			assert.Equal(t, int64(42), p.SyncVersion, "sync_version 保留原值——恢复流程拿它当上行基版本（Problem 4）")
+			assert.Equal(t, int64(42), p.SyncVersion, "sync_version 保留原值——恢复流程拿它当上行基版本")
 			assert.Equal(t, int64(2000), p.SyncUpdatedAt)
 			assert.EqualValues(t, "device-a", p.SyncOriginFingerprint)
 			assert.Equal(t, int64(0), p.SyncDeletedAt)

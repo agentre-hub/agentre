@@ -586,7 +586,7 @@ func TestResolveCLIPath_GivenCanonicalFingerprint_UsesLocalPairedRowAtDispatch(t
 	assert.Equal(t, int64(7), fake.resolveDeviceID)
 }
 
-// 规格「引擎配置」:「测试连接」在一台能运行它的设备上执行:桌面端优先本机,本机不能运行时
+// 「测试连接」在一台能运行它的设备上执行:桌面端优先本机,本机不能运行时
 // 用派发规则选出的第一台。草稿没说在哪台设备上试时,按测试设备挑选口的结果路由。
 func TestTestEngineProfile_GivenNoDevice_ThenRunsOnThePickedTestDevice(t *testing.T) {
 	convey.Convey("测试连接在哪台设备上跑", t, func() {

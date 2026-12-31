@@ -32,7 +32,7 @@ type WatcherConfig struct {
 	Backoff     BackoffConfig
 }
 
-// DefaultWatcherConfig 是生产默认值(spec §4)。
+// DefaultWatcherConfig 是生产默认值。
 func DefaultWatcherConfig() WatcherConfig {
 	return WatcherConfig{
 		HeartbeatInterval: 5 * time.Second,
@@ -268,7 +268,7 @@ func recordHealth(recorder ProviderRecorder, deviceID int64, res *agentrewire.He
 	}
 	recorder.RecordDeviceProviders(deviceID, providers)
 	// 短 commit 为空串是有意义的取值(非发布构建),照记不误:漏掉它,本地构建的机器
-	// 会被当成发布构建劝升(决策 5)。
+	// 会被当成发布构建劝升。
 	recorder.RecordDeviceBuild(deviceID, res.GetDaemonVersion(), res.GetDaemonCommit())
 	recorder.RecordDeviceOS(deviceID, res.GetOs())
 }

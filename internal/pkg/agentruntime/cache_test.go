@@ -526,7 +526,7 @@ func TestGetWithIdentity_GivenChangedIdentity_WhenGetting_ThenTheEntryIsEvicted(
 // Given 一条没有记录过启动身份的池内会话, When 下一轮报上一个身份, Then 按「已变」
 // 处理:驱逐重开。
 //
-// 这是两种相反语义的收口(spec 决策 4):误判为变化的代价是多起一次进程,误判为未变化
+// 这是两种相反语义的收口:误判为变化的代价是多起一次进程,误判为未变化
 // 的代价是整轮跑在上一个供应商/模型上而无人发觉。
 func TestGetWithIdentity_GivenUnrecordedIdentity_WhenGetting_ThenItCountsAsChanged(t *testing.T) {
 	p := NewCLISessionPool(8)

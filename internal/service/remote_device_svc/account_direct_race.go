@@ -28,7 +28,7 @@ type dialOutcome struct {
 	err     error
 }
 
-// RaceAccountDirect 连接一台「来自账号的直连」设备（D7/D9）：直连（OpenDirect——全部
+// RaceAccountDirect 连接一台「来自账号的直连」设备：直连（OpenDirect——全部
 // 地址、先固定证书后发凭据）与账号中转同时发起；relay 为 nil 时只有直连一条路。
 //
 // 两条路径同时试,但胜负不只看谁先答:直连成功就用直连,中转先成功也要把

@@ -103,7 +103,7 @@ func (s *orgtoolSvc) deleteDepartment(ctx context.Context, rawArgs json.RawMessa
 	return fmt.Sprintf("已删除部门(id=%d)", args.ID), nil
 }
 
-// createAgent 新成员不带引擎配置：跟随所在部门的引擎（spec 2026-11-25「成员与部门」）。
+// createAgent 新成员不带引擎配置：跟随所在部门的引擎。
 func (s *orgtoolSvc) createAgent(ctx context.Context, rawArgs json.RawMessage) (string, error) {
 	var args createAgentArgs
 	if err := json.Unmarshal(rawArgs, &args); err != nil {

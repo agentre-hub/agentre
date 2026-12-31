@@ -10,11 +10,11 @@ import {
 
 import i18n from "@/i18n";
 
-/** 预览面板按文件类型提供的视图档位（spec 决策 7）；diff 已随需求修订去掉，仅 markdown 有意义。 */
+/** 预览面板按文件类型提供的视图档位；diff 已随需求修订去掉，仅 markdown 有意义。 */
 export type FilePreviewSegment = "render" | "text" | "split";
 
 /**
- * 打开预览的行来自哪里：目录页 / 「未提交」档 / 侧边审阅代码文件。首视图由它决定（spec 决策 9）。
+ * 打开预览的行来自哪里：目录页 / 「未提交」档 / 侧边审阅代码文件。首视图由它决定。
  */
 export type PreviewSourceMode = "directory" | "git" | "review";
 
@@ -57,8 +57,8 @@ export type FilePreviewTab = {
    * 才有，其余情况恒为 null。
    *
    * **不跨重启存活**：它是一次导航而不是标签的属性，持久化会让重启后第一次渲染
-   * 无缘无故跳一次。写出去的那份由 sanitizeTab 在读回来时一律置 null（规格
-   * 决策 3）——注意它只是不被采信，并不会连累整条标签被丢弃。
+   * 无缘无故跳一次。写出去的那份由 sanitizeTab 在读回来时一律置 null——注意它只是不被采信，并不会连
+   * 累整条标签被丢弃。
    */
   reveal: PreviewRevealTarget | null;
 };
@@ -113,13 +113,13 @@ export type SessionPreviewTabs = {
   activeRoot: string;
 };
 
-/** 每会话最多 8 个标签；再开就淘汰最久未被激活的未固定标签（spec「上限与淘汰」）。 */
+/** 每会话最多 8 个标签；再开就淘汰最久未被激活的未固定标签。 */
 export const MAX_PREVIEW_TABS = 8;
 /** 全局只留最近 20 个会话的标签表，按「该会话标签最后一次被激活的时间」淘汰整条。 */
 export const MAX_PREVIEW_SESSIONS = 20;
 
 type FilePreviewTabsState = {
-  /** 每个会话打开的预览标签组，跨重启存活（spec「多标签预览 · 持久化」）。 */
+  /** 每个会话打开的预览标签组，跨重启存活。 */
   previewTabsBySession: Record<number, SessionPreviewTabs>;
   /**
    * 单击语义：打开成临时标签，原地替换上一个临时标签；文件已打开则激活既有标签。
@@ -204,7 +204,7 @@ const VALID_SOURCE_MODES: ReadonlySet<PreviewSourceMode> = new Set([
 ]);
 
 // sanitizeTab 校验单个持久化标签：任一字段非法或缺失就返回 null，调用方据此丢弃它所在
-// 的整个会话条目（spec「持久化值非法、缺失…时整条丢弃」）。segment 也必须显式存在
+// 的整个会话条目。segment 也必须显式存在
 // （null 或合法档位）——本 store 写出去的每个标签都带这个字段，缺了就说明数据被改坏了。
 function sanitizeTab(value: unknown): FilePreviewTab | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
@@ -350,7 +350,7 @@ function commitSession(
   >;
 }
 
-// retarget 把既有标签的入口模式改成这次打开用的模式：首视图由入口模式决定（决策 9），
+// retarget 把既有标签的入口模式改成这次打开用的模式：首视图由入口模式决定，
 // 从另一个模式重新点开同一个文件要重设首视图与档位；同模式则原样保留。
 function retarget(
   entry: SessionPreviewTabs,
@@ -427,7 +427,7 @@ function commit(
 }
 
 // commitOrWarn：entry 为 null 表示已达上限且 8 个标签全部固定 —— 此时不新开标签，
-// 只提示用户先关掉一个（spec「上限与淘汰」）。
+// 只提示用户先关掉一个。
 function commitOrWarn(
   state: FilePreviewTabsState,
   sessionId: number,
@@ -502,7 +502,7 @@ export const useFilePreviewTabsStore = create<FilePreviewTabsState>()(
           );
           if (existing >= 0) {
             // 已打开的文件被再次单击：激活既有标签，不新建、也不降级成临时标签；
-            // 但入口模式仍决定首视图（决策 9），从另一个模式点进来要重设。什么也
+            // 但入口模式仍决定首视图，从另一个模式点进来要重设。什么也
             // 没被替换掉，返回 null。定位目标每次重记（没带行号就清空，否则上一
             // 次跳过的位置会挂在标签上一直生效）。
             const retargeted = retarget(
@@ -521,7 +521,7 @@ export const useFilePreviewTabsStore = create<FilePreviewTabsState>()(
             root,
             path,
             // 入口模式决定首视图：临时标签被同模式的下一个文件原地替换时保留
-            // markdown 档位，换模式则回默认档（spec 决策 9 / 12）。
+            // markdown 档位，换模式则回默认档。
             segment: initialSegment(
               path,
               anchor,

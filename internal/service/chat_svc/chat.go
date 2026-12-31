@@ -134,7 +134,7 @@ type ChatSvc interface {
 	SetChatSessionReasoningEffort(ctx context.Context, req *SetChatSessionReasoningEffortRequest) (*SetChatSessionReasoningEffortResponse, error)
 	Regenerate(ctx context.Context, req *RegenerateRequest) (*SendResponse, error)
 	Edit(ctx context.Context, req *EditRequest) (*SendResponse, error)
-	// Fork 从一条已完成的回复分叉出一条新会话(spec 2026-12-04):新会话继承归属与执行
+	// Fork 从一条已完成的回复分叉出一条新会话:新会话继承归属与执行
 	// 配置、拿到到这条回复为止(含)的整段转录,并记下来源与首轮要派生的位置。原对话
 	// 不被改写。见 fork.go。
 	Fork(ctx context.Context, req *ForkRequest) (*ForkResponse, error)
@@ -267,7 +267,7 @@ func NewChat(emitter Emitter) ChatSvc {
 // 没有注入时（早期单测、headless 启动）走 CLI 自身 login 路径。
 //
 // 要的是 TokenRouter 而不是 TokenIssuer：chat flow 的 token 按会话 effective provider
-// 路由，且会话中途换供应商时要能在**不换 token 字符串**的前提下改它的路由目标（决策 3）。
+// 路由，且会话中途换供应商时要能在**不换 token 字符串**的前提下改它的路由目标。
 func RegisterGateway(g httpgateway.TokenRouter) {
 	defaultGateway = g
 	if s, ok := defaultChat.(*chatSvc); ok {
@@ -539,8 +539,7 @@ func (s *chatSvc) ListAgents(ctx context.Context, _ *ListAgentsRequest) (*ListAg
 				// 仅 claudecode 透出；entity.Check 限定其它后端为空串。
 				item.DefaultPermissionMode = p.DefaultPermissionMode
 			}
-			// 只要有生效的引擎配置就能选这名成员新建会话；实际能不能跑只由派发结果决定
-			// （spec 2026-11-30「能否对话」）。
+			// 只要有生效的引擎配置就能选这名成员新建会话；实际能不能跑只由派发结果决定。
 			item.Chattable = true
 		} else {
 			item.BlockReason = BlockReasonNoBackend
@@ -825,7 +824,7 @@ func (s *chatSvc) LoadSession(ctx context.Context, req *LoadSessionRequest) (*Lo
 	if err != nil {
 		return nil, operationFailedWithCause(ctx, err)
 	}
-	// 读路径是「元数据全量 + 块按需取」(决策 6,**不是**历史截断):元数据一条不少,
+	// 读路径是「元数据全量 + 块按需取」(**不是**历史截断):元数据一条不少,
 	// 正文只取最近一个窗口。窗口外的正文有两条按需取回的路 —— 向上滚动走
 	// LoadMessageBlocks,派生视图走 LoadSessionBlocksByType 的按类型点查。
 	msgs, err := transcript_repo.Message().ListMeta(ctx, sess.ID)
@@ -939,7 +938,7 @@ func (s *chatSvc) LoadSession(ctx context.Context, req *LoadSessionRequest) (*Lo
 			if sess.Pinned() {
 				resp.Session.EngineProfileSyncID = be.SyncID
 			}
-			// 展示口径（spec 2026-08-10）：按 effective provider（会话 provider_key >
+			// 展示口径：按 effective provider（会话 provider_key >
 			// agent 绑定）解析，与这条会话下一轮真正会用的那家一致；agent 绑定 key
 			// 一并回传，供 composer 的供应商 pill 渲染「跟随绑定」时的标签。
 			prov, _ = s.resolveEffectiveProvider(ctx, sess, be)
@@ -947,7 +946,7 @@ func (s *chatSvc) LoadSession(ctx context.Context, req *LoadSessionRequest) (*Lo
 			resp.Session.AgentProviderKey = be.LLMProviderKey
 			resp.Session.AgentModelKey = be.LLMModelKey
 			// 后端配置的思考力度：弹层「默认」区块的「→ 跟随后端配置 · <档位>」
-			// 解析副行要在用户选之前就说清跟随会拿到什么（决策 11）。
+			// 解析副行要在用户选之前就说清跟随会拿到什么。
 			resp.Session.AgentReasoningEffort = be.ReasoningEffort
 		}
 		if prov != nil {
@@ -956,8 +955,7 @@ func (s *chatSvc) LoadSession(ctx context.Context, req *LoadSessionRequest) (*Lo
 		// 展示侧使用同一解析规则（EffectiveLLMConfig v1 seam）：上下文窗口 / 模型目录
 		// 走解析出的模型，不直接读 Provider 行。查询失败不阻塞加载会话本身（与 prov
 		// 同一容忍度）。modelKey 与 turn 同一口径（sessionModelKeyFor）：会话钉了
-		// fixed-model 时展示会话那个模型，而不是 backend 的绑定（spec「Effective
-		// configuration」：展示与执行同一解析结果）。
+		// fixed-model 时展示会话那个模型，而不是 backend 的绑定（展示与执行同一解析结果）。
 		cfg, _ := s.effectiveLLMForTurn(ctx, prov, sessionModelKeyFor(sess, be, prov))
 		resp.Session.ContextWindow = resolveContextWindow(sess, cfg, s.currentModel(sess.ID, msgs))
 
@@ -1129,7 +1127,7 @@ func (s *chatSvc) GetLaunchCommand(ctx context.Context, req *LaunchCommandReques
 	if a == nil {
 		return nil, i18n.NewError(ctx, code.AgentNotFound)
 	}
-	// 钉住的那份优先（决策 10）：启动命令要跟这条会话续轮实际用的那份引擎配置一致，否则
+	// 钉住的那份优先：启动命令要跟这条会话续轮实际用的那份引擎配置一致，否则
 	// 复制出去的是另一份的供应商 / 模型 / 网关口令。
 	be, err := sessionExecBackend(ctx, sess, a)
 	if err != nil {
@@ -1142,7 +1140,7 @@ func (s *chatSvc) GetLaunchCommand(ctx context.Context, req *LaunchCommandReques
 		return nil, i18n.NewError(ctx, code.ChatLaunchCommandNotAvailable)
 	}
 
-	// 按 effective provider 解析（会话 provider_key > agent 绑定，spec 2026-08-10）：
+	// 按 effective provider 解析（会话 provider_key > agent 绑定）：
 	// 复制出去的命令要与这条会话实际执行的那家供应商一致，否则用户拿到的是 agent
 	// 绑定那家的 BASE_URL / model。
 	prov, err := s.resolveEffectiveProvider(ctx, sess, be)
@@ -1151,8 +1149,7 @@ func (s *chatSvc) GetLaunchCommand(ctx context.Context, req *LaunchCommandReques
 	}
 	// 执行侧配置（EffectiveLLMConfig v1 seam）：--model 用解析出的 ModelID，
 	// 不再读 Provider 旧单模型字段。modelKey 与 turn 同一口径（sessionModelKeyFor），
-	// 保证复制出去的启动命令与这条会话实际执行用的模型一致（spec 2026-08-11
-	// 「Effective configuration」：复制启动命令与执行同一解析结果）。
+	// 保证复制出去的启动命令与这条会话实际执行用的模型一致（复制启动命令与执行同一解析结果）。
 	cfg, err := s.effectiveLLMForTurn(ctx, prov, sessionModelKeyFor(sess, be, prov))
 	if err != nil {
 		return nil, operationFailedWithCause(ctx, err)
@@ -1167,7 +1164,7 @@ func (s *chatSvc) GetLaunchCommand(ctx context.Context, req *LaunchCommandReques
 	if prov != nil && s.gateway != nil {
 		gatewayURL = s.gateway.URL()
 		// 按 effective target 签：复制出去的命令要打到这条会话实际用的那家 +
-		// 模型（spec 2026-08-11 决策 9：token 路由目标 = ProviderKey+ModelKey）。
+		// 模型（token 路由目标 = ProviderKey+ModelKey）。
 		if tok, terr := s.gateway.IssueTokenFor(ctx, be, prov.ProviderKey, sessionModelKeyFor(sess, be, prov), 0); terr == nil {
 			gatewayToken = tok
 		}
@@ -1227,13 +1224,13 @@ func (s *chatSvc) Compact(ctx context.Context, req *CompactRequest) (*CompactRes
 	if err != nil {
 		return nil, err
 	}
-	// 会话 provider_key 优先于 agent 绑定解析（决策 3），与 send / Regenerate / Edit
+	// 会话 provider_key 优先于 agent 绑定解析，与 send / Regenerate / Edit
 	// 同源：Compact 也是本地 turn 入口，#26 时代经 prepareTurnRun 的 ModelOverride 走
 	// 会话级模型覆盖，override 移除后这里必须补上同款解析，否则带 provider_key 的会话
 	// 在 compact 轮会悄悄退回 agent 绑定。provider-default 所选供应商缺失/停用/禁用/不兼容
-	// → 回退 agent 绑定并追加一条持久 notice（决策 8，随 turnExtras 携带）；fixed-model
-	// 目标失效 → 严格阻止本轮（决策 7）。远端 backend 在这里只检查可用性——用哪家由
-	// daemon 按透传的 key 自解（决策 9）。
+	// → 回退 agent 绑定并追加一条持久 notice（随 turnExtras 携带）；fixed-model
+	// 目标失效 → 严格阻止本轮。远端 backend 在这里只检查可用性——用哪家由
+	// daemon 按透传的 key 自解。
 	prov, providerFallbackNotice, err := s.resolveSessionProvider(ctx, sess, be, prov)
 	if err != nil {
 		return nil, err
@@ -1296,7 +1293,7 @@ func (s *chatSvc) send(ctx context.Context, req *SendRequest, opts sendOptions) 
 		return nil, err
 	}
 	// 对端带来的附件在这里汇合:此后的空判、图片能力校验与 userBlocksForSend 都不必
-	// 区分它是本机拖进来的还是对端发过来的 —— 两条路落下的用户消息因此同形(决策 3)。
+	// 区分它是本机拖进来的还是对端发过来的 —— 两条路落下的用户消息因此同形。
 	imageBlocks = append(imageBlocks, req.peerBlocks...)
 	if text == "" && len(imageBlocks) == 0 {
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
@@ -1355,7 +1352,7 @@ func (s *chatSvc) send(ctx context.Context, req *SendRequest, opts sendOptions) 
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
 	}
 
-	// sess 非 nil 时是续轮（通常已经钉住，决策 10）；sess 为 nil 时是全新会话，还没有
+	// sess 非 nil 时是续轮（通常已经钉住）；sess 为 nil 时是全新会话，还没有
 	// 钉住什么，projectID 用请求原始值(下面新建 sess 时也是它)。
 	pickProjectID := req.ProjectID
 	if sess != nil {
@@ -1403,9 +1400,9 @@ func (s *chatSvc) send(ctx context.Context, req *SendRequest, opts sendOptions) 
 	}
 
 	if req.SessionID == 0 {
-		// 新建会话所选 LLM ModelTarget（可选，决策 2）：非空时校验供应商/模型存在、启用、
-		// 归属与后端 kind 兼容，校验通过后与 Session 一起 Create 落库（spec 2026-08-11
-		// 「新建与已有会话流程」：新会话选择保持瞬态，首条 Send 创建 Session 时与
+		// 新建会话所选 LLM ModelTarget（可选）：非空时校验供应商/模型存在、启用、
+		// 归属与后端 kind 兼容，校验通过后与 Session 一起 Create 落库（新会话选择保持瞬态，首条
+		// Send 创建 Session 时与
 		// ProviderKey/ModelKey 一起持久化）；双空 = 跟随 agent 绑定。
 		providerKey := strings.TrimSpace(req.ProviderKey)
 		modelKey := strings.TrimSpace(req.ModelKey)
@@ -1413,7 +1410,7 @@ func (s *chatSvc) send(ctx context.Context, req *SendRequest, opts sendOptions) 
 		if err := validateDraftCLIModel(ctx, req, be); err != nil {
 			return nil, err
 		}
-		// 草稿态选中的思考力度同一条规则（spec 2026-09-01「新建会话」）：随首条消息与
+		// 草稿态选中的思考力度同一条规则：随首条消息与
 		// Session 一同落库；档位表走 entity 那张唯一的六档表，与
 		// SetChatSessionReasoningEffort 同一口径 —— 非法值在落库前报错，不留给下游
 		// runtime 静默丢弃。已有会话不读这一格（分支之外）。
@@ -1456,7 +1453,7 @@ func (s *chatSvc) send(ctx context.Context, req *SendRequest, opts sendOptions) 
 			// 时不残留 running(否则空会话永久卡 running,还会 block 退出)。
 			AgentStatus: "idle",
 			Status:      consts.ACTIVE,
-			// 对端铸的号(R17)原样落库;本地发起时为空,由 chat_repo.Create 铸一个新的。
+			// 对端铸的号原样落库;本地发起时为空,由 chat_repo.Create 铸一个新的。
 			ConversationID: req.conversationID,
 		}
 		if err := s.createPinnedSession(ctx, sess, extras.pin); err != nil {
@@ -1470,10 +1467,10 @@ func (s *chatSvc) send(ctx context.Context, req *SendRequest, opts sendOptions) 
 		extras.permission = requestedPermission{mode: req.PermissionMode, allowWaiting: planWaiting}
 	}
 
-	// 已有会话：会话 provider_key 优先于 agent 绑定解析（决策 3）；所选供应商缺失/停用/
-	// 不兼容 → 回退 agent 绑定并追加一条持久 notice（决策 8）。新建会话已在校验后落库,
+	// 已有会话：会话 provider_key 优先于 agent 绑定解析；所选供应商缺失/停用/
+	// 不兼容 → 回退 agent 绑定并追加一条持久 notice。新建会话已在校验后落库,
 	// 无需再走覆盖。
-	// 远端 backend 在这里只检查可用性：用哪家由 daemon 按透传的 key 自解（决策 9, task 2）。
+	// 远端 backend 在这里只检查可用性：用哪家由 daemon 按透传的 key 自解（task 2）。
 	if req.SessionID > 0 {
 		prov, extras.providerFallbackNotice, err = s.resolveSessionProvider(ctx, sess, be, prov)
 		if err != nil {
@@ -1610,7 +1607,7 @@ func (s *chatSvc) isAgentInProjectChain(ctx context.Context, agentID int64, p *p
 }
 
 // resolveBackend 查 agent → 这一轮的后端 → provider 并做完整的"可对话"校验，是
-// 会话钉住（spec 2026-11-25 决策 10）的唯一解析点：
+// 会话钉住的唯一解析点：
 //
 //   - 已钉住：直接用钉住的那份（sessionengine.Pinned）、在钉住的那台设备上（sessionPlace），
 //     不重新派发（同一台设备、同一份模型 / 力度 / 权限设置）。
@@ -1629,7 +1626,7 @@ func (s *chatSvc) resolveBackend(ctx context.Context, sess *chat_entity.Session,
 	return a, be, prov, err
 }
 
-// turnPick 是新会话第一轮的手动选择（spec「会话」）：Device 是「在哪台设备上跑」弹层里点
+// turnPick 是新会话第一轮的手动选择：Device 是「在哪台设备上跑」弹层里点
 // 的那台（空 = 自动；它之后变得不可用时由派发回落到自动结果），EngineProfileID 是模型胶囊
 // 弹层里「这次改用」的那份引擎配置（0 = 成员生效的那份）。第一轮发出后会话已钉住，它们
 // 不再起作用。
@@ -1789,7 +1786,7 @@ func (s *chatSvc) createPinnedSession(ctx context.Context, sess *chat_entity.Ses
 	return nil
 }
 
-// pinTurn 在第一轮开跑之前把派发出来的设备与引擎配置一次写进已落库的会话（决策 10：此后不再
+// pinTurn 在第一轮开跑之前把派发出来的设备与引擎配置一次写进已落库的会话（此后不再
 // 改变）。返回错误时这一轮不能开跑：会话行与内存里的 sess 都没有变，再发一次会重新派发，或
 // 直接用已经钉住的那份。
 //
@@ -1913,7 +1910,7 @@ func (s *chatSvc) validateTurnBackend(
 	return prov, nil
 }
 
-// validateNewSessionProvider 校验新建会话所选供应商（spec 决策 2）：非空时供应商必须
+// validateNewSessionProvider 校验新建会话所选供应商：非空时供应商必须
 // 可用（共享规则）且与后端 kind 兼容（ProviderTypeMatch），否则 Send 直接报错，不在落库后
 // 才发现。返回该校验通过的供应商供本轮 prov 使用。
 func (s *chatSvc) validateNewSessionProvider(ctx context.Context, be *engine_profile_entity.Backend, providerKey string) (*llm_provider_entity.LLMProvider, error) {
@@ -1939,14 +1936,14 @@ func (s *chatSvc) validateNewSessionProvider(ctx context.Context, be *engine_pro
 }
 
 // resolveSessionProvider 把「会话 provider_key > agent 绑定」应用到已有会话的 turn 入口
-// （send / Regenerate / Edit / Compact，决策 3）：本地后端按会话 provider_key 解析 prov，
-// provider-default 的所选供应商不可用/不兼容时回退 agent 绑定并返回一条持久 notice
-// （决策 8）；fixed-model 目标失效时返回 error，由调用方严格阻止本轮（决策 7，绝不回退）。
-// 远端后端用哪家由 daemon 按透传的 key 自己解析、回退提示也由它回传（决策 9），这里原样
+// （send / Regenerate / Edit / Compact）：本地后端按会话 provider_key 解析 prov，
+// provider-default 的所选供应商不可用/不兼容时回退 agent 绑定并返回一条持久 notice；fixed-model 目
+// 标失效时返回 error，由调用方严格阻止本轮（绝不回退）。
+// 远端后端用哪家由 daemon 按透传的 key 自己解析、回退提示也由它回传，这里原样
 // 交回 prov。
 //
 // 已钉住的会话不再派发，所以本机与远端都在这里用共享规则判断这一轮要用的供应商，按它所在
-// 的那台设备算（spec 2026-11-30「供应商可用」）；不可用时报共享原因，这一轮不开跑。
+// 的那台设备算；不可用时报共享原因，这一轮不开跑。
 func (s *chatSvc) resolveSessionProvider(
 	ctx context.Context,
 	sess *chat_entity.Session,
@@ -1989,10 +1986,10 @@ func (s *chatSvc) resolveSessionProvider(
 // 覆盖）。sessModelKey 用于区分 provider-default 与 fixed-model：
 //
 //   - provider-default（sessModelKey 空）：会话所选供应商缺失 / 停用（enabled=0）/
-//     软删除 / 与后端 kind 不兼容 → 回退 agent 绑定（baseProv）并返回一条持久 notice
-//     （决策 8），provider_key 不清除，供应商恢复后自动回到会话所选。
+//     软删除 / 与后端 kind 不兼容 → 回退 agent 绑定（baseProv）并返回一条持久 notice，provider_key
+//     不清除，供应商恢复后自动回到会话所选。
 //   - fixed-model（sessModelKey 非空）：Provider 或 Model 缺失 / 停用 / 禁用 / 类型
-//     不兼容 → 返回 error（spec 决策 7「fixed-model 失效严格阻止下一轮」），绝不回退
+//     不兼容 → 返回 error，绝不回退
 //     Agent、不改用 Provider 默认、不清除 key —— 系统保留原 target，Picker 显示失效。
 func (s *chatSvc) sessionProviderOverride(
 	ctx context.Context,
@@ -2010,7 +2007,7 @@ func (s *chatSvc) sessionProviderOverride(
 	}
 	kind := be.Kind()
 	reason := providerBlock(key, prov, be)
-	// 展示名(决策 2):实体查到了(只是停用/类型不兼容)就带上它的名字;实体本身不存在
+	// 展示名:实体查到了(只是停用/类型不兼容)就带上它的名字;实体本身不存在
 	// (供应商已删)则留空,notice 保持只显示 key。
 	name := ""
 	if prov != nil {
@@ -2472,9 +2469,9 @@ func (s *chatSvc) Regenerate(ctx context.Context, req *RegenerateRequest) (*Send
 		preTx = nil
 	}
 	preTx = dropPendingForkInTx(sess, hadPendingFork, preTx)
-	// 会话 provider_key 优先于 agent 绑定解析（决策 3），与 send 同源；provider-default
-	// 所选供应商缺失/停用/禁用/不兼容 → 回退 agent 绑定并追加一条持久 notice（决策 8）；
-	// fixed-model 目标失效 → 严格阻止本轮（决策 7）。
+	// 会话 provider_key 优先于 agent 绑定解析，与 send 同源；provider-default
+	// 所选供应商缺失/停用/禁用/不兼容 → 回退 agent 绑定并追加一条持久 notice；
+	// fixed-model 目标失效 → 严格阻止本轮。
 	prov, providerFallbackNotice, err := s.resolveSessionProvider(ctx, sess, be, prov)
 	if err != nil {
 		return nil, err
@@ -2581,9 +2578,9 @@ func (s *chatSvc) Edit(ctx context.Context, req *EditRequest) (*SendResponse, er
 		preTx = nil
 	}
 	preTx = dropPendingForkInTx(sess, hadPendingFork, preTx)
-	// 会话 provider_key 优先于 agent 绑定解析（决策 3），与 send 同源；provider-default
-	// 所选供应商缺失/停用/禁用/不兼容 → 回退 agent 绑定并追加一条持久 notice（决策 8）；
-	// fixed-model 目标失效 → 严格阻止本轮（决策 7）。
+	// 会话 provider_key 优先于 agent 绑定解析，与 send 同源；provider-default
+	// 所选供应商缺失/停用/禁用/不兼容 → 回退 agent 绑定并追加一条持久 notice；
+	// fixed-model 目标失效 → 严格阻止本轮。
 	prov, providerFallbackNotice, err := s.resolveSessionProvider(ctx, sess, be, prov)
 	if err != nil {
 		return nil, err
@@ -2638,7 +2635,7 @@ type turnExtras struct {
 	// assistant 消息后, 经会话级旁路把 per-turn 流名推给已打开的查看者。
 	emitTurnStartedBypass bool
 	// providerFallbackNotice:会话 provider_key 指向的供应商缺失/停用/不兼容,本轮回退
-	// agent 绑定(spec 决策 8)时由 send 填充;runTurn 把它追加成一条持久 transcript notice。
+	// agent 绑定时由 send 填充;runTurn 把它追加成一条持久 transcript notice。
 	// 随自动续轮一路携带 —— 回退期间每轮都提示,与 #26 偏离提示"每次发生都提示"先例一致。
 	providerFallbackNotice *blocks.NoticeBlock
 	// pin 是这一轮派发出来的设备与引擎配置（会话早已钉住时为 nil）；startTurn /
@@ -3160,7 +3157,7 @@ func (s *chatSvc) buildRunRequest(
 		return agentruntime.RunRequest{}, err
 	}
 	turnCaps := turnCapabilities(runner, be)
-	// 记忆快照按本轮选中的 runtime 判档,首个回合取下后各回合原样沿用(spec 2026-11-11 决策 11/12)。
+	// 记忆快照按本轮选中的 runtime 判档,首个回合取下后各回合原样沿用。
 	memorySnapshot, err := s.sessionMemorySnapshot(ctx, sess, a, MemoryTier(turnCaps, be.Type))
 	if err != nil {
 		return agentruntime.RunRequest{}, err
@@ -3205,7 +3202,7 @@ func (s *chatSvc) buildRunRequest(
 		ProjectSyncID:     projectSyncID,
 		SystemPrompt:      sysPrompt,
 		ProviderSessionID: sess.ProviderSessionID,
-		// 挂账修复(2026-08-11):本地没有可续的原生会话(regenerate 无锚点 / provider 会话
+		// 挂账修复:本地没有可续的原生会话(regenerate 无锚点 / provider 会话
 		// 失效恢复 / 首轮)时声明 freshSession,远端 daemon 据此不拿落库旧 id 续话。
 		FreshSession:   strings.TrimSpace(sess.ProviderSessionID) == "",
 		Compact:        compact,
@@ -3214,7 +3211,7 @@ func (s *chatSvc) buildRunRequest(
 		EnabledPlugins: enabledPluginsForTurn(ctx, a, be.Type, runner.Capabilities().Has(capability.CapSkills)),
 	}
 	applySessionCLIModel(&req, sess)
-	// 分支的首轮从**原对话**的 CLI 会话派生一个新会话(spec 2026-12-04「续聊」):
+	// 分支的首轮从**原对话**的 CLI 会话派生一个新会话:
 	// 请求指向源会话与分叉点,派生语义置位,而不是从空会话开始。待派生列只要还在就
 	// 一直这么起轮 —— 首轮失败时它不清,下一次发送重新从源会话派,直到真的拿到
 	// 一个新会话(见 turnRun.finalize 的认领)。builtin 分支没有源会话可派生(待派生
@@ -3261,21 +3258,21 @@ func (s *chatSvc) buildRunRequest(
 	if backendTargetsRemote(be) {
 		// 远端 backend: daemon 自家有 ProviderLookup + Gateway,该自家解。
 		// GatewayURL/Token 是 desktop 的 127.0.0.1，Provider 又含明文 APIKey，
-		// 都不跨机器；wire 透传 effectiveProviderKey（会话 provider_key 优先，
-		// 决策 9），daemon 按它从自己的配置解析；无会话 key 时回落 agent 绑定。
+		// 都不跨机器；wire 透传 effectiveProviderKey（会话 provider_key 优先），daemon 按它从自己的
+		// 配置解析；无会话 key 时回落 agent 绑定。
 		req.LLMProviderKey = effectiveProviderKey(sess, be)
 		req.Provider = nil
 	} else if shouldSignChatGateway(be, prov) {
 		// Claude Code local 需要 gateway token 给 PostToolUse hook；Codex local
-		// 没有 hook，只有本轮存在 effective provider 时才该走 gateway（决策 6），
+		// 没有 hook，只有本轮存在 effective provider 时才该走 gateway，
 		// 否则会覆盖其原生 login 并误打到本地 gateway。
 		//
 		// 按 prov 路由而不是 be.LLMProviderKey：prov 是 turn 入口按会话 provider_key
 		// 覆盖解析出来的那家（缺失/停用已回退过），也正是本轮 `--model` 用的那家 ——
-		// 会话换了供应商，token 的上游随之改变，字符串不变（决策 3）。modelKey 与
+		// 会话换了供应商，token 的上游随之改变，字符串不变。modelKey 与
 		// effectiveLLMForNonRemoteTurn 同一口径（sessionModelKeyFor）：会话固定模型时带
 		// ModelKey（fixed-model 路由到指定模型），provider-default 时为空串（Gateway
-		// 每轮解析 Provider 当前默认，决策 9）。
+		// 每轮解析 Provider 当前默认）。
 		var err error
 		if req.GatewayURL, req.GatewayToken, err = s.sessionGateway(ctx, sess, be, prov); err != nil {
 			return agentruntime.RunRequest{}, err
@@ -3284,7 +3281,7 @@ func (s *chatSvc) buildRunRequest(
 	switch engine_profile_entity.BackendType(be.Type) {
 	case engine_profile_entity.TypeClaudeCode:
 		req.PermissionMode = ipc.NormalizeStoredPermissionMode(engine_profile_entity.TypeClaudeCode, sess.PermissionMode)
-		// 原生记忆开关只存本机(决策 13):只管本机起的 Claude Code,远程设备上的不受它管。
+		// 原生记忆开关只存本机:只管本机起的 Claude Code,远程设备上的不受它管。
 		if !backendTargetsRemote(be) {
 			req.DisableNativeAutoMemory = !app_settings_svc.AppSettings().ClaudeNativeMemoryEnabled(ctx)
 		}
@@ -3583,7 +3580,7 @@ func (s *chatSvc) persistAutoContinueTurn(
 		return nil, nil, nil, fmt.Errorf("encode auto-continue user msg: %w", err)
 	}
 	userEvent.SessionID = sess.ID
-	// R17: 合并多条残留 steers 成一条 user msg 时,取第一条非空来源(来源应一致;
+	// 合并多条残留 steers 成一条 user msg 时,取第一条非空来源(来源应一致;
 	// 不一致时按先到者标,保持极简)。本机/未知保持空。
 	for _, st := range pending {
 		if st.SourcePeer != "" || st.SourceName != "" {

@@ -38,7 +38,7 @@ import {
 export type FilePreviewSegment = "render" | "text" | "split";
 
 /**
- * 这个标签是从哪儿点开的 —— 它决定首视图（spec 决策 9）：
+ * 这个标签是从哪儿点开的 —— 它决定首视图：
  * `directory` 只读内容，`git` 直接与 HEAD 对比。
  */
 export type FilePreviewSourceMode = "directory" | "git";
@@ -74,7 +74,7 @@ export type FilePreviewPanelProps = {
    * 活动标签要定位到的那一段（转录里点了一条带行号的链接）。缺席 = 不定位。
    *
    * 只有真正渲染 Monaco 的档位用得上它：图片和 markdown 的 render 档都没有可定位
-   * 的行，收到了也一并忽略（规格「不参与定位的档位」）。
+   * 的行，收到了也一并忽略。
    */
   revealTarget?: PreviewRevealTarget;
   /** 取数端口（见 ./ports）。 */
@@ -159,13 +159,13 @@ function targetKey(sourceKey: string, path: string): string {
 /**
  * FilePreviewPanel 是会话「文件」预览面板：仅在该会话开着预览标签时渲染（没有
  * 活动标签时整个返回 null）。**它不带容器** —— 开在哪、多宽、能不能拖、收起时
- * 怎么动画，全是宿主的布局问题（spec 决策 3：「开在哪、开几个、怎么排」是宿主
+ * 怎么动画，全是宿主的布局问题（「开在哪、开几个、怎么排」是宿主
  * 的布局问题）：桌面端把它放进右侧栏那条可拖的 ResizableSidebar，控制台放进详情
  * 列里那条定宽 420、不可拖的分栏。
  *
  * 标签条（≥ 2 个标签才出现）回答「打开了哪些」，header 回答
  * 「当前这个是什么、怎么看」：markdown 三档（渲染/文本/双栏）；代码/文本无分段
- * 控件，首视图由入口模式决定（目录→内容、「未提交」→与 HEAD 对比，spec 决策 9）；
+ * 控件，首视图由入口模式决定（目录→内容、「未提交」→与 HEAD 对比）；
  * 图片无档。
  *
  * 读取走注入的 `ports`（会话级 relPath，本机 / 远端同一形状），`refreshToken` 变
@@ -212,7 +212,7 @@ export function FilePreviewPanel({
   });
 
   // 关闭按钮（与 Esc）关的是当前活动标签。关掉最后一个之后整栏怎么收起（要不要
-  // 播出场动画、播多久）是宿主的布局问题（spec 决策 3），面板只把「用户要关这个
+  // 播出场动画、播多久）是宿主的布局问题，面板只把「用户要关这个
   // 文件」报给宿主。
   const handleClose = React.useCallback(() => {
     if (path === undefined) return;
@@ -239,7 +239,7 @@ export function FilePreviewPanel({
   }, [kind, storedSegment, sourceMode]);
   // 代码 / 文本从「未提交」档打开 → 直接展示与 git HEAD 的对比；目录模式打开
   // → 只读内容。html 从「未提交」打开时源码档与双栏左侧同样是这份对比，渲染档
-  // 不对比。markdown / 图片从任何模式都不对比（spec 决策 9）。
+  // 不对比。markdown / 图片从任何模式都不对比。
   const showDiff =
     sourceMode === "git" &&
     (kind === "code" || (kind === "html" && effectiveSegment !== "render"));
@@ -336,7 +336,7 @@ export function FilePreviewPanel({
     isSamePreviewTab(tab, activePath, activeRoot),
   );
   // markdown 与 html 有分段控件（渲染/文本或源码/双栏）；代码 / 文本与图片都
-  // 没有（首视图由入口模式决定，spec 决策 9）。
+  // 没有（首视图由入口模式决定）。
   const segments =
     kind === "markdown" || kind === "html"
       ? (["render", "text", "split"] as const)
@@ -571,7 +571,7 @@ function PanelBody({
 
   const view = readState.view;
   // 二进制与过大都是**终态**：文件不会自己变小、二进制不会自己变成文本。给一个
-  // 点下去必然还是这句话的按钮，比不给更糟（spec「失败与恢复」）。
+  // 点下去必然还是这句话的按钮，比不给更糟。
   if (view.binary) {
     return (
       <PreviewNotice
@@ -751,7 +751,7 @@ function PanelBody({
 }
 
 /**
- * 取数失败的三种去向（spec「失败与恢复」）：
+ * 取数失败的三种去向：
  *   - 文件不存在：终态，不给动作 —— 删掉的文件不会自己回来。
  *   - 对端离线 / 中继断开：那台机器过会儿可能就回来了，给重试。
  *   - 归类不到的失败：如实显示宿主给的那句话，同样给重试。

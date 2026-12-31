@@ -60,7 +60,7 @@ type SessionGroupProps = React.ComponentProps<"article"> & {
   // 项目页（ProjectCard）不传 → 保持旧行为（无右键菜单）。
   //
   // ID 是**原始字符串身份**：desktop 在自己的 adapter 里转本地数字主键，server
-  // 直接用复合键。包内不再做身份强转（规格 2026-09-16 决策 3）。
+  // 直接用复合键。包内不再做身份强转。
   onOpenInNewTab?: (sessionId: string) => void;
   onRenameSession?: (sessionId: string, title: string) => void;
   onDeleteSession?: (sessionId: string) => void;

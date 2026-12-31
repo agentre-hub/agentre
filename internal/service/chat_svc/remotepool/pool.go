@@ -367,8 +367,8 @@ func (p *Pool) awaitReconnect(
 // 为什么非沿用不可:entry.runtime 是**那条连接**上五类通知 handler 的属主,也是自主
 // 续轮消费方(chat_svc 每会话只订阅一次)订阅的那个实例。连接还活着却为它另造一个
 // runtime,新实例会把 handler 抢注过去,而消费方还挂在旧实例上 —— 别的端在这台机器上
-// 发起的一轮于是被投进一个没有消费方的补齐轮,既不落库也不报错(R18);新实例的会话表
-// 又是空的,对那条会话提交工具决议当场 ErrNoActiveTurn(R10)。
+// 发起的一轮于是被投进一个没有消费方的补齐轮,既不落库也不报错;新实例的会话表
+// 又是空的,对那条会话提交工具决议当场 ErrNoActiveTurn。
 //
 // 「还能沿用吗」问的是**这次借到的是不是同一条池化连接**(见 samePooledConn),不是
 // 「上一条 lease 还没关闭吗」:池的 tryEvictIdle 与 watchClient 都是先把 entry 从表里
@@ -504,8 +504,8 @@ func (p *Pool) ReleaseGeneration(deviceID, sessionID int64, generation *Generati
 	// 引用归零只把 lease 还给池(池的空闲回收计时因此照旧),**不摘 cache entry**:
 	// 那条连接还活着,而 entry.runtime 是它上面通知 handler 的属主、也是自主续轮消费方
 	// 订阅的实例。摘掉它,下一轮 borrow 会为同一条连接另造一个 runtime 并抢走 handler
-	// —— 别的端此后在这条会话上发起的一轮就没人落库了(R18),对它提交工具决议也当场
-	// ErrNoActiveTurn(R10)。连接真被回收时由 watchLeaseClosed 摘 entry。
+	// —— 别的端此后在这条会话上发起的一轮就没人落库了,对它提交工具决议也当场
+	// ErrNoActiveTurn。连接真被回收时由 watchLeaseClosed 摘 entry。
 	//
 	// 要还的那条必须在解锁**之前**抓下来:entry 从此留在 map 里,解锁之后并发的另一次
 	// borrow 会走冷路径(fast path 因 leased==false 落空)并在 adoptLease 里把

@@ -38,7 +38,7 @@ type directSuccessRecorder interface {
 
 func (a *dialAdapter) Open(ctx context.Context, args watcher.OpenArgs) (client.ProtobufConnection, error) {
 	// 来自账号的直连行:与 ConnPool.Borrow 共用 RaceAccountDirect —— 全部地址的
-	// auth.direct 与中转同时发起。直连路由不到时中转胜出,设备照常在线(D17)。
+	// auth.direct 与中转同时发起。直连路由不到时中转胜出,设备照常在线。
 	if args.AccountDirect && args.DirectCredential != "" {
 		c, address, err := remote_device_svc.RaceAccountDirect(ctx, a.inner, a.relay, remote_device_svc.DirectArgs{
 			URLs:                      args.DirectURLs,

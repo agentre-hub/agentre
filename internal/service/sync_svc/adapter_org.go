@@ -144,11 +144,11 @@ func (departmentAdapter) remove(ctx context.Context, in *inbound) error {
 
 // ── Agent ───────────────────────────────────────────────────────────────────
 
-// agentAdapter 的 avatar 字段是头像内容存取的窄接口（R16a）；nil 时（单机模式、
+// agentAdapter 的 avatar 字段是头像内容存取的窄接口；nil 时（单机模式、
 // 或测试直接构造 agentAdapter{}）优雅退化，见 avatarTransport 的文档。
 type agentAdapter struct {
 	avatar avatarTransport
-	// uploaded 记下已经推给对端的头像哈希，同一份正文只推一次（R16a）。
+	// uploaded 记下已经推给对端的头像哈希，同一份正文只推一次。
 	uploaded avatarUploaded
 }
 
@@ -212,12 +212,12 @@ func (a *agentAdapter) load(ctx context.Context, syncID string) (*outbound, erro
 
 // putAvatarBestEffort 把本机持有的头像正文按内容哈希推给对端（server）。上传
 // 失败不影响 Agent 本身照常同步——load 仍然返回一份带 AvatarHash 的合法载荷，
-// 失败只记日志（R16a：头像取不到或传输失败时该 Agent 照常同步）。
+// 失败只记日志（头像取不到或传输失败时该 Agent 照常同步）。
 func (a *agentAdapter) putAvatarBestEffort(ctx context.Context, syncID, hash, dataURL string) error {
 	if a.avatar == nil {
 		return nil
 	}
-	// 同一份正文只推一次（R16a）：对端已经持有这个哈希，再推一遍只是白白重发几 MB。
+	// 同一份正文只推一次：对端已经持有这个哈希，再推一遍只是白白重发几 MB。
 	if a.uploaded.mark(hash) {
 		return nil
 	}
@@ -399,7 +399,7 @@ func (*agentAdapter) dependentsOnClaim(context.Context, string) ([]relatedRow, e
 	return nil, nil
 }
 
-// children 删 Agent 时它的成员关系一并落墓碑（R6）。
+// children 删 Agent 时它的成员关系一并落墓碑。
 func (*agentAdapter) children(ctx context.Context, syncID string) ([]relatedRow, error) {
 	id, err := syncstate_repo.SyncState().FindLocalID(ctx, syncwire.KindAgent, syncID)
 	if err != nil || id == 0 {

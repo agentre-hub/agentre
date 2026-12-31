@@ -48,9 +48,9 @@ func (s *recordSpy) RecordDeviceOS(_ int64, os string) {
 	s.oses++
 }
 
-// 设备行显示的版本必须是远端此刻真在跑的那一个,来源只有 health.ping 的自报字段
-// （决策 4）。翻译丢掉其中任何一个,界面就只能退回「不知道」——而短 commit 一旦丢掉,
-// 本地构建会被当成发布构建劝升(决策 5)。
+// 设备行显示的版本必须是远端此刻真在跑的那一个,来源只有 health.ping 的自报字段。翻译丢掉其中任何一
+// 个,界面就只能退回「不知道」——而短 commit 一旦丢掉,
+// 本地构建会被当成发布构建劝升。
 func TestRecordHealth_GivenSelfReportedBuild_WhenRecording_ThenBothFieldsReachTheCache(t *testing.T) {
 	Convey("health.ping 的自报构建标识落进缓存", t, func() {
 		Convey("发布构建:版本号与短 commit 原样记下", func() {

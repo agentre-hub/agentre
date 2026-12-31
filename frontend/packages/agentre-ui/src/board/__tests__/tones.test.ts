@@ -39,8 +39,8 @@ function declaredColorUtilities(): Set<string> {
 
 describe("8 档色调", () => {
   it("Given the tone table, When it is enumerated, Then it is exactly the eight names the wire and the entity use", () => {
-    // 逐字钉死：五档旧值经迁移 1:1 变成 red / red_solid / gray / green / steel
-    // （规格「数据与迁移」），换掉其中任何一个名字都会让 issue_entity 的
+    // 逐字钉死：五档旧值经迁移 1:1 变成 red / red_solid / gray / green / steel，换掉其中任何一个名
+    // 字都会让 issue_entity 的
     // allowedTones 与这里对不上，而那种失配只在运行时才看得见。
     expect([...ISSUE_TONES]).toEqual([
       "gray",

@@ -100,9 +100,9 @@ function useAutonomousTurnEvents({
         );
         return;
       }
-      // subagent_model:同上,会话级流镜像的模型事件(R2)只带 toolUseId + model 两个
+      // subagent_model:同上,会话级流镜像的模型事件只带 toolUseId + model 两个
       // 字段(不复用整份 Subagent 快照)——避免浅合并把已累计的 toolUses/totalTokens/
-      // status 覆盖成空值(R4)。
+      // status 覆盖成空值。
       if (ev.kind === "subagent_model") {
         if (!ev.toolUseId || !ev.model) return;
         const { toolUseId, model } = ev;
@@ -146,8 +146,7 @@ function useAutonomousTurnEvents({
         return;
       }
       // error:自主续轮的 assistant 消息落库最终失败,后端已把会话翻 error、丢弃这一轮
-      // 并中断 CLI 那一轮(见规格 2026-08-07
-      // 「自主续轮落库失败时的可观察结果」)。失败的正是**建 assistant 行**那次写,所以
+      // 并中断 CLI 那一轮。失败的正是**建 assistant 行**那次写,所以
       // 这一轮既没有消息行也没有 per-turn 流 —— ChatStreamsHost 按 assistantMessageId
       // 收口的 error 路径接不住,只能就地渲染成 composer 上方的 notice。文案是后端
       // mapTurnError 给的动态文本(与用户发起的轮次同一套),不进 i18n。

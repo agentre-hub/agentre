@@ -54,8 +54,8 @@ type LLMProviderSvc interface {
 	Delete(ctx context.Context, req *DeleteProviderRequest) (*DeleteProviderResponse, error)
 	SetProviderEnabled(ctx context.Context, req *SetProviderEnabledRequest) (*SetProviderEnabledResponse, error)
 	ProviderRefCounts(ctx context.Context, req *ProviderRefCountsRequest) (*ProviderRefCountsResponse, error)
-	// GetProviderReach / SetProviderReach 供应商「谁能连到」：任何设备（默认）/ 只有这些设备
-	// （spec 决策 14）。派发与供应商测试遵守它由后续任务接上。
+	// GetProviderReach / SetProviderReach 供应商「谁能连到」：任何设备（默认）/ 只有这些设备。派发
+	// 与供应商测试遵守它由后续任务接上。
 	GetProviderReach(ctx context.Context, req *GetProviderReachRequest) (*ProviderReachResponse, error)
 	SetProviderReach(ctx context.Context, req *SetProviderReachRequest) (*ProviderReachResponse, error)
 

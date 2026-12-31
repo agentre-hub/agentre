@@ -1,4 +1,4 @@
-// 设备页的另一半取数（spec 2026-11-25「设备页」）：账号设备顺序与本机优先开关
+// 设备页的另一半取数：账号设备顺序与本机优先开关
 // （device_pref）、各设备上报的情况（device_facts）、引擎配置名与项目（设备情况里的端点与
 // 项目路径都按 sync_id 报）。配对行与账号清单仍由 useRemoteDevices 负责。
 import { useCallback, useEffect, useRef, useState } from "react";

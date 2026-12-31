@@ -148,7 +148,7 @@ func TestUpdateTellsTheUserToRestartWhenNoServiceIsRegistered(t *testing.T) {
 	assert.Contains(t, out, "agentred service restart")
 }
 
-// 决策 6a：容器里的替换写在可写层，重建容器就回退。这句代价必须出现在命令输出里。
+// 容器里的替换写在可写层，重建容器就回退。这句代价必须出现在命令输出里。
 func TestUpdateStatesTheContainerCaveat(t *testing.T) {
 	probe := newUpdateProbe(upgradableRelease(), &fakeServiceManager{status: ServiceStatus{Installed: true}})
 	out, err := executeUpdateCommand(t, probe.deps)

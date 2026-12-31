@@ -211,7 +211,7 @@ func initProviderFlags() {
 	common := []*flagDef{
 		strField("name", "<name>", "name", "provider name (unique)", func(w *writeCtx, v string) { p(w).Name = v }),
 		strField("base-url", "<url>", "baseUrl", "API base URL", func(w *writeCtx, v string) { p(w).BaseUrl = v }),
-		// API key 不能置空（spec「Executors」）；不写这个 flag 才是保留原值。
+		// API key 不能置空；不写这个 flag 才是保留原值。
 		{name: "api-key", secret: true, notEmpty: true, field: "apiKey", usage: "API key (secret, see below)",
 			apply: func(w *writeCtx, v string) error {
 				p(w).ApiKey = v

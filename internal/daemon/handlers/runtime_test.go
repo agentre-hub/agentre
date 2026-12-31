@@ -619,7 +619,7 @@ func (s *recordingSessions) Count(_ context.Context, peer devicefp.Initiator, _ 
 }
 
 // setLifecycle 直接摆一条会话行的生命周期状态。interrupted 只由 daemon 启动清扫
-// 写(R10),进程内没有触发点,只能这么造。
+// 写,进程内没有触发点,只能这么造。
 func (s *recordingSessions) setLifecycle(peer devicefp.Initiator, session, state string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -2443,7 +2443,7 @@ func newRuntimeHandlersOnWithQueue(t *testing.T, rt agentruntime.Runtime, queue 
 	return context.Background(), notif, h, live
 }
 
-// TestRuntime_Fanout_StampsSteerConsumedSource (R17):实时消费路径 —— fanout 把
+// TestRuntime_Fanout_StampsSteerConsumedSource:实时消费路径 —— fanout 把
 // Steer RPC 记下的提交方盖到 SteerConsumed 的每条 steer 上,并随密封 EventFrame 流出。
 func TestRuntime_Fanout_StampsSteerConsumedSource(t *testing.T) {
 	rt := &fullRT{}
@@ -2678,7 +2678,7 @@ func TestRuntime_Run_ContinuationResolvesStoredProviderSessionID(t *testing.T) {
 	notif.waitTurnsDone(t, 1)
 	require.Len(t, rt.runReqs, 1)
 
-	// 第二轮:调用方不再提供 providerSessionID(决策 8)。
+	// 第二轮:调用方不再提供 providerSessionID。
 	_, err = h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(5), AgentId: 7, Cwd: "/work"})
 	require.NoError(t, err)
 	notif.waitTurnsDone(t, 2)
@@ -2827,7 +2827,7 @@ func TestRuntime_Run_AutonomousTurnMovesLifecycleBackToRunning(t *testing.T) {
 	assert.Equal(t, 2, countStep(steps, "finish:"+convID(5)), "自主续轮结束同样要落回 idle")
 }
 
-// ── SubmitAnswer / SubmitToolPermission idempotency (R8) ────────────────────
+// ── SubmitAnswer / SubmitToolPermission idempotency ────────────────────
 //
 // Neither call may ever surface an error for "already answered" or "session
 // gone" — a reconnected client cannot tell whether its previous submission
@@ -3129,7 +3129,7 @@ func TestRuntime_AllEventsRoundTripThroughNotify(t *testing.T) {
 // 会拒绝的错误实现:把推送端口在 runtime.run 期间静态捕获(重连后所有通知永远发往那条
 // 死连接)。
 //
-// 离线期间那几帧就此丢失,这是预览帧的定义(决策 4):同一段内容的事实此刻正被写进块表,
+// 离线期间那几帧就此丢失,这是预览帧的定义:同一段内容的事实此刻正被写进块表,
 // 对端重连后补齐读的是那一份,而不是这几帧。
 func TestRuntime_Run_OfflinePeerResumesPushingOnReconnect(t *testing.T) {
 	rt := &fullRT{}
@@ -4215,7 +4215,7 @@ func (*scriptedPreparedPiRT) Run(context.Context, agentruntime.RunRequest) (<-ch
 
 func (*blockingTerminalNotifier) Request(context.Context, string, any, any) error { return nil }
 
-// ── fixed-model（决策 11）────────────────────────────────────────────────────
+// ── fixed-model────────────────────────────────────────────────────
 
 // TestRuntime_Run_FixedModel_ResolvesSpecificModel 钉死决策 11 的 Run 侧 fixed-model：
 // wire 同时携带 LLMProviderKey + LLMModelKey，daemon 必须精确解析该模型并装进
@@ -4299,7 +4299,7 @@ func TestRuntime_Run_FixedModel_BackendPinned(t *testing.T) {
 }
 
 // TestRuntime_Run_FixedModel_ModelMissing_Blocks 钉死「fixed-model 缺失/停用 → 下一轮
-// 严格阻止，绝不静默降级为 Provider 默认模型」（决策 7/11）。
+// 严格阻止，绝不静默降级为 Provider 默认模型」。
 func TestRuntime_Run_FixedModel_ModelMissing_Blocks(t *testing.T) {
 	rt := &fullRT{}
 	ctx, _, _, lookup, h := setupRuntimeTest(t, rt)
@@ -4570,7 +4570,7 @@ func TestRuntime_Run_GivenSnapshotFixedModel_WhenSessionPinsProviderDefault_Then
 }
 
 // TestRuntime_Run_ProviderDefault_ResolvesDefaultModel 钉死 provider-default 在 daemon
-// 侧解析当前默认模型并装进 req.Effective（决策 8/11）：wire 不带 model key → 用
+// 侧解析当前默认模型并装进 req.Effective：wire 不带 model key → 用
 // Provider 的 DefaultModelKey 解析出默认模型 id。
 func TestRuntime_Run_ProviderDefault_ResolvesDefaultModel(t *testing.T) {
 	rt := &fullRT{}
@@ -4927,8 +4927,7 @@ func TestRuntime_Run_AfterFailure_SessionRunsAgain(t *testing.T) {
 
 // TestRuntime_Run_GivenTranscriptStarted_ThenAckCarriesUserMessageHighestFrameSeq
 // —— agentred 接受一轮时必须把「这一轮用户消息的最高持久帧号」放进应答:发起方据它
-// 把游标推进到「我已经持有的内容」,补齐于是不再重放它自己写下的那条用户消息
-// (spec 2026-09-07 决策 1)。
+// 把游标推进到「我已经持有的内容」,补齐于是不再重放它自己写下的那条用户消息。
 //
 // 这条同时钉住一个时序:今天用户行的落库与取号发生在 `go h.fanout(...)` 里,而 ack
 // 在那之前就返回了 —— 应答要带上这个号,取号就必须提前到 Run 的同步段。
@@ -4991,8 +4990,7 @@ func TestRuntime_Run_GivenTranscriptStarted_ThenAckCarriesUserMessageHighestFram
 
 // 带附件的一条用户消息占不止一帧。应答要把这一段的**闭区间**都交回去:发起方拿最低号
 // 比闸门(它与游标之间不许有洞)、拿最高号定落点。只回最高号时闸门再也不成立,带附件
-// 的那一轮于是退回补齐重放自己提问的老毛病
-// (spec 2026-09-07-host-transcript-user-input 决策 4)。
+// 的那一轮于是退回补齐重放自己提问的老毛病。
 func TestRuntime_Run_GivenUserMessageSpansSeveralFrames_ThenAckCarriesBothEndsOfTheRange(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	t.Cleanup(ctrl.Finish)

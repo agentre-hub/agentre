@@ -15,7 +15,7 @@ import (
 // peer_fingerprint 是普通列,做来源标注与授权收窄用(session_repo 的读路径按它收窄),
 // 并单独建索引把「列出某个对端的会话、按最近活动倒序」那条查询接住。agent_id 是对端
 // (桌面端)本地的数字 agent 主键,原样透传保存。不含「等待输入」列——那是 running 之上的
-// 实时叠加,不落库(R11)。
+// 实时叠加,不落库。
 // 「某会话最新的 seq」以转录表自己的 MAX(seq)为唯一真相源,不在会话表重复维护游标。
 // provider_key / model_key / reasoning_effort 与 cli_model_mode / cli_model 是会话级覆盖的
 // 镜像,只供显示,执行路径不读它们;取值词表由发起端把关,不在 DDL 上加 CHECK——档位表会

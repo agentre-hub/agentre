@@ -328,7 +328,7 @@ func (f *fakeLostChange) drop(ids map[int64]struct{}) {
 type fakeSyncState struct {
 	meta map[string]syncmeta_entity.SyncMeta
 	ids  map[string]int64
-	// unowned 按对象类型放「还没归属任何账号」的行（R12a），认领一次即清空；
+	// unowned 按对象类型放「还没归属任何账号」的行，认领一次即清空；
 	// claimedBy 记下它们被收进了哪个账号，供断言。
 	unowned   map[string][]syncstate_repo.ClaimedRow
 	claimedBy map[string]int64
@@ -353,9 +353,9 @@ func newFakeSyncState() *fakeSyncState {
 	}
 }
 
-// ClaimForAccount 收两类行：预置的「还没归属任何账号」的那些（R12a），以及
-// meta 里**属于别的账号**的存活行（规格 2026-09-04 决策 1）。后者的版本号一并清零
-// 并按 0 交回去当基版本（决策 2）——那是上一个账号那套序列里的坐标。
+// ClaimForAccount 收两类行：预置的「还没归属任何账号」的那些，以及
+// meta 里**属于别的账号**的存活行。后者的版本号一并清零
+// 并按 0 交回去当基版本——那是上一个账号那套序列里的坐标。
 func (f *fakeSyncState) ClaimForAccount(_ context.Context, kind string, accountID int64, _ ...string) ([]syncstate_repo.ClaimedRow, error) {
 	out := append([]syncstate_repo.ClaimedRow(nil), f.unowned[kind]...)
 	delete(f.unowned, kind)

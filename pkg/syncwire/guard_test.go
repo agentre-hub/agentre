@@ -48,7 +48,7 @@ func TestGuardPayload_AllowsStringReferences(t *testing.T) {
 }
 
 // TestGuardPayload_RejectsCredentialsAndProviderRows llm_providers 整表（含 APIKey）
-// 不出本机（决策 6）：跨机只传 provider_key 这个字符串键。
+// 不出本机：跨机只传 provider_key 这个字符串键。
 func TestGuardPayload_RejectsCredentialsAndProviderRows(t *testing.T) {
 	assert.ErrorIs(t, syncwire.GuardPayload("", []byte(`{"api_key":"sk-x"}`)), syncwire.ErrPayloadCredential)
 	assert.ErrorIs(t, syncwire.GuardPayload("", []byte(`{"apiKey":"sk-x"}`)), syncwire.ErrPayloadCredential)

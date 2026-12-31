@@ -19,7 +19,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/workspace_fs_svc"
 )
 
-// AI 当前位置与工作根认领(spec 2026-11-24-chat-right-toolwindows「识别信号」)。
+// AI 当前位置与工作根认领。
 //
 // 每个会话维护「AI 当前位置」:执行设备上的一个绝对目录,空串 = 没有位置记录(即会话
 // 工作目录)。位置信号一到就更新它 —— 在轮次进行中生效,不等轮末:
@@ -27,7 +27,7 @@ import (
 //   - 不随工具事件到达的信号(Claude Code init 帧目录、PostToolUse hook 的 cwd、
 //     ExitWorktree 选择删除)经 ObserveAILocation 进来,与工具事件走同一条路。
 //
-// 子代理的位置变化只参与认领,不移动主位置(决策 16)。位置的每次变化、写入目标所在目录、
+// 子代理的位置变化只参与认领,不移动主位置。位置的每次变化、写入目标所在目录、
 // `git worktree add` 的路径都是认领候选;认领在后台按会话串行地跑(本机是若干次 git,远端
 // 是若干跳 RPC,不能压在事件循环上),集合或 AI 所在的根变了就在 chat:workroots:<sid>
 // 推一发完整集合。重启或重新打开会话后,位置取最后一个带位置记录的外层工具块。

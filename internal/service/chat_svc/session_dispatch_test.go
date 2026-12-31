@@ -279,7 +279,7 @@ func TestListSessionDispatches_GivenNoTaskText_ThenTheSessionTitleIsShown(t *tes
 	assert.Equal(t, "写测试", view.Dispatched[0].Task)
 }
 
-// 「派发我的」是拉起本会话的那个会话(spec「关联工具窗」):同一个派发方之后又往本会话
+// 「派发我的」是拉起本会话的那个会话:同一个派发方之后又往本会话
 // send 了几次,也只列一行,取最早那次(拉起它的那次)的方式与时间;不同派发方各一行。
 func TestListSessionDispatches_DispatchedByOneRowPerDispatcher(t *testing.T) {
 	rig := newDispatchRig(t)

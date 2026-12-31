@@ -30,7 +30,7 @@ const loadMessageBlocks = LoadChatMessageBlocks as ReturnType<typeof vi.fn>;
 
 // ─── 假后端 ──────────────────────────────────────────────────────────────────
 //
-// 与 chat_svc 读路径同一口径(spec 2026-11-05 决策 4):每条消息带一个版本,任何
+// 与 chat_svc 读路径同一口径:每条消息带一个版本,任何
 // 一次写入把它推到全局计数器的下一个值;窗口内(最后 WINDOW 条)带完整正文,窗口外
 // 只有元数据;按类型点查只交回点名类型的块。cursor=false 模拟不懂游标的后端 ——
 // 响应不带 version / messageIds、无视 sinceVersion,前端于是一直走全量,作为「全量

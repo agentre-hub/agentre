@@ -1852,8 +1852,8 @@ func peerFingerprintOf(t *testing.T, method string, params any) devicefp.Initiat
 }
 
 // Given 已登录 daemon 上同账号客户端要操作另一对端发起的会话,When 桌面端提交一条控制
-// 请求,Then 请求把清单里学到的 PeerFingerprint 原样带过去 —— daemon 据此解析到发起对端
-// (R12);本客户端自己的会话(origin 空)则省略该字段。
+// 请求,Then 请求把清单里学到的 PeerFingerprint 原样带过去 —— daemon 据此解析到发起对端;本客户端自己
+// 的会话(origin 空)则省略该字段。
 func TestControlRequests_CarryPeerOrigin(t *testing.T) {
 	conn, rt := peerOriginRig(t)
 
@@ -2086,7 +2086,7 @@ func TestBuildRunParams_ForwardsMCPServers(t *testing.T) {
 	}
 }
 
-// TestBuildRunParams_ForwardsEngineProfile 钉死「开一轮的请求带引擎配置」（spec 2026-11-25）：
+// TestBuildRunParams_ForwardsEngineProfile 钉死「开一轮的请求带引擎配置」：
 // chat_svc 交来的这一轮钉在哪份引擎配置上，必须随 wire 过线 —— 漏传则执行端只看得到旧的
 // backend 那一格。
 func TestBuildRunParams_ForwardsEngineProfile(t *testing.T) {
@@ -2107,7 +2107,7 @@ func TestBuildRunParams_ForwardsEngineProfile(t *testing.T) {
 	}
 }
 
-// TestBuildRunParams_ForwardsFreshSession 钉死挂账修复(2026-08-11)的映射:chat_svc 在
+// TestBuildRunParams_ForwardsFreshSession 钉死挂账修复的映射:chat_svc 在
 // 本地 sess.ProviderSessionID 为空时置 RunRequest.FreshSession=true,必须随 wire 过线到
 // daemon —— 漏传则 daemon 拿落库旧 id 续话,regenerate / provider 会话失效恢复又变回坏路径。
 func TestBuildRunParams_ForwardsFreshSession(t *testing.T) {
@@ -2138,7 +2138,7 @@ func TestBuildRunParams_ForwardsFreshSession(t *testing.T) {
 }
 
 // TestBuildRunParams_ForwardsReasoningEffort 钉死本轮有效思考力度作为**独立 run 参数**
-// 过线(spec 2026-09-01 决策 4):浏览器端派发时 backend 负载只有一个 {type} 空壳,力度
+// 过线:浏览器端派发时 backend 负载只有一个 {type} 空壳,力度
 // 若只塞在负载里,那条路径上恒为空。桌面端这一侧交给 runtime 的 Backend 已是本轮合成过
 // 的副本,所以这里直接取它那一格。
 func TestBuildRunParams_ForwardsReasoningEffort(t *testing.T) {
@@ -2191,8 +2191,8 @@ func TestBuildRunParams_OmitsReasoningEffortWithoutBackendValue(t *testing.T) {
 }
 
 // TestBuildRunParams_CarriesDesktopCtlCredentials 钉死远端一轮把桌面端签的会话级
-// agrctl token 与它绑定的桌面会话 id 带上 runtime.run(spec 2026-09-22「桌面端派发到
-// agentred 的会话」):agentred 的 ctl 代理要凭它把调用转回桌面端,且据它判定会话归
+// agrctl token 与它绑定的桌面会话 id 带上 runtime.run:agentred 的 ctl 代理要凭它把调用转回桌面端,且
+// 据它判定会话归
 // 桌面端所有。取值必须来自 RunRequest.CtlCredentials() —— 与本地 CLI 注入同一个来源。
 func TestBuildRunParams_CarriesDesktopCtlCredentials(t *testing.T) {
 	t.Cleanup(func() { agentruntime.RegisterCtlCredentialSource(nil) })
@@ -2505,7 +2505,7 @@ func TestBuildRunParams_ForwardsLLMModelKey(t *testing.T) {
 	})
 
 	t.Run("pinned provider-default beats backend fixed model", func(t *testing.T) {
-		// spec 决策 1：会话钉了 Provider 且选 provider-default（ModelKey 空）时，即使
+		// 会话钉了 Provider 且选 provider-default（ModelKey 空）时，即使
 		// backend 主绑定同家并固定了模型，wire 也必须保持空 model key（provider-default），
 		// 不能被 backend 的固定模型带偏 —— 远端与本地同一解析语义（sessionModelKeyFor）。
 		params, err := New(newFakeConn(), WithConversationIDResolver(convOf)).buildRunParams(agentruntime.RunRequest{

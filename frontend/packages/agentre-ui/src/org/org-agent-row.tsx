@@ -21,8 +21,8 @@ import { isOrgSystemAgent, type OrgSelection } from "./types";
  * 的是不是它，都是宿主算好了递进来的。
  *
  * 形态是**内缩的圆角块**（列表左右各留一段内边距，见宿主容器），不是通栏条：没有
- * 下边框、没有左竖条，选中靠底色 + `aria-current`（与会话索引同一套，规格
- * 2026-08-19「删掉两根左竖条」）。行高压到 ≈28px —— 18px 头像、单行、12px 名字；
+ * 下边框、没有左竖条，选中靠底色 + `aria-current`（与会话索引同一套）。行高压到 ≈28px —— 18px 头
+ * 像、单行、12px 名字；
  * 描述不进索引，它在详情里。
  */
 export type OrgAgentRowProps = {

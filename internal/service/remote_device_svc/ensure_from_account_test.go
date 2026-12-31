@@ -117,7 +117,7 @@ func TestEnsureFromAccount_GivenTheFetchFails_ThenTheErrorIsNotSwallowed(t *test
 	})
 }
 
-// 未登录的桌面端（spec 决策 4：离线的本地用户也要能用 agrctl）没有账号设备可看：与
+// 未登录的桌面端（离线的本地用户也要能用 agrctl）没有账号设备可看：与
 // server 未接线同一口径，不是错误。否则 ctl 解析一个本地找不到的 --device 名字时，报出来
 // 的是「未登录」，而不是 spec 要的 `device "<名字>" not found`。
 func TestEnsureFromAccount_GivenNotLoggedIn_ThenReturnsEmptyWithoutError(t *testing.T) {

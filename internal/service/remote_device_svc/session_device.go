@@ -10,7 +10,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// SessionDeviceState 是一条会话所在设备此刻的状态（spec 2026-11-30「会话所在设备已移除」）。
+// SessionDeviceState 是一条会话所在设备此刻的状态。
 type SessionDeviceState struct {
 	// ID 是本机存活配对行的行号；0 = 本机没有它的存活行（已移除，或从没配对过）。
 	ID int64

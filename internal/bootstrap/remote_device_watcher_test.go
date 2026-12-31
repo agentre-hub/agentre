@@ -65,7 +65,7 @@ func accountDirectOpenArgs(credential string) watcher.OpenArgs {
 	}
 }
 
-// D7 + D9:来自账号的直连行的探活与连接池同一条规则 —— auth.direct 覆盖全部地址,与中转
+// 来自账号的直连行的探活与连接池同一条规则 —— auth.direct 覆盖全部地址,与中转
 // 同时发起;直连赢了就把地址记成设备面板上的最近地址。
 func TestWatcherDialAdapter_GivenAccountDirectRow_ThenRacesAuthDirectAgainstTheRelayAndRecordsTheWinningAddress(t *testing.T) {
 	dial := &recordingDial{directAddress: "wss://192.168.1.9:7456/rpc"}
@@ -101,7 +101,7 @@ func TestWatcherDialAdapter_GivenAccountDirectRow_ThenRacesAuthDirectAgainstTheR
 	}
 }
 
-// D17:直连路由不到、中转可用 —— 中转胜出,探活成功(设备不显示异常),不改最近地址。
+// 直连路由不到、中转可用 —— 中转胜出,探活成功(设备不显示异常),不改最近地址。
 func TestWatcherDialAdapter_GivenAccountDirectRowWhoseDirectFails_ThenTheRelayWinsAndNoAddressIsRecorded(t *testing.T) {
 	dial := &recordingDial{directErr: errors.New("no route to host")}
 	relay := &recordingRelay{}

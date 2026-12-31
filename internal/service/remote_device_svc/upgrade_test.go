@@ -66,7 +66,7 @@ func TestRemoteDeviceSvc_Upgrade(t *testing.T) {
 			}
 		})
 
-		// 决策 9:Dev 没有发布,不提供远端一键升级。拒绝必须在借连接**之前**发生 ——
+		// Dev 没有发布,不提供远端一键升级。拒绝必须在借连接**之前**发生 ——
 		// pool 上不设 Borrow 的期望,gomock 会在它意外被调用时让用例失败,这就是
 		// 「不发请求」的证明,而不是靠人读实现猜。
 		Convey("Dev refuses before borrowing a connection and sends nothing", func() {

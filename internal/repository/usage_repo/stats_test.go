@@ -18,7 +18,7 @@ var statsColumns = []string{
 	"input_tokens", "output_tokens", "cache_read_tokens", "cache_write_5m_tokens", "cache_write_1h_tokens", "createtime",
 }
 
-// device_fingerprint 不在条件里:「本机」含派到 agentred 上执行的会话(spec「设置 · 用量」)。
+// device_fingerprint 不在条件里:「本机」含派到 agentred 上执行的会话。
 const selectForStats = "^SELECT id, agent_sync_id, project_id, provider_key, model, subagent, " +
 	"input_tokens, output_tokens, cache_read_tokens, cache_write_5m_tokens, cache_write_1h_tokens, createtime " +
 	"FROM `usage_records` WHERE id > \\? ORDER BY id ASC LIMIT \\?$"

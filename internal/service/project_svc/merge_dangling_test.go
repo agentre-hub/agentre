@@ -208,7 +208,7 @@ func TestProjectSvcMerge_GivenHiddenReferences_ThenNothingStillPointsAtTheDroppe
 	}
 }
 
-// R4b / R11a：两边对同一台 agentred 各有一行时，落败的那一份要按 R5 进「没能同步
+// 两边对同一台 agentred 各有一行时，落败的那一份要按 R5 进「没能同步
 // 的改动」列表——今天它被直接删掉，用户再也看不到那条路径。
 func TestProjectSvcMerge_GivenLocationsCollide_ThenLoserIsRecordedAsALostChange(t *testing.T) {
 	ctrl := gomock.NewController(t)

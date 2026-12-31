@@ -1,5 +1,5 @@
 /**
- * chat-panel-fork-capability.test.tsx — 重新生成 / 编辑按能力门控（spec 2026-12-04 决策 5/6）。
+ * chat-panel-fork-capability.test.tsx — 重新生成 / 编辑按能力门控。
  *
  * 只桩掉 RPC、会话数据与输入框；转录是真的 ChatTranscript（关掉虚拟化，happy-dom
  * 量不出行高），所以 ChatPanel → 转录渲染上下文 → 行页脚图标组整条走生产路径。

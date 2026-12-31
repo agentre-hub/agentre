@@ -1,7 +1,7 @@
 package chat_entity
 
 // PendingDeleteTarget 是一条待删除要补发给谁。桌面端删除一条对话后，其它副本的删除
-// 只走一条路（spec 2026-11-12 决策 7/8）：已登录交给 server，没登录直连配对的 agentred。
+// 只走一条路：已登录交给 server，没登录直连配对的 agentred。
 type PendingDeleteTarget string
 
 const (

@@ -13,8 +13,7 @@ import (
 //go:generate mockgen -source pending_delete.go -destination mock_chat_repo/mock_pending_delete.go
 
 // PendingDeleteRepo 是本机待删除表（chat_pending_deletes）的读写口：桌面端删了自己
-// 那份之后，server / agentred 那边没删成的那一笔记在这里，等联系上再补发
-// （spec 2026-11-12「删除传播」）。
+// 那份之后，server / agentred 那边没删成的那一笔记在这里，等联系上再补发。
 type PendingDeleteRepo interface {
 	// Create 记下一笔待删除；同一 (conversation_id, target) 已有时只刷新执行端信息。
 	Create(ctx context.Context, row *chat_entity.PendingDelete) error

@@ -17,8 +17,8 @@ import (
 )
 
 // TestScan_AnswersPerBackendOkOrUnavailable:一台机器上某个后端的目录读不动 / 根本
-// 没装那个 CLI,只让它自己那一档报 unavailable,其余照常 ok 出结果(spec「发现、
-// 去重与来源」)。整体报错会让装了三个 CLI 的机器少装一个就什么都看不见。
+// 没装那个 CLI,只让它自己那一档报 unavailable,其余照常 ok 出结果。整体报错会让装了三个 CLI 的机器少
+// 装一个就什么都看不见。
 func TestScan_AnswersPerBackendOkOrUnavailable(t *testing.T) {
 	h := transcriptimport.NewHandlers(transcriptimport.Options{Sources: func() []pkgimport.Source {
 		return []pkgimport.Source{

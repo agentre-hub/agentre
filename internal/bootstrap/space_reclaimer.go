@@ -121,7 +121,7 @@ func (r *spaceReclaimer) run(ctx context.Context) {
 			return
 		case <-r.trigger:
 		case <-ticker.C:
-			// 定时回收只在空闲时做(spec 2026-11-05 决策 15):有轮次在跑就跳过这一次。
+			// 定时回收只在空闲时做:有轮次在跑就跳过这一次。
 			if r.opts.Busy != nil && r.opts.Busy() {
 				continue
 			}

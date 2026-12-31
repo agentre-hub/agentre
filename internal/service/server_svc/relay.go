@@ -52,12 +52,12 @@ func (s *service) DialDesktopRelay(ctx context.Context, desktopFingerprint devic
 	return connection, err
 }
 
-// dialRelay 在这台桌面端唯一的常驻中继客户端连接（ensureRelay，决策 13）上开一条
-// 新虚拟通道,目标声明为 machine:<targetFingerprint>（决策 11:从机器轴点进去的
+// dialRelay 在这台桌面端唯一的常驻中继客户端连接（ensureRelay）上开一条
+// 新虚拟通道,目标声明为 machine:<targetFingerprint>（从机器轴点进去的
 // 走机器寻址,而 DialDaemonRelay/DialDesktopRelay 正是机器轴——ConnPool 按
 // deviceID 借连接,不知道对话)。
 //
-// URL 上没有 daemon_fingerprint(决策 10):目标在通道级。
+// URL 上没有 daemon_fingerprint:目标在通道级。
 // peerFingerprint 从决策 8 起就不出现在线上任何地方(auth.account 的对端身份由
 // 服务端从已验签的凭据里取,不是客户端自报的)——这里仍然校验它非空,只是延续
 // dialRelay 原有的「两个参数都不许空」契约,不是把它发出去。
@@ -77,6 +77,6 @@ func (s *service) dialRelay(ctx context.Context, targetFingerprint devicefp.Carr
 }
 
 // targetPrefixMachine 与 agentre-server relay_svc.TargetPrefixMachine
-// 逐字同值（决策 11）。两个仓库各自维护一份常量的理由同 SignalChannelID 的注释:
+// 逐字同值。两个仓库各自维护一份常量的理由同 SignalChannelID 的注释:
 // Go 后端之间不允许反向 import。
 const targetPrefixMachine = "machine:"

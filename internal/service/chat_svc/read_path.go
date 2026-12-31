@@ -134,7 +134,7 @@ func storedBlockTypes(types []string) []string {
 // LoadSessionBlocksByType 给派生视图供数:整条会话的消息元数据,每条只带点名类型的块。
 //
 // 后台任务面板 / 大纲 / 变更这三处由后端按块表的 type 列点查,前端不需要持有整条
-// 会话的全部正文(决策 6)。
+// 会话的全部正文。
 func (s *chatSvc) LoadSessionBlocksByType(ctx context.Context, req *LoadSessionBlocksByTypeRequest) (*LoadSessionBlocksByTypeResponse, error) {
 	if req == nil || req.SessionID <= 0 || len(req.Types) == 0 {
 		return nil, i18n.NewError(ctx, code.InvalidParameter)

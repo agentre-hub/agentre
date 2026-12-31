@@ -1859,12 +1859,12 @@ func parseAssistantContentWithUsage(
 			})
 		}
 	}
-	// R2：subagent 内部帧（parent_tool_use_id 非空）携带非空 message.model 时，
+	// subagent 内部帧（parent_tool_use_id 非空）携带非空 message.model 时，
 	// 抬成独立事件透传给上游翻译层。主 agent 帧（parentToolUseID == ""）即便带
-	// model 也不产出——那是 EventInit/EventDone 的既有职责，不得被污染（R5）。
+	// model 也不产出——那是 EventInit/EventDone 的既有职责，不得被污染。
 	// 老 CLI 不发 message.model 时同样不产出。
 	//
-	// first-wins（R3，同一子代理只认第一个实际模型）由上游累计态负责去重，这里
+	// first-wins（同一子代理只认第一个实际模型）由上游累计态负责去重，这里
 	// 每次遇到都如实产出一条，不做去重判断。
 	//
 	// isAPIErrorMessage 过滤:CLI 合成的 API 错误帧(isApiErrorMessage:true)的

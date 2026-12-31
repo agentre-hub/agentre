@@ -11,7 +11,7 @@ import (
 )
 
 // Given 同一进程连铸两个新对话 id,When 检查它们,Then 两个都是合法的 UUIDv7 且互不相同。
-// v7 的价值就是无需协调即全局唯一(决策 1),所以"能铸出来"与"不撞"是它唯一要证的事。
+// v7 的价值就是无需协调即全局唯一,所以"能铸出来"与"不撞"是它唯一要证的事。
 func TestNew_GivenTwoMints_ThenBothAreDistinctVersion7UUIDs(t *testing.T) {
 	first, err := conversationid.New()
 	require.NoError(t, err)

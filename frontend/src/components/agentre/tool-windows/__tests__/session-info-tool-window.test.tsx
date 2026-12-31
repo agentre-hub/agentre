@@ -233,11 +233,11 @@ describe("会话信息工具窗 · 各行", () => {
 
 describe("会话信息工具窗 · 带入的记忆", () => {
   const carried = [
-    ["Agent", "[m1] likes short answers (2026-11-01)"],
+    ["Agent", "[m1] likes short answers"],
     [
       "Project: Alpha",
-      "[m9] deploy via gitea (2026-11-03)",
-      "[m10] use pnpm (2026-11-04)",
+      "[m9] deploy via gitea",
+      "[m10] use pnpm",
     ],
   ];
 
@@ -259,7 +259,7 @@ describe("会话信息工具窗 · 带入的记忆", () => {
     expect(within(view).getByText("Agent")).toBeInTheDocument();
     expect(within(view).getByText("Project: Alpha")).toBeInTheDocument();
     expect(
-      within(view).getByText("[m10] use pnpm (2026-11-04)"),
+      within(view).getByText("[m10] use pnpm"),
     ).toBeInTheDocument();
     // 只读：里面没有输入控件，条目文本可选中。
     expect(within(view).queryAllByRole("textbox")).toHaveLength(0);

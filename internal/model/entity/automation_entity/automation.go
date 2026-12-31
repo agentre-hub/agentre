@@ -100,7 +100,7 @@ type Automation struct {
 	PermissionMode           string           `gorm:"column:permission_mode;type:text;not null;default:''"`
 	Prompt                   string           `gorm:"column:prompt;type:text;not null;default:''"`
 
-	// NextRunAt / LastCheckedAt 是本机运行期状态：不参与同步（spec「同步范围」）。
+	// NextRunAt / LastCheckedAt 是本机运行期状态：不参与同步。
 	NextRunAt     int64 `gorm:"column:next_run_at;type:bigint;not null;default:0"`
 	LastCheckedAt int64 `gorm:"column:last_checked_at;type:bigint;not null;default:0"`
 
@@ -118,7 +118,7 @@ func (a *Automation) IsScheduleEnabled() bool { return a != nil && a.ScheduleEna
 func (a *Automation) IsSourceEnabled() bool   { return a != nil && a.SourceEnabled == 1 }
 func (a *Automation) IsWebhookEnabled() bool  { return a != nil && a.WebhookEnabled == 1 }
 
-// Check 校验可保存的自动化定义（spec「自动化的组成」）。名称唯一性是 service 的职责。
+// Check 校验可保存的自动化定义。名称唯一性是 service 的职责。
 func (a *Automation) Check(ctx context.Context) error {
 	if a == nil {
 		return i18n.NewError(ctx, code.AutomationNotFound)

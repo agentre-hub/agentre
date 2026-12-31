@@ -282,7 +282,7 @@ describe("projectIndexGroups —— 机器轴", () => {
     expect(out[1].sessionIDs).toEqual([2]);
   });
 
-  it("一条会话都没有的机器照样摆出来，空着（决策 10）", () => {
+  it("一条会话都没有的机器照样摆出来，空着", () => {
     // 刚配好的一台 daemon 上没有会话，它也得在索引里看得见 —— 否则用户无从确认
     // 配对生效了。
     const out = projectIndexGroups(

@@ -9,7 +9,7 @@ import { useChatTabsStore } from "@/stores/chat-tabs-store";
 import { useSessionMetaStore } from "@/stores/session-meta-store";
 import { useSessionStatusStore } from "@/stores/session-status-store";
 
-// 恢复的会话标签按 id 批量取元数据（规格 2026-11-27 决策 9）。默认取回空：
+// 恢复的会话标签按 id 批量取元数据。默认取回空：
 // 别的用例里打开的标签都没有对应的会话行，与「会话已不存在」同一口径。
 const appMocks = vi.hoisted(() => ({
   ListChatSessionsByIDs: vi.fn(async (_req: { ids: number[] }) => ({

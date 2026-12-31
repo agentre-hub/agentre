@@ -11,8 +11,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/llm_provider_svc"
 )
 
-// effective_llm.go 是 EffectiveLLMConfig v1 解析口（spec「Effective configuration,
-// Gateway and Runtime」决策 8）：所有执行入口（Send / Regenerate / Edit / Compact /
+// effective_llm.go 是 EffectiveLLMConfig v1 解析口：所有执行入口（Send / Regenerate / Edit / Compact /
 // Goal / 复制启动命令 / 网关 token 路由）通过唯一的 EffectiveLLMConfig 决定实际
 // Provider 与 Model，Runtime / Gateway / 展示路径不得各自重新拼装优先级。
 
@@ -25,7 +24,7 @@ import (
 //   - prov != nil && modelKey != "" → fixed-model：经 ResolveTarget 解析指定 Model 记录（Backend 固定模型）。
 //
 // 解析失败（Provider 存在但没有合法启用默认模型 / 固定模型不存在或停用等配置损坏）返回 error，
-// 由调用方阻止本轮，不静默降级（spec 决策 7）。ResolveTarget 是 Go 内部解析口，携带明文 APIKey /
+// 由调用方阻止本轮，不静默降级。ResolveTarget 是 Go 内部解析口，携带明文 APIKey /
 // BaseURL 供执行侧使用，不通过 Wails 绑定暴露给前端。
 func (s *chatSvc) effectiveLLMForTurn(ctx context.Context, prov *llm_provider_entity.LLMProvider, modelKey string) (*agentruntime.EffectiveLLMConfig, error) {
 	if prov == nil {
@@ -59,8 +58,8 @@ func (s *chatSvc) effectiveLLMForTurn(ctx context.Context, prov *llm_provider_en
 // effectiveLLMForNonRemoteTurn 是 turn 入口用变体：远端 backend 由 daemon 自家解析
 // （desktop 本地 provider 表反映不了 daemon 配置，wire 只透传 key），所以返回一个
 // 只含目标 key 的 keys-only 配置（不做本地模型解析，也不让本地模型配置损坏阻塞远端轮）；
-// 非远端后端直接委托 effectiveLLMForTurn，并带上本轮该用的 ModelKey（sessionModelKeyFor，
-// spec 2026-08-11 决策 1）：会话钉了 provider 时用会话的 ModelKey（空 = provider-default，
+// 非远端后端直接委托 effectiveLLMForTurn，并带上本轮该用的 ModelKey（sessionModelKeyFor）：会话钉了
+// provider 时用会话的 ModelKey（空 = provider-default，
 // 非空 = fixed-model），未钉（inherit-agent）或会话 provider 已回退时才跟随 backend 的固定
 // ModelKey。
 //
@@ -84,7 +83,7 @@ func (s *chatSvc) effectiveLLMForNonRemoteTurn(ctx context.Context, sess *chat_e
 	return s.effectiveLLMForTurn(ctx, prov, sessionModelKeyFor(sess, be, prov))
 }
 
-// remoteKeysOnlyEffective 组装远端执行的 keys-only 目标（决策 11）：会话钉了
+// remoteKeysOnlyEffective 组装远端执行的 keys-only 目标：会话钉了
 // provider 时用会话的 ProviderKey/ModelKey，未钉时跟随 backend 主绑定。
 func remoteKeysOnlyEffective(sess *chat_entity.Session, be *engine_profile_entity.Backend) *agentruntime.EffectiveLLMConfig {
 	var providerKey, modelKey string
@@ -98,7 +97,7 @@ func remoteKeysOnlyEffective(sess *chat_entity.Session, be *engine_profile_entit
 	return agentruntime.NewKeysOnlyEffectiveLLMConfig(providerKey, modelKey)
 }
 
-// sessionModelKeyFor 返回本轮解析用的 ModelKey（spec 2026-08-11 决策 1）：
+// sessionModelKeyFor 返回本轮解析用的 ModelKey：
 //   - 会话钉了 Provider（inherit-agent 之外）且当前生效 provider 就是会话钉的那家：用会话
 //     的 ModelKey —— 空 = provider-default（每轮解析该 Provider 当前默认，不能被 backend
 //     的固定模型带偏），非空 = fixed-model（解析指定子模型）；

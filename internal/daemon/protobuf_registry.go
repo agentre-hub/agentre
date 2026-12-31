@@ -129,7 +129,7 @@ func (d *Daemon) registerProtobufMethods() {
 			if err := requireProtocolVersion(ctx, request.ProtocolVersion); err != nil {
 				return nil, err
 			}
-			// 对端身份不从请求体读(决策 8):HandleAccount 经 server 在线核验后交出
+			// 对端身份不从请求体读:HandleAccount 经 server 在线核验后交出
 			// 核验结论里的对端身份,这里只是把它记进连接。
 			result, err := d.auth.HandleAccount(ctx, auth.AccountParams{Credential: request.Credential})
 			if err != nil {
@@ -151,7 +151,7 @@ func (d *Daemon) registerProtobufMethods() {
 			return protobufAuthAccountResponse(result), nil
 		})
 
-	// auth.direct(D8):出示 auth.account 下发过的本地直连凭据,不访问 server。连接得到
+	// auth.direct:出示 auth.account 下发过的本地直连凭据,不访问 server。连接得到
 	// 与 auth.account 完全相同的身份,扇出与账号级操作因此无从区分两条路。
 	protorpc.RegisterMethod(d.protobufRegistry, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_DIRECT),
 		func() *agentrewire.AuthDirectRequest { return &agentrewire.AuthDirectRequest{} },
@@ -408,7 +408,7 @@ func (d *Daemon) registerProtobufMethods() {
 			LoggedInAccountID: d.loggedInAccountID,
 		}),
 		// 端口转发的声明族。判定与线形状都收在 internal/daemon/portforward,桌面端
-		// 挂的是同一份(规格「设备侧的目标限制」:两类设备都可能是被访问的一方)。
+		// 挂的是同一份(两类设备都可能是被访问的一方)。
 		// 流族不在这里:它挂在每条连接上(bindProtobufConn),用的是**同一个** d.portForward
 		// —— 声明表与闸门只有一个答复处。
 		PortForward: d.portForward,
@@ -457,7 +457,7 @@ func (d *Daemon) answerToolApproval(ctx context.Context, request *agentrewire.To
 // protobufAuthAccountResponse 把握手结果折成线格式,并**回写对端身份**:调用方在
 // 请求体里已经给不出自己的身份了,它在这条连接上的身份只能由这里认定的这个值说了算
 // (conversation_id 的派生输入,见 client.ProtobufClient.SelfFingerprint)。
-// 桌面端的握手另带自动直连的下发内容(D3);没有下发时三格留空。
+// 桌面端的握手另带自动直连的下发内容;没有下发时三格留空。
 func protobufAuthAccountResponse(result *auth.AccountResult) *agentrewire.AuthAccountResponse {
 	response := &agentrewire.AuthAccountResponse{
 		Ok: result.OK, InstanceUuid: result.InstanceUUID,
@@ -500,9 +500,9 @@ func protobufAgentredSelfUpdateResponse(result *handlers.SelfUpdateResult) *agen
 
 // protobufHealthPingResponse 把 health.ping 的处理结果折成线格式。DaemonVersion /
 // DaemonCommit 取自构建注入的 configs.Version / buildinfo.ShortCommitID(),
-// 与 protobufAuthAccountResponse 同源(决策 4):两处应答语义相同、取值同源,
+// 与 protobufAuthAccountResponse 同源:两处应答语义相同、取值同源,
 // 消费端据此得到「这台机器现在跑的是哪一版」。commit 未注入时是空串,
-// 消费端据此判定为开发构建(决策 5),不参与「可升级」判定。
+// 消费端据此判定为开发构建,不参与「可升级」判定。
 func protobufHealthPingResponse(result *handlers.HealthPingResult) *agentrewire.HealthPingResponse {
 	response := &agentrewire.HealthPingResponse{
 		InstanceUuid: result.InstanceUUID, ServerTimeMs: result.ServerTimeMs,

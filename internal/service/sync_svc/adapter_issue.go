@@ -82,7 +82,7 @@ func (labelAdapter) apply(ctx context.Context, in *inbound, _ map[string]int64) 
 	row.Name, row.Tone = p.Name, p.Tone
 	// 新建的行落成存活。已经在本机软删的行，下面那条 Update 的 WHERE 里带着
 	// status = ACTIVE，命中 0 行——这不是漏洞：本机的软删自己会以墓碑上行，server
-	// 从此把这个对象当墓碑，绝不会再发一条活着的下行项过来（删除不复活，R6）。
+	// 从此把这个对象当墓碑，绝不会再发一条活着的下行项过来（删除不复活）。
 	row.Status = consts.ACTIVE
 	row.SyncID = in.SyncID
 	if !found {
@@ -91,7 +91,7 @@ func (labelAdapter) apply(ctx context.Context, in *inbound, _ map[string]int64) 
 	return issue_repo.Label().Update(ctx, row)
 }
 
-// remove 墓碑到达（R6）：标签软删，并从全部任务上摘掉——留着关联行就等于在本机
+// remove 墓碑到达：标签软删，并从全部任务上摘掉——留着关联行就等于在本机
 // 留下一串指向已消失标签的悬空引用，本地删除路径（issue_svc）也是这两步。
 func (labelAdapter) remove(ctx context.Context, in *inbound) error {
 	id, err := syncstate_repo.SyncState().FindLocalID(ctx, syncwire.KindLabel, in.SyncID)
@@ -163,7 +163,7 @@ func (issueAdapter) load(ctx context.Context, syncID string) (*outbound, error) 
 	}, nil
 }
 
-// refs 三个引用都是阻塞的（R2a）：任务落地前项目 / Agent / 引擎配置必须都已经在本机
+// refs 三个引用都是阻塞的：任务落地前项目 / Agent / 引擎配置必须都已经在本机
 // 有行，否则写下去就是三个悬空引用。空引用（未归属项目、没指定执行归属）不参与
 // 解析，resolveRefs 直接跳过。
 func (issueAdapter) refs(in *inbound) []ref {
@@ -262,7 +262,7 @@ func (issueAdapter) cascadeLocal(ctx context.Context, syncID string) ([]relatedR
 	return out, nil
 }
 
-// children 删一个任务时它挂着的关联行一并落墓碑（R6）。
+// children 删一个任务时它挂着的关联行一并落墓碑。
 //
 // 没有这一步，server 与别的机器上会留下一批指向已删任务的活关联行：本机这一侧
 // issue_repo.Issue().Delete 只把 issues.status 置 DELETE、不摘关联，对端的 remove

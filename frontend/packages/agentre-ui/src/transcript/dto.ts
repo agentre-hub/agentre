@@ -344,8 +344,8 @@ export interface TranscriptBlock {
   modelKey?: string;
   modelName?: string;
   noticeKind?: string;
-  // noticeKind==="reasoning_effort" 那条切换 notice 切到的档位（spec 2026-09-01
-  // 决策 7）。**空串 + 该 kind = 改回跟随后端配置**，所以判据是 kind 而不是这个
+  // noticeKind==="reasoning_effort" 那条切换 notice 切到的档位。**空串 + 该 kind = 改回跟随后端配置
+  // **，所以判据是 kind 而不是这个
   // 字段是否非空；其它块恒为空。
   reasoningEffort?: string;
   cliModelMode?: string;
@@ -354,8 +354,7 @@ export interface TranscriptBlock {
   // noticeKind==="model_fallback" 时的安全拦截类别（如 "cyber"）；此时 cliModel 是原模型，
   // actualModel 是换过去的模型。
   fallbackReason?: string;
-  // noticeKind==="hermes_unsupported_request" 时携带的只读用途分类（spec
-  // 2026-09-17 "Unsupported Hermes requests"，agentruntime.UnsupportedRequestPurpose
+  // noticeKind==="hermes_unsupported_request" 时携带的只读用途分类（agentruntime.UnsupportedRequestPurpose
   // 镜像，如 "sudo_password" / "secret" / "terminal_read"）。渲染层按它走 i18n
   // 拼出提示句——从不是协议方法名或原始参数；其它块恒为空。
   noticePurpose?: string;
@@ -367,8 +366,7 @@ export interface TranscriptBlock {
   toolResultMeta?: Record<string, unknown>;
   parentToolUseId?: string;
   subagentRunId?: string;
-  // 工具卡（tool_use / tool_result）上产生它时 AI 所在的目录（spec
-  // 2026-11-24-chat-right-toolwindows 决策 17）。缺省 = 没有这项记录，消费方回落
+  // 工具卡（tool_use / tool_result）上产生它时 AI 所在的目录。缺省 = 没有这项记录，消费方回落
   // 到会话工作目录。
   cwd?: string;
   // 仅 tool_use 卡：这次调用跑完之后 AI 所在的目录（结果的记录）。派生视图只取

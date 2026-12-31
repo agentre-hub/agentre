@@ -604,7 +604,7 @@ describe("reduceFrames:记账帧不进正文", () => {
 });
 
 describe("reduceFrames:真正不认识的才算未知", () => {
-  it("给定词表外的 kind，当归约，则落 unknown 块并原样带上载荷（R8）", () => {
+  it("给定词表外的 kind，当归约，则落 unknown 块并原样带上载荷", () => {
     // kindOf 是断言不是校验：比本仓新的 daemon、坏帧都可能来。这时如实呈现，
     // 但**只有这一类**才算未知 —— 上面那些是「认得，但归宿不在正文」。
     const [msg] = reduceFrames(
@@ -1210,7 +1210,7 @@ describe("reduceFrames:done 上的零值", () => {
  *
  * 对齐的判据是**同一张卡读得到同样的字段**：`AgentSpawnCard` 的 `readSpawn` 要
  * `canonical.agentSpawn`（静态字段）叠 `block.subagent`（运行时累计），少任何一半
- * 都渲染不出来。累计规则照搬 Go 那一份：零值不覆盖（R4/R10）、模型 first-wins（R3）、
+ * 都渲染不出来。累计规则照搬 Go 那一份：零值不覆盖、模型 first-wins、
  * 前台 bash 不建 overlay、同 task_id 换 tool call 归一到原卡。
  */
 describe("reduceFrames:subagent 派遣卡", () => {
@@ -1553,7 +1553,7 @@ describe("reduceFrames:canonical 工具卡", () => {
     );
     const block = msg.blocks.find((b) => b.toolUseId === "tu-1");
     expect(block?.canonical).toBeUndefined();
-    // 入参照样在，卡片按普通工具渲染 —— 如实呈现，不隐藏（R8）。
+    // 入参照样在，卡片按普通工具渲染 —— 如实呈现，不隐藏。
     expect(block?.toolInput).toEqual({ file_path: "/a.ts" });
   });
 

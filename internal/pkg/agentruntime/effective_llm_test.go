@@ -86,7 +86,7 @@ func TestNewEffectiveLLMConfig_FixedModel(t *testing.T) {
 	assert.True(t, gotTextOnly.TextOnly)
 }
 
-// TestNewKeysOnlyEffectiveLLMConfig 钉死 keys-only 变体（远端执行目标，决策 11）：
+// TestNewKeysOnlyEffectiveLLMConfig 钉死 keys-only 变体（远端执行目标）：
 // 只填 Mode / ProviderKey / ModelKey，不带任何解析结果与凭证。
 func TestNewKeysOnlyEffectiveLLMConfig(t *testing.T) {
 	assert.Equal(t, &EffectiveLLMConfig{Mode: EffectiveModeNative},

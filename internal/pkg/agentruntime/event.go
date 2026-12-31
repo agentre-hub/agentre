@@ -314,11 +314,11 @@ type SubagentDone struct {
 	Info       SubagentInfo
 }
 
-// SubagentModel 携带 subagent 内部帧解析出的实际模型（R2）。ToolCallID 指向外层
+// SubagentModel 携带 subagent 内部帧解析出的实际模型。ToolCallID 指向外层
 // Agent/Task 工具的调用 id，与 SubagentStarted/Progress/Done 的 ToolCallID 同一
 // 命名空间。独立事件类型，不复用 SubagentProgress——那条事件的消费方对
 // ToolUses/TotalTokens/LastToolName 是无条件赋值，塞一个只带模型的 SubagentInfo
-// 会把已累计的进度清零；模型改走本事件，只更新模型字段，不清空既有累计态（R4）。
+// 会把已累计的进度清零；模型改走本事件，只更新模型字段，不清空既有累计态。
 type SubagentModel struct {
 	ToolCallID string
 	Model      string
@@ -444,7 +444,7 @@ type RuntimeStatus struct {
 	Status string
 }
 
-// UserMessageEvent (R18):一轮的用户消息,携带该轮的用户文本与提交方设备身份
+// UserMessageEvent:一轮的用户消息,携带该轮的用户文本与提交方设备身份
 // (指纹 + 显示名)。它由宿主的用户消息行投影而来,以**持久帧**的身份出去一次 ——
 // 消费方据它在转录里落成一行用户消息 + 来源标识(「来自 <设备名>」),并据它区分
 // 「别人发起的一轮」与「自主续轮」(纯 assistant,没有这一帧)。

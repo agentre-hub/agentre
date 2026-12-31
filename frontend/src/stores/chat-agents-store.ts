@@ -158,7 +158,7 @@ export const useChatAgentsStore = create<State & Actions>((set) => {
         // projectId 现在由 ChatSessionLite 直接带上（0 = 未挂项目）。此前它只有
         // ChatSessionDetail 才有 —— 也就是「这条会话被打开过」之后才知道自己属于哪个
         // 项目，侧栏因此永远拿不到；单一会话索引按项目分组、以及按 Agent 分组时行首
-        // 那个项目色字形（决策 4）都要它。
+        // 那个项目色字形都要它。
         //
         // 载荷**没提到** projectId 时（旧快照 / 半截数据）不写这个键，而不是补一个 0：
         // 0 是「随手对话」这个有意义的取值，凭空写进去会把一条挂着项目的会话搬到别的组。

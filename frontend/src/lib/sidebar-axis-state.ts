@@ -8,7 +8,7 @@ import { INDEX_AXES, type IndexAxis } from "@/lib/session-axis";
 export const SIDEBAR_AXIS_KEY = "agentre.sidebarAxis";
 
 /**
- * 默认按项目分组：项目绑本地路径与执行目标，是干活时的真上下文（决策 2）。
+ * 默认按项目分组：项目绑本地路径与执行目标，是干活时的真上下文。
  */
 export const DEFAULT_INDEX_AXIS: IndexAxis = "project";
 

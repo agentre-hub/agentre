@@ -335,7 +335,7 @@ describe("SyncPanel", () => {
     });
   });
 
-  describe("restore hits a tombstone (goal ⑤: R5a)", () => {
+  describe("restore hits a tombstone (goal ⑤)", () => {
     it("switches the row to the deleted state with a create-new action, in place", async () => {
       const user = userEvent.setup();
       appMocks.SyncStatus.mockResolvedValue({

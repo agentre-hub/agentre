@@ -1,13 +1,12 @@
 /**
- * model-pill.test.tsx — 会话 LLM ModelTarget 选择器（规格 2026-08-09 决策 4/5 +
- * 2026-08-10 决策 10 + 2026-08-11「新建与已有会话流程」）。
+ * model-pill.test.tsx — 会话 LLM ModelTarget 选择器。
  *
  * 覆盖：只列兼容供应商（builtin→全部 / claudecode→anthropic / codex→openai-response /
  * piagent→anthropic+openai-chat+openai-response）；未绑 agent（CLI 登录态）也显示；
  * 新建会话瞬态选择 provider-default / fixed-model / 点「跟随 agent 绑定」清回；列表
  * 加载中 → pill 禁用；拉取失败 → 弹层底部错误行；已有会话（sessionId>0）选择立即持久化
  * （SetChatSessionModelTarget，providerKey + modelKey）；切换失败回滚；不可切换时 pill
- * 常显但 disabled + tooltip 说明原因（openclaw / 无兼容供应商），不隐藏（决策 10）。
+ * 常显但 disabled + tooltip 说明原因（openclaw / 无兼容供应商），不隐藏。
  */
 
 import { act, render, screen, waitFor, within } from "@testing-library/react";
@@ -418,7 +417,7 @@ describe("ProviderPill · 新建会话 ModelTarget 选择器", () => {
     ).toBeInTheDocument();
   });
 
-  it("openclaw backend 不拉取供应商；pill 常显但 disabled + tooltip 说明原因（决策 10：禁用而非隐藏）", () => {
+  it("openclaw backend 不拉取供应商；pill 常显但 disabled + tooltip 说明原因（禁用而非隐藏）", () => {
     render(<Harness backendType="openclaw" />);
 
     const pill = screen.getByTestId("provider-pill");
@@ -853,7 +852,7 @@ describe("ProviderPill · 跟随 Agent 且后端走 CLI 自身登录态（spec L
   });
 });
 
-describe("ProviderPill · 已有会话（决策 1/9/10：选择立即持久化 + 切换 notice）", () => {
+describe("ProviderPill · 已有会话（选择立即持久化 + 切换 notice）", () => {
   it("已有会话水合当前选择：providerKey + modelKey 显示会话已持久化的目标", async () => {
     appMocks.ListLLMProviders.mockResolvedValue({ items: ALL_PROVIDERS });
     appMocks.ListLLMModels.mockResolvedValue({
@@ -990,7 +989,7 @@ describe("ProviderPill · 已有会话（决策 1/9/10：选择立即持久化 +
     expect(screen.queryByText("nope")).toBeNull();
   });
 
-  it("切换成功后按执行位置指纹记录最近使用（本机/远端隔离，决策 19）", async () => {
+  it("切换成功后按执行位置指纹记录最近使用（本机/远端隔离）", async () => {
     appMocks.ListLLMProviders.mockResolvedValue({ items: ALL_PROVIDERS });
     appMocks.ListLLMModels.mockResolvedValue({
       items: [
@@ -1039,8 +1038,7 @@ describe("ProviderPill · 已有会话（决策 1/9/10：选择立即持久化 +
     await waitFor(() => expect(onSwitched).toHaveBeenCalledTimes(1));
 
     // 最近使用只在 target 成功持久化后记录，并按执行设备指纹隔离：远端会话的选择
-    // 落在 daemon:7 指纹下，绝不落进本机 local 指纹（spec「UI, accessibility and
-    // recent targets」决策 19）。
+    // 落在 daemon:7 指纹下，绝不落进本机 local 指纹。
     const daemonRecent = JSON.parse(
       window.localStorage.getItem(recentStorageKey("chat", "7")) ?? "[]",
     );

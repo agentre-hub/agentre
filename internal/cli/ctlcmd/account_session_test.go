@@ -99,7 +99,7 @@ func TestAccountListSessions_GivenFiltersThenOnlyMatchingRowsRemain(t *testing.T
 
 // Given 没有任何在线设备 When list sessions --mine Then 仍从账号索引列出调用方自己发起的会话
 // （登录态认这台 cli 设备的指纹，个人 token 问 server 自己的指纹），标明设备离线，不报错
-// （spec「查询」：离线设备上已保存的会话按最后已知状态列出）。
+// （离线设备上已保存的会话按最后已知状态列出）。
 func TestAccountListSessions_GivenNoDeviceOnlineThenMineStillListsTheCallersSavedSessions(t *testing.T) {
 	w := listWorld(t)
 	w.relay.SetOffline(boxFP, true)

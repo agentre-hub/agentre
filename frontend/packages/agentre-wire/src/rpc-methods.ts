@@ -490,7 +490,7 @@ export const rpcMethods = {
     pb.SkillsListRequestSchema,
     pb.SkillsListResponseSchema,
   ),
-  // 会话思考力度(spec 2026-09-01):与 setModelTarget 同族的「改这条会话下一轮的
+  // 会话思考力度:与 setModelTarget 同族的「改这条会话下一轮的
   // spawn 参数」。空 reasoningEffort 是要写下去的值(改回跟随后端配置)。
   setSessionReasoningEffort: method(
     "setSessionReasoningEffort",
@@ -498,7 +498,7 @@ export const rpcMethods = {
     pb.SetSessionReasoningEffortRequestSchema,
     pb.SetSessionReasoningEffortResponseSchema,
   ),
-  // agentred 自更新(spec 2026-09-03):应答只回受理结果,受理之后连接必然断开
+  // agentred 自更新:应答只回受理结果,受理之后连接必然断开
   // (daemon 重启),升级结果由调用方从重连后读到的版本号推断。
   agentredSelfUpdate: method(
     "agentredSelfUpdate",

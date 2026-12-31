@@ -232,7 +232,7 @@ describe("AgentAvatar", () => {
     });
   });
 
-  describe("颜色兜底（spec 决策 5）", () => {
+  describe("颜色兜底", () => {
     it("颜色缺失时退回 agent-1，而不是中性面", () => {
       render(<AgentAvatar name="Agentre" testId="missing" />);
 

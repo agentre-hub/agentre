@@ -84,8 +84,7 @@ export function mergeSubagentMetaInMessages(
 // pickSharedCard 在共用一个 toolUseId 的几张卡里(statuses 新卡在前)挑出状态为 update 的一次
 // 改写该落到的那张,交回下标;没有一张能合法接住它时交回 -1。只有一张卡时总是它。优先最新的
 // 还没有结果的卡;否则最新的一张能接住它的卡:不带结果的改写(进度、重新叫起)哪张都能接,
-// 明确的结果(已完成、失败)只替换「已停止」「结果未知」,收尾一类的结果不改写已有结果的卡
-// (规格 2026-12-01「之后又收到消息」)。
+// 明确的结果(已完成、失败)只替换「已停止」「结果未知」,收尾一类的结果不改写已有结果的卡。
 //
 // 与库里那一侧 internal/pkg/transcript/handlers/subagent_settle.go 的 RouteSharedCard 同一规则
 // (仓储按 tool_call_id 的读写与 agentred 发来的卡片改动都按它挑):界面与库改的是同一张。

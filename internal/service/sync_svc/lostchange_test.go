@@ -122,7 +122,7 @@ func TestRestoreLostChange_GivenExistingProvider_UploadsWithPreRestoreVersionAsB
 	require.NoError(t, err)
 	require.True(t, found)
 	assert.Equal(t, preVersion, baseVersion,
-		"恢复后随之而来的上行以这一行恢复前的版本为基线（Problem 4）")
+		"恢复后随之而来的上行以这一行恢复前的版本为基线")
 
 	assert.NoError(t, mock.ExpectationsWereMet())
 }

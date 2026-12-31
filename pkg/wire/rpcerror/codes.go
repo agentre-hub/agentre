@@ -137,8 +137,8 @@ const (
 	//
 	// 它与下面的 CodePortForwardNameResolution、CodePortForwardTLSVerification 这三个
 	// 码的 Details 是一条 PortForwardMapping(只填 id 与 target):那条被拒的声明与它
-	// 规范化后的目标。宿主手上只有映射 id,失败页却要把话说到具体的目标上
-	// (spec 2026-09-21「失败的呈现」)。Details 可以缺席,宿主此时不点名目标。
+	// 规范化后的目标。宿主手上只有映射 id,失败页却要把话说到具体的目标上。Details 可以缺席,宿主此时
+	// 不点名目标。
 	CodePortForwardNoListener = -32072
 	// CodePortForwardStreamNotFound:write / close / ack 指向的流不存在 —— 它已经
 	// 收尾,或从没 open 过。与「设备拒绝了这次 open」必须分得开:前者是调用方的

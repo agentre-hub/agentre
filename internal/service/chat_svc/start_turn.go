@@ -43,7 +43,7 @@ type turnStart struct {
 	assistantMsg *chat_entity.Message
 	// userMessageSeq 是用户那一行在 emitTurnStarted 里取到的最高持久帧号。它随
 	// SendResponse 交回发起方:对端经 runtime.run 派发进来时,发起方据它把游标推进到
-	// 「我已经持有的内容」(spec 2026-09-07 决策 1)。本机自己发消息时没有对端要对齐,
+	// 「我已经持有的内容」。本机自己发消息时没有对端要对齐,
 	// 这一格照样有值但没人读。
 	userMessageSeq int64
 	// userMessageMinSeq 是同一条用户消息占掉的持久帧里最低的那个号。发起方拿它比
@@ -127,7 +127,7 @@ func (ts *turnStart) buildMessages(ctx context.Context) error {
 	return nil
 }
 
-// settleSession 在这一轮产生任何副作用之前钉住会话(spec 2026-11-25 决策 10;早已钉住的会话是
+// settleSession 在这一轮产生任何副作用之前钉住会话(早已钉住的会话是
 // no-op),再应用这一轮请求的权限模式。顺序不能换:应用权限模式要取 runner,远端会话因此借连接
 // 并写执行设备列。权限模式先校验再钉住 —— 一轮必然被拒的请求不该把会话定下来。
 func (ts *turnStart) settleSession(ctx context.Context) error {

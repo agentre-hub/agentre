@@ -15,7 +15,7 @@ type AgentLookup interface {
 }
 
 // EngineLookup 成员生效的引擎配置（成员 › 部门链 › 账号默认）；都没有回 nil。技能包 ID
-// 按它的运行时区分，授权也按它校验（spec 2026-11-25 决策 9）。
+// 按它的运行时区分，授权也按它校验。
 type EngineLookup interface {
 	Effective(ctx context.Context, agentID int64) (*engine_profile_entity.EngineProfile, error)
 }

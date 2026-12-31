@@ -19,7 +19,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/wirecall"
 )
 
-// initDeviceFacts 装配设备情况(spec 2026-11-25「设备情况上报」):本机情况经 server_svc
+// initDeviceFacts 装配设备情况:本机情况经 server_svc
 // 上报,并挂到「连上账号中继」上 —— 每一次(重)连上就整份报一次。项目路径取 sync_svc
 // 的两份:这台电脑显示自己的那份未登录时也在,上报换上账号那一份。两个窄口都是可选的:出入口不认识它们(测试替身)时只是不报。
 func initDeviceFacts(server server_svc.ServerSvc, syncSvc sync_svc.SyncSvc) {

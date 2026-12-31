@@ -36,10 +36,10 @@ func TestRunParamsProtobufDomainRoundTrip(t *testing.T) {
 		MCPServers:     []agentruntime.MCPServerSpec{{Name: "org", URL: "http://local", Headers: map[string]string{"Authorization": "Bearer x"}, Tools: []string{"ask"}}},
 		EnabledPlugins: map[string]bool{"skill": true}, SourceDevice: "browser", SourceDeviceName: "Chrome",
 		OriginatorServerURL: "https://app.example.com", OriginatorAccountID: "42",
-		// 本轮有效思考力度是**独立 run 参数**(spec 2026-09-01 决策 4),不塞在 backend
+		// 本轮有效思考力度是**独立 run 参数**,不塞在 backend
 		// 负载里 —— 浏览器端发的负载只有一个 {type} 空壳。
 		ReasoningEffort: "max",
-		// 桌面端签给本会话的 agrctl 会话级 token 与它绑定的桌面会话 id(spec 2026-09-22)。
+		// 桌面端签给本会话的 agrctl 会话级 token 与它绑定的桌面会话 id。
 		DesktopCtlToken: "ctl-session-token", DesktopSessionID: 55,
 		EngineProfileID: 7,
 	}

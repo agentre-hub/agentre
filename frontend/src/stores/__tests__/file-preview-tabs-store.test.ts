@@ -85,7 +85,7 @@ describe("file-preview-tabs-store", () => {
 
   // 转录里点一条文件路径(desktopTranscriptPorts.previewFile,入口模式
   // "directory")与从侧栏点开同一个文件必须落在同一个标签——两个入口共用同一批
-  // 标签、同一套临时/常驻语义(spec「两端的入口」「决策 9」),不是转录另开一份。
+  // 标签、同一套临时/常驻语义,不是转录另开一份。
   it("reuses the tab a sidebar row already opened when the transcript opens the same relPath", () => {
     store().openPreview(7, "src/foo.go", "git");
 
@@ -105,7 +105,7 @@ describe("file-preview-tabs-store", () => {
     store().setPreviewSegment(7, "split");
     store().openPreview(7, "a.go", "git");
 
-    // 首视图由入口模式决定（决策 9）：从 Git 重新点开同一个文件要看到对比。
+    // 首视图由入口模式决定：从 Git 重新点开同一个文件要看到对比。
     expect(paths(7)).toEqual(["a.go"]);
     expect(tabAt(7, "a.go")).toMatchObject({
       sourceMode: "git",

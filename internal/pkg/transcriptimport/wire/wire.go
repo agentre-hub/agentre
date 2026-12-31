@@ -12,7 +12,7 @@
 //     同一个数字,两边都没有编译器或守卫看得见。搬过去之后守卫立刻判红,这一段
 //     因此重新分到 -32060..-32062。
 //
-// ok / unavailable 是按后端答的(spec「远端」),在 BackendScan.Status 里如实往返:
+// ok / unavailable 是按后端答的,在 BackendScan.Status 里如实往返:
 // 某台机器上没装 codex,只有 codex 那一档 unavailable,claude 照常出结果。
 package wire
 

@@ -195,7 +195,7 @@ describe("TaskProgressBar · 折叠态一行", () => {
     expect(spinner).not.toHaveClass("text-status-waiting");
   });
 
-  // 规格 C6「运行中 spinner 用 status-running」：展开态列表的结构不变，但它那枚
+  // 展开态列表的结构不变，但它那枚
   // 运行中 spinner 与状态词同样不能再借「需要你注意」的琥珀。
   it("Given a running task, When expanded, Then its row spinner uses status-running, not status-waiting", () => {
     render(<TaskProgressBar sessionRunning progress={claude3} />);

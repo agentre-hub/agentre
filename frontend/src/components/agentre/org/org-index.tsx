@@ -93,7 +93,7 @@ export function OrgIndex(props: OrgIndexProps) {
     }),
     [search, engineId, reportsToId, needsSetup, needsSetupAgentIds],
   );
-  // 引擎配置口径（规格 2026-11-25「组织索引」）：行尾写 LoadOrg 解析好的生效配置名，
+  // 引擎配置口径：行尾写 LoadOrg 解析好的生效配置名，
   // 跟随时同样写名字；解析不到给 null（不画行尾）。成员不再因没有执行目标而告警。
   // 有适用的模型覆盖时（LoadOrg 只给适用的，型号名也已解析好）后接型号，规格 2026-12-10；
   // 「CLI 默认」的命名归共享行，这里只递进人读名与来源。
@@ -242,8 +242,7 @@ export function OrgIndex(props: OrgIndexProps) {
     setReportsToId(0);
     setNeedsSetup(false);
   };
-  // chip 只替**筛选**说话：搜索词已经摆在搜索框里了，再长一枚 chip 是复述
-  // （规格「顶栏只有搜索框与筛选入口；筛选命中后才在下方长出可清除的 chip」）。
+  // chip 只替**筛选**说话：搜索词已经摆在搜索框里了，再长一枚 chip 是复述。
   const filterChips = conditions.filter((c) => c.key !== "search");
   const noMatch = model.matchedAgents === 0 && conditions.length > 0;
 

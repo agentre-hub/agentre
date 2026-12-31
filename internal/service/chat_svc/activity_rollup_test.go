@@ -81,7 +81,7 @@ func TestActivityRollup_PushesTheSinceDayDownToTheQuery(t *testing.T) {
 		{ID: 7, SyncMeta: syncmeta_entity.SyncMeta{SyncID: "a1"}, Status: consts.ACTIVE},
 	}, nil)
 	deps.engine.EXPECT().List(ctx).Return(nil, nil)
-	// 2026-08-28 00:00 上海 = 2026-08-27 16:00 UTC = 1787846400000 毫秒。
+	// 00 上海 = 2026-08-27 16:00 UTC = 1787846400000 毫秒。
 	deps.session.EXPECT().ListForRollup(ctx, int64(1787846400000)).Return([]*chat_entity.Session{
 		{ID: 41, AgentID: 7, Createtime: 1787846400000, LastMessageAt: 1787846400000, Status: consts.ACTIVE},
 	}, nil)

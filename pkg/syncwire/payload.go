@@ -30,8 +30,8 @@ import (
 //
 //   - 同步组里的另一个对象 → 它的**同步标识**(`*_sync_id`);
 //   - 一台 agentred → 它的**设备指纹**,而且不在载荷里 —— 它走上行/下行项自己的
-//     agentred_fingerprint 列(决策 14);
-//   - 一个 LLM 供应商 → 它的 **provider_key**(决策 6:llm_providers 整表不出本机,
+//     agentred_fingerprint 列;
+//   - 一个 LLM 供应商 → 它的 **provider_key**(llm_providers 整表不出本机,
 //     跨机只传这个稳定字符串键)。
 //
 // GuardPayload 强制执行这条边界:键名以 id 结尾且取值是数字的一律拒。
@@ -40,15 +40,15 @@ import (
 // agentred 指纹)与 device_cli_path 的(运行时类型, agentred 指纹)走
 // ScopeSyncID / AgentredFingerprint 两列,R4b 的合并与那个部分唯一索引认的都是列。
 //
-// 载荷也**不带本机独有状态**:项目的本机路径(决策 6、R9)、任务的会话与运行态、
-// backend 的 cli_path(每设备覆盖,自成一个 kind)、头像正文(R16a,只传内容哈希)。
+// 载荷也**不带本机独有状态**:项目的本机路径、任务的会话与运行态、
+// backend 的 cli_path(每设备覆盖,自成一个 kind)、头像正文(只传内容哈希)。
 
 // ── 项目 ────────────────────────────────────────────────────────────────────
 
 // ProjectPayload 是 kind=project 的载荷。
 //
-// **没有 path**:本机路径住在桌面端的 projects.path,只上报、不同步(决策 6、R9);
-// 同步进来的项目在接收端是「未配置路径」状态(R10)。也没有 status —— 存活 / 墓碑
+// **没有 path**:本机路径住在桌面端的 projects.path,只上报、不同步;
+// 同步进来的项目在接收端是「未配置路径」状态。也没有 status —— 存活 / 墓碑
 // 由上行/下行项的 DeletedAt 表达,本地 status 是它的本机投影。
 type ProjectPayload struct {
 	Name        string `json:"name"`
@@ -107,7 +107,7 @@ type DepartmentPayload struct {
 
 // AgentPayload 是 kind=agent 的载荷。
 //
-// 里面只有 AvatarHash 而没有头像正文:正文按内容哈希单独走一条路(R16a),
+// 里面只有 AvatarHash 而没有头像正文:正文按内容哈希单独走一条路,
 // 一律不进同步载荷(GuardPayload 挡住 avatar_data_url 这个键)。技能授权在 Engine
 // 里,与授权时的运行时类型一起带。
 type AgentPayload struct {
@@ -116,7 +116,7 @@ type AgentPayload struct {
 	AvatarColor string `json:"avatar_color"`
 	AvatarIcon  string `json:"avatar_icon"`
 	// AvatarHash 是自定义头像正文的内容哈希;空串 = 没有自定义头像。正文按这个哈希
-	// 单独取(R16a),取不到时接收端保留本机已有的那份,不阻塞这一行落地。
+	// 单独取,取不到时接收端保留本机已有的那份,不阻塞这一行落地。
 	AvatarHash string `json:"avatar_hash,omitempty"`
 	// SystemBadge 非空即那一个系统 Agent(唯一合法的「既不属于部门也没有上级」)。
 	SystemBadge string `json:"system_badge"`
@@ -302,8 +302,8 @@ type DeviceCLIPathPayload struct {
 // LLMProviderPayload 是 kind=llm_provider 的载荷,**唯一携带 API Key 的对象**
 // (GuardPayload 只对这一个 kind 放行 api_key 这个键)。
 //
-// 它的同步标识就是 ProviderKey 本身:别的对象跨机引用供应商时只传这个稳定字符串键
-// (决策 6),因此这个对象没有第二套标识。
+// 它的同步标识就是 ProviderKey 本身:别的对象跨机引用供应商时只传这个稳定字符串键,因此这个对象没有第
+// 二套标识。
 //
 // 模型行**内嵌**而不另起一个 kind:model_key 由此保持稳定,又不必为一张从属表再造
 // 一整套同步对象。
@@ -360,7 +360,7 @@ type LLMProviderModel struct {
 //
 // Status 在载荷里,而别的对象的存活 / 墓碑只靠 DeletedAt 表达:server 没有本地行,
 // 它的看板读路径把 sync_objects 的载荷直接拼成响应,没有这一列就判不出一个标签还
-// 在不在。桌面端落地时**不**读它 —— 一条活着的下行项按定义就是活的(决策 20)。
+// 在不在。桌面端落地时**不**读它 —— 一条活着的下行项按定义就是活的。
 type LabelPayload struct {
 	Name   string `json:"name"`
 	Tone   string `json:"tone"`
@@ -594,7 +594,7 @@ type ReviewMarkPayload struct {
 
 // AutomationPayload 是 kind=automation 的载荷。
 //
-// 规格「同步范围」：除密钥类环境变量的值、数据源 state、去重记录、下次 / 上次检查
+// 除密钥类环境变量的值、数据源 state、去重记录、下次 / 上次检查
 // 时间与运行记录之外，定义的其余部分都随账号同步。那些本机列不进载荷（StateJSON /
 // NextRunAt / LastCheckedAt / runs / seen keys），密钥值也不进。
 //

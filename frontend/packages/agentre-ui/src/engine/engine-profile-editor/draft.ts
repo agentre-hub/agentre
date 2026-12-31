@@ -180,8 +180,7 @@ export function hermesProbeErrorMessage(
 
 // 一次失败的测试连接说哪句话,只在这里判一次。列表行那颗「测试连接」与编辑器里
 // 那颗问的是同一件事,答案必须是同一句;从前两边各写一份三元表达式,列表行漏掉了
-// OpenClaw 这一支,把 Gateway 的协议原文原样递给了用户(spec「所有凭据相关错误按
-// 界面文案规范解析成中英文可读句子,不直接显示协议原文」)。
+// OpenClaw 这一支,把 Gateway 的协议原文原样递给了用户。
 export function engineProfileTestErrorMessage(
   backendType: string,
   code: string,
@@ -218,7 +217,7 @@ export function hermesErrorMessage(
 }
 
 // supportsCLIModel 回答「这个后端类型会不会把 CLI 自带模型存在 defaultModel 里」。
-// spec 2026-10-26 决策 7：claudecode / codex / piagent 走 CLI 登录态时都能指定默认模型
+// claudecode / codex / piagent 走 CLI 登录态时都能指定默认模型
 // （pi 的值是 "provider/id"）；其它类型不吃这个字段，提交前清空避免跨类型残留。
 // 后端设置的 Picker 也按这条边界决定是否渲染「<CLI 名> 自带 · CLI 登录账号」段与
 // 是否向宿主查询 CLI 目录。
@@ -252,7 +251,7 @@ export type EngineProfileDraftFields = {
 export function buildEngineProfileDraft(
   f: EngineProfileDraftFields,
 ): EngineProfileDraft {
-  // 六档词表全后端统一（spec 2026-09-01「三后端下发档位的收敛」）：codex 不再在保存时
+  // 六档词表全后端统一：codex 不再在保存时
   // 把 max 二次兜底降档——此前这里与 REASONING_EFFORTS_CODEX 配对制造「保存了 max
   // 实际存的是 high」的迷惑，前提已不成立。
   const effort: ReasoningEffortValue = supportsReasoningEffort(f.type)
@@ -262,7 +261,7 @@ export function buildEngineProfileDraft(
     type: f.type,
     name: f.name,
     llmProviderKey: f.type === "openclaw" ? "" : f.llmProviderKey,
-    // openclaw 不绑定 Agentre ProviderModel（spec 决策 4/22）。
+    // openclaw 不绑定 Agentre ProviderModel。
     llmModelKey: f.type === "openclaw" ? "" : f.llmModelKey.trim(),
     modelRoutes:
       f.type === "claudecode" ? routeTargetsForRequest(f.routes) : {},
@@ -381,7 +380,7 @@ export async function saveEngineProfileDraft(args: {
         changedFields,
       } as engine_profile_svc.CreateEngineProfileRequest);
     }
-    // 最近使用只在 target 成功持久化后记录（spec 决策 19）；native/inherit 不进入。
+    // 最近使用只在 target 成功持久化后记录；native/inherit 不进入。
     // 引擎配置不属于某台设备：最近使用记在本机作用域下。
     recordRecentTarget("backend", "", {
       providerKey: draft.llmProviderKey,
@@ -421,7 +420,7 @@ export async function saveEngineProfileDraft(args: {
     } else {
       await bridge.UpdateEngineProfile(request);
     }
-    // 最近使用只在 target 成功持久化后记录（spec 决策 19）；native/inherit 不进入。
+    // 最近使用只在 target 成功持久化后记录；native/inherit 不进入。
     recordRecentTarget("backend", "", {
       providerKey: draft.llmProviderKey,
       modelKey: draft.llmModelKey,

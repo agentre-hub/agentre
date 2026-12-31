@@ -11,7 +11,7 @@ import {
   ReasoningEffortField,
 } from "./engine-profiles-fields";
 
-// spec 2026-09-01「三后端下发档位的收敛」+ 设计决策 2:档位表统一六档,删除
+// 档位表统一六档,删除
 // REASONING_EFFORTS_CODEX 这条按后端裁剪的分支——编辑器对四个支持力度的后端
 // (claudecode / codex / piagent / builtin，调用方按 type !== "openclaw" 门控是否
 // 渲染这颗字段)呈现同一张六档表,codex 不再被单独藏 max。组件本身不再吃 type，

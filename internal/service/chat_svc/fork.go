@@ -1,5 +1,4 @@
-// fork.go 实现「从一条已完成的回复分叉出一个新对话」(spec
-// docs/specs/2026-12-04-chat-fork-branch.md)。
+// fork.go 实现「从一条已完成的回复分叉出一个新对话」。
 //
 // 硬不变量:分叉绝不改写原对话 —— 原转录、原 CLI 会话都保持原样,原对话之后照常续聊。
 // 因此这里只读原对话:复制到分叉点为止的消息,把「首轮要从原 CLI 会话的哪个位置派生」
@@ -132,7 +131,7 @@ func (s *chatSvc) forkTurnRunning(sessionID int64) bool {
 	return s.autonomousTurnInFlight(sessionID)
 }
 
-// forkedSession 按原会话造出新会话行:归属与执行配置整份继承(决策 8:CLI 会话只在执行
+// forkedSession 按原会话造出新会话行:归属与执行配置整份继承(CLI 会话只在执行
 // 它的那台机器、那个目录上),身份与运行态则是新的 —— 不复制 id / conversation_id /
 // provider_session_id(留待首轮派生)/ event_cursor / 已读 / 最后活动时间。
 func forkedSession(
@@ -145,7 +144,7 @@ func forkedSession(
 	// 分叉那一刻就是分支的最后活动：侧栏按它倒序，分支要排在最上面；复制来的历史
 	// 用户都看过，所以同时标为已读。
 	now := time.Now().UnixMilli()
-	// Purpose 不继承(留空):分支是用户自己开的顶层对话,侧栏里要出现它(spec「分叉流程」3);
+	// Purpose 不继承(留空):分支是用户自己开的顶层对话,侧栏里要出现它;
 	// 委派会话(subagent_call)的 purpose 会让它在所有会话列表里隐藏。
 	branch := &chat_entity.Session{
 		LastMessageAt:          now,

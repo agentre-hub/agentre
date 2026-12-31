@@ -20,8 +20,8 @@ type AgentGateway interface {
 
 // ProjectInfo 是控制 API 回传的扁平项目信息(与 project_svc 的树形态解耦)。
 //
-// LocalPathMissing 显式标注「本机未配置路径」(R10):Path 为空时,调用方必须靠
-// 这个字段判断是"本来就没配"还是别的情况,不能靠 Path == "" 推断(决策 21)。
+// LocalPathMissing 显式标注「本机未配置路径」:Path 为空时,调用方必须靠
+// 这个字段判断是"本来就没配"还是别的情况,不能靠 Path == "" 推断。
 type ProjectInfo struct {
 	ID               int64  `json:"id"`
 	Name             string `json:"name"`

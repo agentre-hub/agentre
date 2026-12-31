@@ -19,7 +19,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
 
-// 会话里 agent 的记忆命令（spec「Agent 读写记忆」、决策 6/7/10）：会话级 token 绑定
+// 会话里 agent 的记忆命令：会话级 token 绑定
 // (agent 7, session 42)；agent 7 在部门 2，部门 2 的上级是部门 1；会话在项目 9。
 
 var (

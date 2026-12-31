@@ -26,7 +26,7 @@ type State struct {
 	Credential        AccountCredential           `json:"credential,omitempty"`
 	// DirectCredentials are the local direct credentials this daemon issued,
 	// keyed by the desktop fingerprint the account server named at issuance.
-	// Account-bound: Logout drops them with the claim (D11).
+	// Account-bound: Logout drops them with the claim.
 	DirectCredentials map[string]DirectCredential `json:"directCredentials,omitempty"`
 	// BackendCredentials are the device-local secrets of the network agent
 	// backends bound to this daemon (OpenClaw Gateway tokens keyed by sync_id,
@@ -106,7 +106,7 @@ type LLMModelMeta struct {
 }
 
 // LLMProviderMeta 是一个供应商的非敏感元数据。它**没有** key 字段 —— 结构上就写不进
-// state.json(规格「agentred：按需租用」)。
+// state.json。
 type LLMProviderMeta struct {
 	Name        string            `json:"name"`
 	Type        string            `json:"type"`

@@ -142,7 +142,7 @@ func TestFork_CopiesTranscriptUpToChosenReply(t *testing.T) {
 			assert.Empty(t, created.ProviderSessionID, "provider 会话留待首轮派生")
 			assert.Empty(t, created.ConversationID, "分支对话有自己的全局身份")
 			assert.Equal(t, int64(0), created.EventCursor, "event_cursor 归零")
-			// 侧栏按 last_message_at 倒序：分支要排在最上面（spec「打开」：侧栏里出现这条会话），
+			// 侧栏按 last_message_at 倒序：分支要排在最上面（侧栏里出现这条会话），
 			// 且复制来的历史用户都看过，不该冒出未读。
 			assert.Greater(t, created.LastMessageAt, int64(77), "最后活动时间是分叉那一刻")
 			assert.Equal(t, created.LastMessageAt, created.LastReadAt, "分支建好即已读")
@@ -212,7 +212,7 @@ func textOfMessage(t *testing.T, m *chat_entity.Message) string {
 	return ""
 }
 
-// TestFork_AnchorPerBackend 钉住「首轮从哪儿派生」按后端分档(spec 决策 9):
+// TestFork_AnchorPerBackend 钉住「首轮从哪儿派生」按后端分档:
 // 内置没有任何待派生;claudecode 分叉最后一条回复留空锚点(整段派生);codex 记之后的轮数。
 func TestFork_AnchorPerBackend(t *testing.T) {
 	cases := []struct {
@@ -408,8 +408,8 @@ func TestFork_WriteFailureLeavesNothing(t *testing.T) {
 	}
 }
 
-// TestFork_BranchTitleSuffixFollowsLanguage 钉住「新文案都走 i18n，中英文都要有」(spec
-// 「兼容与安全」):分支标题的后缀是落库的新文案,与导入缺口说明同一条 i18n.T 出口,
+// TestFork_BranchTitleSuffixFollowsLanguage 钉住「新文案都走 i18n，中英文都要有」:分支标题的后缀是
+// 落库的新文案,与导入缺口说明同一条 i18n.T 出口,
 // 原标题(动态内容)原样保留。
 func TestFork_BranchTitleSuffixFollowsLanguage(t *testing.T) {
 	cases := []struct {
@@ -519,7 +519,7 @@ func loadForkedSession(
 	return resp
 }
 
-// TestLoadSession_ReportsForkOrigin 钉住会话头「分叉自」的数据(spec「新对话的来源标识」):
+// TestLoadSession_ReportsForkOrigin 钉住会话头「分叉自」的数据:
 // 来源还在 → 当前标题、可点;来源已删 → 删除时的原标题 + deleted(改名后再删,显示的是
 // 删除那一刻的名字);来源行都已不在时才退回分叉时保存的标题。
 func TestLoadSession_ReportsForkOrigin(t *testing.T) {

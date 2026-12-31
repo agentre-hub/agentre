@@ -48,15 +48,15 @@ func TestLoadSession_SessionInfoFacts(t *testing.T) {
 		})
 
 		convey.Convey("带入的记忆按层给出条目，不含标题、遗漏提示与使用说明", func() {
-			snapshot := "# Memory\n\n### Agent\n- [m1] 喜欢简短回答 (2026-11-01)\n- [m2] 用 pnpm (2026-11-02) [has details]\n(3 more not included: agrctl list memory)\n\n### Project: Alpha\n- [m9] 部署走 gitea (2026-11-03)\n\nWorth remembering: x\nRead: agrctl get memory <id>"
+			snapshot := "# Memory\n\n### Agent\n- [m1] 喜欢简短回答\n- [m2] 用 pnpm [has details]\n(3 more not included: agrctl list memory)\n\n### Project: Alpha\n- [m9] 部署走 gitea\n\nWorth remembering: x\nRead: agrctl get memory <id>"
 			resp := load(203, &chat_entity.Session{MemorySnapshot: snapshot, MemorySnapshotTaken: true})
 			assert.Equal(t, [][]string{
 				{
 					"Agent",
-					"[m1] 喜欢简短回答 (2026-11-01)",
-					"[m2] 用 pnpm (2026-11-02) [has details]",
+					"[m1] 喜欢简短回答",
+					"[m2] 用 pnpm [has details]",
 				},
-				{"Project: Alpha", "[m9] 部署走 gitea (2026-11-03)"},
+				{"Project: Alpha", "[m9] 部署走 gitea"},
 			}, resp.Session.CarriedMemory)
 		})
 

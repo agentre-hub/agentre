@@ -34,7 +34,7 @@ type codexCLIRecord struct {
 // cliModelTurnValue 交回这一轮 turn/start 该携带的模型（空串 = 不下发）。
 //
 // codex 没有独立的热切换调用：TurnStartParams.model 是「Override the model for this
-// turn and subsequent turns」（spec 2026-10-26 决策 6）。所以会话选择在**每一轮**
+// turn and subsequent turns」。所以会话选择在**每一轮**
 // turn/start 上重新下发，而不是像 claude 那样空闲时立刻发一帧；启动参数与启动身份
 // 都不因它变化（换了选择仍复用同一个 app-server）。
 //
@@ -82,10 +82,10 @@ func (r *Runtime) resolvedCLIDefault(ctx context.Context, req agentruntime.RunRe
 // resolveCLIDefault 问 CLI 在不下发模型时会用哪个模型。
 //
 // 必须问按（设备, 后端）绑定的短命查询进程：会话在跑的那台可能正是被切过的那一个，
-// 它答出的是这个会话的模型而不是 CLI 默认（spec「模型列表与解析的获取」）。
+// 它答出的是这个会话的模型而不是 CLI 默认。
 //
 // 解析失败必须让这一轮失败而不是「什么都不下发」：线程上还挂着上一个固定值，不下发
-// 就等于静默回落到旧模型继续跑（spec「不得静默回落到旧模型继续跑」）。
+// 就等于静默回落到旧模型继续跑。
 func (r *Runtime) resolveCLIDefault(ctx context.Context, req agentruntime.RunRequest) (string, error) {
 	catalog, err := r.QueryCLIModels(ctx, agentruntime.CLIModelQueryRequest{Backend: req.Backend})
 	if err != nil {
@@ -101,7 +101,7 @@ func (r *Runtime) resolveCLIDefault(ctx context.Context, req agentruntime.RunReq
 // RunRequest 里带回来，这里没有第二份要写。
 //
 // 与 claude 不同，codex 没有空闲可用的切换调用，轮中与空闲因此是同一件事——都是
-// 「下一轮生效」（决策 6：会话内切换不重启 CLI）。这里刻意不 evict、不重新 spawn：
+// 「下一轮生效」（会话内切换不重启 CLI）。这里刻意不 evict、不重新 spawn：
 // 选择不是启动参数，逐出只会白丢一条还能用的线程。进程不在时按 CLIModelSetter 的契约
 // 返回 ErrNoActiveTurn，由 chat_svc 只落库、下次以选择启动。
 func (r *Runtime) SetCLIModel(_ context.Context, sessionID int64, value string) error {

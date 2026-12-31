@@ -100,7 +100,7 @@
   /* Border / Input */
   --border: #e4e4e7;
   --border-strong: #d4d4d8;
-  /* Since the borderless redesign (docs/specs/2026-10-15-borderless-ui.md) the
+  /* Since the borderless redesign the
      shared outline button and fields draw no edge — they use the relative fills
      (--color-button-fill / --color-field-fill). --input and --field-border stay
      for the unchecked switch track and for agentre-server call sites that have

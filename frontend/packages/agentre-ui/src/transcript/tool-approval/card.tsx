@@ -128,7 +128,7 @@ export const ToolApprovalCard: React.FC<{
     onDeny: () => void answer("deny"),
   });
 
-  // toolKey="ctl" 分派给方案 B「变更清单卡」(spec 2026-09-22 决策 6)。
+  // toolKey="ctl" 分派给方案 B「变更清单卡」。
   // 解析不出合法 CtlApprovalInput(损坏、或载荷不是这个形状)时穿透到下面的
   // 纯 JSON 卡渲染——照样看得见内容,不炸不空白。
   const ctlInput =

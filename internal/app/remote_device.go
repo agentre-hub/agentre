@@ -22,7 +22,7 @@ func (a *App) RemoteDeviceAdd(req remote_device_svc.AddRequest) (*remote_device_
 
 // RemoteDeviceRemove 解除配对:先经配对连接请那台 agentred 解除对这台桌面端的配对(它随
 // 各轮附带的租约随之作废),再软删行 + 清 keychain。连不上时本机照删,结果里说明那台
-// agentred 还留着配对(spec 2026-11-25「agentred:按需租用」)。
+// agentred 还留着配对。
 //
 // 这台设备上还开着的端口转发监听一并关掉。连接池没有按设备逐出的入口，而每条转发
 // 监听握着一条**长活**租约（refcount 永远 ≥ 1，见 internal/pkg/portforward 包注释），
@@ -41,13 +41,13 @@ func (a *App) RemoteDeviceRemove(id int64) (*remote_device_svc.RemoveResult, err
 	return res, nil
 }
 
-// RemoteDeviceListRemoved 按指纹列出本机的移除记录（D15），设备面板据此隐藏仍在账号里的
+// RemoteDeviceListRemoved 按指纹列出本机的移除记录，设备面板据此隐藏仍在账号里的
 // 被移除机器并给出「已移除」入口。
 func (a *App) RemoteDeviceListRemoved() ([]remote_device_svc.RemovedDevice, error) {
 	return remote_device_svc.Default().ListRemoved(a.ctx)
 }
 
-// RemoteDeviceRestore 删掉一台机器的移除记录（D15）。前端随后重载设备清单，
+// RemoteDeviceRestore 删掉一台机器的移除记录。前端随后重载设备清单，
 // ServerListDevices 里的收编会把仍在账号里的它请回来。
 func (a *App) RemoteDeviceRestore(fingerprint string) error {
 	return remote_device_svc.Default().Restore(a.ctx, devicefp.Carrier(fingerprint))
@@ -68,8 +68,8 @@ func (a *App) RemoteDeviceRename(id int64, name string) error {
 	return remote_device_svc.Default().Rename(a.ctx, id, name)
 }
 
-// RemoteDeviceFingerprint 返回本机设备指纹(与 LAN 配对 / 账号登录共用,见 R5)。
-// 前端用它判定一条用户消息是不是本机发出的(R17:本机不带来源标识)。
+// RemoteDeviceFingerprint 返回本机设备指纹(与 LAN 配对 / 账号登录共用)。
+// 前端用它判定一条用户消息是不是本机发出的(本机不带来源标识)。
 // 返回值保持裸 string:理由同 App.PeerDetach —— Wails codegen 只为结构体字段生成
 // TS 类型,方法签名上的具名 Go 类型会指向不存在的命名空间。
 func (a *App) RemoteDeviceFingerprint() (string, error) {
@@ -89,10 +89,10 @@ func (a *App) RemoteDeviceListProviders(id int64) []remote_device_svc.ProviderSu
 	return nil
 }
 
-// RemoteDeviceUpgrade 触发远程一键升级 RPC(spec「远程一键升级」)。渠道不再由
-// 前端传入——桌面端发送自己的构建渠道,Dev 在 service 层借连接之前就会拒绝
-// (决策 9/10);force 越过活跃轮次闸门,必须由前端在拿到 UpgradeRejectActiveTurns
-// 之后经用户显式二次确认才置真(决策 8/21)。应答只回受理结果,前端从版本号变化
+// RemoteDeviceUpgrade 触发远程一键升级 RPC。渠道不再由
+// 前端传入——桌面端发送自己的构建渠道,Dev 在 service 层借连接之前就会拒绝;force 越过活跃轮次闸门,必
+// 须由前端在拿到 UpgradeRejectActiveTurns
+// 之后经用户显式二次确认才置真。应答只回受理结果,前端从版本号变化
 // 推断升级中→成功/超时失败。
 func (a *App) RemoteDeviceUpgrade(id int64, force bool) (*remote_device_svc.UpgradeResult, error) {
 	if svc := remote_device_svc.Default(); svc != nil {

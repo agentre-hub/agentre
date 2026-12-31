@@ -1,5 +1,5 @@
 /**
- * chat-panel-wiring.test.tsx — 后台任务弹层的三个动作由 ChatPanel 接到绑定（A4/A5）。
+ * chat-panel-wiring.test.tsx — 后台任务弹层的三个动作由 ChatPanel 接到绑定。
  * 弹层的进行态只认回调返回的 Promise：失败必须 reject 才能让按钮复原。
  *
  * 只桩掉 RPC、会话数据与重组件；ChatPanelHeader 换成记录 props 的桩 —— 弹层自身的

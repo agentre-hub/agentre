@@ -12,7 +12,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// RouteTarget 是 Claude Tier Route 的结构化目标（spec 决策 14）。
+// RouteTarget 是 Claude Tier Route 的结构化目标。
 // 与 engine_profile_entity.ModelRouteTarget 同形；前端只读类型化 target，不读原始 JSON。
 // ModelKey 空 = provider-default；alias 缺失 = inherit-main。
 type RouteTarget struct {

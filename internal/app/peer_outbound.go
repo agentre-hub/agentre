@@ -112,7 +112,7 @@ func (a *App) PeerListSessions(req peer_svc.ListSessionsRequest) (*wire.SessionL
 	return nil, errPeerServiceUnavailable
 }
 
-// PeerRunFresh 把一条新对话派到一台具名桌面端上并跑首轮（R18），返回对端真实会话 id。
+// PeerRunFresh 把一条新对话派到一台具名桌面端上并跑首轮，返回对端真实会话 id。
 func (a *App) PeerRunFresh(req peer_svc.RunFreshRequest) (wire.RunAck, error) {
 	if svc := peerSvcAccessor(); svc != nil {
 		return svc.RunFresh(a.ctx, req)
@@ -129,7 +129,7 @@ func (a *App) PeerRun(req peer_svc.RunRequest) (wire.RunAck, error) {
 	return wire.RunAck{}, errPeerServiceUnavailable
 }
 
-// PeerAttach 接入远端会话并开始接收实时流（R19），返回高水位游标。
+// PeerAttach 接入远端会话并开始接收实时流，返回高水位游标。
 func (a *App) PeerAttach(req peer_svc.AttachRequest) (*wire.SessionAttachResult, error) {
 	if svc := peerSvcAccessor(); svc != nil {
 		return svc.Attach(a.ctx, req)
@@ -137,7 +137,7 @@ func (a *App) PeerAttach(req peer_svc.AttachRequest) (*wire.SessionAttachResult,
 	return nil, errPeerServiceUnavailable
 }
 
-// PeerPull 拉一页远端会话历史（R19 / R7）。
+// PeerPull 拉一页远端会话历史。
 func (a *App) PeerPull(req peer_svc.PullRequest) (*wire.SessionPullResult, error) {
 	if svc := peerSvcAccessor(); svc != nil {
 		return svc.Pull(a.ctx, req)
@@ -145,7 +145,7 @@ func (a *App) PeerPull(req peer_svc.PullRequest) (*wire.SessionPullResult, error
 	return nil, errPeerServiceUnavailable
 }
 
-// PeerSteer 向已接入的远端会话发一条新消息（R19 / R9），返回对端的回执。它与下面两个动远端队列的绑定
+// PeerSteer 向已接入的远端会话发一条新消息，返回对端的回执。它与下面两个动远端队列的绑定
 // 的错误都带业务码，见 peer_svc.PeerSvc.ClaimQueued。
 func (a *App) PeerSteer(req peer_svc.SteerRequest) (wire.SteerResult, error) {
 	if svc := peerSvcAccessor(); svc != nil {
@@ -190,7 +190,7 @@ func (a *App) PeerCapabilities(req peer_svc.CapabilitiesRequest) (*peer_svc.Sess
 	return nil, errPeerServiceUnavailable
 }
 
-// PeerSubmitAnswer 回答远端会话上挂起的提问（R10），AlreadyHandled 如实上浮。
+// PeerSubmitAnswer 回答远端会话上挂起的提问，AlreadyHandled 如实上浮。
 func (a *App) PeerSubmitAnswer(req peer_svc.SubmitAnswerRequest) (*wire.PeerSessionControlResult, error) {
 	if svc := peerSvcAccessor(); svc != nil {
 		return svc.SubmitAnswer(a.ctx, req)
@@ -198,7 +198,7 @@ func (a *App) PeerSubmitAnswer(req peer_svc.SubmitAnswerRequest) (*wire.PeerSess
 	return nil, errPeerServiceUnavailable
 }
 
-// PeerSubmitToolPermission 决定远端会话上挂起的工具权限（R10）。
+// PeerSubmitToolPermission 决定远端会话上挂起的工具权限。
 func (a *App) PeerSubmitToolPermission(req peer_svc.SubmitToolPermissionRequest) (*wire.PeerSessionControlResult, error) {
 	if svc := peerSvcAccessor(); svc != nil {
 		return svc.SubmitToolPermission(a.ctx, req)
@@ -206,7 +206,7 @@ func (a *App) PeerSubmitToolPermission(req peer_svc.SubmitToolPermissionRequest)
 	return nil, errPeerServiceUnavailable
 }
 
-// PeerDetach 结束本端对一条远端会话的接入（R19：关闭 Tab 只结束本端接入，不删除
+// PeerDetach 结束本端对一条远端会话的接入（关闭 Tab 只结束本端接入，不删除
 // 对端会话）。
 // 入参保持裸 string:Wails codegen 会把具名 Go 类型原样写进 App.d.ts 的方法签名,
 // 而它只为**结构体字段**生成 TS 类型,方法签名上的 devicefp.Carrier 因此指向一个

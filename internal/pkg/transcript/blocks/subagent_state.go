@@ -32,8 +32,8 @@ type SubagentStateBlock struct {
 	// 把失败发生过这件事抹掉。长度即恢复次数。
 	Resumes []SubagentInterruption `json:"resumes,omitempty"`
 	// Model 是子代理内部 assistant 帧解析出的实际模型(R2 覆盖派遣瞬间的入参别名)。
-	// first-wins(R3):一经记录不再改写,由 SubagentModelHandler 负责。随本块一起
-	// 落 blocks_json,replay 时随 subagentStateToChatBlockSubagent 一并投影(R6)。
+	// first-wins:一经记录不再改写,由 SubagentModelHandler 负责。随本块一起
+	// 落 blocks_json,replay 时随 subagentStateToChatBlockSubagent 一并投影。
 	Model string `json:"model,omitempty"`
 
 	// Origin 非空(agentruntime.SubagentOriginAgrctl)表示这张卡是把 agrctl send 的子会话

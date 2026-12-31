@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { OrgMemberAvailability } from "./org-member-availability";
 import type { EngineDeviceStatusView } from "../engine/ports";
 
-// 「现在能跑在」（规格「成员详情『执行』栏」4）：按派发顺序列出每台设备的判定；能跑的写模型
+// 「现在能跑在」：按派发顺序列出每台设备的判定；能跑的写模型
 // 来源，第一台能跑的带「默认」与左侧色条；不能跑的变灰写原因。点一行打开那台设备，标题行
 // 右侧「调整顺序」。
 

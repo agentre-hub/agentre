@@ -137,10 +137,10 @@ const componentMocks = vi.hoisted(() => ({
   capsSwitchableDuringTurn: true,
   capsAllowedModes: ["default", "plan", "acceptEdits", "bypassPermissions"],
   capsImageInput: true,
-  // reasoning_effort 能力位（spec 2026-09-01 决策 6）：默认 false，只有专门测试
+  // reasoning_effort 能力位：默认 false，只有专门测试
   // 显式打开它，避免既有用例平白多出这颗控件。
   capsReasoningEffort: false,
-  // fork_session 能力位（spec 2026-12-04 决策 5/6）：默认 true（claudecode / builtin
+  // fork_session 能力位：默认 true（claudecode / builtin
   // 都声明），只有专门验门控的用例才关掉它。
   capsForkSession: true,
   capsGenerateTitle: false,
@@ -1176,7 +1176,7 @@ describe("ChatPanel · 会话位置", () => {
 // 按 prop 换形态),中间这一段 ——「按**本**会话读连接态并派给转录流」—— 没有。
 // 把它错接成另一条会话、错读成 "lost"、或干脆写死 false,整套用例仍然全绿,而用户
 // 在断连期间看到的是打字指示器,也就是 R13 要消除的那个困惑本身。
-describe("ChatPanel · 断连活信号接线 (R13)", () => {
+describe("ChatPanel · 断连活信号接线", () => {
   it("Given the session's channel is reconnecting, When the transcript renders, Then it is told to swap in the disconnected form", () => {
     resetStore();
     mockSessionStore.session = makeSession({ id: 42 });
@@ -1219,7 +1219,7 @@ describe("ChatPanel · 断连活信号接线 (R13)", () => {
 // 历史,位置被夺走就是最刺人的那种打扰;但内容真的多了,他也需要一条回去的路。
 // 下面每条用例各钉一句 R14:位置不动 / 非贴底且有新增才浮出 / 条数与待处理项数
 // 正确且是文字(色点不能是唯一载体)/ 点击跳到最新 / 本就贴底则照旧跟随、不出控件。
-describe("ChatPanel · 补齐落定与跳转控件 (R14)", () => {
+describe("ChatPanel · 补齐落定与跳转控件", () => {
   function messagesBatch(n: number) {
     return Array.from({ length: n }, (_, i) => ({
       blocks: [],
@@ -1279,7 +1279,7 @@ describe("ChatPanel · 补齐落定与跳转控件 (R14)", () => {
     expect(screen.queryByTestId("transcript-jump-pending")).toBeNull();
   });
 
-  // 规格 2026-11-05 C4:待处理项数由宿主按视口与活状态算(pendingBelow),不再挂在
+  // 待处理项数由宿主按视口与活状态算(pendingBelow),不再挂在
   // catchUp 上 —— 补齐摘要里的 pendingDecisions 是重连那一刻的快照,答掉了、滚过去了
   // 都不减。按活状态计数与「数是文字、进可访问名」见 chat-panel-pending-below.test.tsx
   // 与共享包 transcript-jump-control.test.tsx。
@@ -1351,7 +1351,7 @@ describe("ChatPanel · 补齐落定与跳转控件 (R14)", () => {
 
     scrollUpFromBottom(scroller);
 
-    // 控件只有药丸一种形状（2026-08-24）：补齐销账后它还在，只是文案退回「回到底部」。
+    // 控件只有药丸一种形状：补齐销账后它还在，只是文案退回「回到底部」。
     expect(screen.getByTestId("transcript-jump-control")).toHaveAccessibleName(
       "Back to bottom",
     );
@@ -1380,7 +1380,7 @@ describe("ChatPanel · 补齐落定与跳转控件 (R14)", () => {
 
     scrollUpFromBottom(scroller);
 
-    // 控件只有药丸一种形状（2026-08-24）：补齐销账后它还在，只是文案退回「回到底部」。
+    // 控件只有药丸一种形状：补齐销账后它还在，只是文案退回「回到底部」。
     expect(screen.getByTestId("transcript-jump-control")).toHaveAccessibleName(
       "Back to bottom",
     );
@@ -1507,8 +1507,8 @@ describe("ChatPanel · 跳转控件按转录行计数 (R14 修复轮)", () => {
     expect(digitsIn(control)).toBe("");
   });
 
-  // 补齐可能一行都没多(delta 全追加进已有那一行),回去的路照样要给(R14)。待决策
-  // 数不再取补齐快照(C4),由宿主按视口下方的活状态算,见 chat-panel-pending-below。
+  // 补齐可能一行都没多(delta 全追加进已有那一行),回去的路照样要给。待决策
+  // 数不再取补齐快照,由宿主按视口下方的活状态算,见 chat-panel-pending-below。
   it("Given a catch-up with no new rows but an unanswered decision, Then the control still surfaces without the snapshot's pending count", () => {
     resetStore();
     streamingSession([{ text: "回复已经开了个头", type: "text" }]);
@@ -3979,7 +3979,7 @@ describe("ChatPanel · 新对话 PermissionModePill", () => {
       stream: "chat:event:42:1001",
       userMessageId: 1000,
     });
-    // 未绑 provider（CLI 登录态）的新建会话：供应商选择器照常显示（决策 5）。
+    // 未绑 provider（CLI 登录态）的新建会话：供应商选择器照常显示。
     // claudecode 只兼容 anthropic 类型，列表里只有 Acme Claude。
     appMocks.ListLLMProviders.mockResolvedValue({
       items: [
@@ -4281,7 +4281,7 @@ describe("ChatPanel · 新对话 PermissionModePill", () => {
 
     const pill = await screen.findByTestId("provider-pill");
     await waitFor(() => expect(pill).not.toBeDisabled());
-    // 未选时 pill 显示 agent 绑定供应商名（决策 5：已绑 → 绑定供应商名）。
+    // 未选时 pill 显示 agent 绑定供应商名（已绑 → 绑定供应商名）。
     expect(pill).toHaveTextContent("Acme Claude");
   });
 
@@ -4368,7 +4368,7 @@ describe("ChatPanel · 新对话 PermissionModePill", () => {
     expect(appMocks.ListLLMProviders).toHaveBeenCalled();
   });
 
-  it("已有会话 openclaw 渲染 disabled pill + tooltip（决策 10）", async () => {
+  it("已有会话 openclaw 渲染 disabled pill + tooltip", async () => {
     resetStore();
     mockSessionStore.session = makeSession({
       backendType: "openclaw",
@@ -5981,7 +5981,7 @@ describe("ChatPanel · T30b 空闲后台 subagent 进度回写", () => {
 
 // ─── T30c: 空闲态后台 subagent 的模型回写 messages ────────────────────────────
 // subagent_model 后端只带 toolUseId + model(不复用整份 Subagent 快照),避免浅合并
-// 把已累计的 toolUses/totalTokens/status 覆盖成空值(R4)。派遣卡的 tool_use block
+// 把已累计的 toolUses/totalTokens/status 覆盖成空值。派遣卡的 tool_use block
 // 早已从 liveBlocks 落进 messages 时,会话级流上镜像的这份事件同样要合并进 messages。
 describe("ChatPanel · T30c 空闲后台 subagent 模型回写", () => {
   function getAutonomousHandler(
@@ -6263,8 +6263,7 @@ describe("ChatPanel · T32 会话级 autonomous_finished 兜底漏掉的 per-tur
 
 // ─── T33: 自主续轮落库失败的会话级错误事件 ─────────────────────────────────────
 // 自主续轮的 assistant 消息落库最终失败时,后端把会话翻 error、经**会话级**流推一条
-// error 事件、中断 CLI 这一轮,再抽干事件(见
-// 规格 2026-08-07「自主续轮落库失败时的可观察结果」)。
+// error 事件、中断 CLI 这一轮,再抽干事件。
 // 这一轮压根没有 assistant 行 —— 失败的正是建那一行的写事务,per-turn 流也从未开过,
 // ChatStreamsHost 按 assistantMessageId 收口的 error 路径接不住。会话级 handler 必须
 // 自己把它渲染出来:否则用户在会话里什么都看不到,状态胶囊还停在上一态(规范
@@ -6490,7 +6489,7 @@ describe("ChatPanel · notice 错误详情", () => {
 // ─── 新会话 tab：能不能发只由设备方案决定 ─────────────────────────────────────
 //
 // 旧的「不可对话 Agent」内联引导块（读 ChatAgentItem.chattable）已被新会话设备芯片与
-// 「无处可跑」空态取代（规格 2026-11-25「会话」）：成员列表上的 chattable 不再在新会话
+// 「无处可跑」空态取代：成员列表上的 chattable 不再在新会话
 // tab 里拦输入框。ChatComposer 在本文件被 mock 成桩，props 记录在
 // componentMocks.chatComposerProps。
 describe("ChatPanel · 新会话 tab 不再读成员的 chattable", () => {
@@ -6730,7 +6729,7 @@ describe("ChatPanel · session load failure UX", () => {
     mockSessionStore.error = null;
     const view = render(<ChatPanel active sessionId={42} />);
 
-    // 规格 2026-08-23 决策 9：骨架本身对读屏隐身，「下面还会变」改由滚动带的
+    // 骨架本身对读屏隐身，「下面还会变」改由滚动带的
     // aria-busy 说 —— 此前这里是骨架自己顶着 role=status + aria-label。
     expect(screen.getByTestId("transcript-skeleton")).toBeInTheDocument();
     expect(view.container.querySelector("section")).toHaveAttribute(
@@ -7452,9 +7451,9 @@ describe("ChatPanel · 加载骨架与失败态改用共享呈现件", () => {
   });
 });
 
-// ─── 会话级思考力度控件（spec 2026-09-01，决策 6/9）────────────────────────────
+// ─── 会话级思考力度控件────────────────────────────
 
-describe("ChatPanel · 会话级思考力度控件（trailing 侧，决策 6/9）", () => {
+describe("ChatPanel · 会话级思考力度控件（trailing 侧）", () => {
   it("reasoning_effort 能力位为真：控件出现在计量器之后，比权限/供应商 pill 更靠右（trailing 侧）", async () => {
     resetStore();
     componentMocks.capsReasoningEffort = true;
@@ -8056,7 +8055,7 @@ describe("ChatPanel · 会话进程与端口", () => {
     );
   });
 
-  // spec「打开端口」:转发建立或打开失败沿用端口转发现有的失败文案;过桥的业务码前缀是内部记号,不进文案。
+  // 转发建立或打开失败沿用端口转发现有的失败文案;过桥的业务码前缀是内部记号,不进文案。
   it("Given opening the port fails with a coded port-forward error, Then the toast reuses the port-forward failure copy without the code prefix and nothing opens", async () => {
     await renderWithProcess();
     appMocks.OpenSessionProcessPort.mockRejectedValue(
@@ -8087,7 +8086,7 @@ describe("ChatPanel · 会话进程与端口", () => {
   });
 });
 
-// 新会话「将在 [设备] 上运行」与模型胶囊的「引擎配置」一节（规格 2026-11-25「会话」）。
+// 新会话「将在 [设备] 上运行」与模型胶囊的「引擎配置」一节。
 describe("ChatPanel · 新会话的设备与引擎配置", () => {
   const AGENT = {
     id: 7,
@@ -8460,7 +8459,7 @@ describe("新建会话种子（看板「开始会话」）", () => {
           execDevice: "sha256:box",
           providerKey: "acme-anthropic",
           modelKey: "claude-sonnet-4-5",
-          // 规格「看板任务自动交付」：开工说明由后端按任务附上，首发要带上任务。
+          // 开工说明由后端按任务附上，首发要带上任务。
           issueId: 5,
         }),
       ),

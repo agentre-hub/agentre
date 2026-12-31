@@ -285,7 +285,7 @@ func TestToChatMessage_SubagentStateMergedOntoToolUseBlock(t *testing.T) {
 	assert.Equal(t, 500, tb.Subagent.DurationMs)
 	assert.Equal(t, "computer", tb.Subagent.LastToolName)
 	assert.Equal(t, 3, tb.Subagent.ToolUses)
-	// R6:replay 路径下模型须与流式期间一致 —— 随 SubagentStateBlock.Model 一起投影。
+	// replay 路径下模型须与流式期间一致 —— 随 SubagentStateBlock.Model 一起投影。
 	assert.Equal(t, "claude-haiku-4-5-20251001", tb.Subagent.Model)
 }
 
@@ -369,8 +369,8 @@ func TestToChatMessage_NoticeBlockProjectionDecodesStructuredPayload(t *testing.
 	assert.Empty(t, cm.Blocks[0].Text)
 }
 
-// TestToChatMessage_NoticeBlockProjectionDecodesProviderSwitch 钉死切换 notice 的投影
-// (2026-08-10 决策 9):切回「跟随 agent 绑定」时负载里没有 providerKey,只有 kind ——
+// TestToChatMessage_NoticeBlockProjectionDecodesProviderSwitch 钉死切换 notice 的投影:切回「跟随
+// agent 绑定」时负载里没有 providerKey,只有 kind ——
 // 投影必须靠 kind 认出它是结构化负载,否则会掉进「原样渲染 Text」的兜底分支,把原始
 // JSON 直接泄漏到界面上。
 func TestToChatMessage_NoticeBlockProjectionDecodesProviderSwitch(t *testing.T) {
@@ -423,7 +423,7 @@ func TestToChatMessage_NoticeBlockProjectionKeepsFallbackKindEmpty(t *testing.T)
 }
 
 // TestToChatMessage_NoticeBlockProjectionDecodesUnsupportedRequest 钉死 Hermes
-// 不支持反向请求提示的投影(spec 2026-09-17):负载只带只读的 kind + purpose,
+// 不支持反向请求提示的投影:负载只带只读的 kind + purpose,
 // 从不把原始 JSON 或供应商字段泄漏给前端 —— 前端按 NoticeKind + NoticePurpose
 // 走 t() 拼句子。
 func TestToChatMessage_NoticeBlockProjectionDecodesUnsupportedRequest(t *testing.T) {
@@ -704,14 +704,14 @@ func installMockPool(t *testing.T, ctrl *gomock.Controller, svc *chatSvc, device
 	return m
 }
 
-// installExecDaemonRecorder 给「借出成功即写 (设备, 实例标识) 到会话行」（R15b）装一
+// installExecDaemonRecorder 给「借出成功即写 (设备, 实例标识) 到会话行」装一
 // 个宽松桩：只借运行时的测试不关心那次写入，但不装等于让 borrow 在 nil repo 上崩。
 func installExecDaemonRecorder(t *testing.T, ctrl *gomock.Controller) {
 	t.Helper()
 	sessRepo := mock_chat_repo.NewMockSessionRepo(ctrl)
 	sessRepo.EXPECT().UpdateExecDaemon(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 		Return(nil).AnyTimes()
-	// 首个回合会把记忆快照存到会话行上(spec 2026-11-11 决策 11),只借运行时的测试不关心它。
+	// 首个回合会把记忆快照存到会话行上,只借运行时的测试不关心它。
 	sessRepo.EXPECT().SaveMemorySnapshot(gomock.Any(), gomock.Any(), gomock.Any()).Return(true, nil).AnyTimes()
 	// 远端 runtime 每条会话要问一次「它在线上叫什么」——读 chat_sessions.conversation_id
 	// (见 remote_pool.sessionConversationID)。只借运行时的测试不关心取值,但不装

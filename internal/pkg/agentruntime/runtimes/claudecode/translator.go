@@ -88,7 +88,7 @@ func translate(ev claudecode.Event) (events []agentruntime.Event, usage *provide
 			}
 		}
 	case claudecode.EventSubagentModel:
-		// R2:pkg/claudecode 侧(parseAssistantContentWithUsage)是这条不变量
+		// pkg/claudecode 侧(parseAssistantContentWithUsage)是这条不变量
 		// (ParentToolUseID != "" && Model != "")的唯一生产者,已经保证只在两者都
 		// 非空时才产出这个 Kind(见 pkg/claudecode/session_test.go 的覆盖)。
 		// 同进程内不重复判空。

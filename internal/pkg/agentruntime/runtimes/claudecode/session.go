@@ -375,7 +375,7 @@ func resolveLaunchMode(perTurn, backendDefault string) string {
 // firstNonEmpty(解析出的 ModelID, backend.DefaultModel),TrimSpace 后返回。
 // 绑了 Agentre 供应商时取执行侧解析结果(EffectiveLLMConfig v1 seam)的 ModelID；
 // CLI 登录态(无供应商)回退 backend.DefaultModel —— Claude 的 DefaultModel 是
-// native 模式的独立自由文本 CLI 字段,只在 native 时生效(决策 13)。
+// native 模式的独立自由文本 CLI 字段,只在 native 时生效。
 func claudeEffectiveModel(req agentruntime.RunRequest) string {
 	if req.Effective != nil {
 		if pm := strings.TrimSpace(req.Effective.ModelID); pm != "" {

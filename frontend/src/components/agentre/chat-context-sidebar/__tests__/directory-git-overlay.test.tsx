@@ -204,7 +204,7 @@ describe("目录页的 git 状态叠加：目录行子树计数", () => {
       change({ path: "internal/b.go" }),
     ]);
 
-    // 着色 + 裸数字不单独承载信息（spec「键盘与无障碍」）：数字对读屏隐藏，
+    // 着色 + 裸数字不单独承载信息：数字对读屏隐藏，
     // 子树变动数另有文字标签，且必须落在**行本身**的可访问名里 —— 行的主按钮
     // 有显式 aria-label，任何 sr-only 文本放进按钮内部都不会被读出来。
     await screen.findByRole("button", { name: /expand internal/i });

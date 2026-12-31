@@ -99,7 +99,7 @@ func (r *Runtime) handleProtobufMCPProxy(ctx context.Context, request *agentrewi
 //
 // 这一跳失败(未装配 dispatcher / 本机重放失败)时不能回裸非 2xx:daemon 收到
 // MCPProxyResponse 后原样透传给 CLI 子进程,非 2xx 会让 CLI 内嵌的 MCP 客户端把整条应答
-// 当传输层故障丢弃,body 里的话模型永远读不到(R17)。对模型来说这与 daemon 侧解不出目标
+// 当传输层故障丢弃,body 里的话模型永远读不到。对模型来说这与 daemon 侧解不出目标
 // 是同一件事——这次工具调用够不着发起端——所以答的是同一句话:
 // wire.MCPTunnelUnavailableResponse,与 daemon 侧共用一份构造,免得两跳的措辞漂移。
 // 真实原因只留在下面这几行日志里。

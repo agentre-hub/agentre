@@ -109,8 +109,8 @@ func TestGateway_TokenLifecycle(t *testing.T) {
 	assert.NoError(t, g.Stop(context.Background()))
 }
 
-// TestGateway_IssueTokenForAndSetTokenTarget 钉死 Gateway 这层的会话 ModelTarget 路由口
-// （决策 3/9）：签发按传入的 effective ProviderKey+ModelKey、切换只改路由不换 token 字符串；
+// TestGateway_IssueTokenForAndSetTokenTarget 钉死 Gateway 这层的会话 ModelTarget 路由口：签发按传入
+// 的 effective ProviderKey+ModelKey、切换只改路由不换 token 字符串；
 // gateway 没跑时 IssueTokenFor 与 IssueToken 一样软失败。
 func TestGateway_IssueTokenForAndSetTokenTarget(t *testing.T) {
 	g := New("127.0.0.1", 0, newFakeLookup())

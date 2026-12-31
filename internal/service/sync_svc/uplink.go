@@ -18,7 +18,7 @@ import (
 )
 
 // pending 是折叠后的一条待上行改动：同一行在队列里的多次改动只推最后一次，
-// 被它盖掉的队列行一起出队（R7：不丢失、不重复应用）。
+// 被它盖掉的队列行一起出队（不丢失、不重复应用）。
 type pending struct {
 	kind        string
 	syncID      string
@@ -86,7 +86,7 @@ func collapseQueue(rows []*syncqueue_entity.OutboundQueueItem) []*pending {
 }
 
 // pushBatch 推一批并落实应答。allowResync 为 true 时，遇上「超窗口」先做一次全量
-// 重同步再重试（R6a）；重试那一次不再允许递归重同步。
+// 重同步再重试；重试那一次不再允许递归重同步。
 //
 // 带密钥的行留在队列里、这一次不发的三种情况见 keyed.go：账号那一版还没落地、钥匙串读不了、
 // 没有 key 又不在 keyless 里。墓碑不在此列。
@@ -102,7 +102,7 @@ func (s *service) pushBatch(
 	if err != nil {
 		return err
 	}
-	// 离线超过墓碑窗口只有上行那一刻认得出来（R6a），随后的下行就会刷新窗口：这时钥匙串读不了
+	// 离线超过墓碑窗口只有上行那一刻认得出来，随后的下行就会刷新窗口：这时钥匙串读不了
 	// 不能跳过这一条，否则它下一轮当成普通改动上行，可能把已回收的删除推回去。
 	pastWindow := st.LastSuccessAt > 0 && s.now()-st.LastSuccessAt > TombstoneWindow.Milliseconds()
 	items := make([]syncwire.PushItem, 0, len(batch))
@@ -229,7 +229,7 @@ func (s *service) buildPushItem(ctx context.Context, p *pending) (*syncwire.Push
 	if out == nil {
 		return nil, false, nil
 	}
-	// 上行前的守卫：载荷里绝不出现本地自增 ID 或 provider 正文（R2、决策 6）。
+	// 上行前的守卫：载荷里绝不出现本地自增 ID 或 provider 正文。
 	if err := syncwire.GuardPayload(p.kind, out.Payload); err != nil {
 		logger.Ctx(ctx).Error("sync_svc.buildPushItem: payload rejected by guard",
 			zap.String("kind", p.kind), zap.String("syncId", p.syncID), zap.Error(err))
@@ -238,7 +238,7 @@ func (s *service) buildPushItem(ctx context.Context, p *pending) (*syncwire.Push
 	return &syncwire.PushItem{
 		Kind:   p.kind,
 		SyncID: p.syncID,
-		// 基版本取**入队时**记下的那一个，不是此刻行上的 SyncVersion（R4a、决策 27）：
+		// 基版本取**入队时**记下的那一个，不是此刻行上的 SyncVersion：
 		// 编辑与出队之间落了一次他端下行时，行上的版本已经被那次下行推到了最新，
 		// 拿它上行等于永远「基版本 == 当前版本」，server 判不出冲突，R5 的「被覆盖」
 		// 永不写——那正是决策 27 要兜住的场景。
@@ -252,13 +252,13 @@ func (s *service) buildPushItem(ctx context.Context, p *pending) (*syncwire.Push
 
 // applyPushResult 落实一条应答。
 //
-//   - accepted：把 server 分配的版本写回本行，它就是下一次上行的基版本（R4a）。
+//   - accepted：把 server 分配的版本写回本行，它就是下一次上行的基版本。
 //   - conflict：本次上行照常生效（R4 后到者胜），但被覆盖的那一版按 R5 落一条
 //     「被覆盖」记录。会话关联与派发记录不记：前者没有可改的内容，后者只有派发方
 //     那台写，两端至多是同时删了同一条（删除会话时 server 与本机各落一次墓碑）。
-//   - rejected / deleted：对象在 server 上已是墓碑，删除不被复活（R6）——本机跟着
-//     落墓碑，内容留进 R5 的列表，界面据此给「按这份内容新建」的出路（R5a）。
-//   - 路径记录被自然键合并掉时（R4b），落败的那一份同样进列表。
+//   - rejected / deleted：对象在 server 上已是墓碑，删除不被复活——本机跟着
+//     落墓碑，内容留进 R5 的列表，界面据此给「按这份内容新建」的出路。
+//   - 路径记录被自然键合并掉时，落败的那一份同样进列表。
 func (s *service) applyPushResult(
 	ctx context.Context, accountID int64, originFingerprint devicefp.LastWriter,
 	p *pending, item syncwire.PushItem, res syncwire.PushResult,
@@ -320,7 +320,7 @@ func (s *service) applyPushResult(
 			return err
 		}
 	}
-	// R4b：本次上行的这一份在自然键上落败，已经被 server 落成墓碑。
+	// 本次上行的这一份在自然键上落败，已经被 server 落成墓碑。
 	if res.MergedSyncID == p.syncID {
 		if err := s.acceptRemoteTombstone(ctx, accountID, p, item, res, now); err != nil {
 			return err
@@ -329,7 +329,7 @@ func (s *service) applyPushResult(
 	return nil
 }
 
-// acceptRemoteTombstone server 上这一行已是墓碑：本机跟着落墓碑（删除不复活，R6），
+// acceptRemoteTombstone server 上这一行已是墓碑：本机跟着落墓碑（删除不复活），
 // 本次没能生效的内容进 R5 的列表（savedOnly 的类型除外）。
 func (s *service) acceptRemoteTombstone(
 	ctx context.Context, accountID int64,
@@ -467,7 +467,7 @@ func (s *service) keepOverwritten(
 	return err
 }
 
-// resync 拉一份全量快照并以之为准（R6a）。
+// resync 拉一份全量快照并以之为准。
 func (s *service) resync(ctx context.Context, accountID int64) error {
 	_, err := s.pullFrom(ctx, accountID, 0)
 	return err

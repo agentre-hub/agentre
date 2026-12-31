@@ -7,8 +7,7 @@ import { iconNode } from "../org/icon-registry";
 import { presetForKey } from "../presets/preset-registry";
 
 /**
- * 身份方块：Agent、项目、任何「一个有名字有颜色的东西」在界面上的**唯一**那一枚记号
- * （规格 2026-08-21「身份字形归一」）。
+ * 身份方块：Agent、项目、任何「一个有名字有颜色的东西」在界面上的**唯一**那一枚记号。
  *
  * 实现由桌面端的 `src/components/agentre/primitives.tsx` 迁入，**以它为准**：
  * 四档身份（上传图片 ▸ 预设 ▸ 图标 ▸ 首字母）、四档尺寸、首字母算法一律照搬。此前
@@ -110,7 +109,7 @@ export function AgentAvatar({
   testId,
   ...props
 }: AgentAvatarProps) {
-  // 四档身份（规格 2026-11-02「预置头像」）：上传图片 ▸ 预设 ▸ 图标 ▸ 首字母。
+  // 四档身份：上传图片 ▸ 预设 ▸ 图标 ▸ 首字母。
   // 预设只有 64 个 key 且都在包里，认不出的 `preset:` key 就当没设过图标。
   const imageSrc =
     uploadedAvatarSrc(avatarDataUrl) || presetForKey(iconKey ?? "")?.src;

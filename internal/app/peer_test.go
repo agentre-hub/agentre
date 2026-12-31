@@ -302,7 +302,7 @@ func (s *stubClearAccountDirectSvc) ClearAccountDirect(context.Context) (int, er
 	return 0, nil
 }
 
-// D10「这些行按今天收编行的方式处理」：今天登出时收编行被整行去掉
+// 今天登出时收编行被整行去掉
 // （DiscardAdoptedDevices 只认 IsRelayOnly 的行）。账号直连行必须先被清回收编行的
 // 形状、再过 DiscardAdoptedDevices，才会像收编行一样随登出消失；顺序反过来，清完的
 // 行就以「只有中转」的样子留在一台已经登出的桌面端上。
@@ -328,7 +328,7 @@ func TestAppOnServerStateEvent_GivenLoggedOut_ThenAccountDirectRowsAreDiscardedL
 	}
 }
 
-// D10：桌面端登出不止要清收编行（上面那条用例），还要把「来自账号的直连」行退回
+// 桌面端登出不止要清收编行（上面那条用例），还要把「来自账号的直连」行退回
 // 收编行的形状——地址、证书、keychain 里的凭据清掉
 // （remote_device_svc.ClearAccountDirect），再与收编行一起去掉（见下一条用例）。
 func TestAppOnServerStateEvent_GivenLoggedOut_ThenClearsAccountDirectRows(t *testing.T) {

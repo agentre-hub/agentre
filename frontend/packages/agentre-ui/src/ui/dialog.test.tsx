@@ -20,7 +20,7 @@ import { TouchProvider } from "./touch";
  * 那份，遮罩是字面色）和项目设置弹窗（走本地那份，遮罩是 bg-scrim）**压暗的颜色
  * 不一样**，而宿主的调色板 lint 管不到 node_modules，一直是绿的。
  *
- * 这份用例钉住合并时逐处的裁决（spec 2026-08-21-cross-host-ui-alignment 决策 5-8）：
+ * 这份用例钉住合并时逐处的裁决：
  * 取「更 token 化的那一份」，而不是「某个仓的那一份」。
  */
 function openDialog() {

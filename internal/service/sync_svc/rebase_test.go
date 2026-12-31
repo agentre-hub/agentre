@@ -52,10 +52,10 @@ func TestSyncOnce_GivenServerDoesNotKnowOurCursor_RebasesAndRepushes(t *testing.
 	require.Len(t, h.transport.pushed[0], 1)
 	assert.Equal(t, "p-1", h.transport.pushed[0][0].SyncID)
 	assert.Zero(t, h.transport.pushed[0][0].BaseVersion,
-		"按新建走（R4a）：新库从没见过这个标识，带旧序列的基版本没有意义")
+		"按新建走：新库从没见过这个标识，带旧序列的基版本没有意义")
 }
 
-// **本轮最大的陷阱。** 重推不得复活已被服务端正当删除的行（R6）。
+// **本轮最大的陷阱。** 重推不得复活已被服务端正当删除的行。
 //
 // 本机之所以还留着 p-gone，正是因为游标卡死之后那份墓碑从来没到过；重建时它会随
 // 全量快照一起到达，而它在新序列里的版本号（2）远小于本机行上盖着的旧版本号
@@ -82,7 +82,7 @@ func TestRebase_GivenServerTombstone_DoesNotResurrectDeletedRow(t *testing.T) {
 
 	require.NoError(t, h.svc.SyncOnce(ctx))
 
-	assert.NotContains(t, h.adapter.rows, "p-gone", "墓碑照常落地：删除不被复活（R6）")
+	assert.NotContains(t, h.adapter.rows, "p-gone", "墓碑照常落地：删除不被复活")
 	require.Len(t, h.transport.pushed, 1)
 	assert.Equal(t, []string{"p-mine"}, pushedSyncIDs(h.transport.pushed[0]),
 		"只重推 server 不认识的**存活**行；刚被墓碑删掉的那一行一个字都不许推回去")
@@ -115,7 +115,7 @@ func TestRebase_GivenSnapshotVersionsBelowLocalOnes_StillLands(t *testing.T) {
 	assert.Empty(t, h.transport.pushed, "server 认识的行不重推——那只会凭空造出一次冲突")
 }
 
-// 本机路径的上报（R16）判「发不发」看的是内容指纹：内容没变就不发。那份指纹同样是
+// 本机路径的上报判「发不发」看的是内容指纹：内容没变就不发。那份指纹同样是
 // 一份「相对上一套 server」的缓存，而新库那边一条路径都没有——不作废它，web 端会把
 // 每个项目永远显示成「本机未配置路径」，且因为上报是纯投影，谁都不会报错。
 func TestRebase_InvalidatesTheLocalPathReportFingerprint(t *testing.T) {
@@ -145,7 +145,7 @@ func TestRebase_InvalidatesTheLocalPathReportFingerprint(t *testing.T) {
 // 同一个认领入口。
 //
 // 基版本必须是 0：上一个账号那套序列里的版本号在这个账号里既不可比、也不能当基版本
-// 用（决策 2），按 R4a 当新建。
+// 用，按 R4a 当新建。
 func TestRebase_GivenRowsOfAnotherAccount_ClaimsThemIntoTheCurrentAccount(t *testing.T) {
 	h := newHarness(t, true)
 	ctx := context.Background()
@@ -174,7 +174,7 @@ func TestRebase_GivenRowsOfAnotherAccount_ClaimsThemIntoTheCurrentAccount(t *tes
 	assert.Equal(t, int64(7), h.state.meta["project:p-theirs"].SyncAccountID, "归属改成当前账号")
 }
 
-// 下行的其它失败照旧只是一次失败：不重建、不重推，下一轮按退避重试（R7）。
+// 下行的其它失败照旧只是一次失败：不重建、不重推，下一轮按退避重试。
 // 把每一次网络抖动都当成「server 的历史没了」，代价是每 30 秒推一遍整个工作区。
 func TestSyncOnce_GivenOrdinaryPullFailure_DoesNotRebase(t *testing.T) {
 	h := newHarness(t, true)
@@ -255,7 +255,7 @@ func pushedSyncIDs(items []syncwire.PushItem) []string {
 	return out
 }
 
-// ── 系统 Agent 那一行：换账号时的「缺则补」（规格 2026-09-04 决策 4）────────────
+// ── 系统 Agent 那一行：换账号时的「缺则补」────────────
 //
 // agent_entity.DefaultAgentSyncID 是全仓唯一一个**非随机**同步标识，所有桌面端共用
 // 它，因此它也是跨账号认领唯一会撞上的那一个。决策 4 的判据是「一次全量拉取之后
@@ -325,7 +325,7 @@ func TestSyncOnce_GivenTheCurrentAccountHasNoSystemAgent_ClaimsItAfterTheFullPul
 	assert.Equal(t, agent_entity.DefaultAgentSyncID, h.transport.pushed[0][0].SyncID,
 		"拉完仍归别人 = 当前账号没有自己那一份，补上去")
 	assert.Zero(t, h.transport.pushed[0][0].BaseVersion,
-		"上一个账号那套序列里的版本号不是这个账号的基版本（决策 2）")
+		"上一个账号那套序列里的版本号不是这个账号的基版本")
 	assert.Equal(t, int64(8),
 		h.state.meta[syncwire.KindAgent+":"+agent_entity.DefaultAgentSyncID].SyncAccountID)
 }

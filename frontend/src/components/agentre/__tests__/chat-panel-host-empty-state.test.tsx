@@ -184,7 +184,7 @@ describe("ChatPanelHost empty chat state — setup checklist (task 5)", () => {
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
-  // 规格「结构线」：空状态不画外框与行间分隔线，靠填充与留白分层。
+  // 空状态不画外框与行间分隔线，靠填充与留白分层。
   it("draws no border or divider lines in the setup checklist empty state", () => {
     seedAgents([
       { id: 1, name: "CEO", chattable: false, blockReason: "no-backend" },

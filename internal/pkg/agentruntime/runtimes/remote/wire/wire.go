@@ -60,7 +60,7 @@ const (
 	MethodToolApprovalAnswer = "toolApproval.answer"
 
 	// 断连重连的补齐族。客户端重连后的三步是 list → attach → pull(→ pendingWaiters),
-	// 每一步都限定在调用方自己的对端范围内(R16),对端身份取自那条连接的鉴权状态,
+	// 每一步都限定在调用方自己的对端范围内,对端身份取自那条连接的鉴权状态,
 	// 不由参数携带 —— 参数里的对端标识等于让任何已配对设备点名读别人的会话。
 	MethodSessionList = "runtime.session.list"
 	// MethodSessionCounts 只问三个数:这台机器上有多少条、多少条正在跑、多少条在等
@@ -340,7 +340,7 @@ type GoalParams struct {
 	Objective         *string         `json:"objective,omitempty"`
 	Status            *string         `json:"status,omitempty"`
 	TokenBudget       *int            `json:"tokenBudget,omitempty"`
-	// LLMProviderKey / LLMModelKey 与 RunParams 同形（决策 11）：goal 与 turn 共用
+	// LLMProviderKey / LLMModelKey 与 RunParams 同形：goal 与 turn 共用
 	// 同一个 CLI 会话池，两边解析不一致会让启动期比对键反复翻转。daemon 按这组
 	// key 从自家目录解析，wire 永不携带 APIKey / BaseURL / Provider 行正文。
 	LLMProviderKey string `json:"llmProviderKey,omitempty"`
@@ -390,7 +390,7 @@ type RunParams struct {
 	Backend        json.RawMessage `json:"backend"`
 	AgentID        int64           `json:"agentId"`
 	ConversationID string          `json:"conversationId"`
-	// PeerFingerprint 点名这一轮要落在**哪个对端**名下的那条会话上(R9)。会话键是
+	// PeerFingerprint 点名这一轮要落在**哪个对端**名下的那条会话上。会话键是
 	// (发起端指纹, 会话 id),而清单(SessionSummary.PeerFingerprint)是客户端学 origin
 	// 的唯一来源;省略 = 调用方自己的对端,与控制族(attach / pull / abort / submit)
 	// 同一条 ResolveSessionPeer 约定 —— 点名别人的 origin 是账号级能力,配对身份点名
@@ -399,11 +399,11 @@ type RunParams struct {
 	// 它的其余订阅者一条都收不到(R6 / R18 的前提)。
 	PeerFingerprint devicefp.Initiator `json:"peerFingerprint,omitempty"`
 	Cwd             string             `json:"cwd,omitempty"`
-	// Title 是该会话此刻的标题(R7)。桌面端每轮携带当前值,daemon 幂等覆盖;调用方
+	// Title 是该会话此刻的标题。桌面端每轮携带当前值,daemon 幂等覆盖;调用方
 	// 不带这一格时保持空串。改名后最多滞后一轮生效。
 	Title string `json:"title,omitempty"`
 	// AgentSyncID 是该会话所属 Agent 的账号级同步标识(块 1,决策 3 的 ULID,不是本地
-	// 自增 agent_id)。会话列表按它解析 Agent 名与头像(R5)。
+	// 自增 agent_id)。会话列表按它解析 Agent 名与头像。
 	AgentSyncID string `json:"agentSyncId,omitempty"`
 	// ProjectSyncID 是该会话所属项目的账号级同步标识。它与 AgentSyncID 同批携带、
 	// 由 daemon 幂等覆盖。
@@ -415,7 +415,7 @@ type RunParams struct {
 	SystemPrompt      string `json:"systemPrompt,omitempty"`
 	ProviderSessionID string `json:"providerSessionId,omitempty"`
 	// FreshSession 声明这一轮**必须起全新会话**:即使 daemon 在自家落库里存了这条会话
-	// 的 provider_session_id,也不许续(挂账修复,2026-08-11)。决策 8 之后「空
+	// 的 provider_session_id,也不许续(挂账修复)。决策 8 之后「空
 	// ProviderSessionID」的语义被重载成「用落库那份续话」,而 regenerate 与 provider 会话
 	// 失效恢复这两条路径的空字段本意是「全新」—— 两者在 wire 上不可区分,daemon 拿旧 id
 	// 顶掉:regenerate 退化成续旧上下文、gone 恢复永远撞同一个失效 id。本字段是那个
@@ -445,7 +445,7 @@ type RunParams struct {
 	// daemon 用它做 ProviderLookup（FindByKey），不需要 desktop 越线传 APIKey。
 	// 决策 9 后它携带 effectiveProviderKey（会话 provider_key 优先），daemon 自解。
 	LLMProviderKey string `json:"llmProviderKey,omitempty"`
-	// LLMModelKey 是执行侧目标的稳定 ModelKey（决策 11）：空 = provider-default
+	// LLMModelKey 是执行侧目标的稳定 ModelKey：空 = provider-default
 	// （daemon 解析该 Provider 当前默认模型），非空 = fixed-model（daemon 精确解析
 	// 该模型，缺失或停用一律严格拒绝，绝不静默降级为默认模型）。
 	LLMModelKey string `json:"llmModelKey,omitempty"`
@@ -457,7 +457,7 @@ type RunParams struct {
 	// 边界函数合成),与 LLMProviderKey / LLMModelKey 同形单列过线。
 	//
 	// 它不塞进 Backend 负载:浏览器端派发时送出的负载只有一个 {type} 空壳,力度在那条
-	// 路径上恒为空(spec 2026-09-01 决策 4)。
+	// 路径上恒为空。
 	//
 	// 空串在这里是「调用方什么都没说」,**不是**「用户选了默认档」:执行侧取值时
 	// run 参数非空优先、为空回落 backend 负载里的力度(硬不变量 6)。留空的是没有会话级
@@ -467,7 +467,7 @@ type RunParams struct {
 	// CLIModelMode/CLIModel 原样承载会话三态；空值表示跟随 Agent，不补后端默认。
 	CLIModelMode string `json:"cliModelMode,omitempty"`
 	CLIModel     string `json:"cliModel,omitempty"`
-	// SourceDevice / SourceDeviceName 是「开新一轮」发起方的设备身份（R18/R19）。
+	// SourceDevice / SourceDeviceName 是「开新一轮」发起方的设备身份。
 	// 浏览器**每轮**随 runtime.run 声明自己的设备指纹与显示名（如「Chrome · macOS」）：
 	// 握手（auth.account）只带指纹、不带显示名，而 R19 要的是「人能认出的名字」，所以
 	// 名字走这里而不是握手。宿主据此把来源盖进**用户那一行**（transcript.StampUserMessageSource），
@@ -490,7 +490,7 @@ type RunParams struct {
 	// token 是密钥:永远不进日志。
 	DesktopCtlToken  string `json:"desktopCtlToken,omitempty"`
 	DesktopSessionID int64  `json:"desktopSessionId,omitempty"`
-	// EngineProfileID 点名这一轮跑在哪份引擎配置上（spec 2026-11-25 决策 10：会话钉住的那份）。
+	// EngineProfileID 点名这一轮跑在哪份引擎配置上（会话钉住的那份）。
 	// 非零时 Backend 就是这份配置摊成的后端视图（设置是本轮的有效值，带着目标设备上这种运行时
 	// 的 CLI 路径），线上据此另带一份不含设备的引擎配置与单列的 CLI 路径；0 = 这一轮只有
 	// Backend（浏览器派发、钉在旧后端行上的会话）。
@@ -544,8 +544,8 @@ type RunAck struct {
 	LaunchPermissionMode string `json:"launchPermissionMode,omitempty"`
 	ProviderFallbackKey  string `json:"providerFallbackKey,omitempty"`
 	// UserMessageSeq 是本轮用户消息的**最高持久帧号**。发起方据它把游标推进到
-	// 「我已经持有的内容」,补齐于是不再把这条它自己写下的用户消息交回来
-	// (spec 2026-09-07 决策 1)。一条用户消息可能不止一个块,所以是最高的那个号。
+	// 「我已经持有的内容」,补齐于是不再把这条它自己写下的用户消息交回来。一条用户消息可能不止一个块
+	// ,所以是最高的那个号。
 	//
 	// 0 = 宿主没给:拒绝该轮、落库前失败,或对端是不认这一格的旧构建。发起方此时
 	// 不推进游标 —— 行为退回本轮之前,而不是推进到一个它并不持有的位置。
@@ -553,7 +553,7 @@ type RunAck struct {
 	// UserMessageMinSeq 是同一条用户消息的**最低持久帧号**。带附件的一条用户消息占
 	// 不止一帧,只有最高号时闸门(「号正好接在游标之后才推进」)再也不成立 —— 带附件
 	// 的那一轮于是退回补齐重放自己提问的老毛病。发起方拿这一格比闸门、拿
-	// UserMessageSeq 定落点(spec 2026-09-07-host-transcript-user-input 决策 4)。
+	// UserMessageSeq 定落点。
 	//
 	// 只占一帧时它等于 UserMessageSeq。0 与 UserMessageSeq 的 0 同一条处置:不推进。
 	UserMessageMinSeq int64 `json:"userMessageMinSeq,omitempty"`
@@ -730,7 +730,7 @@ type SubmitToolPermissionParams struct {
 //
 // 「正在等待输入」**不在**这条链上:它是 running 之上的一层实时叠加,由 daemon 在
 // 应答时现算(SessionSummary.WaitingForInput),永不落库 —— 落库的等待标志会活过
-// daemon 重启,变成一个没人能回答的问题(R11)。
+// daemon 重启,变成一个没人能回答的问题。
 const (
 	SessionLifecycleRunning     = "running"
 	SessionLifecycleIdle        = "idle"
@@ -796,8 +796,8 @@ type SessionSummary struct {
 	WaitingForInput bool   `json:"waitingForInput,omitempty"`
 	LatestSeq       int64  `json:"latestSeq"`
 	// LastMessageAt 是这条会话最后一次活动的时刻(Unix 毫秒),取自 daemon_sessions 的
-	// last_message_at —— 每轮起手幂等覆盖时一并推进。会话清单要显示「最后活动时间」
-	// (R5),而它的唯一真相源在执行端这台机器上。还没记过活动时间的会话报 0,由
+	// last_message_at —— 每轮起手幂等覆盖时一并推进。会话清单要显示「最后活动时间」,而它的唯一真相
+	// 源在执行端这台机器上。还没记过活动时间的会话报 0,由
 	// 客户端如实表达为「未知」而不是猜一个时刻。
 	LastMessageAt int64 `json:"lastMessageAt,omitempty"`
 	// ProviderKey / ModelKey 是这条会话**自己**钉的 LLM ModelTarget,与桌面端
@@ -886,7 +886,7 @@ type SessionPullParams struct {
 //
 // Params **不含 seq** —— seq 是这一条上另记的一格,发送时才盖上去。补齐的客户端必须
 // 按 method 把 Params 解成对应的帧、把这里的 Seq 盖上去、再喂进与实时同一套 handler,
-// 否则每一帧都解出 seq=0,会被「不大于游标就丢弃」的规则整段吞掉(R6)。
+// 否则每一帧都解出 seq=0,会被「不大于游标就丢弃」的规则整段吞掉。
 // Params 装的是**帧本身**(EventFrame / RunResultDoneFrame /
 // AutonomousTurnStartedFrame 之一),不是它的 JSON 字节。这一页补齐从头到尾在
 // Protobuf 与密封值之间走,中间摆一个 json.RawMessage 只会让每一行在服务端与
@@ -1008,8 +1008,7 @@ func DecodeNotificationParams(method string, params json.RawMessage) (any, error
 // Cursor 在空页上**保持不变**(不回退到 0),否则客户端会把整段转录重放一遍。
 //
 // OldestSeq 是该会话此刻**现存最老的那一行**的 seq(一帧都没有时为 0)。它存在的
-// 唯一理由是转录的老前缀可能不在了 —— agentred 自己不回收(规格 2026-08-18
-// 决策 8),但库可能被从外部恢复或截断:
+// 唯一理由是转录的老前缀可能不在了 —— agentred 自己不回收,但库可能被从外部恢复或截断:
 // 客户端的游标会落在那段已经不存在的区间里,补洞拉取因此
 // 永远拉不到 游标+1 那一条 —— 每一页的第一条都被判成跳号丢弃,游标原地不动,此后连
 // 实时通知也全被当成跳号,会话没有错误、没有跳号地冻住(与 8496c291 修的越界冻结同类)。
@@ -1030,7 +1029,7 @@ type SessionPendingWaitersParams struct {
 
 // SessionPendingWaitersResult 是某会话此刻仍在阻塞的全部待决策,载荷足以重建审批 /
 // 提问卡片。两个列表都可能为空:未实现审批协议的 backend、以及不属于调用方的会话,
-// 都回空列表而不是报错(R7)。
+// 都回空列表而不是报错。
 type SessionPendingWaitersResult struct {
 	ToolPermissions  []agentruntime.PendingToolPermission  `json:"toolPermissions,omitempty"`
 	AskUserQuestions []agentruntime.PendingAskUserQuestion `json:"askUserQuestions,omitempty"`
@@ -1186,7 +1185,7 @@ type SkillCommandsResult struct {
 
 // Seq 字段的共同约定(EventFrame / RunResultDoneFrame / AutonomousTurnStartedFrame):
 // 它是这条持久帧在 daemon 帧编号台账里的序号,同一会话内从 1 起单调递增、无洞。daemon 先
-// 编号再推送,所以每条推出去的持久帧都带着它(R6);客户端据此判断跳号并按游标补齐。
+// 编号再推送,所以每条推出去的持久帧都带着它;客户端据此判断跳号并按游标补齐。
 //
 // 它在 wire 上是 omitempty 的:不带序号的帧(预览帧)就不带这一格。序号从 1 起,
 // 所以收到 seq 为 0 读作「这条帧没有序号」,而不是「序号是 0」。
@@ -1194,7 +1193,7 @@ type SkillCommandsResult struct {
 // 持久帧的 payload 是**不含 seq** 的帧原样 —— seq 是另记的一格,实时推送与重连
 // 补齐都在发送时才把它盖到帧上,两条路径因此投递同一份字节 + 同一个 seq。
 //
-// 帧分两级(spec 2026-09-05 决策 4):
+// 帧分两级:
 //
 //   - **预览帧** —— 逐片段增量(TextDelta / ThinkingDelta)与过场状态(Retry /
 //     RuntimeStatus)。不带 seq、不落库、不参与游标推进与去重,丢失即丢失;它存在

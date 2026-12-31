@@ -21,7 +21,7 @@ func (rig *leftoverRig) stopTurn(t *testing.T, resp *chat_svc.SendResponse) {
 	chat_svc.WaitForStreamForTest(rig.svc, resp.AssistantMessageID)
 }
 
-// 调用方给的消息编号与领取（规格 2026-12-24-shared-message-queue 决策 2、5）。
+// 调用方给的消息编号与领取。
 
 func (rig *leftoverRig) enqueue(t *testing.T, id, text string, images ...chat_svc.SendImage) {
 	t.Helper()

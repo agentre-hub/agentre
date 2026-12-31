@@ -361,7 +361,7 @@ func TestWorkRoots_StalePersistedRoot(t *testing.T) {
 	})
 }
 
-// spec「worktree 被移除」:当前进程里认领的 worktree 被别的方式删掉(Codex / pi / Bash
+// 当前进程里认领的 worktree 被别的方式删掉(Codex / pi / Bash
 // 跑 `git worktree remove`)后,界面重取工作根(RefreshWorkRoots,前端在挂载与轮次结束时
 // 调)要发现它已不在集合里;每个已认领的根每次只重问一次本身(不逐层爬),判定失败则保留。
 // 内部取数(WorkRoots,AI 每次换位置都会用)仍走缓存,不为此多发 RPC。
@@ -553,7 +553,7 @@ func TestRootFor_KnownClaimedRootDoesNotRescanWrittenPaths(t *testing.T) {
 	assert.Zero(t, scans)
 }
 
-// spec「worktree 被移除」:变更窗里被移除的根以「<名称>（已移除）」分组显示。界面没开着
+// 变更窗里被移除的根以「<名称>（已移除）」分组显示。界面没开着
 // 这个会话时(后台跑的会话、派发出去的会话)前端从没见过这个根,所以「它曾是一个根」
 // 记在认领行上(removed_at)。RemovedWorkRoots 交回从认领集合中消失的根:撤销的、重验时
 // 已不是认领时那个工作树的(目录没了 / 换成了别的 worktree);又被认领回来的不在其中;
@@ -633,7 +633,7 @@ func TestRemovedWorkRoots(t *testing.T) {
 	})
 }
 
-// spec「worktree 被移除」+ R4:移除记在认领行上(removed_at),不只在进程内存里 —— 应用
+// 移除记在认领行上(removed_at),不只在进程内存里 —— 应用
 // 重启后,这一轮里从没打开过的会话取工作根时同样拿到它(removed=true);同一路径被认领
 // 回来时清掉;会话删除时连同已移除的行一起删掉。
 func TestRemovedWorkRoots_SurviveRestart(t *testing.T) {

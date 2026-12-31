@@ -334,7 +334,7 @@ func TestLogout_ClearsTheAccountServerURLAndItsProviderSnapshot(t *testing.T) {
 		})
 		convey.Convey("so does the provider snapshot pulled from that account", func() {
 			// enginesnapshot 从账号拉下来的供应商元数据：一台已经离开账号的机器上
-			// 不该留着上一个账号的配置（R19）。
+			// 不该留着上一个账号的配置。
 			assert.Empty(t, st.LLMProviders)
 		})
 		convey.Convey("but the LAN pairings stay: logout returns to the pairing-only state", func() {
@@ -381,7 +381,7 @@ func fullyPopulatedState(t *testing.T) *State {
 
 // ── 本地直连凭据:按桌面端指纹记账,记下签发时的账号 ─────────────────────────
 
-// D3:第一次为一台桌面端确保凭据时,记下候选值与账号并**原子落盘** —— daemon 重启后
+// 第一次为一台桌面端确保凭据时,记下候选值与账号并**原子落盘** —— daemon 重启后
 // 桌面端手里那一张必须仍然认得,而写不下来的凭据不该被发出去。
 func TestState_EnsureDirectCredential_GivenTheDesktopHoldsNone_WhenEnsured_ThenRecordsTheCandidateUnderTheAccountOnDisk(t *testing.T) {
 	dir := setupStateTest(t)
@@ -403,7 +403,7 @@ func TestState_EnsureDirectCredential_GivenTheDesktopHoldsNone_WhenEnsured_ThenR
 	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm(), "state.json holds credentials and stays owner-only")
 }
 
-// D4:同一台桌面端再次握手沿用已有那一张,候选值被丢弃。
+// 同一台桌面端再次握手沿用已有那一张,候选值被丢弃。
 func TestState_EnsureDirectCredential_GivenTheDesktopAlreadyHoldsOne_WhenEnsuredAgain_ThenReturnsTheExistingOne(t *testing.T) {
 	st, err := Load(setupStateTest(t))
 	require.NoError(t, err)

@@ -130,8 +130,7 @@ const targetDialTimeout = 10 * time.Second
 // 取 2 分钟:窗口是 4 MiB、宿主每消费 1 MiB 回一次累计 ack,这个数因此等价于「消费者
 // 得把速率维持在约 8.5 KiB/s 以上」。比这更慢的消费者会被判成已经走掉——而它正是这条
 // 上限要收掉的东西:宿主放手之后不会再发 ack,没有上限的话 pump 会一直停在窗口上,
-// 连它的流表项、goroutine 与到本机服务的 loopback 连接一起挂着(规格「每一种断开都要
-// 有确定的收尾,不留悬挂的流」)。
+// 连它的流表项、goroutine 与到本机服务的 loopback 连接一起挂着。
 const defaultCreditIdleTimeout = 2 * time.Minute
 
 // DialTarget 是生产上那一条拨号:拨到声明里存着的目标。主机名在这台设备上解析。
@@ -234,7 +233,7 @@ func (plan *openPlan) head(target Target) []byte {
 	return head.Bytes()
 }
 
-// hostHeader 是目标的 host[:port]:端口等于协议默认值时省略(规格「上游改写」)。
+// hostHeader 是目标的 host[:port]:端口等于协议默认值时省略。
 func hostHeader(target Target) string {
 	if target.Port == defaultPortFor(target.Scheme) {
 		if strings.Contains(target.Host, ":") {

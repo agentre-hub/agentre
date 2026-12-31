@@ -360,7 +360,7 @@ describe("FilePreviewPanel", () => {
     expect(within(panel).queryByRole("button", { name: "Text" })).toBeNull();
   });
 
-  // 二进制是**终态**（spec「失败与恢复」：只有对端离线给重试）。改造前这里还画着
+  // 二进制是**终态**（只有对端离线给重试）。改造前这里还画着
   // 一个重试按钮 —— 点下去必然还是这句话，比不给更糟，随面板搬进共享包一并去掉。
   it("shows the binary state with no action for a binary file", async () => {
     readFileMock.mockResolvedValue({
@@ -863,7 +863,7 @@ describe("FilePreviewPanel", () => {
 
       const tab = within(panel).getAllByRole("tab")[1];
       await userEvent.pointer({ keys: "[MouseRight]", target: tab });
-      // 标签菜单的项集合与次序（spec「右键菜单 · 预览标签」）：固定 / 关闭三项 /
+      // 标签菜单的项集合与次序：固定 / 关闭三项 /
       // 复制相对路径。「关闭右侧」不在其中。
       expect(
         screen.getAllByRole("menuitem").map((item) => item.textContent),

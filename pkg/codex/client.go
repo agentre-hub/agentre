@@ -384,7 +384,7 @@ func classifyForkSourceGone(err error) error {
 // = 整条 thread 都带过去(省略 lastTurnId);N > 0 = 只带到倒数第 N 轮为止(含),
 // 其后那 N 轮留在原线程。派生成功后会话切到新线程,下一轮 turn/start 落在新线程上。
 //
-// 绝不调用 thread/revert:那是原地截断,会改写原对话(见 spec 2026-12-04 决策 9)。
+// 绝不调用 thread/revert:那是原地截断,会改写原对话。
 //
 // 也绝不调用 thread/resume 源线程:resume 会把本进程变成该线程的 active writer,
 // 于是源对话自己的 app-server 再续聊就报 "thread <id> already has an active writer"。

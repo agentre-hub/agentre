@@ -6,7 +6,7 @@ import { ProjectDeleteDialog } from "./project-delete-dialog";
 import type { ProjectDeletePorts, ProjectWriteOutcome } from "./ports";
 
 /**
- * 删除项目的确认，两端共用那一份（规格 2026-08-22 B 段，决策 8）。
+ * 删除项目的确认，两端共用那一份（规格 2026-08-22 B 段）。
  *
  * 危险确认是**一种形态**而不是一段文案：头部 danger、主按钮 destructive、
  * 后果写在正文不写进标题。四件事各不相同又都容易被想错，所以逐条写。

@@ -65,10 +65,10 @@ type CtlSendBindRequest struct {
 	// Isolated 子会话是 --isolated 一次性会话(不在侧栏里)。
 	Isolated bool
 	// Async 是这次 send 没带 --wait(异步 send):卡片的 kind 是 agrctl_async,状态只归
-	// 注入方,跟着子会话这一轮收尾(spec 2026-12-04 决策 2、5)。
+	// 注入方,跟着子会话这一轮收尾。
 	Async bool
 	// HostToolCallID / HostBackground 是父轮的宿主(agentred)在它的父转录里替这次 send
-	// 绑定的那条 shell 调用(spec「Remote sessions」第 1 条)。只在父会话于 agentred 上执行时
+	// 绑定的那条 shell 调用。只在父会话于 agentred 上执行时
 	// 采信:本机父轮由桌面端自己匹配,忽略它们。
 	HostToolCallID string
 	HostBackground bool
@@ -134,7 +134,7 @@ func (s *chatSvc) mirrorCtlSendChild(childSessionID int64, model string, ev agen
 	v.(*ctlSendWatch).enqueue(model, ev)
 }
 
-// 子会话等用户输入 / 恢复运行时卡片的状态(spec 2026-12-04「升级与运行中」)。
+// 子会话等用户输入 / 恢复运行时卡片的状态。
 const (
 	ctlSendChildWaiting = "waiting"
 	ctlSendChildRunning = "running"
@@ -405,8 +405,7 @@ const (
 // 后台(run_in_background)调用同样绑定:它的结果会立刻返回,与 send 请求谁先到是竞争的
 // (Design 9)。--wait 的后台卡保留 local_bash(binding.Kind),后台面板、停止按钮与轮结束
 // 保护照常;它的状态归 CLI,注入方只写子会话带来的内容(handlers.ApplyAgrctlInfo)。
-// 异步 send 的卡一律是 agrctl_async:后台与否都不改它,状态只归注入方(spec 2026-12-04
-// 决策 5)。
+// 异步 send 的卡一律是 agrctl_async:后台与否都不改它,状态只归注入方。
 //
 // 父会话在 agentred 上执行时(本机那一轮只是持久帧的回放,或本机根本没有那一轮)不在本地
 // 匹配,改走 bindCtlSendRemote。
@@ -1311,7 +1310,7 @@ func (s *chatSvc) bindCtlSendRemote(ctx context.Context, child int64, req CtlSen
 // —— 桌面端、agentred、重连追帧看到的是同一份。推送只在镜像 goroutine / Finish(以及 Finish
 // 交出的重试)上做,子会话的事件循环从不等它。
 //
-// 断线(spec「Remote sessions」):承载这次 send 的隧道随连接一起断,send 的请求被取消,子会话
+// 断线:承载这次 send 的隧道随连接一起断,send 的请求被取消,子会话
 // 随之中止、卡以取消收尾(ctl_svc 的 send handler)。推送失败期间的嵌套步骤与进度帧随失败的
 // 那一批丢弃(可以缺几条,记一条 warn),但 overlay 起始帧、模型帧与收尾帧留在 pending 里随
 // 下一次推送重发 —— 没有起始帧 agentred 不认这张卡,模型只推一次(first-wins),没有收尾帧
@@ -1443,7 +1442,7 @@ func (r *ctlSendRemote) logSettled(ctx context.Context, out CtlSendOutcome, msg 
 		zap.String("status", string(out.Status)))
 }
 
-// ── 重启后继续跟一张已绑定的异步卡(spec 2026-12-04「重启与重载」)─────────────
+// ── 重启后继续跟一张已绑定的异步卡─────────────
 
 // ctlSendResumePort 是重启后继续跟远端父会话那张卡时的注入端口(生产值;用例可换)。
 var ctlSendResumePort = func(s *chatSvc) ctlSendRemotePort {

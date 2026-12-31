@@ -88,7 +88,7 @@ type HubLinkOptions struct {
 	// AccessTokenProvider re-resolves the bearer token at every dial. When set
 	// it takes precedence over the static AccessToken field. The daemon uses it
 	// to hand HubLink the freshest refreshed access token across reconnects
-	// without the link itself knowing how tokens are renewed (R4/R14): a token
+	// without the link itself knowing how tokens are renewed: a token
 	// that expires mid-connection is replaced by the fresh one on the next dial.
 	AccessTokenProvider func() string
 	// Header carries extra handshake headers sent on every dial (agrctl names the

@@ -6,7 +6,7 @@ import { buildCandidateGroups } from "./candidate-groups";
 import type { ImportCandidateView } from "./ports";
 
 /**
- * 左栏的三条验收（规格「UI 与状态」）：按时间分组、已导入的不可选**且原因读得出来**、
+ * 左栏的三条验收：按时间分组、已导入的不可选**且原因读得出来**、
  * 键盘上下移动并选中。
  */
 const NOW = new Date("2026-08-26T15:00:00").getTime();

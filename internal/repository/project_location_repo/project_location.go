@@ -43,7 +43,7 @@ type ProjectLocationRepo interface {
 	// 从既有行带过来，不在这里推断）。
 	Update(ctx context.Context, p *project_location_entity.ProjectLocation) error
 	// UpdateDeviceID 单独更新 device_id 缓存列，不动 path/status。配对成功后回填
-	// 本地 paired_agentreds.id 的字符串形式；解除配对后传空串清空（R2b）。
+	// 本地 paired_agentreds.id 的字符串形式；解除配对后传空串清空。
 	UpdateDeviceID(ctx context.Context, id int64, deviceID string) error
 	Delete(ctx context.Context, id int64) error
 }
@@ -70,7 +70,7 @@ func (r *projectLocationRepo) Create(ctx context.Context, p *project_location_en
 	if p.Status == 0 {
 		p.Status = consts.ACTIVE
 	}
-	// 同步标识在行创建时就地生成，未登录期间也照常写入（R1/R12a）。
+	// 同步标识在行创建时就地生成，未登录期间也照常写入。
 	p.EnsureSyncID()
 	return db.Ctx(ctx).Create(p).Error
 }
@@ -144,7 +144,7 @@ func (r *projectLocationRepo) UpdateDeviceID(ctx context.Context, id int64, devi
 }
 
 // Delete 软删一条路径记录，并在同一事务里把「这台设备是该项目的默认设备」的设置清掉：
-// 默认设备只能是有路径的设备（spec 2026-11-25「项目」），去掉路径时一并清除。
+// 默认设备只能是有路径的设备，去掉路径时一并清除。
 // 所有去路径的入口（用户移除、同步下行）都走这里，所以规则只在这一处。
 func (r *projectLocationRepo) Delete(ctx context.Context, id int64) error {
 	return db.Ctx(ctx).Transaction(func(tx *gorm.DB) error {

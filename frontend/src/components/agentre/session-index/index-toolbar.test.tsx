@@ -7,7 +7,7 @@ import "@/i18n";
 import { IndexToolbar } from "./index-toolbar";
 
 describe("IndexToolbar search field", () => {
-  // 规格「控件 · 字段」：搜索框静止态无边、相对前景色 5% 填充。会话列表落在外框上，
+  // 搜索框静止态无边、相对前景色 5% 填充。会话列表落在外框上，
   // 这颗搜索框若换回某个静止表面色（bg-background），就成了外框上一块白底。
   it("Given the session list on the frame, When the toolbar renders, Then its search box keeps the shared field fill", () => {
     render(

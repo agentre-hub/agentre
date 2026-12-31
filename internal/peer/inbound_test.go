@@ -319,8 +319,8 @@ func TestInbound_GivenAuthorizedPeer_WhenDeletingASession_ThenRemovesThisCompute
 	require.Nil(t, authenticated.Error)
 
 	sessions.EXPECT().SoftDelete(gomock.Any(), int64(1)).Return(nil).Times(2)
-	// 两次都成功的删除请求(首次 + 幂等重放)各清一次转录/帧台账/替换恢复状态
-	// (规格「可观察的要求」6);不用 AnyTimes,免得错误实现(比如干脆不调用清理)
+	// 两次都成功的删除请求(首次 + 幂等重放)各清一次转录/帧台账/替换恢复状态;不用 AnyTimes,免得错误
+	// 实现(比如干脆不调用清理)
 	// 也能悄悄通过。
 	chat.frameSeq.EXPECT().DeleteBySession(gomock.Any(), int64(1)).Return(int64(0), nil).Times(2)
 	chat.messages.EXPECT().DeleteFromSeq(gomock.Any(), int64(1), 0).Return(int64(0), nil).Times(2)
@@ -435,7 +435,7 @@ func registerInboundPeerChatForDelete(t *testing.T) inboundDeleteChatMocks {
 	ctrl := gomock.NewController(t)
 	sessions := mock_chat_repo.NewMockSessionRepo(ctrl)
 	device := mock_remote_device_svc.NewMockRemoteDeviceSvc(ctrl)
-	// chatSvc.Delete 物理清除转录/帧台账/替换恢复状态(规格「可观察的要求」6),这三个
+	// chatSvc.Delete 物理清除转录/帧台账/替换恢复状态,这三个
 	// 依赖跟 sessions 一样要换成 mock:这个用例组不起 testutils.Database,真实现会拿
 	// 空的 db.Ctx 去执行 SQL 并 panic —— 之前 Delete 只碰过 chat_repo.Session(),这里
 	// 从没需要过它们。生产环境里 chat_svc.Chat() 是同一个进程单例,不管由 Wails 绑定

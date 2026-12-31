@@ -17,7 +17,7 @@ func TestEnsureSyncID_GivenEmpty_GeneratesIdentity(t *testing.T) {
 }
 
 // TestEnsureSyncID_GivenExisting_NeverOverwrites 标识终身不变：已有值时不得被
-// 覆盖，否则同一个对象在别的端就对不上号了（R1）。
+// 覆盖，否则同一个对象在别的端就对不上号了。
 func TestEnsureSyncID_GivenExisting_NeverOverwrites(t *testing.T) {
 	m := &syncmeta_entity.SyncMeta{SyncID: "01ARZ3NDEKTSV4RRFFQ69G5FAV"}
 	m.EnsureSyncID()

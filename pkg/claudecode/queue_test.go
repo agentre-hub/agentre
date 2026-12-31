@@ -17,7 +17,7 @@ import (
 const queueTestWait = 3 * time.Second
 
 // queueCLI 是由测试逐帧驱动的假 CLI:expect 取下一条 stdin 帧,emit 写 stdout 帧。帧的形状
-// 与顺序按真 CLI 2.1.356 的实测结论构造(见 docs/specs/2026-12-23-running-message-delivery.md);
+// 与顺序按真 CLI 2.1.356 的实测结论构造;
 // 后台任务与子代理的帧沿用 session_test.go 的抓帧。
 type queueCLI struct {
 	t    *testing.T

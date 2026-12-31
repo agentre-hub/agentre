@@ -50,8 +50,7 @@ function holds(frame: HTMLElement | null, node: EventTarget | null): boolean {
 }
 
 /**
- * 把 children 放进所在工具窗的标题栏（spec「终端与网页预览的标题栏同时承载各自的
- * 标签」）。不在工具窗外壳里时原地渲染。
+ * 把 children 放进所在工具窗的标题栏。不在工具窗外壳里时原地渲染。
  */
 export function ToolWindowTitleBarSlot({
   children,
@@ -71,7 +70,7 @@ export function useToolWindowFrameKeys():
 }
 
 /**
- * 一个工具窗的外壳（spec「工具窗标题栏」）：带名称的区域，标题栏显示名称（带数量
+ * 一个工具窗的外壳：带名称的区域，标题栏显示名称（带数量
  * 的工具窗跟着数字），⋯ 与「隐藏」平时不占眼，悬停或焦点落进来时出现；焦点在
  * 工具窗里时整圈描边。内容超出可视高度时在外壳内滚动。
  *

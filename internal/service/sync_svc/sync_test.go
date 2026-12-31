@@ -47,7 +47,7 @@ type fakeTransport struct {
 	// 与 pullErr（每一次都返回）互补——server 只在第一次拒绝，之后照常应答。
 	pullErrs []error
 
-	// 本机路径上报（R16）与头像（R16a）的替身状态。
+	// 本机路径上报与头像的替身状态。
 	localPathReports [][]syncwire.LocalPathItem
 	localPathErr     error
 	avatarsPut       []avatarPutCall
@@ -139,7 +139,7 @@ type fakeAdapter struct {
 	loadFn  func(syncID string) (*outbound, error)
 	deps    []relatedRow
 	kids    []relatedRow
-	// naturalKey 模拟「账号内自然键上现在站着哪个同步标识」（R4b），键是
+	// naturalKey 模拟「账号内自然键上现在站着哪个同步标识」，键是
 	// 「项目同步标识|指纹」。
 	naturalKey map[string]string
 }
@@ -376,7 +376,7 @@ func TestSyncOnce_GivenTombstoneQueuedWhileLoggedOut_PushesAfterLogin(t *testing
 
 // TestSyncOnce_GivenLocallyDeletedRowNeverTombstonedOnServer_PushesTombstone 补齐存量
 // 的那一半：修好入队只让**此后**的删除不再丢，已经丢掉的那些行还躺在本机——软删了，
-// 却从没有一条墓碑送达过 server。每一轮同步都把它们补上行一次（R6：删除必须到达各端）。
+// 却从没有一条墓碑送达过 server。每一轮同步都把它们补上行一次（删除必须到达各端）。
 func TestSyncOnce_GivenLocallyDeletedRowNeverTombstonedOnServer_PushesTombstone(t *testing.T) {
 	h := newHarness(t, true)
 	h.state.meta["project:p-1"] = syncmeta_entity.SyncMeta{
@@ -479,7 +479,7 @@ func TestNotifyLocalChange_GivenAnotherAccountsRowDeleted_QueuesTombstoneForThat
 }
 
 // TestSyncOnce_GivenAnotherAccountsQueuedTombstone_DoesNotPushIt 上一条的另一半：
-// 那条排在别的账号名下的墓碑，在当前账号的同步轮次里必须原样躺着（R13a）。
+// 那条排在别的账号名下的墓碑，在当前账号的同步轮次里必须原样躺着。
 func TestSyncOnce_GivenAnotherAccountsQueuedTombstone_DoesNotPushIt(t *testing.T) {
 	h := newHarness(t, true) // 当前登录的是账号 7
 	require.NoError(t, h.outbound.Create(context.Background(), &syncqueue_entity.OutboundQueueItem{
@@ -833,7 +833,7 @@ func TestPull_GivenNaturalKeyMergeLoss_RecordsOverwritten(t *testing.T) {
 
 	require.NoError(t, h.svc.SyncOnce(context.Background()))
 
-	assert.NotContains(t, loc.rows, "loc-mine", "落败那一行照常落墓碑（R6）")
+	assert.NotContains(t, loc.rows, "loc-mine", "落败那一行照常落墓碑")
 	require.Len(t, h.lost.rows, 1)
 	assert.Equal(t, syncqueue_entity.ReasonOverwritten, h.lost.rows[0].Reason)
 	assert.Equal(t, "loc-mine", h.lost.rows[0].EntitySyncID)
@@ -894,7 +894,7 @@ func TestGCLostChanges_DropsRowsPastTheWindow(t *testing.T) {
 // TestGCDeferred_GivenExpiredRow_KeepsBarePayloadAndNaturalKey R2a/R5：丢弃一条暂缓
 // 行时，进列表的是**载荷正文**本身，不是暂缓队列存的那层信封——列表要「可展开查看
 // 内容并恢复」，恢复走的又是 adapter.apply，喂信封给它只会解出一个空对象。路径记录
-// 的自然键（项目同步标识 + 指纹）同样要留住，否则恢复时解析不出它属于谁（R5a）。
+// 的自然键（项目同步标识 + 指纹）同样要留住，否则恢复时解析不出它属于谁。
 func TestGCDeferred_GivenExpiredRow_KeepsBarePayloadAndNaturalKey(t *testing.T) {
 	h := newHarness(t, true)
 	h.adapter.needRef = ref{Kind: "project", SyncID: "parent-1"}
@@ -1197,7 +1197,7 @@ func TestPull_AdvancesCursorAcrossRuns(t *testing.T) {
 	h.transport.pages = []*syncwire.PullPage{{NextCursor: 11}}
 	require.NoError(t, h.svc.SyncOnce(ctx))
 
-	// 第一轮：从 0 拉到那一条，然后补一次收尾空拉（R6a，见 resync_window_test.go）；
+	// 第一轮：从 0 拉到那一条，然后补一次收尾空拉（见 resync_window_test.go）；
 	// 第二轮：从 11 继续，第一页就是空的，不再补。
 	assert.Equal(t, []int64{0, 11, 11}, h.transport.pulledAt, "第二轮从游标 11 继续")
 	st, err := h.svc.Status(ctx)
@@ -1323,7 +1323,7 @@ func TestFlush_GivenResyncRequired_PullsSnapshotThenFiltersQueue(t *testing.T) {
 	assert.Equal(t, "Theirs", h.adapter.rows["p-old"], "快照为准")
 }
 
-// ── 冲突落记录（R4a/R5） ───────────────────────────────────────────────────
+// ── 冲突落记录 ───────────────────────────────────────────────────
 
 // TestFlush_GivenConflict_RecordsOverwrittenChange R4a/R5：基版本不符时本次上行照常
 // 生效，被覆盖的那一版按「被覆盖」进列表，并记下来源设备。
@@ -1362,7 +1362,7 @@ func TestSyncOnce_GivenRowsFromBeforeLogin_ClaimsThemAndUploadsOnce(t *testing.T
 	require.Len(t, h.transport.pushed, 1)
 	require.Len(t, h.transport.pushed[0], 1)
 	assert.Equal(t, "p-old", h.transport.pushed[0][0].SyncID)
-	assert.Equal(t, int64(0), h.transport.pushed[0][0].BaseVersion, "server 没见过它，按新建走（R4a）")
+	assert.Equal(t, int64(0), h.transport.pushed[0][0].BaseVersion, "server 没见过它，按新建走")
 	assert.Equal(t, int64(7), h.state.claimedBy["project:p-old"], "行归入当前账号")
 
 	// 第二轮：已经归属了，不再重复认领、也不再重复上行。
@@ -1532,9 +1532,9 @@ func TestBuildPushItem_GivenPayloadWithLocalID_SkipsItem(t *testing.T) {
 	assert.Empty(t, h.outbound.rows, "也不会永远堵在队列里")
 }
 
-// ── 换账号：本机的行归入当前账号（规格 2026-09-04）─────────────────────────────
+// ── 换账号：本机的行归入当前账号─────────────────────────────
 //
-// 此前这些行留在本机、一个字节也不上行（R13a），而四个域的读取都不带账号条件，
+// 此前这些行留在本机、一个字节也不上行，而四个域的读取都不带账号条件，
 // 于是界面上列着上一个账号的项目、web 控制台却没有它们——两边对不上，而设置里
 // 待同步是 0、没有任何错误可循。
 
@@ -1557,7 +1557,7 @@ func TestSyncOnce_GivenRowOfAnotherAccount_ClaimsItAndUploads(t *testing.T) {
 	require.Len(t, h.transport.pushed[0], 1)
 	assert.Equal(t, "p-from-a", h.transport.pushed[0][0].SyncID, "带着自己原有的同步标识过去")
 	assert.Zero(t, h.transport.pushed[0][0].BaseVersion,
-		"上一个账号的版本号不是这个账号的基版本：按 R4a 当新建（决策 2）")
+		"上一个账号的版本号不是这个账号的基版本：按 R4a 当新建")
 	assert.Equal(t, int64(8), h.state.meta["project:p-from-a"].SyncAccountID, "归属改成当前账号")
 }
 

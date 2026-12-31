@@ -445,7 +445,7 @@ func spawnAgent(ctx context.Context, spec launchSpec) (*agentSession, error) {
 }
 
 // renderMCPServers 把 RunRequest.MCPServers 渲染成 ACP 的 http transport MCP
-// server 列表。协商不到 mcpCapabilities.http 时返回 (空列表, len(specs)):不注入、
+// server 列表。协商不到 mcpCapabilities.http 时返回 (空列表, len):不注入、
 // 该轮照常跑 —— MCP 注入是宿主为 org/subagent 工具加的通道,不是用户当轮的
 // 显式动作,失败不该毁掉这轮(降级事实由调用方记日志)。
 //

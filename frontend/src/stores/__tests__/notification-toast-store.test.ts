@@ -88,7 +88,7 @@ describe("notification-toast-store", () => {
     expect(useNotificationToastStore.getState().toasts).toHaveLength(1);
   });
 
-  // 规格 C8：attention 清除时移除的是该会话的 waiting / error 通知；「完成」卡不是
+  // attention 清除时移除的是该会话的 waiting / error 通知；「完成」卡不是
   // attention，有自己的计时，不跟着收。
   it("dismissBySession 只移除 waiting / error,同会话的 done 卡保留", () => {
     const s = useNotificationToastStore.getState();

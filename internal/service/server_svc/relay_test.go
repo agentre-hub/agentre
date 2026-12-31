@@ -54,7 +54,7 @@ func unwrapRelayEnvelope(t *testing.T, envelope []byte) (string, []byte) {
 // relayClientTarget 是假服务端针对一次「开通道」请求要给出的应答:成功时完成
 // auth.account 握手,失败时按 channel_code 写一帧通道级错误再关掉通道。
 type relayClientTarget struct {
-	// channelCode 非零时,这条通道以该通道级错误码失败(决策 10)。
+	// channelCode 非零时,这条通道以该通道级错误码失败。
 	channelCode int32
 	// protocolVersion 非空时覆盖 auth.account 应答里的版本号,用来构造一个本端不
 	// 接受的对端。空则按本端自己的版本作答。

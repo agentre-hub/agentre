@@ -15,7 +15,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/wirecall"
 )
 
-// 远程会话的排队消息(规格 2026-12-24-shared-message-queue):队列在 agentred 上,这里只留最近一份原样
+// 远程会话的排队消息:队列在 agentred 上,这里只留最近一份原样
 // 交出去。断线时不清空;agentred 换了进程,原来那份就没有了。
 
 // hostRunner 由握手时得知对端进程号的连接实现,见 AuthAccountResponse.host_run_id。它是可选接口,

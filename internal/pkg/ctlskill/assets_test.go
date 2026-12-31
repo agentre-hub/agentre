@@ -194,7 +194,7 @@ func TestAssets_SkillDocumentsMemberModelOverrides(t *testing.T) {
 	}
 }
 
-// TestAssets_SkillDocumentsTheResolvedCLIDefault 守卫 V33（spec 2026-12-10 :116）：get agent 对
+// TestAssets_SkillDocumentsTheResolvedCLIDefault 守卫 V33（116）：get agent 对
 // 跟随 CLI 默认的成员写出实际型号（标 `(CLI default)`），解析不出时写 CLI default 与原因。
 func TestAssets_SkillDocumentsTheResolvedCLIDefault(t *testing.T) {
 	commands := strings.Join(strings.Fields(assetCommandsMD()), " ")

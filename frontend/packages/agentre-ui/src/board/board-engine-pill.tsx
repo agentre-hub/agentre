@@ -38,7 +38,7 @@ const ROW_CLASS =
   "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-left text-xs transition-colors hover:bg-accent focus-visible:focus-outline";
 
 /**
- * 任务表单执行段的**引擎配置**那一颗（规格 2026-11-25「看板任务」）：可选，不选 = 跟随
+ * 任务表单执行段的**引擎配置**那一颗：可选，不选 = 跟随
  * 成员；从任务开会话时它就是本会话换用的那份。
  *
  * 任务上的那份被删了就退回「跟随成员」—— 带着它开会话只会换来「引擎配置不存在」，保存时

@@ -1,12 +1,11 @@
 // Package sync_svc 是桌面端工作区多端同步的引擎：编辑当场上行、30 秒轮询下行、
-// 按基版本判冲突、墓碑、乱序暂缓、离线队列、超窗口重同步
-// （docs/specs/2026-08-07-workspace-sync.md「双向同步的行为」）。
+// 按基版本判冲突、墓碑、乱序暂缓、离线队列、超窗口重同步。
 //
 // 三条贯穿全包的约束：
 //
-//   - **同步不阻塞本地写（R8）。** 域服务只在改动落库成功之后交出一条 LocalChange，
+//   - **同步不阻塞本地写。** 域服务只在改动落库成功之后交出一条 LocalChange，
 //     入队之外的一切都在后台；同步层的任何失败都不回传、更不回滚本地写入。
-//   - **未登录 = 什么都没有（R12）。** 没有账号（或本地行属于另一个账号，R13a）时
+//   - **未登录 = 什么都没有。** 没有账号（或本地行属于另一个账号）时
 //     不入队、不发请求、不写任何同步侧的表。
 //   - **载荷、路径、prompt 与 EnvJSON 一律不进日志。** 日志里只有对象类型、同步
 //     标识、版本号与条数。
@@ -33,28 +32,27 @@ import (
 
 // SyncSvc 桌面端同步引擎。
 type SyncSvc interface {
-	// NotifyLocalChange 由域服务在改动落库成功后调用：入队并当场触发一次上行（R3）。
-	// 永不返回错误，也永不阻塞调用方（R8）。
+	// NotifyLocalChange 由域服务在改动落库成功后调用：入队并当场触发一次上行。
+	// 永不返回错误，也永不阻塞调用方。
 	NotifyLocalChange(ctx context.Context, ch LocalChange)
 	// SyncOnce 跑一次完整来回：先把出站队列推上去，再按游标拉下来。
 	SyncOnce(ctx context.Context) error
-	// Start 起 30 秒周期的轮询（R3），并试着挂上账号级实时通道当第二个下行触发源；
+	// Start 起 30 秒周期的轮询，并试着挂上账号级实时通道当第二个下行触发源；
 	// 重复调用只起一次。通道连不上时只剩轮询，那本身是一个完整可用的形态。
 	Start(ctx context.Context)
 	// Stop 停掉轮询与实时通道，等它们真的退出才返回。
 	Stop()
 	// Status 设置里同步区要展示的状态。
 	Status(ctx context.Context) (*Status, error)
-	// ListLostChanges 「没能同步的改动」列表（R5）。
+	// ListLostChanges 「没能同步的改动」列表。
 	ListLostChanges(ctx context.Context) ([]*LostChangeView, error)
-	// RestoreLostChange 把某一版恢复成当前值；目标已被删除时明确失败（R5a）。
+	// RestoreLostChange 把某一版恢复成当前值；目标已被删除时明确失败。
 	RestoreLostChange(ctx context.Context, id int64) (*RestoreOutcome, error)
-	// RecreateFromLostChange 按这份内容新建一个对象：分配新的同步标识，正常上行（R5a）。
+	// RecreateFromLostChange 按这份内容新建一个对象：分配新的同步标识，正常上行。
 	RecreateFromLostChange(ctx context.Context, id int64) error
 	// DiscardLostChange 丢掉一条「没能同步的改动」。
 	DiscardLostChange(ctx context.Context, id int64) error
-	// BoardJoinNoticePending 报告「看板首次并入同步组」的一次性说明还欠着没给
-	// （规格「首次上行的后果要说在前面」）。Status 里也带着同一个值。
+	// BoardJoinNoticePending 报告「看板首次并入同步组」的一次性说明还欠着没给。Status 里也带着同一个值。
 	BoardJoinNoticePending(ctx context.Context) (bool, error)
 	// AcknowledgeBoardJoinNotice 记下那条说明已经给过：之后永不再出现。
 	AcknowledgeBoardJoinNotice(ctx context.Context) error
@@ -63,7 +61,7 @@ type SyncSvc interface {
 	// DropAccountChannel 断开当前的账号级实时通道并立刻重连。登录身份变了就要调它
 	// ——通道在建连那一刻钉死了服务端地址与设备凭据（见 downlink.go）。
 	DropAccountChannel()
-	// ReportLocalPathsNow 立刻上报一次本机路径整份快照（规格 2026-08-21 决策 4）。
+	// ReportLocalPathsNow 立刻上报一次本机路径整份快照。
 	// 与 R16 的 30 秒轮询共用同一条路径与同一枚内容指纹——内容没变时不发请求——
 	// 区别只在触发时机：从 web 改完本机路径那一刻，界面就要能读到新值。
 	ReportLocalPathsNow(ctx context.Context) error
@@ -86,7 +84,7 @@ func Default() SyncSvc { return defaultSvc }
 func SetDefault(s SyncSvc) { defaultSvc = s }
 
 // Notify 是域服务侧的调用入口：同步未装配（单机构建 / 单元测试）时是空操作，
-// 本地写入路径因此不需要知道同步存不存在（R8/R12）。
+// 本地写入路径因此不需要知道同步存不存在。
 func Notify(ctx context.Context, ch LocalChange) {
 	if s := defaultSvc; s != nil {
 		s.NotifyLocalChange(ctx, ch)
@@ -239,10 +237,9 @@ func (s *service) getLastErr() string {
 }
 
 // account 取当前登录账号、本机设备 ID、本机指纹与 server 地址；未登录返回
-// ok = false（R12）。
+// ok = false。
 //
-// 指纹是「最后修改来自哪台机器」落库与上行时记的那个值（规格
-// 2026-08-27-schema-overhaul 决策 14）：server 的 devices.id 是它自己的本地主键，
+// 指纹是「最后修改来自哪台机器」落库与上行时记的那个值：server 的 devices.id 是它自己的本地主键，
 // 本机离线创建的行没有它，而本工作区其余跨机引用一律用指纹。设备 ID 仍然取着，
 // 它是日志里认这台机器的那一维。
 //
@@ -303,11 +300,11 @@ func (s *service) readAccount(ctx context.Context) (signedInAccount, error) {
 	}, nil
 }
 
-// Start 起 30 秒周期的轮询（R3），同一个节奏也驱动本机路径的整份快照上报（R16）。
+// Start 起 30 秒周期的轮询，同一个节奏也驱动本机路径的整份快照上报。
 // 轮询失败只记状态，不打断循环。
 //
 // reportLocalPathsOnce 刻意只挂在这个 ticker 上，绝不并进 SyncOnce：
-// NotifyLocalChange 会在账号级对象的编辑当场触发 SyncOnce（R3），如果上报也挂在
+// NotifyLocalChange 会在账号级对象的编辑当场触发 SyncOnce，如果上报也挂在
 // SyncOnce 里，编辑一个项目名字就会连带触发一次本机路径上报——这与 R16「本地编辑
 // 不即时触发上报，30 秒一轮」的刻意区分矛盾。
 func (s *service) Start(ctx context.Context) {
@@ -324,7 +321,7 @@ func (s *service) Start(ctx context.Context) {
 	go func() {
 		defer close(done)
 		// 账号级实时通道与这个 ticker **并行**跑：它是第二个下行触发源，不是替代品
-		// （规格「同步传播」：通道在时即时，通道断时最多 30 秒）。两者共用同一段
+		// （通道在时即时，通道断时最多 30 秒）。两者共用同一段
 		// 生命周期——收工时先取消通道、等它退干净，再宣告 done。
 		watchCtx, cancelWatch := context.WithCancel(ctx)
 		var watching sync.WaitGroup
@@ -338,7 +335,7 @@ func (s *service) Start(ctx context.Context) {
 
 		ticker := time.NewTicker(s.tickEvery())
 		defer ticker.Stop()
-		// 两条链路各退各的（R7/R16）：下行不通不该连带把本机路径上报也拖慢，反之亦然。
+		// 两条链路各退各的：下行不通不该连带把本机路径上报也拖慢，反之亦然。
 		var syncOff, reportOff backoff
 		for {
 			select {
@@ -415,11 +412,11 @@ func (s *service) tickEvery() time.Duration {
 // ——退到「永不重试」等于把 R7 的「联网后补齐」变成「联网后也不补」。
 const maxBackoffTicks = 60
 
-// backoff 落实「同步失败按退避重试」（R7、R16）。轮询的**周期不变**，退让体现在
+// backoff 落实「同步失败按退避重试」。轮询的**周期不变**，退让体现在
 // 「失败后跳过几个周期」上：连续失败一次跳 1 个、两次跳 2 个、三次跳 4 个……封顶
 // 30 分钟，任何一次成功立即复位。
 //
-// 编辑当场触发的那一次上行（R3）不看它：用户刚做的改动该立刻试一次，退让只约束
+// 编辑当场触发的那一次上行不看它：用户刚做的改动该立刻试一次，退让只约束
 // 后台轮询。
 type backoff struct {
 	// streak 连续失败次数。

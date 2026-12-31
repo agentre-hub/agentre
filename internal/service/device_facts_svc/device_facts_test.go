@@ -350,7 +350,7 @@ func (f *fakeRelay) ReadRelayFacts(_ context.Context, fp devicefp.Carrier, kind 
 	return f.facts[fp], nil
 }
 
-// 规格「设备页」:展开一行有「刷新」,点它这台设备立即重探并上报 —— 只在账号里出现的设备
+// 展开一行有「刷新」,点它这台设备立即重探并上报 —— 只在账号里出现的设备
 // (其它桌面端、本机没配对的账号 agentred)也一样,经账号中继让那台设备自己重探。
 func TestDeviceFactsSvc_RefreshAccountOnlyDevice(t *testing.T) {
 	const otherDesktop devicefp.Carrier = "sha256:otherdesk"

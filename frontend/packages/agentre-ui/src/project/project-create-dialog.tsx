@@ -1,5 +1,5 @@
 /**
- * 新建项目 / 子项目，两端共用那一份（规格 2026-08-22 B 段，决策 9）。
+ * 新建项目 / 子项目，两端共用那一份（规格 2026-08-22 B 段）。
  *
  * **路径不必填**：web 上建项目的人可能一台机器都没在线，挡住他等于把「只有
  * agentred 也能管理」堵在第一步。代价是这样建出来的项目在配好路径之前开不出对话
@@ -218,7 +218,7 @@ export function ProjectCreateDialog({
     ? (parentOptions.find((o) => o.id === parentId)?.name ??
       (parentId === initialParentId ? parentName : undefined))
     : undefined;
-  // 名字是**唯一**必填的一格：路径不必填（决策 9），两端一套校验。
+  // 名字是**唯一**必填的一格：路径不必填，两端一套校验。
   const canSubmit = !!trimmedName && !busy;
   // 「填过内容」= 任一格离开了这一次打开时的初值；只写空白不算。
   const hasDraft =

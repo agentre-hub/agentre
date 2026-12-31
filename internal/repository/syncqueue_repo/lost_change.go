@@ -15,7 +15,7 @@ import (
 
 //go:generate mockgen -source lost_change.go -destination mock_syncqueue_repo/mock_lost_change.go
 
-// LostChangeRepo 「没能同步的改动」列表的持久化访问（R5）。
+// LostChangeRepo 「没能同步的改动」列表的持久化访问。
 type LostChangeRepo interface {
 	Create(ctx context.Context, row *syncqueue_entity.LostChange) error
 	ListByAccount(ctx context.Context, accountID int64) ([]*syncqueue_entity.LostChange, error)
@@ -40,7 +40,7 @@ func NewLostChange() LostChangeRepo { return &lostChangeRepo{} }
 type lostChangeRepo struct{}
 
 func (r *lostChangeRepo) Create(ctx context.Context, row *syncqueue_entity.LostChange) error {
-	// Createtime 是 30 天留存窗口的判据（R5）：留 0 会让这一条在下一次回收时立刻
+	// Createtime 是 30 天留存窗口的判据：留 0 会让这一条在下一次回收时立刻
 	// 被当成早已过期而删掉。写入方忘了填就在这里补上，别让「可追回」悄悄落空。
 	now := time.Now().UnixMilli()
 	if row.Createtime == 0 {

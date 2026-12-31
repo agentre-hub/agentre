@@ -114,7 +114,7 @@ export function useTranscriptRowView({
     onOpenReviewMessage,
   });
 
-  // 转录头像也画**完整身份**（规格 2026-11-02 决策 17）：会话 meta 只有名字与颜色，
+  // 转录头像也画**完整身份**：会话 meta 只有名字与颜色，
   // 图标 key 与上传图片要按 sessionId 找回 agentId，再从 chat-agents-store 取。
   const agentId = useSessionMetaStore((s) =>
     sessionId ? s.metas.get(sessionId)?.agentId : undefined,

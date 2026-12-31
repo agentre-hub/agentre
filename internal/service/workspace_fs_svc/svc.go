@@ -1,14 +1,14 @@
 // Package workspace_fs_svc 是「文件」面板的目录 / Git 两个模式的后端入口:
 // 按会话浏览工作目录、取 git 变动与分支清单。
 //
-// 三个方法的第一个入参一律是 sessionID 而不是 cwd 路径(设计决策 2):会话的
+// 三个方法的第一个入参一律是 sessionID 而不是 cwd 路径:会话的
 // 工作目录解析本来就是后端职责,且本地 / 远端规则不同;让前端传路径会把那套
 // 规则复制一份到前端,并让路径成为可被伪造的入参。
 //
 // 解析出的 deviceID 决定走哪条路:
 //   - deviceID == 0:本机会话,直接在进程内调叶子包 internal/pkg/workspacefs。
 //   - deviceID != 0:远端会话,借 remote_device_svc 的租约调 workspacefs.* RPC,
-//     daemon 那头调的是同一份叶子包实现(设计决策 4),两端行为不会分叉。
+//     daemon 那头调的是同一份叶子包实现,两端行为不会分叉。
 //
 // 服务层不碰 DB:会话解析走自声明的窄接口 SessionWorkspaceResolver,由
 // composition root 接到 dispatch_svc 的会话位置规则上。
@@ -43,7 +43,7 @@ import (
 //
 // 这是本服务**自己**声明的窄接口(ISP + DIP):实现方是 dispatch_svc,会话在哪台设备、
 // 哪个目录的唯一属主;本服务因此不必跨域去读别人的表,单测也只需要注入一个闭包而不必
-// 连 DB(设计决策 3)。
+// 连 DB。
 type SessionWorkspaceResolver func(ctx context.Context, sessionID int64) (deviceID int64, cwd string, err error)
 
 // searchTimeout 是一次递归搜索(含远端一跳)的上限。用户每次输入防抖后都会打一
@@ -62,7 +62,7 @@ type WorkspaceFsSvc interface {
 	// 会话 cwd 对应的根(IsPrimary)。
 	WorkRoots(ctx context.Context, sessionID int64) ([]WorkRootView, error)
 	// RefreshWorkRoots 同 WorkRoots,但先把已认领的根各重验一次(界面重取用):进程里
-	// 认领后被删掉 / 换掉的 worktree 就此出集合(spec「worktree 被移除」)。
+	// 认领后被删掉 / 换掉的 worktree 就此出集合。
 	RefreshWorkRoots(ctx context.Context, sessionID int64) ([]WorkRootView, error)
 	// Claim 按认领规则判定候选路径(文件或目录的绝对路径:AI 当前位置、写入目标、
 	// `git worktree add` 的路径、用户点击的路径),把指回会话主仓库、尚未认领的
@@ -76,8 +76,7 @@ type WorkspaceFsSvc interface {
 	ForgetSession(ctx context.Context, sessionID int64) error
 	// RemovedWorkRoots 列出从本会话认领集合中消失的根(撤销的,或重验时已不是认领时那个
 	// 工作树的),每项 Removed=true;之后又被认领回来的不在其中。移除记在认领行上,
-	// 重启后照样在:界面没开着这个会话时,前端只能从这里知道它曾是一个根(spec
-	// 「worktree 被移除」)。
+	// 重启后照样在:界面没开着这个会话时,前端只能从这里知道它曾是一个根。
 	RemovedWorkRoots(ctx context.Context, sessionID int64) ([]WorkRootView, error)
 	// ListDir 列出 root 下 relPath 这一层(relPath 为空即 root 本身)。root 为
 	// 空串表示会话 cwd;非空时必须命中本会话已认领的工作根集合,否则拒绝。
@@ -95,7 +94,7 @@ type WorkspaceFsSvc interface {
 	// ReadFile 读取 root(空串即会话 cwd)下 relPath 所指文件的内容(会话级
 	// 文件预览,纯读)。
 	// 文本为 UTF-8 正文;图片为 base64 内容 + contentType;binary/tooLarge 是
-	// 视图标志,不是错误(设计决策 5)。
+	// 视图标志,不是错误。
 	ReadFile(ctx context.Context, sessionID int64, root, relPath string) (*ReadFileView, error)
 	// GitFileContent 取同一文件在 git HEAD 的版本(对比档左列);未跟踪/不在
 	// HEAD → 空基线(HasHead=false),非 git 仓库 → NotARepo,均不报错。
@@ -176,7 +175,7 @@ type GitStateView struct {
 
 // ReadFileView 是 ReadFile 的返回值:文本为 UTF-8 正文(content),图片为 base64
 // 内容 + contentType(如 image/png);binary/tooLarge 为 true 时 content 恒为空。
-// 这三个标志是视图字段,不新增错误码(spec 决策 5)。
+// 这三个标志是视图字段,不新增错误码。
 // UnavailableReason 是 ReadFile 读不到正文时给出的**结构化原因**。取值互斥,空串
 // 表示正文有效。Wails 边界只过 Error() 字符串、没有结构化通道(同 chat_svc 的
 // CwdUnavailableReason),因此能归类的失败改走视图字段而不是错误 —— 前端据此在

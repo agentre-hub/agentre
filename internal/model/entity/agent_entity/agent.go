@@ -53,24 +53,24 @@ type Agent struct {
 	// SyncMeta 是账号级同步元数据。
 	syncmeta_entity.SyncMeta `gorm:"embedded"`
 
-	// MemoryEnabled 该 Agent 的会话是否带上记忆、能否写记忆。默认开（决策 17），迁移
+	// MemoryEnabled 该 Agent 的会话是否带上记忆、能否写记忆。默认开，迁移
 	// 也把已有的 Agent 一并设为开。
 	//
 	// 不带 default 标注：gorm 会把零值当成未填并用默认值写回，关掉记忆会被写成开。
 	// 新建入口要开记忆时由调用方写明 true；库上的 DEFAULT 1 仍留给省略这一列的 INSERT。
 	MemoryEnabled bool `gorm:"column:memory_enabled;type:boolean;not null"`
 
-	// EngineProfileID 成员引用的引擎配置（engine_profiles.id，spec 2026-11-25 决策 3）；
+	// EngineProfileID 成员引用的引擎配置（engine_profiles.id）；
 	// 0 = 跟随所在部门的成员默认引擎，沿上级部门向上，最后是账号默认。
 	EngineProfileID int64 `gorm:"column:engine_profile_id;type:bigint;not null;default:0"`
-	// ExecConstraintJSON 「在哪跑」约束（决策 4，见 engine.go 的 ExecConstraint）；空 / {} = 任意设备。
+	// ExecConstraintJSON 「在哪跑」约束（见 engine.go 的 ExecConstraint）；空 / {} = 任意设备。
 	ExecConstraintJSON string `gorm:"column:exec_constraint_json;type:text;not null;default:'{}'"`
-	// SkillGrantsRuntime / SkillGrantsJSON 技能授权与授权时生效的运行时类型（决策 9）：技能包
+	// SkillGrantsRuntime / SkillGrantsJSON 技能授权与授权时生效的运行时类型：技能包
 	// ID 按运行时区分，换到另一种运行时的引擎配置后，这份授权整体失效（见 SkillGrantsFor）。
 	SkillGrantsRuntime string `gorm:"column:skill_grants_runtime;type:text;not null;default:''"`
 	SkillGrantsJSON    string `gorm:"column:skill_grants_json;type:text;not null;default:'[]'"`
 
-	// 成员在引擎配置之上的模型 / 力度覆盖（spec 2026-12-10 决策 1）。各自独立，空 = 跟随
+	// 成员在引擎配置之上的模型 / 力度覆盖。各自独立，空 = 跟随
 	// 引擎配置；哪个来源、适不适用于某一轮由共享规则 dispatch.ApplyMemberOverride 判定
 	// （见 GetMemberOverride / MemberModelFor）。模型覆盖按来源只填一组列：供应商来源填
 	// ProviderKey + ModelKey，CLI 来源填 Runtime + CLIModel。

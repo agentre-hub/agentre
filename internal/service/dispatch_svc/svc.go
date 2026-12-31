@@ -1,4 +1,4 @@
-// Package dispatch_svc 是桌面端的派发服务（spec 2026-11-25「派发规则」）：从桌面端自己
+// Package dispatch_svc 是桌面端的派发服务：从桌面端自己
 // 的来源——本机指纹、账号设备清单与本机配对表、设备偏好与本机优先开关、设备情况、成员
 // 生效的引擎配置与「在哪跑」约束、供应商「谁能连到」、项目路径与项目默认设备——拼出
 // dispatch.Input，调共享的 dispatch.Evaluate，回答四个问题：新会话派到哪台（连同每台设备
@@ -32,7 +32,7 @@ type DispatchSvc interface {
 	// 「各设备上」）：不带成员（没有「在哪跑」约束）、不带项目，其余检查与派发同一份判定。
 	// 配置不存在或已删除报 EngineProfileNotFound。
 	EngineProfileAvailability(ctx context.Context, engineProfileID int64) (*Plan, error)
-	// TestDevice 引擎配置「测试连接」在哪台设备上跑（规格「引擎配置」）：本机能跑就是本机，
+	// TestDevice 引擎配置「测试连接」在哪台设备上跑：本机能跑就是本机，
 	// 否则按派发顺序第一台能跑、本机测得到的设备（已配对的 agentred）；都不行时仍是本机，
 	// 由本机的测试报出原因。profile 可以是尚未保存的草稿。返回空即本机。
 	TestDevice(ctx context.Context, profile *engine_profile_entity.EngineProfile) (devicefp.Carrier, error)

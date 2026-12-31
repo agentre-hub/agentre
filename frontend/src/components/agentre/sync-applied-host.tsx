@@ -7,8 +7,7 @@
 //
 // 后端在一轮下行**真的落地了东西**时才发 sync:applied（空转的轮次不发），所以这里
 // 可以直接刷 —— 30 秒一次的轮询不会变成 30 秒一次的白拉。config:changed 是本机
-// Wails / orgtool / ctl 三条写入路径写完这五类资源后发的另一条事件，与登录态无关
-// （docs/specs/2026-09-22-agrctl-resource-management.md「Real-time refresh」）。
+// Wails / orgtool / ctl 三条写入路径写完这五类资源后发的另一条事件，与登录态无关。
 //
 // automation:changed 每次运行会连续触发多次（记录创建、关联会话、写 state、相位切换、
 // 收尾），因此对同一自动化的突发事件做短窗口合并：只有运行记录指向一个本机侧栏尚未收录的

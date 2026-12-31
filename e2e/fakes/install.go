@@ -67,7 +67,7 @@ func (claudeSkillDiscoverer) Discover(context.Context, agentskill.DiscoverQuery)
 // 隔离 keychain 由 bootstrap(initKeychain,见 internal/bootstrap/keychain.go)在装配
 // Server / Remote Device 之前按 AGENTRE_KEYCHAIN_DIR 建立,这里不再覆盖。
 func Install(ctx context.Context) error {
-	// 先接账号:随后 seed 出来的引擎配置 / agent 才会带着账号进出站队列(R3)。
+	// 先接账号:随后 seed 出来的引擎配置 / agent 才会带着账号进出站队列。
 	if err := installE2ELoggedInAccount(ctx); err != nil {
 		return fmt.Errorf("seed logged-in account: %w", err)
 	}

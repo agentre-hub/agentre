@@ -29,7 +29,7 @@ import (
 // 就此 isCurrent == false,fanout 里每一条事件都撞上 `if !current { continue }`,
 // 一条也进不了转录。
 //
-// 真机上量到的样子(2026-09-03,agentred 联调机):claude CLI 答完了整整一轮,
+// 真机上量到的样子(agentred 联调机):claude CLI 答完了整整一轮,
 // fanout 汇总日志报 totalEvents=286 / currentGeneration=false,而转录里只剩
 // 几帧 —— 循环之后无条件发的终态帧与开始帧。控制台上就是「点进去还没有消息」,
 // 不报错、不跳号。

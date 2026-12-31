@@ -298,8 +298,8 @@ func TestCatchUpSessions_MoreThanMaxIDs_ListsInBatches(t *testing.T) {
 }
 
 // Given 一条 agentred 回传的会话摘要带着它记下的思考力度,When 客户端解清单,Then 那一格
-// 原样落在 wire.SessionSummary 上 —— 浏览器端在列表与重开时显示的就是这一格(spec
-// 2026-09-01「跨宿主」)。字段没带时解出来是空串(= 跟随后端配置)。
+// 原样落在 wire.SessionSummary 上 —— 浏览器端在列表与重开时显示的就是这一格。字段没带时解出来是空串
+// (= 跟随后端配置)。
 func TestSummaryFromProto_CarriesReasoningEffort(t *testing.T) {
 	got := summaryFromProto(&agentrewire.SessionSummary{
 		ConversationId:  "018f4c1a-0000-7000-8000-0000000000b0",
@@ -520,7 +520,7 @@ func TestAutonomousTurnStarted_ClosesTheOpenTurnFirst(t *testing.T) {
 }
 
 // Given daemon 那边游标之后的那截尾巴已经不在了(agentred 自己不再回收日志 —— 规格
-// 2026-08-18 决策 8 —— 但库可能被从外部恢复或截断),When 客户端回来补齐,
+// 但库可能被从外部恢复或截断),When 客户端回来补齐,
 // Then 按 daemon 交回的「现存最老 seq」把游标复位,现存的那段照常重放进转录。
 //
 // 不复位的后果不是「少几条」而是这条会话就此静默冻住:每一页的第一条都比 游标+1 大,
@@ -621,7 +621,7 @@ func TestCatchUpSessions_PageAboveAStaleFloor_StillReplaysTheSurvivors(t *testin
 //
 // 页里的号跳过 4 并不说明缺了什么:Pull 按序列出游标之后**全部**现存帧,4 不在页里就是
 // 它已不属于任何现存帧。把它当跳号丢掉,这一页一条也交付不出去 —— agentred 的终态
-// 再也写不回桌面(R6:游标停在 7,拉回来的第一条是 9)。
+// 再也写不回桌面(游标停在 7,拉回来的第一条是 9)。
 func TestCatchUpSessions_GivenTheFirstSeqAfterTheCursorWasRenumbered_ThenThePageIsReplayed(t *testing.T) {
 	durable := []wire.DurableNotification{
 		// 桌面端已经持有的那一帧:agentred 从不回收转录,现存最老的号因此在游标之下。

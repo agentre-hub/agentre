@@ -107,7 +107,7 @@ func TestSessionCLIModelSwitch(t *testing.T) {
 	})
 }
 
-// spec 2026-12-10「会话」：会话 CLI 模型切回「跟随」时，交给活进程的是下一轮会跑的那个值 ——
+// 会话 CLI 模型切回「跟随」时，交给活进程的是下一轮会跑的那个值 ——
 // 会话用的是成员生效的那份引擎配置时就是成员的 CLI 覆盖，而不是引擎配置本身的默认模型。
 func TestSessionCLIModelSwitch_FollowResolvesTheMemberOverride(t *testing.T) {
 	Convey("Given an idle native Claude session pinned to a fixed model and a member CLI override, When switching back to follow, Then the CLI gets the member's model", t, func() {

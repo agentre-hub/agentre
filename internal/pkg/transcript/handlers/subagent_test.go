@@ -197,7 +197,7 @@ func TestSubagentModelHandler_RecordsModelAndEmits(t *testing.T) {
 	})
 }
 
-// TestSubagentModelHandler_FirstWins 覆盖 R3(A5):同一次派遣只认第一个实际模型,
+// TestSubagentModelHandler_FirstWins 覆盖 R3:同一次派遣只认第一个实际模型,
 // 后续内部帧(如子代理内部用小模型做摘要)到达时不得改写已记录的模型。
 func TestSubagentModelHandler_FirstWins(t *testing.T) {
 	Convey("同一 ToolCallID 第二个模型事件不改写已记录模型", t, func() {
@@ -260,7 +260,7 @@ func TestSubagentModelHandler_OrphanNoEmit(t *testing.T) {
 	})
 }
 
-// TestSubagentModelHandler_DoesNotClobberProgress 覆盖 R4(A6):模型事件只更新
+// TestSubagentModelHandler_DoesNotClobberProgress 覆盖 R4:模型事件只更新
 // Model 字段,已累计的 toolUses/totalTokens/status 三处都不得被清零或改写。
 func TestSubagentModelHandler_DoesNotClobberProgress(t *testing.T) {
 	Convey("模型事件到达前后,既有累计态原样保留", t, func() {

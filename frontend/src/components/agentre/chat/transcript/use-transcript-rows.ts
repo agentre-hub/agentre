@@ -34,8 +34,8 @@ import { chat_svc } from "../../../../../wailsjs/go/models";
 // type-only 导入,不会和 ../transcript 成运行时环。
 import type { TranscriptLiveContent } from "../transcript";
 
-// cwdBeforeWindow:转录显示的第一条消息之前 AI 所在的目录(spec 2026-11-24-chat-right-toolwindows
-// 「AI 当时所在目录」:没有同轮之前的工具块时用这一轮开始时的位置,重新加载后不变)。
+// cwdBeforeWindow:转录显示的第一条消息之前 AI 所在的目录(没有同轮之前的工具块时用这一轮开始时的位置
+// ,重新加载后不变)。
 // 显示段之前的消息要么正文还没取回(手上只有派生视图块,tool_use 卡带着调用与结果两份目录
 // 记录),要么被压缩折叠藏起来;显示段第一条若是从压缩分界处截断的,截掉的那部分也算。
 export function cwdBeforeWindow(
@@ -181,7 +181,7 @@ export function useTranscriptRows({
   const localCommands = useLocalCommandsStore(
     useShallow((s) => s.listForSession(sessionId ?? 0)),
   );
-  // R17:非本机发出的用户消息的来源标识。本机指纹与本机消息的 sourceDevice 相等,
+  // 非本机发出的用户消息的来源标识。本机指纹与本机消息的 sourceDevice 相等,
   // 全部被 buildSourceByMessageId 跳过 → 单客户端恒为空表,界面零变化。
   const localFingerprint = useLocalDeviceFingerprint();
   const resolveSourceDeviceName = useResolveSourceDeviceName();

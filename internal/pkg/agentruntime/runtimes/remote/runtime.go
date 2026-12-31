@@ -681,7 +681,7 @@ func (r *Runtime) runDirect(ctx context.Context, req agentruntime.RunRequest) (<
 		r.mu.Unlock()
 	}
 	// 宿主为这一轮的用户消息分配的持久帧号:把游标推进到「我已经持有的内容」,
-	// 补齐从此不再把这条本端自己写下的用户消息交回来(spec 2026-09-07 决策 1)。
+	// 补齐从此不再把这条本端自己写下的用户消息交回来。
 	// 必须用翻译过的 ackSid —— 游标是按本地会话键存的。
 	r.adoptDispatchedUserMessageSeq(ctx, ackSid, ack.UserMessageMinSeq, ack.UserMessageSeq)
 	logger.Ctx(ctx).Info("remote.Runtime: session started",
@@ -797,7 +797,7 @@ func remoteReasoningEffort(req agentruntime.RunRequest) string {
 	return strings.TrimSpace(req.Backend.ReasoningEffort)
 }
 
-// remoteModelKey 返回本轮远端执行目标的稳定 ModelKey（决策 11）：直接透传执行侧
+// remoteModelKey 返回本轮远端执行目标的稳定 ModelKey：直接透传执行侧
 // 解析结果（EffectiveLLMConfig v1 seam）的 ModelKey，绝不自行派生 backend 主绑定的
 // 固定模型。
 //
@@ -805,7 +805,7 @@ func remoteReasoningEffort(req agentruntime.RunRequest) string {
 // 「会话钉了 provider → 用会话 ModelKey（空 = provider-default）；未钉 → 用 backend
 // 固定模型」这一口径解析好。空 ModelKey 是**有意义的 provider-default**，不是「未
 // 提供」——若在这里回落到 backend 固定模型，会话钉 provider-default 就会被 backend
-// 固定模型带偏（spec 决策 1），与本地路径 sessionModelKeyFor 的语义分叉。仅当执行侧
+// 固定模型带偏，与本地路径 sessionModelKeyFor 的语义分叉。仅当执行侧
 // 结果完全缺失（防御）时才回落 backend 绑定。
 func remoteModelKey(req agentruntime.RunRequest) string {
 	if req.Effective != nil {
@@ -904,7 +904,7 @@ func (r *Runtime) handleEvent(ctx context.Context, params any) (any, error) {
 	if !ok {
 		return nil, nil
 	}
-	// 线上身份是 conversation_id;本进程的会话表按 int64 索引(决策 6),翻译只在这里。
+	// 线上身份是 conversation_id;本进程的会话表按 int64 索引,翻译只在这里。
 	sid := r.localSessionID(frame.ConversationID)
 	if frame.Preview {
 		// 预览帧只用于即时呈现:它**不进这条会话的事件流**,因为那条流就是消费方的
@@ -998,7 +998,7 @@ func (r *Runtime) handleEvent(ctx context.Context, params any) (any, error) {
 }
 
 // deliverPreview 把一条预览帧里的事件交给呈现出口。没接出口就丢 —— 预览帧丢失即
-// 丢失、不补(规格「两级帧与补齐」),它的内容此刻正被宿主 checkpoint 进块表,补齐读
+// 丢失、不补,它的内容此刻正被宿主 checkpoint 进块表,补齐读
 // 的是那一份。
 func (r *Runtime) deliverPreview(sid int64, ev agentruntime.Event) {
 	if r.previewSink == nil || ev == nil {
@@ -1248,8 +1248,8 @@ func abortOutcomeOf(res *agentrewire.RuntimeAbortResponse) agentruntime.AbortOut
 }
 
 // StopBackgroundTask 不看本机是否还登记着这条会话的轮次:后台任务活过发起它的那一轮,
-// agent 已不在时也只有 agentred 能按 task_id 找到它的卡并收尾(规格 2026-12-01「点停止而
-// agent 已经不在时」)。没有对话身份 = 从没在 agentred 上跑过,那里没有它的任务。
+// agent 已不在时也只有 agentred 能按 task_id 找到它的卡并收尾。没有对话身份 = 从没在 agentred 上跑
+// 过,那里没有它的任务。
 func (r *Runtime) StopBackgroundTask(ctx context.Context, sessionID int64, taskID string) error {
 	conversationID := r.conversationID(sessionID)
 	if conversationID == "" {
@@ -1347,7 +1347,7 @@ func (r *Runtime) SubmitToolPermission(ctx context.Context, sessionID int64, req
 // 由它决定是报错还是回退(LSP:实现不得悄悄违背接口契约)。
 //
 // 不像别的控制类调用那样先过 hasSession:这是只读快照,daemon 对不属于调用方 / 它不
-// 认识的会话本就回空列表而不是报错(R7),本地再加一道「不认识就当空」只会多造一个
+// 认识的会话本就回空列表而不是报错,本地再加一道「不认识就当空」只会多造一个
 // 说不清是「真没有」还是「本机没跟上」的静默分支。
 func (r *Runtime) PendingWaiters(ctx context.Context, sessionID int64) (wire.SessionPendingWaitersResult, error) {
 	res, err := callSentinel(ctx, r, wirecall.SessionPendingWaiters, &agentrewire.SessionPendingWaitersRequest{ConversationId: r.conversationID(sessionID), PeerFingerprint: string(r.originFor(sessionID))})
@@ -1437,7 +1437,7 @@ func (r *Runtime) goalParams(req agentruntime.GoalRequest) (wire.GoalParams, err
 	}, nil
 }
 
-// remoteGoalProviderKey 返回 goal 的执行侧 ProviderKey（决策 11）：优先取执行侧
+// remoteGoalProviderKey 返回 goal 的执行侧 ProviderKey：优先取执行侧
 // 解析结果，缺省回落 backend 主绑定 —— 与 Run 的 effectiveProviderKey 同口径，
 // 保证 goal 与 turn 共用同一个 CLI 会话池时启动期比对键不翻转。
 func remoteGoalProviderKey(req agentruntime.GoalRequest) string {
@@ -1452,7 +1452,7 @@ func remoteGoalProviderKey(req agentruntime.GoalRequest) string {
 	return ""
 }
 
-// remoteGoalModelKey 返回 goal 的执行侧 ModelKey（决策 11），语义同 remoteModelKey：
+// remoteGoalModelKey 返回 goal 的执行侧 ModelKey，语义同 remoteModelKey：
 // 直接透传执行侧结果，空 ModelKey（provider-default）不被 backend 固定模型带偏。
 func remoteGoalModelKey(req agentruntime.GoalRequest) string {
 	if req.Effective != nil {
@@ -1567,7 +1567,7 @@ func (r *Runtime) hasSession(sid int64) bool {
 	if ok {
 		return true
 	}
-	// 已登录 daemon 上同账号客户端要操作别的对端发起的会话(R12):那条会话没有本地
+	// 已登录 daemon 上同账号客户端要操作别的对端发起的会话:那条会话没有本地
 	// Run,是经补齐被接管进 tracked / autoSessions 的。不把它们算进来,控制请求就会
 	// 被 ErrNoActiveTurn 拦在本地 —— 用户能看到那条会话却发不了指令。
 	if _, ok = r.autoSessions[sid]; ok {
@@ -1600,7 +1600,7 @@ func callSentinel[Req proto.Message, Resp proto.Message](
 // 为什么必须重试:daemon 的 runtime.* 是 per-connection 注册进共享 registry 的,
 // 每条新连接都会带着一张空的会话表把它们重新注册一遍,把上一次 runtime.session.attach
 // 的接管静默还原。而桌面端同时握着 2-3 条同指纹连接(连接池 / 设备心跳 / 刷新探测),
-// 只要其中任意一条重连过,接管就没了 —— 此后提交决策会被 daemon 的幂等折叠(R8)
+// 只要其中任意一条重连过,接管就没了 —— 此后提交决策会被 daemon 的幂等折叠
 // 折成 OK,会话永久停在等待输入上。所以接管必须是可反复发起的。
 func callSession[Req proto.Message, Resp proto.Message](
 	ctx context.Context, r *Runtime, sessionID int64,

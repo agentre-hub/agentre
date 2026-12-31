@@ -169,7 +169,7 @@ func NewProtobufInboundRegistry(deps ProtobufInboundDeps) *protorpc.Registry {
 				return nil, authAccountError(err)
 			}
 			if verified.PeerFingerprint == "" {
-				// 决策 8:名不指人的核验结论不可用,不回退到请求体。
+				// 名不指人的核验结论不可用,不回退到请求体。
 				logger.Ctx(ctx).Warn("peer.authAccount: verified credential carries no peer fingerprint")
 				return nil, auth.ErrCredentialInvalid
 			}
@@ -391,7 +391,7 @@ func peerSessionPorts(deps ProtobufInboundDeps) wireinbound.SessionPorts {
 			if err != nil {
 				return nil, err
 			}
-			// 交回调用方送来的那条对话身份:本机可能是**新建**了一行来承载它(R17),
+			// 交回调用方送来的那条对话身份:本机可能是**新建**了一行来承载它,
 			// 但对话的身份仍是发起端铸的那一个 —— daemon / 桌面端都从不发号。
 			//
 			// UserMessageSeq 是本机作为宿主发的号,服务没交回响应时留 0 ——

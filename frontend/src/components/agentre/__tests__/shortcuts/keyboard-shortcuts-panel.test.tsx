@@ -71,7 +71,7 @@ describe("KeyboardShortcutsPanel", () => {
   });
 
   it("Given a recording hits a system-reserved chord, When the conflict notice shows, Then it is a soft fill without an outline", async () => {
-    // 规格「结构线」：提示条去掉外框，只靠危险色软底。
+    // 提示条去掉外框，只靠危险色软底。
     const user = userEvent.setup();
     renderPanel();
 

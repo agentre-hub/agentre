@@ -71,7 +71,7 @@ func TestProjectSvcMerge_NotifiesEachReassignedIssue(t *testing.T) {
 	assert.Equal(t, sync_svc.OpUpdate, moved["issue-a"].Op)
 	assert.Equal(t, int64(11), moved["issue-a"].LocalID)
 	assert.Equal(t, int64(4), moved["issue-b"].Meta.SyncVersion,
-		"基版本是改挂之前行上的那一版（R4a）")
+		"基版本是改挂之前行上的那一版")
 }
 
 // txAwareSync 记下每条通知发出的那一刻：事务提交了没有、手里拿的是不是事务的 ctx。
@@ -195,7 +195,7 @@ func TestProjectSvcMerge_GivenItSucceeds_ThenNotificationsFollowTheCommitOutside
 }
 
 // TestProjectSvcMerge_GivenTheIssueListFails_StillCompletesTheMerge 那一次读取只为
-// 同步层服务（同步未装配时压根不发生），因此它失败时不能否决用户的合并（R8，与
+// 同步层服务（同步未装配时压根不发生），因此它失败时不能否决用户的合并（与
 // project_svc.memberSyncMeta / issue_svc.labelLinksBefore 同一口径）。
 func TestProjectSvcMerge_GivenTheIssueListFails_StillCompletesTheMerge(t *testing.T) {
 	ctx, m, svc := setupMergeTest(t)

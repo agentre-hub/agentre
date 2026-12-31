@@ -103,7 +103,7 @@ beforeEach(() => {
 });
 
 describe("网页预览 · 端口标签同步", () => {
-  // spec「网页预览工具窗」：非当前标签随端口消失而移除，当前标签保留并标「不再监听」。
+  // 非当前标签随端口消失而移除，当前标签保留并标「不再监听」。
   // 进程列表不可知（面板收着、取数失败）不是「端口消失」：标签原样留着。
   it("leaves the port tabs alone while the session's process list is unknown", async () => {
     const { rerender } = render(
@@ -131,7 +131,7 @@ describe("网页预览 · 端口标签同步", () => {
 });
 
 describe("网页预览 · 重新加载", () => {
-  // spec：当前标签的端口不再监听时显示「这个端口已不再监听」与「重新加载」——重新加载要
+  // 当前标签的端口不再监听时显示「这个端口已不再监听」与「重新加载」——重新加载要
   // 立刻重取会话的进程与端口，而不是等下一次轮询。
   it("asks the host to refetch the session's processes when Reload is pressed on a gone tab", async () => {
     const refresh = vi.fn();

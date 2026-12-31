@@ -1560,7 +1560,7 @@ describe("ModelTargetPicker mockup 结构对齐", () => {
     const input = await screen.findByPlaceholderText(
       "Search providers or models…",
     );
-    // h32 / 左内边距给放大镜让位；底是共享字段填充（规格「控件 · 字段」），
+    // h32 / 左内边距给放大镜让位；底是共享字段填充，
     // 不是白色的 input-bg 块。
     expect(input).toHaveClass("h-8", "bg-field-fill", "pl-7");
     expect(input.className).not.toMatch(/bg-input-bg/);

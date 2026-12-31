@@ -76,7 +76,7 @@ func TestPortForwardRepo_Create_DuplicatePortSurfacesError(t *testing.T) {
 }
 
 // TestPortForwardRepo_FindByTarget_Found 覆盖目标点查：新增前的唯一性预检走它——
-// 目标（而不是裸端口）才是这台设备下的唯一性判据（规格「映射与目标」一节）。
+// 目标（而不是裸端口）才是这台设备下的唯一性判据。
 func TestPortForwardRepo_FindByTarget_Found(t *testing.T) {
 	ctx, mock, repo := setupPortForwardRepo(t)
 	mock.ExpectQuery("SELECT \\* FROM `port_forwards` WHERE target = \\?").
@@ -138,7 +138,7 @@ func TestPortForwardRepo_List_OrdersByID(t *testing.T) {
 }
 
 // TestPortForwardRepo_SetEnabled_TogglesOneRow 覆盖启停：只改这一行的 enabled 列，
-// 声明本身保留（规格「映射有启用开关。停用的映射保留声明，但访问一律拒绝」）。
+// 声明本身保留。
 func TestPortForwardRepo_SetEnabled_TogglesOneRow(t *testing.T) {
 	ctx, mock, repo := setupPortForwardRepo(t)
 	mock.ExpectBegin()

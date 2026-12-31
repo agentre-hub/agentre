@@ -41,7 +41,7 @@ func (s *ctlSvc) conversationsPort() Conversations {
 }
 
 const (
-	// errSessionNotVisible 不区分「不存在」与「看不到」,以免泄露存在性(spec「执行者与会话引用」)。
+	// errSessionNotVisible 不区分「不存在」与「看不到」,以免泄露存在性。
 	errSessionNotVisible = "session not found or not accessible"
 	errSessionRunning    = "session is running; use --steer to interject, or agrctl wait first"
 )

@@ -5,7 +5,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/skill_svc"
 )
 
-// 派发(spec 2026-11-25「派发规则」):新会话在哪台设备上跑、成员现在能跑在哪。原因保持为
+// 派发:新会话在哪台设备上跑、成员现在能跑在哪。原因保持为
 // 码,由界面渲染。
 
 // ListMemberAvailability 成员详情「现在能跑在」:成员不带项目时,按派发顺序列出每台参与

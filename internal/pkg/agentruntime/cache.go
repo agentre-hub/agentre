@@ -129,7 +129,7 @@ func (p *CLISessionPool) put(key string, v ctxCloser, identity string, identityS
 // 闲置清扫淘汰时身份一起消失,不需要任何后端再维护一张会漏回收的旁路表。
 //
 // 未记过身份的池键按「已变」处理:误判为变化的代价是多起一次进程,误判为未变化的代价
-// 是整轮跑在上一个供应商或模型上而无人发觉(spec 2026-08-26 决策 4)。
+// 是整轮跑在上一个供应商或模型上而无人发觉。
 func (p *CLISessionPool) GetWithIdentity(key, identity string) (ctxCloser, bool) {
 	p.mu.Lock()
 	el, ok := p.index[key]

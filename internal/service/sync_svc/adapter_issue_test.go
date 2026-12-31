@@ -46,7 +46,7 @@ func indexOfSyncKind(kind string) int {
 
 // TestSyncKinds_GivenTheBoard_PlacesEveryReferencedKindFirst 看板并入同步组：三个
 // 新对象类型都在 syncKinds 里，且顺序满足「被引用者在前」——label → issue →
-// issue_label，任务本身还排在它引用的项目 / Agent / backend 之后。认领（R12a）与
+// issue_label，任务本身还排在它引用的项目 / Agent / backend 之后。认领与
 // 每一处遍历全部类型的地方都按这个顺序走，父行因此先入队、先落地。
 func TestSyncKinds_GivenTheBoard_PlacesEveryReferencedKindFirst(t *testing.T) {
 	adapters := defaultAdapters(nil)
@@ -100,7 +100,7 @@ func TestLabelAdapter_LoadCarriesOnlyTheCatalogFields(t *testing.T) {
 }
 
 // TestLabelAdapter_ApplyCreatesWithTheIncomingSyncID 下行的新标签沿用源端的同步
-// 标识（R1：标识终身不变）。
+// 标识（标识终身不变）。
 func TestLabelAdapter_ApplyCreatesWithTheIncomingSyncID(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
@@ -348,7 +348,7 @@ func TestIssueAdapter_ApplyGivenTheDevice_ThenTheExplicitValueWins(t *testing.T)
 	}
 }
 
-// TestIssueAdapter_RemoveSoftDeletes 墓碑到达：任务在本机软删（R6）。
+// TestIssueAdapter_RemoveSoftDeletes 墓碑到达：任务在本机软删。
 func TestIssueAdapter_RemoveSoftDeletes(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
@@ -535,7 +535,7 @@ func TestIssueLabelAdapter_RemoveDeletesBySyncID(t *testing.T) {
 // 每一轮、每一种对象类型全部卡死，正是表名白名单那一类的故障形状。
 //
 // 这里让一条两个引用都解析不出的 issue_label 混在两条正常项目之间，断言这一轮照常
-// 走完：前后两条都落了地、游标照常推进，孤儿那一条进暂缓队列（R2a），30 天后被
+// 走完：前后两条都落了地、游标照常推进，孤儿那一条进暂缓队列，30 天后被
 // gcDeferred 当成引用丢失清掉。
 func TestPull_GivenAnIssueLabelPointingAtNothing_StillCompletesTheRound(t *testing.T) {
 	h := newHarness(t, true)
@@ -566,7 +566,7 @@ func TestPull_GivenAnIssueLabelPointingAtNothing_StillCompletesTheRound(t *testi
 }
 
 // TestIssueAdapter_ChildrenReturnsItsLinkRows 规格 2026-09-04：删一个任务时，它挂着的
-// 每一条关联行一并落墓碑（R6）。此前三个看板适配器都用 baseAdapter 的空 children，
+// 每一条关联行一并落墓碑。此前三个看板适配器都用 baseAdapter 的空 children，
 // 于是 server 与别的机器上留下一批指向已删任务的活关联行——新设备全量拉取时它们的
 // 两个引用都解析不出，按 R2a 暂缓 30 天后以「引用丢失」进「没能同步的改动」。
 //

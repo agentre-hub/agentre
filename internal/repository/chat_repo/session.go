@@ -1,5 +1,5 @@
 // Package chat_repo 提供 chat session 的持久化访问 —— **只有会话**。消息 / 块的实体
-// 与仓储归独立域 transcript_repo（决策 8，两个宿主共用一份），调用方直接引它，这里
+// 与仓储归独立域 transcript_repo（两个宿主共用一份），调用方直接引它，这里
 // 连转发别名都不留：留一个 chat_repo.Message() 就是留一条「消息属于 chat 域」的线索,
 // 下一个人会顺着它把第二份消息仓储写回来。由
 // transcript_repo.TestChatRepoHoldsSessionsOnly 看住。
@@ -65,7 +65,7 @@ type SessionPinResult struct {
 type SessionRepo interface {
 	Find(ctx context.Context, id int64) (*chat_entity.Session, error)
 	// FindAnyStatus 不看状态:软删的会话行照样交回(行不存在时是 nil)。只给要说出「已删的那条
-	// 会话删除时叫什么」的读路径用 —— 分支会话头的「分叉自」(spec 2026-12-04)。
+	// 会话删除时叫什么」的读路径用 —— 分支会话头的「分叉自」。
 	FindAnyStatus(ctx context.Context, id int64) (*chat_entity.Session, error)
 	// FindByIDs 一条 IN 查询取一组仍在的会话(已软删的不返回);没有 ID 时不查库。
 	FindByIDs(ctx context.Context, ids []int64) ([]*chat_entity.Session, error)
@@ -126,7 +126,7 @@ type SessionRepo interface {
 	// touches permission_mode.
 	UpdatePermissionModeAtLaunch(ctx context.Context, sessionID int64, mode string) error
 	// UpdateModelTarget 改写会话级 LLM ModelTarget(provider_key + model_key 同一条
-	// 原子语句,spec 2026-08-11 决策 1)。
+	// 原子语句)。
 	//   - providerKey 空 + modelKey 空 = inherit-agent(跟随 agent 绑定);
 	//   - providerKey 非空 + modelKey 空 = provider-default(每轮解析该 Provider 当前默认);
 	//   - 两者都非空 = fixed-model(解析指定启用子模型)。
@@ -136,8 +136,8 @@ type SessionRepo interface {
 	UpdateModelTarget(ctx context.Context, sessionID int64, providerKey, modelKey string) error
 	// UpdateCLIModel 原子保存 CLI 选择并清空供应商目标。
 	UpdateCLIModel(ctx context.Context, sessionID int64, mode, value string) error
-	// UpdateReasoningEffort 改写会话级思考力度(chat_sessions.reasoning_effort,spec
-	// 2026-09-01 决策 1)。空串 = 跟随该会话那一档 backend 的配置,是要**显式写下去**
+	// UpdateReasoningEffort 改写会话级思考力度(chat_sessions.reasoning_effort)。空串 = 跟随该会话那
+	// 一档 backend 的配置,是要**显式写下去**
 	// 的值,不是「不改」。由 chat_svc.SetChatSessionReasoningEffort 调用;切换允许发生
 	// 在轮中(新档位自下一轮 spawn 生效),所以只碰这一列,不走整行 Save —— 后者会把
 	// 并发轮次正在写的状态列一起盖掉。同理这一列不在 sessionUpdateWhitelist 里。
@@ -152,13 +152,13 @@ type SessionRepo interface {
 	// onlyIfNotCustom=true 时在 WHERE 里守 title_source != 'custom'，保证并发手动改名
 	// 不会被异步自动标题覆盖；返回是否真的更新了行。
 	UpdateTitle(ctx context.Context, sessionID int64, title, titleSource string, onlyIfNotCustom bool) (updated bool, err error)
-	// SaveMemorySnapshot 在会话首个回合存下它的记忆快照(spec 2026-11-11 决策 11),
+	// SaveMemorySnapshot 在会话首个回合存下它的记忆快照,
 	// 空串同样是一份快照:「这条会话不带记忆」也在首个回合定下。只在还没取过时写入,
 	// saved=false 表示这条会话早已有快照(或已不存在),调用方应改用库里那份。快照两列
 	// 不在 sessionUpdateWhitelist 里,整行回写碰不到它们。
 	SaveMemorySnapshot(ctx context.Context, sessionID int64, snapshot string) (saved bool, err error)
 	// CompleteFork 把分支首轮派生出来的新 provider 会话落成这条会话的正式会话,并在同一条
-	// 语句里清空两列待派生(spec 2026-12-04「续聊」)。两列待派生刻意不在
+	// 语句里清空两列待派生。两列待派生刻意不在
 	// sessionUpdateWhitelist 里(轮次收尾的整行回写拿的是轮次开始时读出的旧实体,会把它们
 	// 拍回旧值),所以清空只能走这条窄写。三列必须一条语句:先写 id 再清待派生之间崩一次,
 	// 下一次发送就会从源会话再派生一个新会话,分支上一轮的上下文整段丢掉。
@@ -182,7 +182,7 @@ type SessionRepo interface {
 	// daemon 实例标识,进 WHERE 做守卫:会话已改绑后老连接迟到的写入落空(不报错,同
 	// MarkRead 的「写不进也算成功」),下次重连至多重复拉取,而不会跳过新实例的开头。
 	UpdateEventCursor(ctx context.Context, sessionID int64, daemonFingerprint devicefp.Carrier, seq int64) error
-	// PinSession 把第一轮派发出来的引擎配置与设备一次写进会话行(spec 2026-11-25 决策 10)。
+	// PinSession 把第一轮派发出来的引擎配置与设备一次写进会话行。
 	// engine_profile_id、exec_device_id、exec_device_fingerprint 在同一条语句里写,不会只写
 	// 一半;换了设备时 event_cursor 在同一条语句里归零(与 UpdateExecDaemon 同一条规则)。
 	//
@@ -216,7 +216,7 @@ type SessionRepo interface {
 	// 返回受影响行数,仅供日志使用。
 	//
 	// **跑在远端 daemon 上的会话(exec_device_id > 0 且带实例标识)不在清理范围内**:
-	// 它们的执行者是另一台机器上的进程,不随桌面 App 退出而消亡(R4)。在连上那台
+	// 它们的执行者是另一台机器上的进程,不随桌面 App 退出而消亡。在连上那台
 	// daemon 之前无从知道它是不是还在跑,翻成 error 就是报一个假失败 —— 而一条在桌面端
 	// 离线期间没产出任何新内容的会话不会被重放改写,那条假失败会永久留在界面上。
 	// 它们改由 chat_svc.CatchUpRemoteSessions 按 daemon 交回的生命周期逐条收尾
@@ -231,7 +231,7 @@ type SessionRepo interface {
 	ResetActiveSessionsByIDs(ctx context.Context, ids []int64) (int64, error)
 	// ListIDsByProviderSessions 回答「这些 provider session 是不是已经在库里」，
 	// 返回 provider_session_id → 会话 id（未命中的 key 不出现）。导入本地会话的判重
-	// 走它（2026-08-26 spec 决策 18：来源标记只用于展示，判重一律以库里的
+	// 走它（来源标记只用于展示，判重一律以库里的
 	// provider_session_id 为准）。
 	//
 	// 刻意**不挂 nonSubagentScope**：这一问不是「列表里该显示谁」，而是「这个 CLI
@@ -513,7 +513,7 @@ type SessionIndexFilter struct {
 	Keyword string
 }
 
-// SessionCleanupFilter 是批量清理的收窄条件（spec 2026-11-12「批量清理」）。
+// SessionCleanupFilter 是批量清理的收窄条件。
 // 三个数值维的 0 都是「不收窄」：ProjectID = 0 因此不是「随手对话」，未挂项目的会话
 // 只属于「全部项目」。
 type SessionCleanupFilter struct {
@@ -712,7 +712,7 @@ func (r *sessionRepo) ListActive(ctx context.Context, agentStatuses []string) ([
 }
 
 func (r *sessionRepo) Create(ctx context.Context, s *chat_entity.Session) error {
-	// 建档即有身份(spec 2026-08-31 决策 1)。铸在这里而不是在 5 个建行调用方各铸
+	// 建档即有身份。铸在这里而不是在 5 个建行调用方各铸
 	// 一次:漏掉的那一个不会有任何编译期或运行期症状,只是那条对话在线上没有身份。
 	// 调用方已经给了号(浏览器铸的 v7、导入交回的 id)时原样收下 —— 另铸一个会让
 	// 同一条对话在两侧有两个身份。铸号无 I/O、无网络,未登录 / 离线照样建得起。
@@ -733,7 +733,7 @@ func (r *sessionRepo) Create(ctx context.Context, s *chat_entity.Session) error 
 	return err
 }
 
-// sessionUpdateWhitelist 是整行回写 Update 允许落库的「配置列」(决策 23)。
+// sessionUpdateWhitelist 是整行回写 Update 允许落库的「配置列」。
 //
 // Save 是整行回写:调用方通常只改了 title / agent_status / last_message_at 之类
 // 的一两个字段,却会把手上那份实体的**每一列**都写回去。这份清单曾经反过来写
@@ -746,16 +746,15 @@ func (r *sessionRepo) Create(ctx context.Context, s *chat_entity.Session) error 
 // 而不是像黑名单那样静默覆盖别人的并发写入:
 //   - permission_mode / permission_mode_at_launch —— 运行中切换的模式与 spawn 快照,
 //     由 UpdatePermissionMode(AtLaunch) 窄写;
-//   - exec_device_id / exec_device_fingerprint / event_cursor(R12)/
+//   - exec_device_id / exec_device_fingerprint / event_cursor/
 //     engine_profile_id —— 轮次开始时读出的实体这几列还是零值,轮次中途
 //     PinSession / UpdateExecDaemon / UpdateEventCursor 才把真值写进去,整行
 //     回写若碰它们会把「这条会话跑在哪台 daemon 上、钉住哪份引擎配置、消费到哪」一起
 //     抹成 0 / 空串 / 0;
-//   - provider_key / model_key —— 会话级 ModelTarget 允许在轮中切换(2026-08-10
-//     决策 8 / 2026-08-11 决策 1),由 UpdateModelTarget 窄写;
-//   - reasoning_effort —— 会话级思考力度同样允许在轮中切换(2026-09-01 决策 1),
+//   - provider_key / model_key —— 会话级 ModelTarget 允许在轮中切换,由 UpdateModelTarget 窄写;
+//   - reasoning_effort —— 会话级思考力度同样允许在轮中切换,
 //     由 UpdateReasoningEffort 窄写;
-//   - cwd —— 会话钉住的工作目录,只在建档时由导入写入(spec 2026-08-26「续跑」),
+//   - cwd —— 会话钉住的工作目录,只在建档时由导入写入,
 //     此后没有第二个写入点;
 //   - context_window —— 由 UpdateContextWindow 窄写(Problem 18 的现存缺陷);
 //   - status —— 软删由 SoftDelete 窄写;整行回写若碰它,一份读得早、状态还是

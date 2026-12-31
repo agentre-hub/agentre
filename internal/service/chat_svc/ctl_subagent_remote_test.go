@@ -561,7 +561,7 @@ func TestRemotePoolHold_GivenParentTurnReleased_ThenTheHoldKeepsTheLeaseUntilRel
 }
 
 // 异步 send(不带 --wait)的远端父会话:绑定由 agentred 附来,注入的起始帧 kind 是
-// agrctl_async(spec 2026-12-04 决策 2、5)。
+// agrctl_async。
 func TestCtlSend_GivenRemoteParentWithAsyncSend_ThenStartedIsAgrctlAsyncAndTheChildSettlesIt(t *testing.T) {
 	Convey("Given 父会话在 agentred 上执行, agentred 附来了它绑定的 shell 调用、这次 send 没带 --wait", t, func() {
 		deps := setupPeerSessionTest(t)

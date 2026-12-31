@@ -62,7 +62,7 @@ const STATUS_MARKS = {
   memoryArchived: { icon: Archive, tone: "text-muted-foreground" },
   memoryExists: { icon: BookmarkCheck, tone: "text-muted-foreground" },
   memoryUndone: { icon: Undo2, tone: "text-muted-foreground" },
-  // 机器连接：在线是常态、不画标记（决策 15），只有离线、局域网配对才画。
+  // 机器连接：在线是常态、不画标记，只有离线、局域网配对才画。
   offline: { icon: ServerOff, tone: "text-muted-foreground" },
   lan: { icon: Network, tone: "text-muted-foreground" },
 } satisfies Record<string, { icon: LucideIcon; tone: string }>;
@@ -78,7 +78,7 @@ type StatusMarkProps = {
  * 纯图标的状态标记：一个状态一个图标，自带界面语言的可访问名与同文案的悬停提示。
  * 被它替换掉的可见文字原样成为可访问名，所在行由行内文本算出的名字因此不变。
  *
- * 进行中的转圈在「减少动态效果」下静止（§8）。
+ * 进行中的转圈在「减少动态效果」下静止。
  */
 function StatusMark({ state, className }: StatusMarkProps) {
   const { t } = useUiTranslation();

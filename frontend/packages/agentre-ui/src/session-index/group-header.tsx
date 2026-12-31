@@ -5,7 +5,7 @@ import { cn } from "../lib/utils";
 import { statusConfig, type AgentStatus } from "../transcript/agent-status";
 
 /**
- * 会话索引里**一切组头**的外壳（规格 2026-08-22「组头归一」）。
+ * 会话索引里**一切组头**的外壳。
  *
  * 四种组头（项目 / Agent / 机器 / 随手对话）此前各画各的，于是同一条设计在两端长出
  * 七八个样子——最刺眼的是那一格字形：桌面端的项目组头 24px、机器与随手对话也 24px，

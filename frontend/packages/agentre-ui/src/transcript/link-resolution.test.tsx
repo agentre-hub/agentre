@@ -20,7 +20,7 @@ import {
 import { buildTranscriptRows, type TranscriptRow } from "./transcript-rows";
 
 /*
- * spec 2026-11-24-chat-right-toolwindows「文件与 localhost 链接」：链接按「AI 当时所在
+ * 链接按「AI 当时所在
  * 目录」解析，绝对路径归最深的已认领工作根。问题 8（链接按会话工作目录解析）与问题 9
  * （兄弟 worktree 的绝对路径只能交给系统打开）的复现在最前面。
  */
@@ -449,7 +449,7 @@ describe("问题 5：嵌在主根里、尚未认领的 worktree", () => {
     expect(claimPath).not.toHaveBeenCalled();
   });
 
-  // spec「识别信号 · 认领」:落在已认领根之内但属于另一个工作树的路径也认领为新根 ——
+  // 落在已认领根之内但属于另一个工作树的路径也认领为新根 ——
   // 已认领的 worktree 里再建的 worktree 同样是「同一仓库尚未认领的 worktree」。
   it("Given an unclaimed worktree nested inside an already claimed worktree, When a file inside it is clicked, Then it is claimed and previewed under the nested root", async () => {
     const inner = `${WT}/.claude/worktrees/inner`;

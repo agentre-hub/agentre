@@ -79,7 +79,7 @@ type ToolResultHandler struct{}
 func (ToolResultHandler) Apply(ctx context.Context, ev agentruntime.Event, acc *turn.Accumulator, emit turn.Emitter, tc *turn.TurnContext) error {
 	tr := ev.(agentruntime.ToolResult)
 
-	// 孤儿 tool_result 丢弃(spec §1.2): 没对应的 tool_use 直接忽略。
+	// 孤儿 tool_result 丢弃: 没对应的 tool_use 直接忽略。
 	// 这里只查外层 cago.ToolUseBlock;内层 nested 的孤儿丢弃简化按"不严格判定"处理,
 	// 由 SubagentDone handler 兜底清理。
 	if tr.ParentToolCallID == "" && !acc.HasToolUse(tr.ToolCallID) {

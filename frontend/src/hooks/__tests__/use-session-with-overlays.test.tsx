@@ -108,7 +108,7 @@ describe("useSessionWithOverlays", () => {
 // 连接态是运行态之上的**修饰**,不是第五种运行状态 —— 远端此刻可能正在全速跑,
 // 断的只是本机与远端之间的通道。把它做成第五个取值会让所有既有的状态判定点
 // (退出确认的活跃态集合、侧边栏计数、工具栏禁用逻辑)全部错误归类。
-describe("会话状态沿用既有四态 (R15)", () => {
+describe("会话状态沿用既有四态", () => {
   beforeEach(() => {
     useSessionMetaStore.getState().__reset();
     useSessionStatusStore.getState().__reset();

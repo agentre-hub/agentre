@@ -12,7 +12,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/syncwire/dispatch"
 )
 
-// 供应商不可用的三种原因各有一句话,带供应商名(规格「派发 › 供应商可用」)。
+// 供应商不可用的三种原因各有一句话,带供应商名。
 func TestReasonText_ProviderReasons(t *testing.T) {
 	cases := []struct {
 		code   dispatch.ReasonCode

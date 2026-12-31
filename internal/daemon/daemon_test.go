@@ -74,7 +74,7 @@ func TestDaemon_OpensOwnDatabaseAndRunsMigrations(t *testing.T) {
 	}
 	require.NotNil(t, d.db)
 	assert.True(t, d.db.Migrator().HasTable("daemon_sessions"))
-	// 决策 9/11/18:时间戳随工作区惯例叫 createtime、「会话最后活动时刻」叫
+	// 时间戳随工作区惯例叫 createtime、「会话最后活动时刻」叫
 	// last_message_at(它唯一的消费方就是会话摘要的那一格)。转录表随桌面端同名。
 	assert.True(t, d.db.Migrator().HasTable("chat_messages"))
 	assert.True(t, d.db.Migrator().HasTable("chat_message_blocks"))
@@ -96,7 +96,7 @@ func TestDaemon_OpensOwnDatabaseAndRunsMigrations(t *testing.T) {
 	}
 }
 
-// 用量账本的两张表(spec 2026-12-22-token-usage「记录规则」)由两个宿主各建一份,却用同一份
+// 用量账本的两张表由两个宿主各建一份,却用同一份
 // usage_entity / usage_repo 代码读写:漂一格,就是同一笔用量在两台机器上记成两样。agentred 的 DDL
 // 逐字取自桌面端,所以直接比建表与建索引语句。
 func TestDaemon_UsageLedgerTablesMatchTheDesktopOnes(t *testing.T) {
@@ -143,7 +143,7 @@ func primaryKeyColumns(t *testing.T, gdb *gorm.DB, table string) []string {
 }
 
 // TestDaemon_MigrationsGiveTheSessionALocalKeyAndTheDesktopTranscriptTables 钉死转录
-// 存储的两处 schema 事实(规格 2026-09-05 决策 9 / 1):
+// 存储的两处 schema 事实:
 //
 //   - daemon_sessions 的行身份是本地数字主键 id,与全局标识 conversation_id 是两件事 ——
 //     共用的消息实体按数字主键挂靠转录。身份只按 conversation_id 认人,Upsert 的冲突
@@ -220,7 +220,7 @@ func TestDaemon_SessionUpsertStaysIdempotentOnTheNewKey(t *testing.T) {
 // TestDaemon_DatabaseUsesWALSoCatchUpReadsDoNotStallTheStreamingWriter 钉死开库方式的
 // 可观察后果:转录的写是**轮内每个定稿时刻一次** checkpoint 事务,而 session.pull 的补齐读是一段
 // 持续着的读事务。回滚日志模式下读事务持 SHARED 锁,写事务提交要 EXCLUSIVE —— 写者只能
-// 在 5s busy timeout 上干等,等不到就报 database is locked,那条通知既不落库也不推送(R3)。
+// 在 5s busy timeout 上干等,等不到就报 database is locked,那条通知既不落库也不推送。
 // WAL 下读写各走一份快照,互不阻塞。
 func TestDaemon_DatabaseUsesWALSoCatchUpReadsDoNotStallTheStreamingWriter(t *testing.T) {
 	d, err := New(Options{DataDir: t.TempDir()})
@@ -806,7 +806,7 @@ func TestConnRegistry_TakeoverIsPerSessionAndSameFingerprintOnly(t *testing.T) {
 	other, nOther := registerAuthed(&r, "fp-other")
 	r.claim(other, convID(7))
 	assertTarget(t, nSecond, r.ownerOf(sessionKey{peer: "fp-desktop", conversationID: convID(7)}),
-		"另一台设备报同一个会话 id 也接管不走 —— 那在 daemon 上是另一条会话(R16)")
+		"另一台设备报同一个会话 id 也接管不走 —— 那在 daemon 上是另一条会话")
 	assertTarget(t, nOther, r.ownerOf(sessionKey{peer: "fp-other", conversationID: convID(7)}), "它自己那条会话归它")
 }
 
@@ -843,7 +843,7 @@ func TestConnRegistry_UndoClaimRestoresThePreviousOwner(t *testing.T) {
 		"前主已经不在线时,还原不得留下一条指向死连接的条目")
 }
 
-// TestConnRegistry_OwnerDeathSuspendsSessionUntilTakeover 覆盖挂起与恢复(R2):属主连接
+// TestConnRegistry_OwnerDeathSuspendsSessionUntilTakeover 覆盖挂起与恢复:属主连接
 // 断开 → 该会话解析为「没有出口」(通知照常落库、不推送),同指纹的新连接**认证还不够**,
 // 要为它发一次 runtime.* 才接管回来。
 func TestConnRegistry_OwnerDeathSuspendsSessionUntilTakeover(t *testing.T) {
@@ -1068,7 +1068,7 @@ func awaitMethods(t *testing.T, n *recordingNotifier, want []string, msg string)
 //
 // 同时钉死账号门:订阅资格 = 已登录 **且** 连接的 AuthState.AccountID == 归属账号。
 // 别的账号的连接、以及只走 LAN 配对(没有账号身份)的连接,即便点名了这条会话也一条
-// 收不到 —— 前者是跨账号信息泄漏,后者是「配对 ≠ 账号级可见性」这条既有分界(R13)。
+// 收不到 —— 前者是跨账号信息泄漏,后者是「配对 ≠ 账号级可见性」这条既有分界。
 func TestConnRegistry_LoggedInDaemonFansOutSessionEventsToEveryConnOnThatSession(t *testing.T) {
 	r := loggedInRegistry("acct-1")
 	desktop, nDesktop := registerAccountAuthed(r, "fp-desktop", "acct-1")
@@ -1591,7 +1591,7 @@ func TestDaemon_IPCStatus_CountsSessionsRunningRightNow(t *testing.T) {
 }
 
 // Given 真库上一条由 peerA 发起的对话, When 删除前按对话找它的主人, Then 交回 peerA;
-// 对话不存在时交回 found=false。账号鉴权的删除(决策 16)靠它把转录清理与会话行删除
+// 对话不存在时交回 found=false。账号鉴权的删除靠它把转录清理与会话行删除
 // 收窄到真正的主人 —— 交错了就是删 0 行却报成功。
 func TestDaemon_SessionOwnerOf_FindsTheOwningPeerByConversation(t *testing.T) {
 	d, err := New(Options{DataDir: t.TempDir()})
@@ -3007,15 +3007,15 @@ func snapshotAgentredDBFile(t *testing.T, path string) sqlitesnap.Snapshot {
 	return sqlitesnap.Take(t, gormDB)
 }
 
-// ---- Task 7: direct-credential reconciliation (D12/D13) ----
+// ---- Task 7: direct-credential reconciliation ----
 //
 // agentred periodically reconciles state.DirectCredentials against the
 // account server's device list (GET /v1/devices, the same shape the desktop
 // decodes in internal/service/server_svc/devices.go): a desktop fingerprint
 // absent from the list, or present with a non-active status, had its direct
-// credential revoked or the desktop removed from the account (D12). A GET
+// credential revoked or the desktop removed from the account. A GET
 // failure of any kind — network, timeout, 5xx, an unrefreshable 401, or a
-// malformed body — must never delete a stored credential (D13): a revocation
+// malformed body — must never delete a stored credential: a revocation
 // only takes effect once a reconciliation actually observes it.
 
 // loadDirectCredentialTestState logs a fresh on-disk state into "account-42"

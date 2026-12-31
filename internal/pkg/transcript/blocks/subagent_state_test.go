@@ -33,7 +33,7 @@ func TestSubagentStateBlock(t *testing.T) {
 		got, ok := decoded.(SubagentStateBlock)
 		So(ok, ShouldBeTrue)
 		So(got.NestedToolCallIDs, ShouldHaveLength, 2)
-		// R6:模型须随累计态一起持久化/replay。
+		// 模型须随累计态一起持久化/replay。
 		So(got.Model, ShouldEqual, "claude-haiku-4-5-20251001")
 		So(got.Mode, ShouldEqual, "parallel")
 		So(got.Runs, ShouldHaveLength, 2)

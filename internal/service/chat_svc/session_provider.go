@@ -26,7 +26,7 @@ import (
 )
 
 // 会话级 LLM 供应商：切换入口 + 有效供应商解析的唯一口径。
-// 规格：docs/specs/2026-08-10-session-provider-switch.md
+// docs/specs/2026-08-10-session-provider-switch.md
 
 // effectiveProviderKey 是「这条会话下一轮用哪个供应商」的**唯一**解析口（spec
 // 「有效供应商解析（唯一口径）」）：会话级 provider_key 非空取它，否则取 agent 绑定；
@@ -35,7 +35,7 @@ import (
 // 任何消费点（turn 解析、网关 token、CLI env/config 门控、goal 入口、LoadSession 展示、
 // 复制启动命令、远端 wire）都必须走这里，不得再各自直接读 be.LLMProviderKey —— 各读各的
 // 正是「会话选了供应商却打到 agent 绑定那家」的成因。goal 尤其不能漏：它与 turn 共用同
-// 一个 CLI 会话池，两边解析不一致会让启动期比对键（决策 4）反复翻转、把在用的子进程
+// 一个 CLI 会话池，两边解析不一致会让启动期比对键反复翻转、把在用的子进程
 // evict 掉重 spawn。
 func effectiveProviderKey(sess *chat_entity.Session, be *engine_profile_entity.Backend) string {
 	var sessKey, agentKey string
@@ -95,7 +95,7 @@ func (s *chatSvc) resolveEffectiveProvider(
 	}
 	prov, _, err := s.sessionProviderOverride(ctx, be, sess.ProviderKey, sess.ModelKey, base)
 	if err != nil {
-		// 展示路径容忍 fixed-model 目标失效：strict-block 只在真正跑轮时强制（决策 7），
+		// 展示路径容忍 fixed-model 目标失效：strict-block 只在真正跑轮时强制，
 		// LoadSession / 复制启动命令不能因为目标失效就整块打挂 —— 前端 Picker 的
 		// invalid 标记（目录里解析不出 target）负责呈现「目标已失效」。这里回落到 agent
 		// 绑定供头部展示，next 轮仍会被 turn 入口严格阻止。
@@ -104,12 +104,12 @@ func (s *chatSvc) resolveEffectiveProvider(
 	return prov, nil
 }
 
-// SetChatSessionModelTarget 切换已有会话的 LLM ModelTarget（spec 2026-08-11 决策 1）。
+// SetChatSessionModelTarget 切换已有会话的 LLM ModelTarget。
 //
 // 只写 chat_sessions.provider_key + model_key 两列（同一原子语句）：agent / backend /
 // cli_path / reasoning_effort / permission mode / cwd / 钉住的引擎配置与设备一律不动（硬不变量
 // 2），也不写回 agent 绑定。允许在轮中调用：本轮已 spawn 的子进程不受影响，新 target 自
-// 下一轮生效（决策 8），所以这里不加 turn 锁、也不 evict 任何东西。
+// 下一轮生效，所以这里不加 turn 锁、也不 evict 任何东西。
 //
 // 校验与新建会话同一套口径（validateSessionModelTarget）：provider-default 校验 provider
 // 存在 / active / enabled / 与后端 kind 兼容；fixed-model 再校验 model 存在 / enabled /
@@ -117,7 +117,7 @@ func (s *chatSvc) resolveEffectiveProvider(
 // target —— 不产生「写进去了但下一轮必然失败」的会话。
 //
 // no-op：选中当前已生效的同一**完整组合**（ProviderKey + ModelKey 都相同）不写库、也不
-// 追加 notice —— 否则每点一次就往 transcript 里塞一条「已改用 X」。（spec 决策 1：组合
+// 追加 notice —— 否则每点一次就往 transcript 里塞一条「已改用 X」。（组合
 // 比较，不能只比 providerKey。）
 //
 // 错误码：
@@ -184,7 +184,7 @@ func (s *chatSvc) SetChatSessionModelTarget(ctx context.Context, req *SetChatSes
 	}, nil
 }
 
-// SetChatSessionReasoningEffort 切换已有会话的思考力度（spec 2026-09-01 决策 1）。
+// SetChatSessionReasoningEffort 切换已有会话的思考力度。
 //
 // 只写 chat_sessions.reasoning_effort 一列：agent / backend 配置 / ModelTarget /
 // permission mode / 钉住的引擎配置与设备一律不动 —— 用户在会话里选的档位不该悄悄改掉别的
@@ -223,7 +223,7 @@ func (s *chatSvc) SetChatSessionReasoningEffort(ctx context.Context, req *SetCha
 		return nil, i18n.NewError(ctx, code.ChatSessionNotFound)
 	}
 	// 后端配置档位随响应回传，供弹层「默认」区块的 `→ 跟随后端配置 · <档位>` 解析副行
-	// 渲染（决策 11）：那行要在用户选之前就说清跟随会拿到什么。
+	// 渲染：那行要在用户选之前就说清跟随会拿到什么。
 	be, err := sessionProviderBackend(ctx, sess)
 	if err != nil {
 		return nil, err
@@ -362,8 +362,8 @@ func remoteRunProviderKey(
 	return key, nil
 }
 
-// sessionProviderBackend 解析这条会话「下一轮用哪份引擎配置」的后端视图：钉住的那份优先
-// （决策 10），还没钉的会话是成员此刻生效的那份（sessionengine.ForSession）。设备只取会话行上
+// sessionProviderBackend 解析这条会话「下一轮用哪份引擎配置」的后端视图：钉住的那份优先，还没钉的会
+// 话是成员此刻生效的那份（sessionengine.ForSession）。设备只取会话行上
 // 已经记着的：改设置看的是引擎配置，没有设备能跑时也要能改，所以这里不派发；还没定设备的会话从没
 // 跑过、哪台设备上都没有它的进程，设置只落库、留给第一轮 ——
 // 与会话头 / 工具审批取的是同一份，切换校验因此对的是用户真正会跑的那个后端 kind。只读仓储，
@@ -389,7 +389,7 @@ func sessionProviderBackend(ctx context.Context, sess *chat_entity.Session) (*en
 }
 
 // appendProviderSwitchNotice 在 transcript 追加一条持久 notice，标出「从这里起换了
-// ModelTarget」（决策 9）：两家供应商配同一个 model 时，逐条消息的 model 字段看不出分界。
+// ModelTarget」：两家供应商配同一个 model 时，逐条消息的 model 字段看不出分界。
 // 负载与既有回退 notice 同构（结构化 JSON + 前端 t() 渲染，不把原始 JSON 泄漏给前端），
 // 仍用 kind=switch，仅扩展 providerKey/modelKey + 展示名。
 //

@@ -17,7 +17,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// SessionQueue 是这台 agentred 上每条会话排队中与未发送的消息(规格 2026-12-24-shared-message-queue),
+// SessionQueue 是这台 agentred 上每条会话排队中与未发送的消息,
 // 连同占着会话的那一轮(见 queued_turn.go),只在内存里。
 //
 // 它必须 Daemon 级(与 SessionWork 同一个理由):收下插话的、跑着那一轮的、来停止的不一定是同一条
@@ -189,7 +189,7 @@ func steerSource(ctx context.Context, params wire.SteerParams) turnhandover.Sour
 	return source
 }
 
-// stamped 给引擎交回的插话盖上提交方与它回答的界面内容(R17)。交回新的切片,不改引擎那一份。
+// stamped 给引擎交回的插话盖上提交方与它回答的界面内容。交回新的切片,不改引擎那一份。
 func (q *SessionQueue) stamped(rid int64, steers []agentruntime.ConsumedSteer) []agentruntime.ConsumedSteer {
 	out := slices.Clone(steers)
 	for i := range out {

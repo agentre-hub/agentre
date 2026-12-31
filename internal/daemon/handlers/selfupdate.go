@@ -13,7 +13,7 @@ import (
 
 // 远程自更新 RPC 复用 update_svc 的解析/替换机器 —— 与 `agentred update` 走的是
 // 同一套判定,这一层只加「谁能触发它、并发时怎么排队」这两件本机独有的事。
-// 应答只回受理结果(spec「远程一键升级」一节):accepted 之前的每一步都在这次调用
+// 应答只回受理结果:accepted 之前的每一步都在这次调用
 // 里跑完 —— 有更新、目标可写、下载校验都过了才叫「受理」,这样 DOWNLOAD_FAILED /
 // NOT_WRITABLE / ALREADY_LATEST 才能作为这次调用的确定性结果、而不是日后才知道的
 // 异步进度。
@@ -42,7 +42,7 @@ const (
 type SelfUpdateParams struct {
 	// Channel 目标通道,空串按 update_svc.NormalizeChannel 的默认值(stable)解读。
 	Channel string
-	// Force 越过活跃轮次闸门,必须由调用方显式声明(决策 8)。
+	// Force 越过活跃轮次闸门,必须由调用方显式声明。
 	Force bool
 }
 
@@ -67,7 +67,7 @@ type SelfUpdateDeps struct {
 	Resolve func(ctx context.Context, opts update_svc.AgentredReleaseOptions) (*update_svc.AgentredRelease, error)
 	// Apply 下载、校验、替换,默认等价于 update_svc.ApplyAgentredUpdate。
 	Apply func(ctx context.Context, release *update_svc.AgentredRelease, opts update_svc.ApplyAgentredUpdateOptions) error
-	// Restart 在替换成功之后调用,让这台 daemon 被监管者重新拉起来(决策 7)。
+	// Restart 在替换成功之后调用,让这台 daemon 被监管者重新拉起来。
 	// 它在一个独立的 goroutine 里异步触发 —— 生产实现最终会终止进程,必须等这次
 	// RPC 的应答先被 protorpc 写出去,调用方才可能读到 accepted=true;调用时机因此
 	// 只保证「受理之后」,不保证具体早晚。测试注入的替身只需要记一次调用,不会真的
@@ -98,7 +98,7 @@ func NewSelfUpdateHandlers(deps SelfUpdateDeps) *SelfUpdateHandlers {
 //  2. 活跃轮次闸门——不越过它,一个字节都不该下载(与命令行同一条纪律)。
 //  3. 解析发布——已经是最新就没有必要再往下走。
 //  4. 下载、校验、替换——这一步本身失败时不可写与其它失败要分得清楚,好让界面按
-//     人话原因分别呈现(spec 决策 22)。
+//     人话原因分别呈现。
 func (h *SelfUpdateHandlers) Update(ctx context.Context, params SelfUpdateParams) (SelfUpdateResult, error) {
 	if !h.mu.TryLock() {
 		return SelfUpdateResult{

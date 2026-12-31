@@ -176,7 +176,7 @@ func (a *claudeActive) withdrawRequest(requestID string, out chan<- agentruntime
 	a.emitTo(origin, ev)
 }
 
-// PendingWaiters implements agentruntime.WaiterLister (R7): a reconnecting
+// PendingWaiters implements agentruntime.WaiterLister: a reconnecting
 // client needs to rebuild the approval / question cards for whatever this
 // session is currently blocked on, not just answer an already-known
 // requestID. sessionID unknown to this runner (never spawned / already

@@ -19,7 +19,7 @@ import (
 )
 
 // 新电脑第一次打开时还没登录，会按本机 CLI 自动建一套引擎配置；再登录到已有配置的账号，
-// 这一套不该变成账号里的第二份，更不该把账号默认换掉（规格 2026-12-18 决策 14）。
+// 这一套不该变成账号里的第二份，更不该把账号默认换掉。
 // 断言落在「账号里最后有什么、默认是谁」上。
 
 // memEngines 是引擎配置仓储的内存替身，账号默认唯一、软删与真仓储同义。
@@ -250,7 +250,7 @@ func TestSync_GivenTheAccountLacksOneOfTheRuntimes_ThenOnlyThatOneIsAddedAndTheA
 	assert.ElementsMatch(t, []string{"acc-codex", "new-claude"}, w.localProfiles())
 }
 
-// 绑了供应商的同类配置是另一种用法，与扫描时的跳过规则（决策 8）同一口径。
+// 绑了供应商的同类配置是另一种用法，与扫描时的跳过规则同一口径。
 func TestSync_GivenTheAccountsSameRuntimeIsBoundToAProvider_ThenTheAutoAddedOneIsKept(t *testing.T) {
 	w := newEngineWorld(t)
 	w.accountHas("acc-claude", syncwire.EngineProfilePayload{

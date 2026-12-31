@@ -64,7 +64,7 @@ func TestSessionRepo_UpdateLifecycle_TouchesOnlyThatPeersRow(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-// TestSessionRepo_ListByPeer_ScopedToCaller 覆盖清单查询的对端限定(R16):SQL 必须
+// TestSessionRepo_ListByPeer_ScopedToCaller 覆盖清单查询的对端限定:SQL 必须
 // 带上 peer_fingerprint 条件,否则一个对端能看见另一个对端的会话。
 func TestSessionRepo_ListByPeer_ScopedToCaller(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
@@ -648,7 +648,7 @@ func TestSessionRepo_List_BlankKeywordEmitsNoLike(t *testing.T) {
 }
 
 // TestSessionRepo_SetReasoningEffort_WritesTheEmptyStringToo 覆盖会话级思考力度这
-// 一格镜像列的落库(规格 2026-09-01「agentred 侧的会话行」)。
+// 一格镜像列的落库。
 //
 // 断言两件事:①条件同时带对端指纹与对话 id —— 指纹是授权,一个对端改不动另一个对端
 // 名下那条会话;②空串是**要写下去的值**(改回跟随后端配置)。用 map 而不是结构体正是

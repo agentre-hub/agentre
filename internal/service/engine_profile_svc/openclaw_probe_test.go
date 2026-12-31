@@ -176,7 +176,7 @@ func TestOpenClawBackendProbe(t *testing.T) {
 		assert.NotEmpty(t, response.Message)
 	})
 
-	// 要在别的设备上试的 OpenClaw 草稿由那台设备自己连(规格「设备操作」)。这台机器上
+	// 要在别的设备上试的 OpenClaw 草稿由那台设备自己连。这台机器上
 	// 既没有它的 token 也没有它的身份种子,所以连不上那台设备时只能如实说「设备不在」,
 	// 而且一次本机凭据读取都不该发生。
 	t.Run("Given an OpenClaw draft for a device this installation never paired when tested then the reason is readable and no local credential is read", func(t *testing.T) {

@@ -198,7 +198,7 @@ describe("ChangesPanel StartReviewButton", () => {
       />,
     );
     fireEvent.click(screen.getByTestId("changes-start-review"));
-    // 规格「会话里手动发起」：打开新建对话框并预填项目、源分支、来源会话。
+    // 打开新建对话框并预填项目、源分支、来源会话。
     await waitFor(() =>
       expect(screen.getByTestId("new-review-dialog-mock")).toBeInTheDocument(),
     );

@@ -84,8 +84,8 @@ func TestRun_ModelChangeEvictsAndRespawns(t *testing.T) {
 	})
 }
 
-// TestRun_ProviderChangeEvictsAndRespawns 锁住 claudecode 的 evict 比对键扩展
-// （spec 2026-08-10 决策 4）：--model 与 ANTHROPIC_BASE_URL/AUTH_TOKEN 都是启动期
+// TestRun_ProviderChangeEvictsAndRespawns 锁住 claudecode 的 evict 比对键扩展：--model 与
+// ANTHROPIC_BASE_URL/AUTH_TOKEN 都是启动期
 // 参数，两个不同供应商可以配同一个 model id，只比 model 会漏掉换供应商——必须把
 // effectiveProviderKey 也纳入比对，否则会话切换供应商后 CLI 子进程被 LRU 复用，
 // 请求仍打到旧供应商（网关路由虽已切换，但子进程手里的 ANTHROPIC_BASE_URL 是启动期
@@ -423,7 +423,7 @@ func TestRun_InjectsSessionCtlCredentials(t *testing.T) {
 //
 // 历史:旧实现通过"是否实现 Steerer/Aborter/SetPermissionMode/SubmitAnswer"
 // 接口隐式声明能力 + 把 mode 白名单硬编码在 chat_svc。Plan A 把这些 facts
-// 都收编到 Capabilities() 一个返回值里(spec §5.4)。
+// 都收编到 Capabilities() 一个返回值里。
 func TestClaudeCodeCapabilities(t *testing.T) {
 	Convey("claudecode Capabilities 矩阵", t, func() {
 		r := New()
@@ -452,7 +452,7 @@ func TestClaudeCodeCapabilities(t *testing.T) {
 		// --settings 的 enabledPlugins,按 agent 注入技能包开关。
 		So(caps.Has(capability.CapSkills), ShouldBeTrue)
 		// CapReasoningEffort=true:claude CLI 接受 --effort 五档,composer 因此渲染
-		// 会话级思考力度选择器(spec 2026-09-01 决策 6)。
+		// 会话级思考力度选择器。
 		So(caps.Has(capability.CapReasoningEffort), ShouldBeTrue)
 		// CapMemory=true:CLI 能在会话里跑 agrctl 的记忆命令,会话带完整记忆段落。
 		So(caps.Has(capability.CapMemory), ShouldBeTrue)
@@ -675,7 +675,7 @@ type fakeCCHandle struct {
 	killOnce  sync.Once
 	killCalls int32
 	// interruptCalls 原子计数 Interrupt 调用次数,断言 Abort 是否真下发中断
-	// (决策 8:Abort 放宽到带外轮活跃也执行中断)。
+	// (Abort 放宽到带外轮活跃也执行中断)。
 	interruptCalls int32
 	// interruptErr 非 nil 时 Interrupt 返回它(注入 ErrInterruptPending / 写帧失败等
 	// 真错误,断言 Abort 走不杀 / Close+evict 哪条路)。
@@ -2141,7 +2141,7 @@ func TestRun_ReasoningEffortChangeEvictsAndRespawns(t *testing.T) {
 //
 // 三个后端此前对「这个池键没被记录过」给出两种相反答案(codex 判已变、piagent 判未变)。
 // 规则收进池之后统一取「未记录即已变」:误判为变化的代价是多起一次进程,误判为未变化
-// 的代价是整轮跑在上一个供应商/模型上而无人发觉(spec 2026-08-26 决策 4)。
+// 的代价是整轮跑在上一个供应商/模型上而无人发觉。
 func TestRun_UnrecordedLaunchIdentityEvictsAndRespawns(t *testing.T) {
 	Convey("Given 池里有一条没记录过启动身份的 claudecode 会话", t, func() {
 		var spawnCount int32

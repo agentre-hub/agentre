@@ -110,7 +110,7 @@ export interface TaskFormValue {
   projectId: number | null;
   labelIds: number[];
   /**
-   * 执行归属：Agent、可选的引擎配置与设备（规格 2026-11-25「看板任务」）、模型。从任务开
+   * 执行归属：Agent、可选的引擎配置与设备、模型。从任务开
    * 会话时引擎配置作本会话换用的那份、设备作手动指定的那台，规则同新会话。
    */
   assigneeAgentId: number | null;

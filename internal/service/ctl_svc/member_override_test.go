@@ -14,7 +14,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
 
-// 成员的模型与思考力度覆盖（spec 2026-12-10「agrctl」）：执行者接受 update 写这两项，变更
+// 成员的模型与思考力度覆盖：执行者接受 update 写这两项，变更
 // 清单写成可读的值；生产写网关经成员服务的两个写口落库（校验在服务层，只有一份）；读网关
 // 把成员服务的视图投影到 CtlAgent 上。
 

@@ -40,7 +40,7 @@ type Busy = "restore" | "recreate" | "discard" | null;
 const SERVER_ORIGIN_DEVICE = "server";
 
 /**
- * 「没能同步的改动」列表的一行(R5)。默认给「恢复为我的版本」;点击恢复后
+ * 「没能同步的改动」列表的一行。默认给「恢复为我的版本」;点击恢复后
  * server 按 R4a 判定目标已被删除时,`onRestore` 的返回值带 `TargetDeleted`,
  * 这一行**就地**切换成 R5a 的「已被删除」态 —— 标题加删除线、行尾角标、
  * 按钮换成「按这份内容新建」+「丢弃这条记录」。这是恢复被拒之后的界面反应,

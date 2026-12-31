@@ -45,7 +45,7 @@ const frame = (
   }) satisfies PeerEventFrame;
 
 describe("peer-transcript", () => {
-  it("user_message opens a user row with source identity (R21)", () => {
+  it("user_message opens a user row with source identity", () => {
     let s = createPeerTranscript();
     s = reducePeerEvent(
       s,
@@ -167,7 +167,7 @@ describe("peer-transcript", () => {
     });
   });
 
-  it("unknown kinds fall back to a notice block instead of being dropped (R8)", () => {
+  it("unknown kinds fall back to a notice block instead of being dropped", () => {
     let s = createPeerTranscript();
     // 真·词表外:比本仓新的对端发来的判别值。从前这里用的是 subagent_started ——
     // 那是词表**内**的 kind,只是当时没写 case,于是这条用例其实在给「遥测帧被
@@ -252,7 +252,7 @@ describe("peer-transcript 遥测帧", () => {
     ]);
   });
 
-  // Given 对端送来一条它自己也读不懂的转录块；When 归约；Then 仍如实落 raw（R8）
+  // Given 对端送来一条它自己也读不懂的转录块；When 归约；Then 仍如实落 raw
   // —— 「不进正文」说的是遥测，不是「凡是没写 case 的都吞掉」。
   it("认不出的块仍如实呈现", () => {
     let s = createPeerTranscript();

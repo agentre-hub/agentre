@@ -583,7 +583,7 @@ const HostedTerminalPanel = React.memo(function HostedTerminalPanel({
   );
 });
 
-// HostedPeerPanel 承载一枚远端桌面会话 Peer Tab（R19）：attach/pull/live 由
+// HostedPeerPanel 承载一枚远端桌面会话 Peer Tab：attach/pull/live 由
 // peer-session-store 管理，关闭 Tab 只 detach 本端接入、不删除对端会话。
 const HostedPeerPanel = React.memo(function HostedPeerPanel({
   tab,

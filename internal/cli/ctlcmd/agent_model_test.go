@@ -12,7 +12,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
 
-// 成员的模型与思考力度（spec 2026-12-10「agrctl」）：get agent 在引擎之后写实际跑的值与
+// 成员的模型与思考力度：get agent 在引擎之后写实际跑的值与
 // 来源；update agent 的 --model / --cli-model / --effort 设或清覆盖，规则与成员详情相同，
 // 违反时是用法错误（退出码 2），不发写请求。
 

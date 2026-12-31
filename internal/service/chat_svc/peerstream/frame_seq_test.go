@@ -212,7 +212,7 @@ func richPeerTranscript() []*chat_entity.Message {
 }
 
 // 帧编号必须活在库里,不能是每进程现算的:一条对话被 attach、宿主重启、再 attach
-// 之后,同一份内容仍要是同一个号(spec「帧编号」;问题 B 的回归锚)。
+// 之后,同一份内容仍要是同一个号(问题 B 的回归锚)。
 func TestAttachPeerSession_GivenHostRestart_ThenSameContentKeepsTheSamePersistedSeq(t *testing.T) {
 	deps := setupPeerSessionTest(t)
 	ctx := context.Background()
@@ -236,7 +236,7 @@ func TestAttachPeerSession_GivenHostRestart_ThenSameContentKeepsTheSamePersisted
 }
 
 // 存量对话没有编号:它在**第一次**被发布或补齐时才惰性补齐,没被访问过的对话
-// 不付出任何代价(spec「帧编号」)。
+// 不付出任何代价。
 func TestAttachPeerSession_GivenLegacyConversationWithoutSeqs_ThenNumbersAreAllocatedLazilyOnFirstCatchup(t *testing.T) {
 	deps := setupPeerSessionTest(t)
 	ctx := context.Background()
@@ -264,7 +264,7 @@ func TestAttachPeerSession_GivenLegacyConversationWithoutSeqs_ThenNumbersAreAllo
 
 // 块被原地修补(一次 UserAskRequest 被回答)时,新增的那一帧取**末尾新号**,
 // 已发布过的编号一律不动;补齐因此按 seq 顺序重放,resolved 出现在 request 之后
-// 若干位(spec「帧编号」)。
+// 若干位。
 func TestAttachPeerSession_GivenAnsweredUserAsk_ThenResolvedFrameTakesAFreshTailSeq(t *testing.T) {
 	deps := setupPeerSessionTest(t)
 	ctx := context.Background()
@@ -406,7 +406,7 @@ func subagentStatePeerBlocks(toolUses int) string {
 }
 
 // 块被原地修补时只有**内容变了的那一帧**取一个新的末尾号;同一个块里没变的那一帧、
-// 以及它前后已发布过的帧,编号一律不动、也不重发(spec「帧编号」)。
+// 以及它前后已发布过的帧,编号一律不动、也不重发。
 func TestPublishPeerMessageFrames_GivenBlockPatchedInPlace_ThenOnlyTheChangedFrameTakesAFreshTailSeq(t *testing.T) {
 	deps := setupPeerSessionTest(t)
 	ctx := context.Background()
@@ -513,7 +513,7 @@ func TestAttachPeerSession_GivenFramesPublishedLiveThenHostRestart_ThenThePeerCu
 // 位置的内容变了只能再取一个末尾号,对端于是把同一段话收两遍(硬不变量 1 的「重」)。
 //
 // agentred 的补齐读侧已经这么做;桌面端做宿主时是同一件事,必须由同一行代码判定
-// (transcript.WithoutUnsettledTail,spec「复用边界」)。
+// (transcript.WithoutUnsettledTail)。
 func TestAttachPeerSession_GivenTurnStillRunning_ThenTheGrowingTailWaitsForSettlement(t *testing.T) {
 	deps := setupPeerSessionTest(t)
 	ctx := context.Background()

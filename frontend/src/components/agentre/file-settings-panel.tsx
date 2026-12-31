@@ -22,7 +22,7 @@ const openActionOptions: { value: FileOpenAction; labelKey: string }[] = [
 /**
  * FileSettingsPanel 是「常规 → 文件」这一页。目前只有一个设置：单击一个文件时
  * 是开内置预览还是交给外部应用。分区卡头部写的是这个设置**管不到**的两种情形
- * （预览不了的文件、远端会话），它们不是可选项而是适用边界（spec 决策 9）。
+ * （预览不了的文件、远端会话），它们不是可选项而是适用边界。
  */
 export function FileSettingsPanel() {
   const { t } = useTranslation();

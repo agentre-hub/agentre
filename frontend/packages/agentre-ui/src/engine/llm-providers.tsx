@@ -161,7 +161,7 @@ function LlmProvidersPanelBody({
   });
 
   // 修改 Provider 默认模型前先展示动态影响（引擎配置 / Session / Route 数量）并二次确认
-  // （spec 2026-08-11「Provider management」：保存不改写引用、不批量插入会话 notice，
+  // （保存不改写引用、不批量插入会话 notice，
   // 默认变化自下一轮被 provider-default 动态跟随）。
   const handleSetDefault = React.useCallback(
     (model: Model) => {

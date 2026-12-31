@@ -11,7 +11,7 @@ type DeviceTagProps = React.ComponentProps<"span"> & {
   // lastSeen: 远端离线时显示的"上次在线"时长后缀,例如 "2h"。
   // 由调用方格式化好后传入(空串或 undefined 时不渲染)。仅在 online=false 时生效。
   lastSeen?: string;
-  // removed: 这台机器已被移除（spec 2026-11-30「会话所在设备已移除」）。名字由调用方给
+  // removed: 这台机器已被移除。名字由调用方给
   // （见 removedMachineLabel），悬停看全指纹走 title。移除是既成事实，不是离线：不挂离线
   // 图标，也不写离线字样。
   removed?: boolean;

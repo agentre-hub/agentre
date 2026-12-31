@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
  * 这几样（body 字体、`border` 的默认色、可点元素的手型、滚动条、sonner 配色、
  * 输入框占位文字）此前逐条写在本仓的 globals.css 里，于是 agentre-server 接同一套
  * 组件时全部落空——占位文字整个不显示、toast 退回 sonner 自带的饱和条。抽进包
- * （spec 2026-08-21-cross-host-ui-alignment）之后，本仓的职责只剩「接上」。
+ * 之后，本仓的职责只剩「接上」。
  *
  * 这份守卫拦两种倒退：
  *   1. **忘了接**——包发出来了、宿主没 import，界面静默地少一层样式；

@@ -351,7 +351,7 @@ func checkForUpdateForChannel(channel paths.Channel, mirrorPrefix string) (*Upda
 // 覆盖。
 func checkForUpdateForChannelWithFetch(channel paths.Channel, mirrorPrefix string,
 	fetch func(paths.Channel) (*ReleaseInfo, error)) (*UpdateInfo, error) {
-	// Dev 没有发布（决定 9）：连一次请求都不发，不靠 fetch 内部的哨兵兜底。
+	// Dev 没有发布：连一次请求都不发，不靠 fetch 内部的哨兵兜底。
 	if channel == paths.ChannelDev {
 		return nil, errDevNoRelease
 	}
@@ -496,7 +496,7 @@ func desktopBundleFileName(channel paths.Channel) string {
 //
 // 校验是无条件的：取不到权威校验和就不装，没有「跳过校验继续」的入参。
 func downloadAndUpdateForChannel(channel paths.Channel, mirrorPrefix string, onProgress func(downloaded, total int64)) error {
-	// Dev 没有发布（决定 9）：不选中任何 release，更不会走到选包这一步。
+	// Dev 没有发布：不选中任何 release，更不会走到选包这一步。
 	if channel == paths.ChannelDev {
 		return errDevNoRelease
 	}

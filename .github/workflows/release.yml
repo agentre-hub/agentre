@@ -462,7 +462,7 @@ jobs:
         run: |
           SHORT=$(git rev-parse --short HEAD)
           TAGS=(-t "${IMAGE}:${VERSION}" -t "${IMAGE}:sha-${SHORT}")
-          # 预发布不动 latest：latest 是「拿来就能上生产的那一版」，beta 不是（决定 5/9）
+          # 预发布不动 latest：latest 是「拿来就能上生产的那一版」，beta 不是
           if [ "$CHANNEL" != "beta" ]; then
             TAGS+=(-t "${IMAGE}:latest")
           fi

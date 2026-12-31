@@ -711,7 +711,7 @@ describe("ReviewFiles", () => {
     expect(threadEl).toHaveAttribute("data-thread-id", "th-draft-jump");
   });
 
-  // 规格「未提交评论清单（…点击滚到那一行，表单不关闭）」：宿主不可用时对话串列在原因下方，点草稿也要滚到它
+  // 宿主不可用时对话串列在原因下方，点草稿也要滚到它
   it("Given host unavailable When jumping from the draft list Then scrolls to the thread listed under the notice", async () => {
     const draftThread = makeThread({
       id: "th-draft-offline",

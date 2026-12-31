@@ -78,7 +78,7 @@ const (
 // 常量表与**成员资格**都只在这里:两个宿主要是各自枚举成员资格,任何一边漏掉一个新
 // kind,那一类对象就在那一端整类静默不同步 —— 没有报错,只是没有。两个宿主都只引用它。
 //
-// 次序是承重的:认领(R12a)与任何需要遍历全部类型的地方都按它走,父行因此先入队、
+// 次序是承重的:认领与任何需要遍历全部类型的地方都按它走,父行因此先入队、
 // 先落地,R2a 的暂缓少绕一圈。追加新 kind 时按引用方向插进去,别随手贴到末尾。
 var Kinds = []string{
 	// 引擎配置被部门与 Agent 引用,排在它们之前;设备偏好与 CLI 覆盖不引用别的对象。
@@ -188,7 +188,7 @@ type PushItem struct {
 	UpdatedAt int64 `json:"updated_at"`
 	// DeletedAt 非零表示这是一条墓碑,值是发起端记下的删除时刻(Unix 毫秒)。
 	// 契约上是**时刻**而不是布尔:发起端库、线格式与 server 库三处都是时刻,压成布尔
-	// 之后 server 落地只能另行编造一个删除时间(2026-08-27-schema-overhaul 决策 20)。
+	// 之后 server 落地只能另行编造一个删除时间。
 	DeletedAt           int64  `json:"deleted_at"`
 	AgentredFingerprint string `json:"agentred_fingerprint" binding:"max=128"`
 	// ScopeSyncID 装什么取决于 kind(project_location 装项目、device_cli_path
@@ -222,7 +222,7 @@ type PushResult struct {
 	OverwrittenPayload           json.RawMessage `json:"overwritten_payload,omitempty"`
 	MergedSyncID                 string          `json:"merged_sync_id,omitempty"`
 	MergedVersion                int64           `json:"merged_version,omitempty"`
-	// MergedOriginFingerprint 是落败那一份来自哪台机器(决策 14);空串 = 服务端直写。
+	// MergedOriginFingerprint 是落败那一份来自哪台机器;空串 = 服务端直写。
 	MergedOriginFingerprint string `json:"merged_origin_fingerprint,omitempty"`
 }
 
@@ -235,10 +235,10 @@ type PullItem struct {
 	Payload             json.RawMessage `json:"payload"`
 	Version             int64           `json:"version"`
 	UpdatedAt           int64           `json:"updated_at"`
-	// OriginFingerprint 是最后一次修改来自哪台机器(决策 14:跨机引用一律用指纹,
+	// OriginFingerprint 是最后一次修改来自哪台机器(跨机引用一律用指纹,
 	// 数值设备主键是 server 的本地键,桌面端离线创建的行没有它)。空串 = 服务端直写。
 	OriginFingerprint string `json:"origin_fingerprint"`
-	// DeletedAt 非零 = 墓碑,值是删除时刻(Unix 毫秒,决策 20)。
+	// DeletedAt 非零 = 墓碑,值是删除时刻(Unix 毫秒)。
 	DeletedAt int64 `json:"deleted_at"`
 }
 

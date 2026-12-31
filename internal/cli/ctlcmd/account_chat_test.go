@@ -18,7 +18,7 @@ import (
 )
 
 // 账号模式（agrctl login / 个人 token）下的 send / wait / stop：经 relay 直连承载会话的那台
-// 机器，flag、输出与退出码与桌面模式相同（spec「对话」「失败与恢复」）。
+// 机器，flag、输出与退出码与桌面模式相同。
 
 const sessB = "0193b6f0-7c5e-7d2a-9f4b-3c1d2e5f6a7c"
 
@@ -208,7 +208,7 @@ func TestAccountSend_GivenASessionThenItContinuesUnderItsOriginPeer(t *testing.T
 }
 
 // Given 一条会话上已经钉着模型、CLI 模型与思考力度（此前的覆盖、或控制台换过）When 不带覆盖
-// 继续它 Then 这一轮照会话记下的设置跑（spec「模型类覆盖…对之后的轮次生效」，与控制台每轮
+// 继续它 Then 这一轮照会话记下的设置跑（与控制台每轮
 // 带上会话有效设置同一条）；带了覆盖的那一项以覆盖为准。
 func TestAccountSend_GivenPinnedSettingsThenALaterTurnRunsWithThem(t *testing.T) {
 	w := newWorld(t)

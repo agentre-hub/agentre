@@ -11,7 +11,7 @@ export type RemovedDevicesProps = {
   onRestore: (fingerprint: string) => Promise<void>;
 };
 
-// D15：用户从这台桌面移除过、却仍在账号里的机器不在设备列表里出现，只在这里逐台恢复。
+// 用户从这台桌面移除过、却仍在账号里的机器不在设备列表里出现，只在这里逐台恢复。
 // 默认收起：移除是用户自己的意图，这个入口只是给「请回来」留一条路，不该抢设备列表的位置。
 export function RemovedDevices({ devices, onRestore }: RemovedDevicesProps) {
   const { t } = useTranslation();

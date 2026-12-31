@@ -303,7 +303,7 @@ func (i *Introspector) verdict(ctx context.Context, status int, payload []byte) 
 			return Introspection{}, 0, ErrAccountServerUnreachable
 		}
 		if answer.PeerFingerprint == "" {
-			// 决策 8:名不指人的凭据被拒,不回退到请求体。
+			// 名不指人的凭据被拒,不回退到请求体。
 			return Introspection{}, 0, ErrCredentialInvalid
 		}
 		ttl := introspectionCacheTTL

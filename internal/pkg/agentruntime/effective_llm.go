@@ -140,7 +140,7 @@ func NewEffectiveLLMConfig(in EffectiveLLMConfigInput) *EffectiveLLMConfig {
 	}
 }
 
-// NewKeysOnlyEffectiveLLMConfig 装配 keys-only 配置（远端执行目标，决策 11）：只带两个
+// NewKeysOnlyEffectiveLLMConfig 装配 keys-only 配置（远端执行目标）：只带两个
 // key 与由它们定出的 Mode，不含任何解析结果或凭证 —— 远端由 daemon 按 key 从自家目录
 // 自解，桌面不透传解析结果。ProviderKey 为空即 native（CLI 自身登录态），此时 ModelKey
 // 无处可解，不落进配置。

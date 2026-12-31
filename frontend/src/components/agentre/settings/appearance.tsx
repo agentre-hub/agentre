@@ -168,7 +168,7 @@ export function AppearanceSettings({
   );
 }
 
-// 「标签页」一组：新建对话是否靠拢同项目（spec 2026-11-17-group-new-tabs-by-project）。
+// 「标签页」一组：新建对话是否靠拢同项目。
 // 写库成功才翻开关；没存上就留在原值并说清楚（与记忆设置页同一做法）。
 function TabsGroup() {
   const { t } = useTranslation();

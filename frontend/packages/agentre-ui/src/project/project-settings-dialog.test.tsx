@@ -18,7 +18,7 @@ import type {
 } from "./ports";
 
 /**
- * 项目设置，两端共用那一份（规格 2026-08-22 B 段，决策 2/3/4/7/14）。
+ * 项目设置，两端共用那一份（规格 2026-08-22 B 段）。
  *
  * 合之前两端是两个产品：桌面端是 `max-w-[460px]` 的四标签页弹窗（基本 / 成员 /
  * 位置 / 危险），本仓是 `DialogShell size="md"` 的一屏三节。合后取一屏三节 +
@@ -31,7 +31,7 @@ import type {
  */
 
 const MACHINES: ProjectMachineView[] = [
-  // 宿主自己那一台：它写自己、不经中继，所以离线也改得动（决策 4）。
+  // 宿主自己那一台：它写自己、不经中继，所以离线也改得动。
   {
     id: "self",
     name: "wangyz-mbp",
@@ -417,7 +417,7 @@ describe("机器与路径", () => {
   });
 });
 
-describe("默认设备（规格 2026-11-25「项目」）", () => {
+describe("默认设备", () => {
   const WITH_DEFAULT: ProjectMachineView[] = MACHINES.map((m) =>
     m.id === "farm" ? { ...m, isDefault: true } : m,
   );

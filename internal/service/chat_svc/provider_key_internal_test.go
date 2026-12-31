@@ -34,7 +34,7 @@ import (
 )
 
 // directRunRunner 记录下发的 RunRequest 并回一个固定实际模型，供 runTurn 直连测试用。
-// providerFallbackKey 非空时模拟远端 daemon 回传的回退信号(决策 9)。
+// providerFallbackKey 非空时模拟远端 daemon 回传的回退信号。
 type directRunRunner struct {
 	request             chan agentruntime.RunRequest
 	actualModel         string

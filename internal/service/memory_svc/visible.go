@@ -14,7 +14,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/memory_repo"
 )
 
-// Visible 合成一个会话可见的记忆（决策 2）：全局 + agent 所在部门及其全部上级部门 +
+// Visible 合成一个会话可见的记忆：全局 + agent 所在部门及其全部上级部门 +
 // 该 agent + 会话所在项目。已归档的不在其中；每层各自按预算分成带上与超出两组。
 func (s *memorySvc) Visible(ctx context.Context, agentID, projectID int64) (*VisibleMemory, error) {
 	owners, err := s.visibleOwners(ctx, agentID, projectID)

@@ -407,7 +407,7 @@ func (r *Runtime) blockOnToolPermission(ctx context.Context, out chan<- agentrun
 
 // SubmitToolPermission 实现 agentruntime.ToolPermissionSink:把审批决策投回阻塞中的
 // 那条 e2e-tool-permission 接缝。waiter 已不存在(该轮已结束 / 被 ctx 取消 / 已答过)
-// 时幂等返回 nil —— daemon 的 idempotentSubmitResult 把「waiter gone」折叠成成功(R8)。
+// 时幂等返回 nil —— daemon 的 idempotentSubmitResult 把「waiter gone」折叠成成功。
 func (r *Runtime) SubmitToolPermission(_ context.Context, sessionID int64, _ string, allow, alwaysAllowSession bool, denyReason string) error {
 	r.permMu.Lock()
 	pending := r.permissions[sessionID]

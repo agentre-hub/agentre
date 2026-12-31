@@ -41,8 +41,8 @@ type ActiveRow = {
 };
 
 /**
- * 列表里的那一行。单独一个组件是因为完整身份要按 agentId 取（规格 2026-11-02
- * 决策 17）——meta 只有名字与颜色，图标 key / 上传图片在 chat-agents-store 里；
+ * 列表里的那一行。单独一个组件是因为完整身份要按 agentId 取——meta 只有名字与颜色，图标 key / 上传图
+ * 片在 chat-agents-store 里；
  * 一个 hook 不能写在 map 里。
  */
 function QuitConfirmRow({ row }: { row: ActiveRow }) {

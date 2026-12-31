@@ -58,7 +58,7 @@ export type IndexGroupHandlers = {
   onMergeInto: (projectID: number, name: string) => void;
   onDeleteProject: (projectID: number, name: string) => void;
   /**
-   * 打开「导入本地会话」对话框，按这一维预填（决策 13）。
+   * 打开「导入本地会话」对话框，按这一维预填。
    *
    * **可选 = 能力开关**：不给这条 handler，四个组头上的那条菜单条目整条不出现。
    */
@@ -106,7 +106,7 @@ export type IndexGroupRowProps = {
    * meta.agentName** —— 索引 RPC 的载荷里没有这些字段（只有 agentId），只有
    * ListChatAgents 那条路会顺带写。凡是落在某个 agent 前 5 条窗口之外的会话，
    * 读 meta 会拿到空名字 + 默认色，正好把决策 4 的行首字形与决策 5 的第二行打空。
-   * 图标与上传图片同理：meta 里根本没有它们（规格 2026-11-02 决策 17）。
+   * 图标与上传图片同理：meta 里根本没有它们。
    */
   agentInfoOf: (agentID: number) => {
     name: string;
@@ -186,7 +186,7 @@ export function IndexGroupRow({
   );
   const metas = useMetaSlice(decorateIDs);
 
-  // 行首那一维（决策 4）与时间轴的第二行（决策 5）。两者都只是「分组没说的那一维」，
+  // 行首那一维与时间轴的第二行。两者都只是「分组没说的那一维」，
   // 所以在同一处按 axis 决定，避免两套投影再次分叉。
   // 装饰结果按 (行对象, meta) 缓存（见 DecorateCache）。
   const decorateUncached = React.useCallback(
@@ -196,7 +196,7 @@ export function IndexGroupRow({
       const agentName = resolved.name || (meta.agentName ?? "");
       const agentColor = resolved.color || meta.agentColor || "agent-1";
       const project = projectID > 0 ? projectInfoOf(projectID) : null;
-      // 行首与第二行都画**完整身份**（规格 2026-11-02 决策 17）：颜色之外还带上
+      // 行首与第二行都画**完整身份**：颜色之外还带上
       // 图标 key 与上传图片，否则这里只能永远是首字母。
       const agentMark = {
         name: agentName,
@@ -317,7 +317,7 @@ export function IndexGroupRow({
     ? sessions.length
     : Math.max(group.total, (group.recentIDs ?? group.sessionIDs).length);
 
-  // Shared 组件把行的**原始字符串身份**交回来（规格 2026-09-16 决策 3）；
+  // Shared 组件把行的**原始字符串身份**交回来；
   // desktop 只在这一处 adapter 边界转回本地数字主键，包内不再做身份强转。
   const rowHandlers = {
     onSessionSelect: (id: string, opts?: { newTab?: boolean }) =>
@@ -342,7 +342,7 @@ export function IndexGroupRow({
         persistenceKey={group.key}
         name={agent.name}
         color={(agent.avatarColor || "agent-1") as never}
-        // 组头记号也画完整身份（规格 2026-11-02 决策 17）：meta 没有图标 / 上传图片。
+        // 组头记号也画完整身份：meta 没有图标 / 上传图片。
         avatarIcon={agent.avatarIcon || ""}
         avatarDataUrl={agent.avatarDataUrl || ""}
         activeCount={attentionCount}
@@ -494,7 +494,7 @@ export function IndexGroupRow({
         />
       );
     }
-    // 时间轴：无组头（决策 5）。两维已经落在行的第二行里。
+    // 时间轴：无组头。两维已经落在行的第二行里。
     return null;
   };
 
@@ -519,7 +519,7 @@ export function IndexGroupRow({
       emptyLabel={
         group.kind === "free"
           ? t("sessionIndex.free.empty")
-          : // 空机器组照摆（决策 10），组内如实说一句：刚配好的一台 daemon
+          : // 空机器组照摆，组内如实说一句：刚配好的一台 daemon
             // 上没有会话，它也得在索引里看得见。
             group.kind === "machine"
             ? uiT("sessionIndex.machine.empty")

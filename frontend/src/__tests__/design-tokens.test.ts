@@ -26,8 +26,7 @@ const REQUIRED_TOKENS: [string, string][] = [
   ["--container-measure", "none"],
 ];
 
-// 热力色阶 heat-0…heat-4：本轮从 agentre-server 提升为共享 token（spec
-// 2026-09-01「色阶的归属变更」/ 决策 10）。两个消费者——server 的活跃热力图与
+// 热力色阶 heat-0…heat-4：本轮从 agentre-server 提升为共享 token。两个消费者——server 的活跃热力图与
 // composer 思考力度弹层的强度圆点——从此读同一份值，所以深浅两套值与 --color-heat-*
 // 别名都锁在这里：值漂了 server 的热力图观感就变了，别名丢了 `bg-heat-3` 只是
 // 静默生成不出规则（class 照样在 DOM 里，格子/圆点变成没有底色的空格）。

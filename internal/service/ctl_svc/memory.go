@@ -14,9 +14,9 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
 
-// 记忆（spec 2026-11-11「Agent 读写记忆」）。会话级 token：读只见本会话可见的正常条目（含因
-// 超出预算没带上的）；写入以该会话的 agent 身份直接生效，不出审批卡、不要求有人值守（决策 6、
-// 10）。非会话调用方（握手 token）沿用现有规则：终端里的人直接执行，外部调用方在桌面端审批；
+// 记忆。会话级 token：读只见本会话可见的正常条目（含因
+// 超出预算没带上的）；写入以该会话的 agent 身份直接生效，不出审批卡、不要求有人值守。非会话调用方（
+// 握手 token）沿用现有规则：终端里的人直接执行，外部调用方在桌面端审批；
 // 两者都以用户身份写，看得到所有层的正常条目，新增时层要写明（没有会话可以推断）。
 // 决策 7 的两条硬规则：只写所属的层由 memory_svc 把关，删除即归档——这里的 delete 只会调
 // Archive，MemoryService 上也没有彻底删除。记忆的摘要与详情不进日志。
@@ -284,7 +284,7 @@ func (h *ctlHandler) writeMemory(ctx context.Context, scope memoryScope, req *ag
 		if err != nil {
 			return nil, err
 		}
-	default: // delete 即归档（决策 7）
+	default: // delete 即归档
 		cur, err := h.visibleMemory(ctx, scope, req.GetId())
 		if err != nil {
 			return nil, err

@@ -48,7 +48,7 @@ type ConnectResult struct {
 // Credential is an opaque account credential issued by agentre-server; only
 // the server can say whose it is (spec H1).
 //
-// 它**没有**对端指纹字段:Mode C 的对端身份只从 server 对凭据的核验结论取(决策 8)。
+// 它**没有**对端指纹字段:Mode C 的对端身份只从 server 对凭据的核验结论取。
 // 请求体里自报的那个字符串从来没有被任何东西验证过,留着就等于「说了不算」。
 type AccountParams struct {
 	Credential string `json:"credential"`
@@ -68,8 +68,8 @@ type AccountResult struct {
 	Kind            string   `json:"-"`
 	Scopes          []string `json:"-"`
 	TokenName       string   `json:"-"`
-	// Direct is the auto-direct delivery for a desktop caller (D3); nil when the
-	// caller is not a desktop or the daemon has no address to offer (D5).
+	// Direct is the auto-direct delivery for a desktop caller; nil when the
+	// caller is not a desktop or the daemon has no address to offer.
 	Direct *DirectDelivery `json:"-"`
 }
 
@@ -226,7 +226,7 @@ func (a *AuthHandlers) VerifyAccount(ctx context.Context, credential string) (In
 	return verified, nil
 }
 
-// deliverDirect issues (or reuses, D4) the local direct credential of a
+// deliverDirect issues (or reuses) the local direct credential of a
 // verified desktop and pairs it with the daemon's current addresses and
 // certificate. A failure here only withholds the delivery: the account
 // handshake itself has already succeeded.
@@ -257,7 +257,7 @@ func (a *AuthHandlers) deliverDirect(ctx context.Context, verified Introspection
 	return &DirectDelivery{URLs: urls, CertPEM: certPEM, Credential: credential}
 }
 
-// HandleDirect implements auth.direct (D8). It never contacts the account
+// HandleDirect implements auth.direct. It never contacts the account
 // server: the presented credential must be one this daemon issued, and the
 // account it was issued under must be the account the daemon belongs to now.
 func (a *AuthHandlers) HandleDirect(ctx context.Context, p DirectParams) (*DirectResult, error) {

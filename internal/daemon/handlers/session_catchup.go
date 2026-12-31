@@ -80,7 +80,7 @@ func NewSessionCatchupHandlers(deps SessionCatchupDeps) *SessionCatchupHandlers 
 // 每条会话的「最新 seq」取自帧编号台账(见 DurableFrameReaderPort.LatestSeqs),且只对
 // **这一页**求(要求 8)。会话一帧持久帧都还没有时报 0。「是否正在等待输入」现算,见
 // waitingForInput。标题 / Agent 同步标识 /
-// provider_session_id(R7 + 决策 8)原样回传;行上这几格为空时如实留空。
+// provider_session_id原样回传;行上这几格为空时如实留空。
 func (h *SessionCatchupHandlers) List(ctx context.Context, request *agentrewire.SessionListRequest) (*agentrewire.SessionListResponse, error) {
 	peer := peerFingerprint(ctx)
 	accountWide := hasLoggedInAccount(ctx, h.deps.LoggedInAccountID)
@@ -285,7 +285,7 @@ func (h *SessionCatchupHandlers) Counts(ctx context.Context) (*agentrewire.Sessi
 // The optional origin peer is resolved at the account gate before it reaches
 // the composite session key; omitted origin remains the caller's own peer.
 //
-// 现存最老的 seq 每页都报:转录本身不回收(规格 2026-08-18 决策 8),但库可能被从
+// 现存最老的 seq 每页都报:转录本身不回收,但库可能被从
 // 外部恢复或截断,客户端的游标于是落在一段已经不存在的区间里。
 // 不报下界,它拉到的每一页第一条都比 游标+1 大,只能当成跳号丢弃并再拉一次同一页 ——
 // 游标永远推不动,此后连实时通知也全被判成跳号,会话没有错误、没有跳号地冻住。
@@ -331,7 +331,7 @@ func (h *SessionCatchupHandlers) Pull(ctx context.Context, request *agentrewire.
 	return out, nil
 }
 
-// PendingWaiters 返回该会话此刻仍在阻塞的全部待决策(R7)。
+// PendingWaiters 返回该会话此刻仍在阻塞的全部待决策。
 //
 // 快照来自 daemon 内存里的 waiter,不来自数据库;会话行只用来解「这条会话是不是调用方
 // 的、跑的是哪个 backend」。不属于调用方的会话、未实现审批协议的 backend,都回空列表
@@ -371,7 +371,7 @@ func (h *SessionCatchupHandlers) Attach(ctx context.Context, request *agentrewir
 		return nil, agentruntime.ErrSessionNotFound
 	}
 	if row.LifecycleState == wire.SessionLifecycleInterrupted {
-		// R10「不可续跑」:那一轮的子进程随上一个 daemon 进程消亡了,接回实时流等于让
+		// 那一轮的子进程随上一个 daemon 进程消亡了,接回实时流等于让
 		// 客户端对着一条永远不会再产出任何东西的会话无限期等下去。历史仍可 Pull。
 		return nil, agentruntime.ErrNoActiveTurn
 	}
@@ -450,7 +450,7 @@ func hasLoggedInAccount(ctx context.Context, loggedInAccountID func() string) bo
 }
 
 // waitingForInput 现算「这条会话是不是正在等用户操作」:问 backend 此刻有没有阻塞中的
-// waiter(R11)。它永远不落库 —— 落库的等待标志会活过 daemon 重启,变成一个没人能回答
+// waiter。它永远不落库 —— 落库的等待标志会活过 daemon 重启,变成一个没人能回答
 // 的问题(那一轮的子进程已经不在了)。
 func (h *SessionCatchupHandlers) waitingForInput(ctx context.Context, row SessionRecord, conversationID string) bool {
 	snap := h.pendingWaiters(ctx, row, conversationID)
@@ -463,7 +463,7 @@ func (h *SessionCatchupHandlers) waitingForInput(ctx context.Context, row Sessio
 // 问的是**折算过的进程内会话键**(runtimeSessionID):backend 的 waiter 表是进程内一份、
 // 只按 int64 索引,而线上的身份是一个 uuid。
 //
-// 中断态会话一律不问 backend:那一轮的子进程随上一个 daemon 进程消亡了(R10),它不可能
+// 中断态会话一律不问 backend:那一轮的子进程随上一个 daemon 进程消亡了,它不可能
 // 还有活的 waiter,任何答案都只会是别人的。
 func (h *SessionCatchupHandlers) pendingWaiters(ctx context.Context, row SessionRecord, conversationID string) agentruntime.WaiterSnapshot {
 	if row.LifecycleState == wire.SessionLifecycleInterrupted {

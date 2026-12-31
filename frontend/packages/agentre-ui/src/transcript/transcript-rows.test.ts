@@ -581,7 +581,7 @@ describe("buildRenderItems", () => {
   });
 });
 
-describe("buildTranscriptRows source device (R17)", () => {
+describe("buildTranscriptRows source device", () => {
   it("attaches a source device to non-local user messages only", () => {
     const { rows } = buildTranscriptRows({
       displayMessages: [

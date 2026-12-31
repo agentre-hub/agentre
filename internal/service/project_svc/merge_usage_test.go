@@ -43,7 +43,7 @@ func (u *mergeUsageTable) Reload() {
 	u.reloadAfterCommit = u.tx != nil && u.tx.committed
 }
 
-// spec 2026-12-22-token-usage「Token」：合并项目后，看「本机」时被并入项目的用量算在保留的
+// 合并项目后，看「本机」时被并入项目的用量算在保留的
 // 项目上，上报账号的也是保留的那个。改挂与合并同一个事务；用量页在提交之后重新读账本。
 func TestProjectSvcMerge_MovesUsageToTheKeptProject(t *testing.T) {
 	_, m, svc := setupMergeTest(t)

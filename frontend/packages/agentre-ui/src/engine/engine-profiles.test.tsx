@@ -10,7 +10,7 @@ import type {
   EngineSettingsPorts,
 } from "./ports";
 
-// 引擎配置面板（规格「引擎配置」）：列表行不带设备名，账号默认带标记且可在行菜单里改设；
+// 引擎配置面板：列表行不带设备名，账号默认带标记且可在行菜单里改设；
 // 编辑框去掉「运行设备」「CLI 路径」，末尾补只读的「各设备上」；删除确认列出受影响的
 // 成员与部门，账号默认不能删。
 
@@ -412,7 +412,7 @@ describe("EngineProfilesPanel · engine profile editor", () => {
     );
     const dialog = await screen.findByRole("dialog");
 
-    // 没开 canCreateBuiltin 的宿主，初始类型是 Claude Code（规格：默认名为运行时名）。
+    // 没开 canCreateBuiltin 的宿主，初始类型是 Claude Code（默认名为运行时名）。
     expect(within(dialog).getByLabelText("Name")).toHaveValue(
       "Claude Code CLI",
     );

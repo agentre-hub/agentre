@@ -73,7 +73,7 @@ type builtinActive struct {
 	// cancel 取消本轮 turn 的 ctx。Run 用 context.WithCancel 派生 turnCtx 给
 	// runner.Send,cago 的 LLM 调用监听 ctx 退出。Abort 通过它解锁阻塞读。
 	cancel context.CancelFunc
-	// turnToken 本会话当前活跃轮的 per-turn token(决策 1):每轮 Run 入口递增,值随
+	// turnToken 本会话当前活跃轮的 per-turn token:每轮 Run 入口递增,值随
 	// RunResult 暴露给 chat_svc。Abort(turnToken!=0) 只在该 token 仍是当前活跃轮时
 	// 才中断,否则 stale no-op。builtin 每会话同时至多一轮、只有用户轮。
 	turnToken atomic.Uint64
@@ -174,7 +174,7 @@ func (r *Runtime) Capabilities() capability.Capabilities {
 //  2. cancel turnCtx —— cago Runner.Send 监听 ctx,events channel 关闭,drain
 //     goroutine 退出。
 //
-// turnToken 语义(决策 1):0 = 中断当前活跃轮;非 0 = 仅当该轮仍是当前活跃轮才中断,
+// turnToken 语义:0 = 中断当前活跃轮;非 0 = 仅当该轮仍是当前活跃轮才中断,
 // 否则 stale no-op。builtin 只有用户轮,被中断轮类型恒为 userTurn。
 //
 // 幂等;并发安全。

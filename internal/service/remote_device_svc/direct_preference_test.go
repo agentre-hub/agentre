@@ -57,7 +57,7 @@ func TestRaceAccountDirect_GivenTheRelayAnswersFirst_WhenTheDirectPathIsReachabl
 		So(err, ShouldBeNil)
 		So(conn, ShouldEqual, client.ProtobufConnection(directConn))
 		So(address, ShouldEqual, accountDirectURLs[1])
-		// 中转照样发起(R6:两条路径同时试),只是输了就把通道关掉,不留一条挂在
+		// 中转照样发起(两条路径同时试),只是输了就把通道关掉,不留一条挂在
 		// 账号服务上的连接。
 		So(relay.wasCalled(), ShouldBeTrue)
 		So(isClosed(relayConn), ShouldBeTrue)

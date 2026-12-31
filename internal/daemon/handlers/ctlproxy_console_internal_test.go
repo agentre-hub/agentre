@@ -439,8 +439,7 @@ func TestCtlProxy_GivenConsoleOwnedAsyncSend_ThenTheParentCountsAWorkingAgentUnt
 }
 
 // Given 控制台拥有的会话里一条已绑卡的异步 send When 子会话开始等用户输入、随后恢复运行
-// Then 卡片跟着显示等待中、再回到运行中,最后照常收尾(spec 2026-12-04「升级与运行中」
-// 「远端」:表现与本机一致)。
+// Then 卡片跟着显示等待中、再回到运行中,最后照常收尾(表现与本机一致)。
 func TestCtlProxy_GivenConsoleOwnedAsyncSend_WhenTheChildWaitsForInput_ThenTheCardShowsWaitingAndRunningAgain(t *testing.T) {
 	tt := bindTurn(t, shellCall("sh-1", bindTestAsyncCommand, false))
 	acct := newFakeAccount()

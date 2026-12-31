@@ -46,7 +46,7 @@ describe("ChatMessage 头像列", () => {
   });
 });
 
-// 规格 2026-11-02 决策 17：转录消息头像此前只画首字母 + 颜色，现在按
+// 转录消息头像此前只画首字母 + 颜色，现在按
 // 上传图片 ▸ 预设 ▸ 图标 ▸ 首字母显示完整身份。会话 meta 没有图标 / 上传图片，
 // 所以 useTranscriptRowView 按 sessionId 找回 agentId 再去 chat-agents-store 取。
 describe("转录消息头像按完整身份显示", () => {

@@ -1062,7 +1062,7 @@ describe("chat-streams-store", () => {
     expect(useChatStreamsStore.getState().streams).toBe(before);
   });
 
-  // R4: subagent_model 事件只带 model 一个字段(不复用整份 Subagent 快照),调用方
+  // subagent_model 事件只带 model 一个字段(不复用整份 Subagent 快照),调用方
   // 传入的 meta 也必须只有 model 一个 key —— 断言 mergeSubagentMeta 的浅合并在这种
   // 输入下确实不清空已累计的 status/toolUses/totalTokens。
   it("mergeSubagentMeta with a model-only patch does not clear existing progress/status fields", () => {

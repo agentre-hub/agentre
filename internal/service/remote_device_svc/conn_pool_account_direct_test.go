@@ -54,7 +54,7 @@ func accountServerUnreachable() error {
 	return &rpcerror.Error{Code: rpcerror.CodeAccountServerUnreachable, Message: "Account server unreachable"}
 }
 
-// D7 + D9:来自账号的直连行 —— 直连走 auth.direct(全部地址、固定证书、钥匙串槽里的直连
+// 来自账号的直连行 —— 直连走 auth.direct(全部地址、固定证书、钥匙串槽里的直连
 // 凭据),与中转同时发起;server 不可达时直连照样交出租约,赢下的地址记为最近地址。
 func TestPool_Borrow_AccountDirectRow_RacesAuthDirectAgainstTheRelay_AndRecordsTheWinningAddress(t *testing.T) {
 	Convey("account-direct row, server unreachable: auth.direct wins, winning address recorded", t, func() {
@@ -89,7 +89,7 @@ func TestPool_Borrow_AccountDirectRow_RacesAuthDirectAgainstTheRelay_AndRecordsT
 	})
 }
 
-// D16/D17:直连失败(证书被换 / 地址路由不到)、中转可用 —— 中转胜出,设备照常可用,
+// 直连失败(证书被换 / 地址路由不到)、中转可用 —— 中转胜出,设备照常可用,
 // 没有直连赢过就不改最近地址。
 func TestPool_Borrow_AccountDirectRow_DirectFails_RelayWins_NoAddressRecorded(t *testing.T) {
 	Convey("direct fails, relay wins: lease handed out, no direct address recorded", t, func() {
@@ -110,7 +110,7 @@ func TestPool_Borrow_AccountDirectRow_DirectFails_RelayWins_NoAddressRecorded(t 
 	})
 }
 
-// D18:server 不可达且直连也不可达 —— 与今天仅中转设备一样是一次可重试的失败,
+// server 不可达且直连也不可达 —— 与今天仅中转设备一样是一次可重试的失败,
 // 两条路径的原因都在,不是「重试也没用」。
 func TestPool_Borrow_AccountDirectRow_BothPathsFail_IsARetryableFailure(t *testing.T) {
 	Convey("both paths fail: retryable error naming both reasons", t, func() {

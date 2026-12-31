@@ -457,7 +457,7 @@ describe("typed protobuf RPC methods", () => {
     });
   });
 
-  // 规格「设备页」：控制台展开一台设备点「刷新」，经中继叫它立即重探（refresh）并交回新情况。
+  // 控制台展开一台设备点「刷新」，经中继叫它立即重探（refresh）并交回新情况。
   it("Given the console refreshes a device, When encoding device.facts, Then refresh and the reported runtimes round-trip", () => {
     expect(rpcMethods.deviceFacts.id).toBe(RpcMethod.DEVICE_FACTS);
     const request = encodeRpcMethodRequest(9n, rpcMethods.deviceFacts, {
@@ -745,7 +745,7 @@ describe("typed protobuf RPC methods", () => {
     expect(rpcMethods.skillCommands.id).toBe(RpcMethod.SKILLS_COMMANDS);
   });
 
-  // agentred 自更新(spec 2026-09-03):浏览器与桌面端都要能发起它,所以它必须落在
+  // agentred 自更新:浏览器与桌面端都要能发起它,所以它必须落在
   // 本表里而不只是 Go 侧的方法常量。
   it("pairs the agentred self-update descriptor with its generated proto ID", () => {
     expect(rpcMethods.agentredSelfUpdate.id).toBe(
@@ -786,7 +786,7 @@ describe("typed protobuf RPC methods", () => {
         rpcMethods.setSessionReasoningEffort,
         { conversationId: CONVERSATION_ID, reasoningEffort: "xhigh" },
       ],
-      // 自更新请求带通道与「越过活跃轮次」标志(spec 2026-09-03 决策 8):force 必须
+      // 自更新请求带通道与「越过活跃轮次」标志:force 必须
       // 是请求里的显式一位,而不是靠调用方重试来表达。
       [rpcMethods.agentredSelfUpdate, { channel: "stable", force: true }],
       [rpcMethods.skillCatalog, { backendType: "claudecode" }],
@@ -811,7 +811,7 @@ describe("typed protobuf RPC methods", () => {
     }
   });
 
-  // 应答只回受理结果、不回升级进度(spec「远程一键升级」),但拒绝原因必须逐条可
+  // 应答只回受理结果、不回升级进度,但拒绝原因必须逐条可
   // 判别:界面按原因分支(活跃轮次那条还要显示条数并走二次确认),只回一句人话会
   // 逼消费端去反解文案。
   it("states a machine-discriminable reject reason and the active turn count on a refused self-update", () => {
@@ -837,7 +837,7 @@ describe("typed protobuf RPC methods", () => {
     );
   });
 
-  // 决策 4:daemon 自报的是**版本号**与**短 commit** 两个独立字段,而不是
+  // daemon 自报的是**版本号**与**短 commit** 两个独立字段,而不是
   // BuildIdentity() 那个「版本 (commit)」展示串 —— 解析展示串等于把展示格式变成
   // 契约。两处应答(桌面端心跳走 health.ping、server 建镜像连接走 auth.account)
   // 报的是同一对取值,所以两处都要有位置放它们。

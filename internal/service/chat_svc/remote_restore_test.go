@@ -506,7 +506,7 @@ func TestApplyDurable_GivenNativeCardInAnEarlierMessage_ThenItsFramesKeepTheExis
 
 // Given 卡所在的那条消息正是一轮还没收尾的当前那一行(那一轮还在 activeTurns 里,收尾那一发
 // 整条落库还没做),When agentred 的改写帧经补齐轮到达,
-// Then 写回等那一轮整条落库之后才改卡 —— 否则收尾那一发会把改好的卡整条覆盖回去(R4)。
+// Then 写回等那一轮整条落库之后才改卡 —— 否则收尾那一发会把改好的卡整条覆盖回去。
 // 当前那一轮的行若不是卡所在的消息,写回不等。
 func TestApplyDurable_GivenTheCardMessagesTurnIsStillFinalizing_ThenWriteBackWaitsForItsFinalSave(t *testing.T) {
 	failed := agentruntime.SubagentDone{ToolCallID: "T", Info: agentruntime.SubagentInfo{

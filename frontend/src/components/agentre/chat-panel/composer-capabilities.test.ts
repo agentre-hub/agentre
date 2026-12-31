@@ -61,7 +61,7 @@ describe("deriveComposerCapabilities", () => {
     });
   });
 
-  // fork_session 是「重新生成 / 编辑 / 分叉」三个入口的唯一开关（spec 决策 5/6）：
+  // fork_session 是「重新生成 / 编辑 / 分叉」三个入口的唯一开关：
   // 声明了才摆按钮，没声明（ACP / Hermes / OpenClaw）一个都不摆。
   it("Given a backend that advertises fork_session, Then the fork/rerun/edit gate is on", () => {
     expect(

@@ -19,8 +19,7 @@ import (
 )
 
 // LoadSession 的「跟随」值（模型胶囊「跟随 Agent 绑定」、力度弹层「→ 跟随 Agent · <档位>」）
-// 与这条会话下一轮真正会跑的一致：会话用的是成员生效的那份引擎配置时含成员覆盖（spec
-// 2026-12-10「会话」），否则是那份配置本身。
+// 与这条会话下一轮真正会跑的一致：会话用的是成员生效的那份引擎配置时含成员覆盖，否则是那份配置本身。
 func TestLoadSession_FollowValuesIncludeTheMemberOverride(t *testing.T) {
 	ctx := context.Background()
 	const memberProfile = 71 // 成员生效的那份（testmain 的 memberOwnProfile：Agent.EngineProfileID）

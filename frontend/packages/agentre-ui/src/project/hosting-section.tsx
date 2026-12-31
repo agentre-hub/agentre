@@ -1,5 +1,5 @@
 /**
- * 项目设置里的「Agentre 托管」一节（规格 2026-12-10「Git 托管」）。
+ * 项目设置里的「Agentre 托管」一节。
  *
  * 托管 = 仓库放在 agentre-server 上：基线从上游（GitHub / Gitea）拉，合并后推回上游。
  * 这一节只描述「现在是什么状态、要改哪一项」，读写都经 `ProjectHostingPort` 回到宿主

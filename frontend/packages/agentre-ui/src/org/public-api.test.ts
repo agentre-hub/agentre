@@ -34,10 +34,10 @@ describe("组织索引与详情的对外契约", () => {
       // 详情呈现件
       "OrgPlacementField",
       "OrgToolList",
-      // 成员「执行」栏 + 部门「成员默认引擎」（规格 2026-11-25）
+      // 成员「执行」栏 + 部门「成员默认引擎」
       "OrgEngineField",
       "resolveOrgEngineCard",
-      // 引擎卡下沿的「模型」「力度」两行（规格 2026-12-10）
+      // 引擎卡下沿的「模型」「力度」两行
       "OrgMemberModelStrip",
       "orgRuntimeLabel",
       "OrgExecConstraintField",

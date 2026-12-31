@@ -87,8 +87,8 @@ func noticeLevelOf(t *testing.T, msg *chat_entity.Message) string {
 }
 
 // TestSetChatSessionModelTarget_PersistsAndAppendsNotice：provider-default 切换（非空
-// providerKey + 空 modelKey）→ 同一条原子语句写 provider_key + model_key（spec 2026-08-11
-// 决策 1）+ 向 transcript 追加一条持久 notice（决策 9），notice 是结构化负载而不是现成文案
+// providerKey + 空 modelKey）→ 同一条原子语句写 provider_key + model_key+ 向 transcript 追加一条持
+// 久 notice，notice 是结构化负载而不是现成文案
 // （前端走 t() 渲染），仍用既有 kind=switch。
 func TestSetChatSessionModelTarget_PersistsAndAppendsNotice(t *testing.T) {
 	m := setupChatTest(t)
@@ -165,7 +165,7 @@ func TestSetChatSessionModelTarget_ClearsBackToAgentBinding(t *testing.T) {
 }
 
 // TestSetChatSessionModelTarget_NoOpWhenUnchanged：选中当前已生效的同一**完整组合**
-// （ProviderKey + ModelKey 都相同，spec 决策 1）不写库、也不追加 notice —— 否则每点一次
+// （ProviderKey + ModelKey 都相同）不写库、也不追加 notice —— 否则每点一次
 // 就往 transcript 里塞一条「已改用 X」，而实际上什么都没变。mock 上没有 UpdateModelTarget /
 // NextSeq / Create 期望。
 func TestSetChatSessionModelTarget_NoOpWhenUnchanged(t *testing.T) {
@@ -444,11 +444,10 @@ func TestGetLaunchCommand_UsesEffectiveProvider(t *testing.T) {
 	assert.NotContains(t, resp.Command, "claude-opus-4-1")
 }
 
-// 以下覆盖 docs/specs/2026-09-01-session-reasoning-effort.md 的会话级思考力度切换
-// （决策 1 / 7、「生效时机」「no-op」「转录提示」与「失败与恢复」）。
+// 以下覆盖 docs/specs/2026-09-01-session-reasoning-effort.md 的会话级思考力度切换。
 
 // TestSetChatSessionReasoningEffort_PersistsAndAppendsNotice：写单列 reasoning_effort
-// （决策 1）+ 向 transcript 追加一条 info 级持久 notice（决策 7），notice 带上切换后的
+// + 向 transcript 追加一条 info 级持久 notice，notice 带上切换后的
 // 档位，走既有 notice 通道的结构化负载而不是现成文案。
 func TestSetChatSessionReasoningEffort_PersistsAndAppendsNotice(t *testing.T) {
 	m := setupChatTest(t)
@@ -473,7 +472,7 @@ func TestSetChatSessionReasoningEffort_PersistsAndAppendsNotice(t *testing.T) {
 
 // TestSetChatSessionReasoningEffort_ClearsBackToBackendDefault：空串 = 改回「跟随后端
 // 配置」，照常写库并落 notice；回传该会话那一档 backend 的配置档位，供弹层的「→ 跟随
-// 后端配置 · <档位>」解析副行渲染（决策 11）。
+// 后端配置 · <档位>」解析副行渲染。
 func TestSetChatSessionReasoningEffort_ClearsBackToBackendDefault(t *testing.T) {
 	m := setupChatTest(t)
 	ctx := context.Background()
@@ -658,7 +657,7 @@ func TestLoadSession_ReasoningEffortEmptyMeansFollowsBackend(t *testing.T) {
 }
 
 // TestSend_NewSession_PersistsDraftReasoningEffort：草稿态选定的档位随首条消息与
-// Session 一同 Create 落库（spec「新建会话」），并立刻对本轮生效——合成仍只在
+// Session 一同 Create 落库，并立刻对本轮生效——合成仍只在
 // effectiveBackendForSession 一处发生，这里断言的是它读到的会话行确实带上了那一档。
 func TestSend_NewSession_PersistsDraftReasoningEffort(t *testing.T) {
 	m := setupChatTest(t)

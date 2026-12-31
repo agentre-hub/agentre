@@ -188,7 +188,7 @@ func TestSend_ExistingSession_InheritAgentNoBackendModelUsesProviderDefault(t *t
 }
 
 // TestSend_ExistingSession_FixedModelStrictlyBlocksWhenSessionProviderGone 钉死 spec
-// 2026-08-11 决策 7：会话钉 fixed-model（ProviderKey + ModelKey 都非空）后，其 Provider
+// 会话钉 fixed-model（ProviderKey + ModelKey 都非空）后，其 Provider
 // 缺失 / 停用 / 不兼容时**严格阻止**下一轮 —— 绝不回退 Agent 绑定、不改用 Provider 默认、
 // 不清除 key（系统保留原 target，Picker 显示失效）。
 func TestSend_ExistingSession_FixedModelStrictlyBlocksWhenSessionProviderGone(t *testing.T) {

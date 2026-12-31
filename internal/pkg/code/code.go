@@ -90,7 +90,7 @@ const (
 	OpenClawYieldFollowUpUnconfirmed = iota + 12040 // 让出（yielded）后等待的后续 run，在断线 / 丢帧后无法确认状态
 )
 
-// 引擎配置 12050~（spec 2026-11-25「组织成员与执行位置解耦」）：后端去掉设备成为引擎
+// 引擎配置 12050~：后端去掉设备成为引擎
 // 配置，成员 / 部门引用它。
 const (
 	EngineProfileNotFound                  = iota + 12050 // 引擎配置不存在或已删除
@@ -364,7 +364,7 @@ const (
 	_                                       // (removed) ProjectWorktreeNotImplemented
 	_                                       // (removed) ProjectMergeStrategyInvalid
 	_                                       // (removed) ProjectAtLeastOneWorkMode
-	ProjectLocalPathMissing                 // 本机未配置该项目的路径(R10,与 ProjectLocationMissing/WorkspaceFsNoCwd 均可区分)
+	ProjectLocalPathMissing                 // 本机未配置该项目的路径(与 ProjectLocationMissing/WorkspaceFsNoCwd 均可区分)
 )
 
 // Project Location 18100~ (远端 device 路径子表)
@@ -424,7 +424,7 @@ const (
 	// 文案一起判成硬编码凭据，而这是一句给用户看的提示。
 	RemoteDeviceAuthOpFailed
 	// RemoteDeviceUpgradeUnavailable 本机是 Dev 构建（没有发布可升级到）或构建渠道
-	// 标记非法，不提供远端 agentred 一键升级（决策 9/10）
+	// 标记非法，不提供远端 agentred 一键升级
 	RemoteDeviceUpgradeUnavailable
 	// RemoteDeviceProtocolVersionMissing 远端说这套协议但没有报告版本
 	RemoteDeviceProtocolVersionMissing
@@ -506,7 +506,7 @@ const (
 	PortForwardInvalidPort                  // 端口号不在 1..65535 内——用户改得动
 )
 
-// 设备端口转发 21000 段补位:新增声明改收目标写法(见规格「映射与目标」)之后,
+// 设备端口转发 21000 段补位:新增声明改收目标写法之后,
 // 与目标相关的失败理由不再只有一种。
 const (
 	// PortForwardInvalidTarget 对应设备侧 rpcerror.CodePortForwardInvalidTarget(-32076):
@@ -535,7 +535,7 @@ const (
 	MemoryInvisibleChars                  // 含不可见字符
 	MemorySensitiveContent                // 含明显的凭据格式
 	MemoryNoPrevious                      // 没有上一版可恢复
-	MemoryNotOwnLayer                     // AI 写入的层不是本会话 agent 所属的层(决策 7)
+	MemoryNotOwnLayer                     // AI 写入的层不是本会话 agent 所属的层
 )
 
 // 审阅附件 21200~21299

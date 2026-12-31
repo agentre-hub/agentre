@@ -26,7 +26,7 @@ type accountCredentialVerifier struct {
 }
 
 // errAccountModePeerRefused 拒绝 cli 设备与个人 token:账号模式看不到只在桌面本机
-// 执行的会话(规格「执行者与会话引用」),桌面端因此不收这两类入站对端。它不是
+// 执行的会话,桌面端因此不收这两类入站对端。它不是
 // -32001:凭据本身没被拒,对端刷新凭据重试只会再撞一次。
 var errAccountModePeerRefused = &rpcerror.Error{
 	Code:    rpcerror.CodeScopeDenied,

@@ -50,7 +50,7 @@ func expectProviderResolvable(m *chatMocks, key string) {
 }
 
 // TestSend_NewSession_PersistsAndValidatesProviderKey 钉死「新建会话 SendRequest.ProviderKey
-// 校验 + 与 Session 一起 Create 落库」（决策 2）：
+// 校验 + 与 Session 一起 Create 落库」：
 //   - 合法 key：随首条消息与 Session 一并落库，本轮 prov 即该供应商；
 //   - 不存在 / 已停用 / 与后端 kind 不兼容：Send 直接报错，不落库（复用不可对话错误语义）。
 func TestSend_NewSession_PersistsAndValidatesProviderKey(t *testing.T) {
@@ -482,7 +482,7 @@ func TestSend_ExistingSession_MissingSessionProviderFallsBackWithNotice(t *testi
 }
 
 // TestSend_ExistingSession_DisabledProviderDefaultsFallsBack 钉死 spec 2026-08-11
-// 决策 3/7：enabled 是独立于软删除 status 的「可运行状态」。provider-default 会话钉的
+// enabled 是独立于软删除 status 的「可运行状态」。provider-default 会话钉的
 // 供应商被**禁用**（enabled=false、status=ACTIVE）时，与 #39 同款回退语义 —— 本轮回退
 // agent 绑定并追加持久 notice（不是配置损坏，不阻止；只有「Provider 存在但默认模型非法」
 // 才阻止）。

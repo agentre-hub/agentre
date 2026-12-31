@@ -27,7 +27,7 @@ type Device struct {
 	Fingerprint devicefp.Carrier `json:"fingerprint"`
 	LastSeenAt  int64            `json:"lastSeenAt"`
 	Status      int              `json:"status"`
-	// Online 是 daemon 在 server 上的中继在线登记(R20),即中转路径此刻是否可达。
+	// Online 是 daemon 在 server 上的中继在线登记,即中转路径此刻是否可达。
 	// 与 Status(账号侧授权标志)不是一回事:设备面板按 R15 呈现「可达路径」用的是它。
 	Online       bool `json:"online"`
 	IsThisDevice bool `json:"isThisDevice"`

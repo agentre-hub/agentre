@@ -70,8 +70,7 @@ func TestProjectCreate_NotifiesSyncOnce(t *testing.T) {
 }
 
 // TestProjectCreate_GivenServerUnreachable_StillSucceeds R8：同步不阻塞本地操作。
-// server 不可达时，本地新建照常返回成功、照常落库，改动留在出站队列里等联网补齐
-// （R7），一次也不回滚。
+// server 不可达时，本地新建照常返回成功、照常落库，改动留在出站队列里等联网补齐，一次也不回滚。
 func TestProjectCreate_GivenServerUnreachable_StillSucceeds(t *testing.T) {
 	ctx, mp, _, _, svc := setupProjectSvc(t)
 	tmp := t.TempDir()

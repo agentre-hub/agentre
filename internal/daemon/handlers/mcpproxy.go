@@ -78,7 +78,7 @@ func rewriteMCPServersForDaemon(specs []agentruntime.MCPServerSpec, daemonBaseFn
 // (桌面端已离线),以及解出了目标、请求也发出去了,桌面端却在答复之前死掉(rpc.ErrConnClosed)
 // —— 对模型来说是同一件事,因此答的也是同一句话。裸 HTTP 之所以不行:非 2xx 状态码会让 CLI 内嵌的
 // MCP 客户端把整条应答当传输层故障丢弃,body 里的话模型永远读不到,会话也因此白白等一个
-// 读不出语义的错误(R17)。改为 HTTP 200 包一个 JSON-RPC error:这正是本仓库其余几个内置
+// 读不出语义的错误。改为 HTTP 200 包一个 JSON-RPC error:这正是本仓库其余几个内置
 // 工具 MCP server(pkg/agenttool 的 writeRPCError)在工具执行失败时使用的
 // 形状,MCP 客户端读它就是读一次普通的工具调用失败,原样喂给模型当 tool 输出——而不是让
 // CLI 报一个模型看不懂的基础设施错误。见 writeMCPTunnelUnavailable。
@@ -115,7 +115,7 @@ func NewMCPTunnelHandler(notifierFn func(peerFingerprint devicefp.Initiator, con
 			// 链路被 RST → rpc.ErrConnClosed,或对端答不了这个方法)。对模型来说这与
 			// 「调用之前就没有目标」是同一件事:发起端此刻够不着,这次工具调用没结果。
 			// 所以答的是同一句话,而不是把传输层错误糊成裸 HTTP —— 非 2xx 会让 MCP 客户端
-			// 把整条应答当传输层故障丢弃(R17)。真实原因只留在下面这行日志里。
+			// 把整条应答当传输层故障丢弃。真实原因只留在下面这行日志里。
 			log.Printf("mcpproxy.tunnel: target lost mid-call, answered LLM-readable unavailable error for %s err=%v",
 				mcpTunnelUnavailableLabel(r.URL.Path), err)
 			writeMCPTunnelUnavailable(w, r.URL.Path, body)

@@ -12,8 +12,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 )
 
-// ListSessionsByIDs 给恢复出来、还没激活过的会话标签补元数据（规格
-// docs/specs/2026-11-27-toolwindow-polish.md 决策 9）。它返回与 ListIndexSessions
+// ListSessionsByIDs 给恢复出来、还没激活过的会话标签补元数据。它返回与 ListIndexSessions
 // **同一种行**（ChatSessionLite），前端因此沿用同一处投影；不拉消息窗口，所以启动时
 // 每个标签各调一次 LoadSession 的代价它都没有。
 

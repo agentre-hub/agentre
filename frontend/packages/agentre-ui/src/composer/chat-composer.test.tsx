@@ -1014,7 +1014,7 @@ describe("ChatComposer · bottom bar", () => {
   it("Given the host passes no hint, When the bar is read, Then no standing shortcut hint is shown", () => {
     const { container } = render(<ChatComposer onSubmit={vi.fn()} />);
 
-    // 发送与换行是人人都会的操作，常驻教学文案只占底栏（C7）。
+    // 发送与换行是人人都会的操作，常驻教学文案只占底栏。
     expect(container.querySelector("[data-slot='composer-shortcuts']")).toBe(
       null,
     );
@@ -1065,7 +1065,7 @@ describe("ChatComposer · top slot", () => {
   });
 
   /**
-   * 总量上限(规格 2026-09-07-attachment-render-and-send-budget)。
+   * 总量上限。
    *
    * 此前只卡单张:MAX_IMAGE_COUNT=4 与 MAX_IMAGE_BYTES=5MB,没有任何一处卡总量。
    * 而 runtime.run 把一条消息的所有图装在同一个请求里,4 × 5MB base64 之后是 26MB,

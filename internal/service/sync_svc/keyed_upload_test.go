@@ -346,7 +346,7 @@ func TestPushBatch_GivenTheKeyStoreCannotBeRead_ThenOtherWorkGoesOn(t *testing.T
 	assert.Empty(t, w.outbound.rows)
 }
 
-// 离线超过墓碑窗口时，server 只在上行那一刻认得出来（R6a），而随后的下行会刷新那个窗口。
+// 离线超过墓碑窗口时，server 只在上行那一刻认得出来，而随后的下行会刷新那个窗口。
 // 这时不能跳过这一条先去下行：钥匙串恢复后它会当成普通改动上行，把已经删掉、墓碑也回收了的
 // 供应商推回去。
 func TestPushBatch_GivenTheKeyStoreCannotBeReadAfterTheWindow_ThenNothingIsPulledFirst(t *testing.T) {

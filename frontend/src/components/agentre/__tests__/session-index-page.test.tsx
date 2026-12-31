@@ -1,6 +1,6 @@
 // frontend/src/components/agentre/__tests__/session-index-page.test.tsx
 //
-// 单一会话索引的**页面级**测试（规格 2026-08-16）。
+// 单一会话索引的**页面级**测试。
 // 合并自已删除的 chat-page.test.tsx + project-page.test.tsx，两份里对同一行为的重复
 // 断言在这里只剩一份。
 //
@@ -474,7 +474,7 @@ describe("SessionIndexPage grouping axes", () => {
     await screen.findByRole("button", { name: /Backend work/ });
     await screen.findByRole("button", { name: /Quick question/ });
 
-    // 组头顺序 = 深度优先的项目树，末尾常驻「随手对话」（决策 6）。
+    // 组头顺序 = 深度优先的项目树，末尾常驻「随手对话」。
     const headers = screen
       .getAllByText(/^(Agentre|backend|Quick chats)$/)
       .map((el) => el.textContent);
@@ -541,12 +541,12 @@ describe("SessionIndexPage grouping axes", () => {
 
     const row = await screen.findByRole("button", { name: /Root work/ });
 
-    // 没有组头可点，两维只能落在行的第二行（决策 5）。
+    // 没有组头可点，两维只能落在行的第二行。
     expect(screen.queryByTestId("project-group-header")).toBeNull();
     expect(screen.queryByTestId("free-group-header")).toBeNull();
     expect(row).toHaveTextContent("Eng");
     expect(row).toHaveTextContent("Agentre");
-    // 自由会话报的是「随手对话」——它有去处，只是那个去处不是项目（决策 7）。
+    // 自由会话报的是「随手对话」——它有去处，只是那个去处不是项目。
     expect(sessionRow("Quick question")).toHaveTextContent("Designer");
     expect(sessionRow("Quick question")).toHaveTextContent("Quick chats");
   });
@@ -1034,7 +1034,7 @@ describe("SessionIndexPage empty-state ownership", () => {
   });
 });
 
-// ── 拖拽排序（决策 9：只在项目轴，且筛选生效时禁用） ─────────────────────────
+// ── 拖拽排序（只在项目轴，且筛选生效时禁用） ─────────────────────────
 
 describe("SessionIndexPage drag reorder", () => {
   beforeEach(() => {
@@ -1234,7 +1234,7 @@ describe("SessionIndexPage project group actions", () => {
 
     /*
       合并前这里点的是 ⋮ 里的「指定路径…」，它直接开一个原生目录对话框。那一条随
-      四标签页一起没了（决策 4）：「某台机器上的项目路径」只有一个位置 —— 设置弹窗
+      四标签页一起没了：「某台机器上的项目路径」只有一个位置 —— 设置弹窗
       第三节那张表里的一行。角标与「机器与路径…」是同一个去处。
     */
     await user.click(await screen.findByTestId("project-unconfigured-1"));
@@ -2045,7 +2045,7 @@ describe("SessionIndexPage command palette bridge", () => {
   });
 });
 
-// ── `/chat?focus=<id>` 深链（决策 1：会话设置页的「项目」入口） ──────────────
+// ── `/chat?focus=<id>` 深链（会话设置页的「项目」入口） ──────────────
 
 describe("SessionIndexPage focus deep link", () => {
   beforeEach(() => {
@@ -2081,7 +2081,7 @@ describe("SessionIndexPage focus deep link", () => {
   });
 });
 
-// ── 数据通路与刷新纪律（规格问题 3/4，决策 10） ─────────────────────────────
+// ── 数据通路与刷新纪律（规格问题 3/4） ─────────────────────────────
 
 describe("SessionIndexPage data path", () => {
   it("Given an unread session delivered by the index RPC, When the group renders, Then attention is on it — the project axis used to miss this entirely", async () => {
@@ -2274,7 +2274,7 @@ describe("SessionIndexPage refresh churn", () => {
   });
 });
 
-// ── 在列表中定位 + 首屏外当前对话补行（规格「在列表中定位」） ──────────────────
+// ── 在列表中定位 + 首屏外当前对话补行 ──────────────────
 
 describe("SessionIndexPage locate session & off-page current chat", () => {
   let scrollIntoView: ReturnType<typeof vi.spyOn>;

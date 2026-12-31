@@ -41,7 +41,7 @@ func localPairedDeviceView(ctx context.Context, fingerprint devicefp.Carrier) *r
 }
 
 // sessionDeviceState 问设备服务这条会话所在设备此刻是什么状态：最后的名称、在线态，
-// 以及它是否已被移除（spec 2026-11-30「会话所在设备已移除」）。判据只有一处
+// 以及它是否已被移除。判据只有一处
 // （remote_device_svc.SessionDevice）；读不出来按「不知道」处理 —— 名字留空、不判移除，
 // 与设备查询失败时的降级一致。
 func sessionDeviceState(ctx context.Context, fingerprint devicefp.Carrier) *remote_device_svc.SessionDeviceState {
@@ -73,7 +73,7 @@ func localPairedDeviceID(ctx context.Context, deviceID devicefp.Carrier) (int64,
 	return view.ID, true
 }
 
-// cwdUnavailableReasonFor 把 sessionCwd 的错误分类成结构化字符串（R10），供
+// cwdUnavailableReasonFor 把 sessionCwd 的错误分类成结构化字符串，供
 // LoadSession 填充 ChatSessionDetail.CwdUnavailableReason——Wails 边界只过 Error() 字符串，
 // 这是唯一能让前端区分「本机未配置路径 / 远端未配置路径 / 压根没有 cwd」三种情形的通道。
 // err 不携带这两个已知码时返回空串，前端按既有的笼统提示兜底。

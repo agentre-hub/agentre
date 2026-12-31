@@ -23,8 +23,8 @@ export type PreviewRevealTarget = PreviewAnchor & {
  * 把一条定位目标钳进 `[1, lineCount]`。
  *
  * 行号来自 AI 写出来的引用，文件在那之后可能已经短了（甚至空了），越界是常态而
- * 不是异常：一律钳到能落脚的位置，不报错、不产生失败态（规格「owned failure
- * paths」）。终止行早于起始行的畸形链接同样不当错误处理，收敛成起始行一行。
+ * 不是异常：一律钳到能落脚的位置，不报错、不产生失败态。终止行早于起始行的畸形链接同样不当错误处
+ * 理，收敛成起始行一行。
  */
 export function clampAnchor(
   target: PreviewAnchor,

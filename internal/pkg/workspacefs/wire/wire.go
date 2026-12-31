@@ -2,7 +2,7 @@
 // 错误 sentinel 与 typed RPC error code 的双向翻译。daemon 端 handler 与(后续
 // 切片的)host 端 svc 共享这一份类型,避免 Protobuf shape 漂移。
 //
-// 与 internal/pkg/remotefs/wire 是刻意分开的独立方法族(spec 设计决策 5):
+// 与 internal/pkg/remotefs/wire 是刻意分开的独立方法族:
 // remotefs.* 面向"浏览远端机器任意绝对路径"(带 $HOME 兜底与路径黑名单);
 // workspacefs.* 面向"浏览某个会话已解析出的工作目录"(root 由调用方传入,
 // relPath 相对 root)。两族能访问的范围和校验都不同,不共用方法。
@@ -95,7 +95,7 @@ func FromRPCError(err error) error {
 
 // ListDirReq.Root 是会话已解析出的工作目录绝对路径,由调用方(host 侧 svc)
 // 负责解析——协议本身不做 $HOME 兜底,这是与 remotefs.ListDirReq 的关键差异
-// (spec 设计决策 2:后端方法的入参是 sessionID 而非 cwd 路径,cwd 解析在 host
+// (后端方法的入参是 sessionID 而非 cwd 路径,cwd 解析在 host
 // 层完成,daemon 侧收到的已经是解析结果,必填且必须是绝对路径)。
 type ListDirReq struct {
 	Root           string `json:"root"`
@@ -121,7 +121,7 @@ type ListDirResp struct {
 // ── GitChanges ──────────────────────────────────────────────────────────────
 
 // Git 变动 scope 取值,与 internal/pkg/workspacefs.GitChangesScope 的字符串值
-// 一一对应(设计决策 8:"未提交 / 本分支"两档)。
+// 一一对应("未提交 / 本分支"两档)。
 const (
 	ScopeUncommitted = "uncommitted"
 	ScopeBranch      = "branch"
@@ -239,7 +239,7 @@ type GitStateResp struct {
 // ── SearchFiles ─────────────────────────────────────────────────────────────
 
 // SearchFilesReq 的 Root 契约同 ReadFileReq:必填绝对路径,root 为空 → ErrNoCwd。
-// 没有 RelPath —— 搜索恒从会话工作目录整棵开始(spec:「遍历从会话工作目录开始」),
+// 没有 RelPath —— 搜索恒从会话工作目录整棵开始(「遍历从会话工作目录开始」),
 // 也就没有可以逃出 cwd 的路径入参。
 //
 // IncludeIgnored 取自前端「显示忽略项」开关:false 时被 git 忽略的目录整棵剪枝、

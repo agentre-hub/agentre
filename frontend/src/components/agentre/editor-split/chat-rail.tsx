@@ -85,7 +85,7 @@ type Props = {
 };
 
 /**
- * 文件占满时对话窄栏的上半部分（spec「文件占满」）：最后一条用户消息、AI 正在执行
+ * 文件占满时对话窄栏的上半部分：最后一条用户消息、AI 正在执行
  * 的动作（没有就不画这一行）。输入框是对话内容页原来那一个，不在这里。
  */
 export function ChatRailSummary({ messages, stream, cwd }: Props) {

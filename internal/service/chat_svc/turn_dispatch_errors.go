@@ -15,7 +15,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/syncwire/dispatch"
 )
 
-// NoEligibleDeviceError 是新会话第一轮「无处可跑」（spec「会话 › 无处可跑」）：派发对参与的
+// NoEligibleDeviceError 是新会话第一轮「无处可跑」：派发对参与的
 // 每一台设备都给出了不通过的原因，这一轮不发出。Devices 按派发顺序带着每台设备的结果与
 // 原因码，供调用方结构化消费；Error() 是同一份信息渲染成的文本（表头 + 每台设备一行
 // 「设备名：原因」，原因按码与参数译成当前语言），是 Wails 边界唯一透给前端的通道。

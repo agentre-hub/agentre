@@ -15,7 +15,7 @@ import (
 
 //go:generate mockgen -source engine_profile.go -destination mock_engine_profile_repo/mock_engine_profile.go
 
-// EngineProfileRepo 引擎配置仓储（spec 2026-11-25 决策 2）。
+// EngineProfileRepo 引擎配置仓储。
 type EngineProfileRepo interface {
 	Create(ctx context.Context, p *engine_profile_entity.EngineProfile) error
 	// Update 整行回写配置，不碰账号默认标记（只由 SetAccountDefault 改）。

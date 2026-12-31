@@ -1,6 +1,6 @@
 // frontend/src/stores/session-index-store.ts
 //
-// 单一会话索引的分页来源（规格 2026-08-16）。
+// 单一会话索引的分页来源。
 //
 // 它是**唯一**的会话清单通路：
 //   - ListChatAgents 每个 agent 只给前 5 条 → 并起来是窗口，不是全量，「按时间」无源；
@@ -178,8 +178,7 @@ function fanOutToStores(sessions: IndexSessionLite[]): void {
         hasSessionStream(streamsState, s.id),
       ),
     ]);
-    // agentId / projectId 是索引的两个分组维度，缺一不可：按一维分组时行首要放另一维
-    // （决策 4/5）。
+    // agentId / projectId 是索引的两个分组维度，缺一不可：按一维分组时行首要放另一维。
     metaEntries.push([s.id, metaPatchFromIndexRow(s)]);
   }
 

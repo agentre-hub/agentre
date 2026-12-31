@@ -1,6 +1,6 @@
 // frontend/src/stores/peer-session-store.ts
 //
-// Peer Tab 的会话状态（R19）：一条 (fingerprint, conversationId) 对应一枚 Peer Tab。本 store
+// Peer Tab 的会话状态：一条 (fingerprint, conversationId) 对应一枚 Peer Tab。本 store
 // 负责 attach → pull 补齐 → 实时事件归约 的顺序处理（seq 去重：pull 从 0 拉到高水位，
 // attach 期间 ≤ 高水位的实时帧由 pull 覆盖、直接丢弃，> 高水位的立即归约；ready 之后
 // 由 reducePeerEvent 的游标去重兜底）。发送 / 回答 / 工具权限 / 关闭走 peer 绑定；
@@ -304,7 +304,7 @@ export const usePeerSessionsStore = create<State>((set, get) => ({
     });
     // 不再接收对端的事件，排队条留着也没人来摘。
     useMessageQueueStore.getState().forget(key);
-    // 只结束本端接入，不删除对端会话（R19）。
+    // 只结束本端接入，不删除对端会话。
     void Promise.resolve(PeerDetach(fingerprint, conversationId)).catch(
       () => {},
     );

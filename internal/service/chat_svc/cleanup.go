@@ -16,7 +16,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// cleanup.go 是设置里「清理对话历史」的桌面端后端（spec 2026-11-12「批量清理」）：
+// cleanup.go 是设置里「清理对话历史」的桌面端后端：
 // PreviewCleanup 按条件数出会删哪些对话与各份副本各删几条，ExecuteCleanup 删预览那一刻
 // 的那批对话。日志只记数量与对话身份，不记标题和内容。
 //
@@ -62,8 +62,7 @@ func (s *chatSvc) cleanupEnv(ctx context.Context) cleanupEnv {
 // PreviewCleanup 见 cleanup.go 头部与 PreviewCleanupRequest。
 //
 // 账号那一行：这里没有便宜的办法知道哪些对话在账号里存过，所以已登录时按「全部候选都会
-// 去问 server」计数（server 对没存过的对话是无操作）。已从配对里移除的执行端不单独列出
-// （决策 13）。
+// 去问 server」计数（server 对没存过的对话是无操作）。已从配对里移除的执行端不单独列出。
 func (s *chatSvc) PreviewCleanup(ctx context.Context, req *PreviewCleanupRequest) (*PreviewCleanupResponse, error) {
 	if req == nil {
 		req = &PreviewCleanupRequest{}
@@ -162,7 +161,7 @@ func (r *cleanupRun) addPending(machine string) {
 }
 
 // machineName 是执行端在配对列表里的展示名。已从配对里移除的机器答 false：预览不单列
-// 它（决策 13），完成提示也就不列，更不拿指纹充当名字。
+// 它，完成提示也就不列，更不拿指纹充当名字。
 func (r *cleanupRun) machineName(sess *chat_entity.Session) (string, bool) {
 	if v := r.env.devices[sess.ExecDeviceID]; v != nil {
 		return v.Name, true
@@ -238,8 +237,8 @@ func (s *chatSvc) cleanupOne(ctx context.Context, run *cleanupRun, id int64, cou
 // ExecuteCleanup 见 cleanup.go 头部。每条会话各自：重新读、跳过已不在的、保留已变成
 // 进行中的、删本机、再传播。一条失败不影响其余；多条并发（cleanupConcurrency）处理。
 //
-// Pending 只数顶层对话，只报执行端那份没删成的离线机器（完成提示只写离线机器，spec
-// 「执行」）；server 够不着的那份照样记了本地待删除，联系上再补发，不进结果。
+// Pending 只数顶层对话，只报执行端那份没删成的离线机器（完成提示只写离线机器）；server 够不着的那份
+// 照样记了本地待删除，联系上再补发，不进结果。
 func (s *chatSvc) ExecuteCleanup(ctx context.Context, req *ExecuteCleanupRequest) (*ExecuteCleanupResponse, error) {
 	if req == nil {
 		req = &ExecuteCleanupRequest{}

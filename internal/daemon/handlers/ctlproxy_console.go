@@ -93,7 +93,7 @@ func (p *ctlProxy) account() (CtlAccount, error) {
 
 // ── send ────────────────────────────────────────────────────────────────────
 
-// serveConsoleSend:控制台拥有的会话里的 `agrctl send`(spec「控制台会话里的 agrctl send」)——
+// serveConsoleSend:控制台拥有的会话里的 `agrctl send`——
 // 这台 agentred 以账号对端身份为目标 agent 选设备(可以就是自己)、发起子会话并保存进账号;
 // 父转录里那条 shell 调用升级成子代理卡(带不带 --wait 一样),承载它的连接断开时停掉子会话。
 // --wait 时子会话跑完(或提前返回)再回;异步 send 先回派发应答,卡片自己跟到子会话收口。
@@ -211,7 +211,7 @@ func millis(ms int64) time.Duration {
 
 // ── 子代理卡 ────────────────────────────────────────────────────────────────
 
-// consoleCard 是控制台拥有的父会话里一张已绑定的子代理卡(spec 2026-10-27「Card lifecycle」):
+// consoleCard 是控制台拥有的父会话里一张已绑定的子代理卡:
 // 这台 agentred 既是父轮的宿主又是子会话的发起方,所以由它自己跟随子会话的持久帧,把工具调用
 // / 结果镜像成卡片的嵌套步骤,进度与模型跟着子会话走,终态由子轮的真实结果写入。写入走与
 // 桌面端注入同一个入口(SubagentCardInjector):父轮还开着写在途那一轮,收口之后写回原消息。
@@ -227,7 +227,7 @@ type consoleCard struct {
 	startedAt  time.Time
 	progress   ctlCardProgress
 	// async 是异步 send 的卡(agrctl_async):状态归注入方,子会话等用户输入 / 恢复运行时
-	// 跟着翻(spec 2026-12-04「升级与运行中」)。shown 是卡上此刻的那个运行态,只由跟随
+	// 跟着翻。shown 是卡上此刻的那个运行态,只由跟随
 	// goroutine 读写。
 	async bool
 	shown string

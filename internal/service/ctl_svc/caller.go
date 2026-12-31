@@ -10,7 +10,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
 
-// CallerClass 是执行者认定的调用方类别（spec「Routing and approval」），决定写操作走哪条
+// CallerClass 是执行者认定的调用方类别，决定写操作走哪条
 // 审批路径。
 type CallerClass int
 

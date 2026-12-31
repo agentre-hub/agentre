@@ -9,7 +9,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/bgwork"
 )
 
-// backgroundWork 跟踪这个 app-server 进程里还在跑的子代理(规格 2026-12-22)。子代理是独立
+// backgroundWork 跟踪这个 app-server 进程里还在跑的子代理。子代理是独立
 // 线程,主轮结束后会继续跑,通知照样推来,所以在分发给某一轮的流**之前**就要看。只由 stdout
 // 读循环改动。
 //

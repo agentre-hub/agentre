@@ -39,7 +39,7 @@ type KeyedFrame struct {
 	// 结尾那些**还会继续长**的正文块。
 	BlockType string
 	// Fingerprint 是帧内容的指纹。同一个位置指纹变了 = 这个块被原地修补过，修补后
-	// 的那一帧要取一个新的末尾号（规格 2026-09-05「帧编号」）。
+	// 的那一帧要取一个新的末尾号。
 	Fingerprint string
 	Createtime  int64
 }

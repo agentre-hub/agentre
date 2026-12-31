@@ -25,7 +25,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
-// Merge 见 ProjectSvc 接口注释（R11a）。
+// Merge 见 ProjectSvc 接口注释。
 //
 // 流程：①挑赢家(keep)/输家(drop) ②keep 借 drop 的本机路径(若 keep 自己还没有)
 // ③五类引用（外加记忆与用量账本）逐一改挂到 keep ④用删单独一行的那一段（deleteRows）软删 drop——其中的
@@ -241,7 +241,7 @@ func isUnderProject(ctx context.Context, p *project_entity.Project, ancestorID i
 // ReassignProject 那一下只是不让本机留下指向已消失项目的悬空引用。
 //
 // 读失败不回传：这一次读取只为同步层服务，同步层的任何失败都不该否决用户的合并
-// （R8，与 project_svc.memberSyncMeta / issue_svc.labelLinksBefore 同一口径）。
+// （与 project_svc.memberSyncMeta / issue_svc.labelLinksBefore 同一口径）。
 // 最坏的结果是这一轮少发几条上行，任务下次被编辑时再对上。
 func issuesToReannounce(ctx context.Context, projectID int64) []*issue_entity.Issue {
 	if !sync_svc.Active() {
@@ -256,7 +256,7 @@ func issuesToReannounce(ctx context.Context, projectID int64) []*issue_entity.Is
 	return rows
 }
 
-// chooseMergeWinner 决定合并后保留哪一行的身份（R11a）：账号侧已认领的一方优先；
+// chooseMergeWinner 决定合并后保留哪一行的身份：账号侧已认领的一方优先；
 // 两边都认领或都未认领时，沿用先创建的那个的（Createtime 更早）。
 func chooseMergeWinner(a, b *project_entity.Project) (keep, drop *project_entity.Project) {
 	aClaimed := a.IsClaimed()
@@ -359,13 +359,13 @@ func (s *projectSvc) reassignProjectLocations(ctx context.Context, keep, drop *p
 
 // recordLostLocation 把 R4b 里落败的那一行路径记录写进 R5 的「没能同步的改动」
 // 列表：与同步引擎写的是同一张表、同一个仓储（syncqueue_repo.LostChange），因此
-// 用户看到的是同一份列表、同一套恢复动作（决策 12）。
+// 用户看到的是同一份列表、同一套恢复动作。
 //
 // 未认领的行（SyncAccountID = 0，登录前建的或换过账号）不写：R12 / R13a 下同步侧
 // 一行都不该产生，那份内容本来也不会出现在任何账号的列表里。
 //
 // ProjectSyncID 落 keep 的标识而不是 drop 的：drop 马上就没了，恢复只可能落回
-// 保留下来的那个项目（R5a）。
+// 保留下来的那个项目。
 func (s *projectSvc) recordLostLocation(
 	ctx context.Context, keep *project_entity.Project, loser *project_location_entity.ProjectLocation,
 ) error {

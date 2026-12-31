@@ -10,7 +10,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
 )
 
-// MessageQueue 交出一条会话此刻排队中与未发送的消息（规格 2026-12-24-shared-message-queue），由
+// MessageQueue 交出一条会话此刻排队中与未发送的消息，由
 // chat_svc 提供。
 type MessageQueue interface {
 	MessageQueue(sessionID int64) turnhandover.Snapshot

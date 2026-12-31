@@ -52,7 +52,7 @@ export function useOpenFile(cwd: string): (path: string) => void {
 /**
  * useRevealFile 返回「在系统文件管理器中显示这条路径」的回调，路径解析与失败
  * 提示都与 useOpenFile 同源；两者都只在本地会话被调用（远端会话下菜单项整项
- * 不渲染，spec「右键菜单」）。
+ * 不渲染）。
  */
 export function useRevealFile(cwd: string): (path: string) => void {
   const { t } = useTranslation();

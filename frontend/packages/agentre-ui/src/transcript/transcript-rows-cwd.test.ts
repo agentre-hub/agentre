@@ -11,7 +11,7 @@ import {
 } from "./transcript-rows";
 
 /*
- * 行模型给每一项标上「AI 当时所在目录」（spec 2026-11-24-chat-right-toolwindows）：
+ * 行模型给每一项标上「AI 当时所在目录」：
  * 工具项用自己的记录，正文用同一轮里它之前最近一个工具块的记录，再没有就是这一轮
  * 开始时的位置；全都没有时不标，链接回落到会话工作目录。
  */
@@ -162,7 +162,7 @@ describe("跨消息的这一轮开始时位置", () => {
 });
 
 describe("加载窗口之前的位置", () => {
-  // spec「AI 当时所在目录」：没有同轮之前的工具块时用这一轮开始时的 AI 当前位置，且重新
+  // 没有同轮之前的工具块时用这一轮开始时的 AI 当前位置，且重新
   // 加载后不变。转录只渲染正文已取全的那一段，窗口之前的位置由宿主从派生视图块算好递进来。
   it("Given the turn's start location comes from before the loaded window, When the first loaded turn starts with text, Then that text takes it", () => {
     const { rows } = buildTranscriptRows({

@@ -30,7 +30,7 @@ import (
 // SubagentDone 事件。两种情形下,派遣卡都住在第 N 轮那条早已收口的消息里。
 //
 // agentred 是这条转录的宿主:它落库的那张卡若停在 running,桌面端重连补齐、浏览器
-// 控制台读到的就永远是「运行中」(Problem 7)。
+// 控制台读到的就永远是「运行中」。
 
 const (
 	bgAgentToolCall = "toolu_bg_agent"

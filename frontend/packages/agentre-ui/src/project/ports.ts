@@ -1,5 +1,5 @@
 /**
- * 项目这一面的宿主边界（规格 2026-08-22，决策 7）。
+ * 项目这一面的宿主边界。
  *
  * 两端的数据形状根本不同：桌面端是数字 `id` 经 wailsjs，`agentre-server` 是字符串
  * `syncId` 经 REST。所以包里不认识任何一端的后端，只认这里这几个 view 与 port —— 与
@@ -213,7 +213,7 @@ export interface ProjectMachineView {
    */
   hasMember?: boolean;
   /**
-   * 这台是项目默认设备（规格 2026-11-25「项目」）：新会话派发时排在账号设备顺序之前。
+   * 这台是项目默认设备：新会话派发时排在账号设备顺序之前。
    * 宿主挂了 `setDefaultMachine` 才有意义。
    */
   isDefault?: boolean;
@@ -331,11 +331,11 @@ export interface ProjectSettingsPorts {
    * 宿主自己那台机器的**原生**目录对话框（桌面端挂，web 不挂）。
    *
    * 本机目录用系统原生对话框比任何自绘面板都好，没有理由为了截图上看起来一样而
-   * 把它换掉（决策 11）。返回 null = 用户取消了。
+   * 把它换掉。返回 null = 用户取消了。
    */
   pickLocalDirectory?(): Promise<string | null>;
   /**
-   * 「Agentre 托管」那一节（规格 2026-12-10「Git 托管」）。挂了才画，没挂整节不出现
+   * 「Agentre 托管」那一节。挂了才画，没挂整节不出现
    * —— 与「本机路径」那格同一条：没有那个能力就不摆一个按了没反应的入口。
    */
   hosting?: ProjectHostingPort;

@@ -18,7 +18,7 @@ func TestProjectCheck(t *testing.T) {
 		{"nil receiver", nil, true},
 		{"empty name", &Project{Name: "", Path: "/tmp/x", Color: "agent-1"}, true},
 		{"empty path", &Project{Name: "x", Path: "", Color: "agent-1"}, true},
-		{"empty path but local path missing (R10)", &Project{Name: "x", Path: "", Color: "agent-1", LocalPathMissing: true}, false},
+		{"empty path but local path missing", &Project{Name: "x", Path: "", Color: "agent-1", LocalPathMissing: true}, false},
 		{"negative parent id", &Project{Name: "x", Path: "/tmp/x", ParentID: -1, Color: "agent-1"}, true},
 		{"invalid color", &Project{Name: "x", Path: "/tmp/x", Color: "rainbow"}, true},
 		{"empty color allowed", &Project{Name: "x", Path: "/tmp/x", Color: ""}, false},

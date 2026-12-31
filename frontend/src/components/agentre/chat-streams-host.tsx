@@ -201,7 +201,7 @@ export function ChatStreamsHost(): React.ReactElement | null {
           return;
         case "subagent_model":
           // 只带 toolUseId + model 两个字段(不复用整份 Subagent 快照)——避免浅合并
-          // 把已累计的 toolUses/totalTokens/status 覆盖成空值(R4)。
+          // 把已累计的 toolUses/totalTokens/status 覆盖成空值。
           if (ev.toolUseId && ev.model) {
             clearLiveRetry(sessionId, assistantMessageId);
             mergeSubagentMeta(sessionId, assistantMessageId, ev.toolUseId, {

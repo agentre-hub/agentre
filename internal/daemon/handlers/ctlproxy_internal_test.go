@@ -195,7 +195,7 @@ func TestCtlProxy_GivenDesktopOwnedSession_WhenWriting_ThenAgentredAnnouncesTheD
 	assert.JSONEq(t, `{"error":"rejected in session #55"}`, got)
 }
 
-// 记忆写入在桌面端免审批（spec 2026-11-11 决策 10）：agentred 原样转回桌面端、由桌面端判定，
+// 记忆写入在桌面端免审批：agentred 原样转回桌面端、由桌面端判定，
 // 不先替它报「等待审批」。
 func TestCtlProxy_GivenDesktopOwnedSession_WhenWritingMemory_ThenForwardedWithoutAWaitingLine(t *testing.T) {
 	c, tok := desktopOwned(t)
@@ -824,7 +824,7 @@ func TestCtlProxy_GivenFailuresOnEveryRoute_ThenNoTokenOrSecretIsLogged(t *testi
 	}
 }
 
-// spec「审批卡」:带 --cascade 的删除写明连带删除的子部门和 Agent 数量。控制台路径上数量由
+// 带 --cascade 的删除写明连带删除的子部门和 Agent 数量。控制台路径上数量由
 // server 的变更清单附注带来,卡上要还原成结构化的 cascade。
 func TestCtlProxy_GivenConsoleOwnedCascadeDelete_ThenCardStatesCascadeCounts(t *testing.T) {
 	const cascadePreview = `{"write":{"id":4,"name":"infra","changes":[{"op":"CTL_OP_DELETE","kind":"CTL_KIND_DEPARTMENT","id":4,"name":"infra","note":"also deletes 2 sub-departments and 1 agent"}]}}`

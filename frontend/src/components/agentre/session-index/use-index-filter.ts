@@ -25,7 +25,7 @@ type IndexSearch = {
    * 发一轮 RPC 没有必要。
    */
   keyword: string;
-  /** 搜索是否生效。拖拽排序、空态文案按它判断（决策 9）。 */
+  /** 搜索是否生效。拖拽排序、空态文案按它判断。 */
   searching: boolean;
 };
 

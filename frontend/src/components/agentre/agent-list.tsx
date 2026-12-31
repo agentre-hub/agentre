@@ -34,9 +34,9 @@ type AgentGroupProps = React.ComponentProps<"article"> & {
   notChattable?: boolean;
   expanded?: boolean;
   initials?: string;
-  /** 图标 key（预设 / 词表）：组头记号的后两档（规格 2026-11-02 决策 17）。 */
+  /** 图标 key（预设 / 词表）：组头记号的后两档。 */
   avatarIcon?: string;
-  /** 上传的头像图片：组头记号的第一档（规格 2026-11-02 决策 17）。 */
+  /** 上传的头像图片：组头记号的第一档。 */
   avatarDataUrl?: string;
   name: string;
   onNewSession?: () => void;

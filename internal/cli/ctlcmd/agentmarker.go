@@ -5,7 +5,7 @@ package ctlcmd
 // 一个子进程」——后者的子进程继承的 stdin 往往还连着同一个终端。带着这里任一标记就不算
 // HUMAN，见 catalog.caller。
 //
-// 每一条都在本机装的对应 CLI 二进制或其官方源码里核实过（核实时间：2026-09-25）：
+// 每一条都在本机装的对应 CLI 二进制或其官方源码里核实过（核实时间）：
 //   - AI_AGENT / CLAUDECODE / CLAUDE_CODE_ENTRYPOINT：Claude Code 2.1.280，Bash 工具起的
 //     子进程里实测存在（curr session 的 env 现场核实，非文档推断）。
 //   - GEMINI_CLI：@google/gemini-cli 0.33.1 依赖的 @google/gemini-cli-core 里，

@@ -12,7 +12,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 )
 
-// D15：用户移除过的机器只剩按指纹的移除记录。设备面板要知道哪些指纹被移除过（隐藏它们、
+// 用户移除过的机器只剩按指纹的移除记录。设备面板要知道哪些指纹被移除过（隐藏它们、
 // 给出「已移除」入口），恢复则删掉这台机器的移除记录，让下一轮收编把它请回来。
 func TestListRemoved(t *testing.T) {
 	Convey("lists each removed machine once by fingerprint, newest record first, skipping fingerprintless records", t, func() {

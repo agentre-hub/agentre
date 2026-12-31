@@ -493,7 +493,7 @@ type automationEnvView struct {
 }
 
 // automationRunView 是一条运行记录摘要：状态、来源、时间、条目数与原因，另带会话。提示词不在
-// 这里（spec「agrctl」：最近 5 条运行记录带原因、不带提示词）。
+// 这里（最近 5 条运行记录带原因、不带提示词）。
 type automationRunView struct {
 	Status         string `json:"status"`
 	Trigger        string `json:"trigger,omitempty"`

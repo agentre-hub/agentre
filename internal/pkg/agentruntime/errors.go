@@ -29,7 +29,7 @@ var ErrSessionNotFound = errors.New("agentruntime: provider session no longer ex
 // ErrWaiterNotFound 表示 SubmitToolPermission / SubmitAnswer 按 requestID
 // 找不到阻塞中的 waiter —— 已被回答过一次(take-and-delete 已命中)、或从未
 // 在这个 runner 上登记过。daemon 侧的 handler 把它当幂等成功处理而不是报错
-// 给客户端(R8):断连重连后客户端无法判断上一次提交是否已经送达,报错只会
+// 给客户端:断连重连后客户端无法判断上一次提交是否已经送达,报错只会
 // 让它误报给用户。
 var ErrWaiterNotFound = errors.New("agentruntime: no waiting request for requestID")
 

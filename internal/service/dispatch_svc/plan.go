@@ -310,7 +310,7 @@ func (s *dispatchSvc) input(
 }
 
 // engineFollowValues 算新会话草稿「跟随」应显示的模型与力度：用的是成员生效的那份引擎配置
-// 时按共享规则叠上成员覆盖（spec 2026-12-10 决策 3/4）；改用别的配置或无成员时是配置本身的值。
+// 时按共享规则叠上成员覆盖；改用别的配置或无成员时是配置本身的值。
 func (s *dispatchSvc) engineFollowValues(
 	ctx context.Context, req PlanRequest, agent *agent_entity.Agent, profile *engine_profile_entity.EngineProfile,
 ) (modelKey, cliModel, effort string, err error) {

@@ -1,4 +1,4 @@
-// Package model_price_entity 是自定义单价的实体（spec 2026-12-22-token-usage「计价规则」）。
+// Package model_price_entity 是自定义单价的实体。
 package model_price_entity
 
 import (

@@ -224,7 +224,7 @@ describe("DesktopDeviceRow", () => {
     expect(badge.className).not.toContain("status-error");
   });
 
-  // spec 2026-11-25「设备页」:离线的设备照样展开看它最后一次上报的情况,但那台电脑上的
+  // 离线的设备照样展开看它最后一次上报的情况,但那台电脑上的
   // Agentre 没开,就没有会话列表可取。
   it("given a desktop whose Agentre is not running, says so and expands to its last report without asking it for sessions", async () => {
     render(

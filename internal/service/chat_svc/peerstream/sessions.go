@@ -313,7 +313,7 @@ func peerSessionSummary(
 		// (跟随 Agent 绑定),不补默认、不猜。
 		ProviderKey: session.ProviderKey,
 		ModelKey:    session.ModelKey,
-		// 会话级思考力度同一形态的显示镜像（spec 2026-09-01 决策 1）：空表示跟随该
+		// 会话级思考力度同一形态的显示镜像：空表示跟随该
 		// 会话那一档 backend 的配置，同样不补默认、不猜。
 		ReasoningEffort:    session.ReasoningEffort,
 		CLIModelMode:       session.CLIModelMode,
@@ -382,7 +382,7 @@ func (s *Publisher) SubscriberCount(sessionID int64) int {
 
 // ── 对话身份 ↔ 本地会话主键 ─────────────────────────────────────────────────
 //
-// 线上寻址的是 conversation_id;本机的主键仍是 chat_sessions.id(决策 12:两件事,
+// 线上寻址的是 conversation_id;本机的主键仍是 chat_sessions.id(两件事,
 // 不合并)。桌面端因此永久存在一层翻译,这里是它的**唯一**一处。
 //
 // 反向(conversation_id → 本地主键)是 chat_sessions.conversation_id 唯一索引上的
@@ -411,7 +411,7 @@ func ResolvePeerConversation(ctx context.Context, conversationID string) (int64,
 }
 
 // desktopPeerFingerprint 取本机设备指纹 —— 会话摘要上盖的来源标注,也是这台桌面端
-// 向对端出示的那个值(R5 决策 8:账号侧不得另生成指纹)。
+// 向对端出示的那个值(账号侧不得另生成指纹)。
 func desktopPeerFingerprint() (devicefp.Initiator, error) {
 	device := remote_device_svc.Default()
 	if device == nil {

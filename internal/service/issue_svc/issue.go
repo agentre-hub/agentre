@@ -40,7 +40,7 @@ type IssueSvc interface {
 	UpdateLabel(ctx context.Context, req *LabelRequest) (*LabelDetail, error)
 	DeleteLabel(ctx context.Context, id int64) error
 
-	// 会话 ↔ 任务关联(session_link.go;spec 2026-11-24 决策 23)。
+	// 会话 ↔ 任务关联(session_link.go)。
 	LinkSession(ctx context.Context, sessionID, issueID int64) error
 	UnlinkSession(ctx context.Context, sessionID, issueID int64) error
 	CreateLinked(ctx context.Context, req *CreateLinkedRequest) (*IssueDetail, error)
@@ -125,7 +125,7 @@ func (s *issueSvc) Create(ctx context.Context, req *CreateIssueRequest) (*IssueD
 			zap.Int64("issueId", issue.ID), zap.Error(err))
 		return nil, err
 	}
-	// 落库成功之后交给同步层（R3/R8）：入队 + 当场上行，失败不回传。排在 SetLabels
+	// 落库成功之后交给同步层：入队 + 当场上行，失败不回传。排在 SetLabels
 	// 之后而不是紧接 Create —— 那一步刚生成的 issue_labels 行也是独立的同步对象，
 	// 它们尚未归属账号，由本次触发的这一轮 claimForCurrentAccount 一并收走（sync_svc.SyncOnce
 	// 里认领排在推送之前），标签因此和任务同一轮到达对端。
@@ -180,7 +180,7 @@ func (s *issueSvc) Update(ctx context.Context, req *UpdateIssueRequest) (*IssueD
 		return nil, err
 	}
 	notifyDetachedLabels(ctx, linksBefore, labelIDs)
-	// 基版本取 Find 那一刻行上的版本（R4a）：它就是「本端编辑时见到的那一版」，
+	// 基版本取 Find 那一刻行上的版本：它就是「本端编辑时见到的那一版」，
 	// 冲突判定靠它。
 	sync_svc.NotifyUpdate(ctx, syncwire.KindIssue, issue.ID, issue.SyncMeta)
 	return &IssueDetail{Issue: issue, Labels: labels}, nil
@@ -189,7 +189,7 @@ func (s *issueSvc) Update(ctx context.Context, req *UpdateIssueRequest) (*IssueD
 // labelLinksBefore 读出这条任务此刻挂着的全部关联行（整行，带同步标识）。
 //
 // 同步未装配时一次库都不查——这次读取只为墓碑服务（与 project_svc.memberSyncMeta
-// 同一口径）。读失败也不让用户的编辑失败（R8）：本地写入本身还没发生，同步层没有
+// 同一口径）。读失败也不让用户的编辑失败：本地写入本身还没发生，同步层没有
 // 资格否决它，最坏的结果是这一轮少发几条墓碑，下一次编辑再对上。
 func labelLinksBefore(ctx context.Context, issueID int64) []*issue_entity.IssueLabel {
 	if !sync_svc.Active() {
@@ -204,8 +204,8 @@ func labelLinksBefore(ctx context.Context, issueID int64) []*issue_entity.IssueL
 	return rows
 }
 
-// notifyDetachedLabels 给被摘掉的每一条关联行落一条墓碑（R6）。留下来的那些一条
-// 改动都不发：它们连一次写入都没有过，标识也就没变（R1）。
+// notifyDetachedLabels 给被摘掉的每一条关联行落一条墓碑。留下来的那些一条
+// 改动都不发：它们连一次写入都没有过，标识也就没变。
 func notifyDetachedLabels(ctx context.Context, before []*issue_entity.IssueLabel, kept []int64) {
 	if len(before) == 0 {
 		return
@@ -239,7 +239,7 @@ func (s *issueSvc) Delete(ctx context.Context, id int64) error {
 	if err := issue_repo.Issue().Delete(ctx, id); err != nil {
 		return err
 	}
-	// 删除靠墓碑到达各端（R6）：不入队，这台机器上删掉的卡在别处永远留着。
+	// 删除靠墓碑到达各端：不入队，这台机器上删掉的卡在别处永远留着。
 	sync_svc.NotifyDelete(ctx, syncwire.KindIssue, id, issue.SyncMeta)
 	return nil
 }
@@ -467,7 +467,7 @@ func (s *issueSvc) UpdateLabel(ctx context.Context, req *LabelRequest) (*LabelDe
 // DeleteLabel 软删标签：先把它从全部任务上摘掉（这正是删除前要说清的爆炸半径），
 // 再把目录行置为已删除。顺序反了会留下指向一个已消失标签的关联行。
 //
-// 被摘掉的那些关联行各自落一条墓碑（R6，规格 2026-09-04）。快照必须在 DeleteByLabel
+// 被摘掉的那些关联行各自落一条墓碑。快照必须在 DeleteByLabel
 // **之前**取：关联表是硬删，摘完之后 ListRowsByLabel 一行都取不到，而墓碑只能凭那一
 // 行自己的同步标识上行（本地 ID 在另一台机器上指向完全不同的两行）。这也是这一半
 // 不能像任务那样交给 sync_svc.issueAdapter.children 的原因——那个缝在删除**之后**
@@ -486,8 +486,7 @@ func (s *issueSvc) DeleteLabel(ctx context.Context, id int64) error {
 		return i18n.NewError(ctx, code.IssueLabelNotFound)
 	}
 	// 硬删之前先记下要落墓碑的那些关联行（见上）。取数失败时整次删除退回：这一批
-	// 要么全落墓碑要么一条不删，绝不留下「标签已删、关联行还在」的半批（规格
-	// 2026-09-04「失败处理」）。
+	// 要么全落墓碑要么一条不删，绝不留下「标签已删、关联行还在」的半批。
 	links, err := issue_repo.IssueLabel().ListRowsByLabel(ctx, id)
 	if err != nil {
 		return err

@@ -77,7 +77,7 @@ describe("TranscriptJumpControl", () => {
     expect(screen.queryByTestId("transcript-jump-pending")).toBeNull();
   });
 
-  // 规格 C4：待处理数由宿主独立传入，不再挂在 catchUp 上。补齐的 pendingDecisions
+  // 待处理数由宿主独立传入，不再挂在 catchUp 上。补齐的 pendingDecisions
   // 是重连那一刻的会话级快照（答掉了、滚过去了都不减），宿主按视口与活状态算的
   // 才是「下面还有几项」；它说 0 就是 0。
   it("Given 补齐有 3 项待决策、宿主 pendingBelow 为 0, When 渲染, Then 以宿主为准，不出现待处理段", () => {
@@ -206,7 +206,7 @@ describe("TranscriptJumpControl", () => {
   });
 
   // 无边框改版后描边按钮没了边，原来的 bg-background 在深色里和内容页几乎同色，
-  // 只剩一圈很淡的阴影，压在正文上看不出来（2026-10-20）。
+  // 只剩一圈很淡的阴影，压在正文上看不出来。
   it("Given 只是滚上去了, When 渲染, Then 药丸浮起来：弹层底色、一圈细边、更深的阴影、前景色文字", () => {
     render(<TranscriptJumpControl onJump={vi.fn()} />);
 

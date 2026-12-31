@@ -171,7 +171,7 @@ func (s *State) Login(accountID string, credential AccountCredential) {
 	s.notifyAccountChange()
 }
 
-// Logout returns the daemon to its pairing-only state (R19). It is
+// Logout returns the daemon to its pairing-only state. It is
 // intentionally a state-only operation.
 //
 // 它按「留下什么」写，而不是「删掉什么」——这个方向不是风格问题。逐个列举要清的

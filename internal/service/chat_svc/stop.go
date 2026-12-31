@@ -118,7 +118,7 @@ func (s *chatSvc) takeActiveTurn(sessionID int64) (*activeTurnControl, bool) {
 //     「太晚了」,前端静默)。
 //   - 会话还停在 running/waiting,先问 runtime 有没有带外轮在飞(自主续轮 / 后台
 //     subagent 活动轮不进 activeCancels,却是此刻真正活跃的那一轮)→ 有就中断它,再
-//     按被中断轮的类型决定谁 reconcile 会话状态(决策 3):
+//     按被中断轮的类型决定谁 reconcile 会话状态:
 //   - 中断的是自主轮 → 状态留给 driveAutonomousTurn 收尾(idle/error),Stop 不落库;
 //   - 中断的是 subagent 活动轮 / 用户轮 → 这两类都没有别人会写会话状态(前者
 //     driveSubagentActivity 不写;后者能走到这条路径就说明它的 runTurn goroutine
@@ -193,7 +193,7 @@ func (s *chatSvc) reconcileSessionToIdle(ctx context.Context, sess *chat_entity.
 // 中断成功 = 确有一轮被中断,会话仍在跑,调用方不能再把它当遗孤 reconcile 成 idle(那会
 // 在 CLI 还在产帧时谎报 idle);ErrNoActiveTurn / 解析不出 runner = 内存里真的什么
 // 都没有,交回遗孤路径。被中断轮的类型由 reconcileOrphanStop 拿来分流:自主轮留给它
-// 自己收尾,subagent 活动轮则由 Stop 接管翻 idle(决策 3)。turnToken 固定传 0(中断
+// 自己收尾,subagent 活动轮则由 Stop 接管翻 idle。turnToken 固定传 0(中断
 // 当前活跃的带外轮,等价旧行为)。
 func (s *chatSvc) abortOutOfBandTurn(ctx context.Context, sess *chat_entity.Session) (agentruntime.AbortOutcome, bool) {
 	_, be, _, err := s.resolveBackend(ctx, sess, sess.AgentID, sess.ProjectID)

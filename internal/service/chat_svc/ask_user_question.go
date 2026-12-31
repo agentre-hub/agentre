@@ -251,7 +251,7 @@ func (s *chatSvc) AnswerUserQuestion(ctx context.Context, req *AnswerUserQuestio
 			zap.Int64("sessionId", req.SessionID), zap.String("requestId", req.RequestID), zap.Error(err))
 		return nil, i18n.NewError(ctx, code.AgentNotFound)
 	}
-	// 会话钉住的引擎配置与设备（决策 10）—— 正在等待应答的这一轮已经跑在那里,答案必须
+	// 会话钉住的引擎配置与设备—— 正在等待应答的这一轮已经跑在那里,答案必须
 	// 投回同一个 runner,不能按成员当前生效的配置重新解析（那可能已经换成别的了）。
 	be, err := sessionExecBackend(ctx, sess, a)
 	if err != nil {

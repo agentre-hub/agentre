@@ -509,7 +509,7 @@ func TestPromptPayload_ResourceLinkBecomesText(t *testing.T) {
 		{
 			name:  "非 file uri 原样引用并附 name",
 			block: acpsdk.ResourceLinkBlock("spec", "https://example.com/spec"),
-			want:  "引用的资源：https://example.com/spec（spec）",
+			want:  "引用的资源：https://example.com/spec",
 		},
 		{
 			name:  "无 name 时不加括号",

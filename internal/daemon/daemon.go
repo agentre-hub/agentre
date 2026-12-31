@@ -208,7 +208,7 @@ type Daemon struct {
 
 	// directReconciler reconciles agentred's local direct credentials
 	// (state.DirectCredentials) against the account server's device list
-	// (D12/D13, task 7): a desktop fingerprint that was revoked or removed
+	// (task 7): a desktop fingerprint that was revoked or removed
 	// from the account loses its local direct credential once this
 	// reconciliation actually observes that, never before — a pull that
 	// cannot reach the server always keeps what is on file. It runs on the
@@ -271,7 +271,7 @@ var agentStopHardLimit = agentruntime.ShutdownTimeout + 2*time.Second
 // cliSessionSweepInterval 是 idle CLI 会话清扫的巡检间隔。
 const cliSessionSweepInterval = time.Minute
 
-// sessionKey 是 daemon 侧的会话身份(R16):(对端设备指纹, 对端会话 id)。会话 id 是
+// sessionKey 是 daemon 侧的会话身份:(对端设备指纹, 对端会话 id)。会话 id 是
 // 各客户端本地自增的,两个对端各自持有同一个 id 时是两条互不相干的会话。
 type sessionKey struct {
 	peer devicefp.Initiator
@@ -296,7 +296,7 @@ type sessionKey struct {
 // 接管规则:一条会话的推送目标是最近为它发过 runtime.* 的那条连接,起点是创建它的
 // runtime.run(见 claimThen)。key 里的指纹取自发起调用的那条连接自己的
 // rpcerror.AuthState,所以只有**同指纹**的连接接得走一条会话 —— 指纹是接管的授权,不是路由
-// 键。属主连接断开 → 该会话的登记随之撤销 → 通知照常落库、不推送(会话挂起,R2),
+// 键。属主连接断开 → 该会话的登记随之撤销 → 通知照常落库、不推送(会话挂起),
 // 等同指纹的新连接再发一次 runtime.* 接管(与重连补齐是同一件事)。
 //
 // 不变量:claims 里的连接必然同时在 live 里(remove 在同一把锁下一起清)。
@@ -304,8 +304,8 @@ type sessionKey struct {
 // 多客户端同时在场:一条会话的推送**目标**仍是 claims 里那一条(发起 / 已授权接管它
 // 的连接),但推送的**收件人**是一个集合 —— subs 里登记的、**上过这条会话**的那些同账号
 // 连接(发起它的,以及按 R12 显式接管 / 控制过它的),桌面与手机因此同时收到同一会话的
-// 实时事件。未登录 daemon 没有账号可言,一个订阅者都不成立,行为与单目标时代完全一致
-// (R13)。MCP 反向隧道不在扇出之列:它按会话解析到发起端那一条(tunnelTargetFor,决策 9)。
+// 实时事件。未登录 daemon 没有账号可言,一个订阅者都不成立,行为与单目标时代完全一致。MCP 反向隧道不
+// 在扇出之列:它按会话解析到发起端那一条(tunnelTargetFor)。
 //
 // 收件人为什么必须按**会话**而不是按账号取:推出去的帧只带一个 sessionId
 // (wire.EventFrame / RunResultDoneFrame / AutonomousTurnStartedFrame),而会话主键是
@@ -314,7 +314,7 @@ type sessionKey struct {
 // 的是可见性的**过滤条件**(list / attach 能看到并操作全部会话),「会话主键结构不变」。
 type connRegistry struct {
 	// loggedInAccountID 交回 daemon 此刻的归属账号(未登录为空)。订阅资格拿它与连接
-	// 自己的 AuthState.AccountID 比 —— 每次解析时现问,不缓存:解除归属(R19)之后
+	// 自己的 AuthState.AccountID 比 —— 每次解析时现问,不缓存:解除归属之后
 	// 那些还连着的连接必须立刻失去订阅资格。留空(零值 connRegistry)= 未登录。
 	loggedInAccountID func() string
 
@@ -348,7 +348,7 @@ type liveConn struct {
 
 // subscriberQueueDepth 是每个订阅者的投递缓冲深度。写满 = 这个订阅者已经落后这么多帧,
 // 继续排队只会无界吃内存:此时丢弃并记日志,客户端按帧上的 seq 看到跳号,走既有的游标
-// 补齐(R6)把缺口拉回来 —— 通知本来就已经落库了。
+// 补齐把缺口拉回来 —— 通知本来就已经落库了。
 const subscriberQueueDepth = 256
 
 // asyncNotifier 是一个订阅者的投递队列:一条 goroutine 顺序发,这个订阅者收到的帧因此
@@ -401,7 +401,7 @@ func (a *asyncNotifier) Notify(notification *agentrewire.RpcNotification) error 
 }
 
 func (a *asyncNotifier) Request(context.Context, string, any, any) error {
-	// 反向请求(MCP 隧道)按会话解析到发起端那一条连接,从不经过订阅者(决策 9)。
+	// 反向请求(MCP 隧道)按会话解析到发起端那一条连接,从不经过订阅者。
 	return errors.New("daemon: subscriber ports do not carry reverse requests")
 }
 
@@ -573,7 +573,7 @@ func (r *connRegistry) claimFor(raw any, peer devicefp.Initiator, conversationID
 }
 
 // addSubLocked 把这条连接登记为该会话的订阅者,返回它是不是新加进去的。只有带账号
-// 身份的连接(有 fanout 端口)才构成订阅者 —— 纯 LAN 配对的连接不参与扇出(R13)。
+// 身份的连接(有 fanout 端口)才构成订阅者 —— 纯 LAN 配对的连接不参与扇出。
 func (r *connRegistry) addSubLocked(k sessionKey, c connection.Conn) bool {
 	if r.live[c].fanout == nil {
 		return false
@@ -704,10 +704,10 @@ func (r *connRegistry) portForLocked(k sessionKey) handlers.NotifierPort {
 //     连接就是把别人的转录塞进对方自己那条同号会话(见 connRegistry 的注释);
 //   - daemon 已登录某个账号,且这条连接是**同一个账号**认证进来的(auth.account 把
 //     归属账号写进 AuthState.AccountID,见任务 6 的账号门)。归属账号每次现问,不缓存
-//     —— 解除归属(R19)之后那些还连着的连接必须立刻失去订阅资格。
+//     —— 解除归属之后那些还连着的连接必须立刻失去订阅资格。
 //
 // 未登录 daemon 一个订阅者都没有;只走 LAN 配对的连接也没有:配对是设备级信任,不是
-// 账号级可见性,多个配对对端不保证属于同一个人(R13)。
+// 账号级可见性,多个配对对端不保证属于同一个人。
 func (r *connRegistry) subscribersLocked(k sessionKey, exclude connection.Conn) []handlers.NotifierPort {
 	if r.loggedInAccountID == nil {
 		return nil
@@ -833,7 +833,7 @@ func (d *Daemon) sharesAccount(serverURL, accountID string) bool {
 
 // currentAccessToken returns the daemon's freshest stored access token. HubLink
 // re-resolves it at every dial (via HubLinkOptions.AccessTokenProvider), so a
-// token refreshed mid-connection is picked up by the next reconnect (R4/R14).
+// token refreshed mid-connection is picked up by the next reconnect.
 func (d *Daemon) currentAccessToken() string {
 	return d.state.Snapshot().Credential.AccessToken
 }
@@ -934,14 +934,14 @@ func New(opts Options) (*Daemon, error) {
 	// 之后的那批 RegisterXxx。实现本身无状态(句柄经 ctx 传),同进程多个 Daemon
 	// 注册同一个实现互不干扰。
 	session_repo.RegisterSession(session_repo.NewSession())
-	// 转录(消息 + 块)与桌面端共用同一份仓储实现(决策 8):两个进程各一个库,
+	// 转录(消息 + 块)与桌面端共用同一份仓储实现:两个进程各一个库,
 	// 句柄经 ctx 传,所以同一份实现在这里注册一次即可。
 	transcript_repo.RegisterMessage(transcript_repo.NewMessage())
 	// 用量账本同理:usage_svc 与两份仓储都与桌面端共用。
 	usage_repo.RegisterUsage(usage_repo.NewUsage())
 	usage_repo.RegisterBaseline(usage_repo.NewBaseline())
 	usage_repo.RegisterReport(usage_repo.NewReport())
-	// R10:daemon 启动时把库里全部非终态会话标记为已中断。它们的子进程随上一个 daemon
+	// daemon 启动时把库里全部非终态会话标记为已中断。它们的子进程随上一个 daemon
 	// 进程消亡了,不扫的话客户端重连后会看到一批 running 的僵尸会话、接管上去无限期等待。
 	// 清扫失败即 New 失败:扫不动说明库本身有问题,而通知落库也走同一个库,让 daemon
 	// 带着一个坏库继续跑只会把问题推迟到看不见的地方。
@@ -1020,7 +1020,7 @@ func New(opts Options) (*Daemon, error) {
 	// Mode C 握手在线核验(H1-H4):向这台 daemon 所属的账号 server 出示对端凭据,
 	// 用的是 daemon 自己那份与中继共用的设备凭据;401 走同一个单飞刷新入口。
 	// 超时由 Introspector 按次施加,客户端本身不设。
-	// 自动直连的下发(D3/D5)读 LAN server 此刻的直连地址与证书。
+	// 自动直连的下发读 LAN server 此刻的直连地址与证书。
 	d.auth = auth.NewAuthHandlers(st, pm, rl, auth.NewIntrospector(auth.IntrospectorOptions{
 		HTTP:              &http.Client{},
 		ServerURL:         d.relayServerURL,
@@ -1238,7 +1238,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 		d.apps.Start(ctx)
 	}
 	// 把 hook 位置簿注入 claudecode runtime:远端会话的 hook cwd 只在这台设备上可得,由这里的
-	// runtime 盖到工具事件上随 wire 回桌面(spec 2026-11-24-chat-right-toolwindows 决策 17)。
+	// runtime 盖到工具事件上随 wire 回桌面。
 	// 漏了没有任何编译期检查会提醒,回归锚 TestIntegration_DaemonBoot_WiresTheClaudecodeHookLocations。
 	claudecode.Default().SetHookLocations(d.gateway.HookLocations())
 	if d.gateway.URL() == "" {
@@ -1307,7 +1307,7 @@ func (d *Daemon) lanDirectCertificate(ctx context.Context) *tls.Certificate {
 // listen host verbatim, loopback included, so reachability is decided here for
 // wildcard and explicit hosts alike. With no such address — or before the LAN
 // server runs — there is nothing to offer, and an account handshake then
-// delivers no auto-direct (D5).
+// delivers no auto-direct.
 func (d *Daemon) directEndpoint() (urls []string, certPEM string) {
 	d.mu.RLock()
 	lan := d.lan
@@ -1407,14 +1407,14 @@ func (d *Daemon) startEngineSnapshotPulls(ctx context.Context) {
 		// facts are then neither collected nor reported here — recovery reports them.
 		paused := d.syncGate.Refusal() != nil
 		d.engineSnapshot.PullAsync(ctx, "relay_connected")
-		// D12: reconcile local direct credentials immediately on every
+		// reconcile local direct credentials immediately on every
 		// (re)connect, not just on the next one-minute tick — a desktop
 		// revoked while this daemon was offline must not stay reachable for
 		// up to a minute after connectivity comes back. Async for the same
 		// reason PullAsync is: a slow or stuck account server must not block
 		// relay registration or an in-flight round.
 		go d.directReconciler.reconcileOnce(ctx)
-		// 连上账号中继就整份报一次设备情况(规格「上报时机」)。失败只记日志,由
+		// 连上账号中继就整份报一次设备情况。失败只记日志,由
 		// 下一次触发重试 —— server 可能还没有这个端点。
 		if !paused {
 			go func() { _ = d.deviceFacts.Connected(ctx) }()
@@ -1426,7 +1426,7 @@ func (d *Daemon) startEngineSnapshotPulls(ctx context.Context) {
 		defer ticker.Stop()
 		d.runAccountChecks(ctx, ticker.C)
 	}()
-	// 账号信号(决策 13)不再是一条独立连接:它现在是同一条中继连接上的保留通道,
+	// 账号信号不再是一条独立连接:它现在是同一条中继连接上的保留通道,
 	// 由 serveRelayChannels → serveAccountSignal 消费,天然只在 auth.account 握手
 	// 成功之后才可能出现——不需要再像旧的 /v1/account/channel 那样额外等
 	// awaitLogin。未登录的 daemon 上,relayServerURL() 返回空串,hub 连不上,
@@ -1439,10 +1439,10 @@ func (d *Daemon) runAccountJobsWhenLoggedIn(ctx context.Context, stopRelay conte
 	}
 	// The credential refresher keeps the minute-lived access token ahead of
 	// expiry; a permanently dead refresh token cancels the hub link so a
-	// doomed relay is not kept alive forever (R4/R14). It never propagates
+	// doomed relay is not kept alive forever. It never propagates
 	// to Run — local sessions and LAN stay healthy either way.
 	go d.runCredentialRefresh(ctx, stopRelay)
-	// Task 7 (D12): the periodic direct-credential reconciliation. Started
+	// Task 7: the periodic direct-credential reconciliation. Started
 	// only once this daemon is logged in — before that, DirectCredentials is
 	// always empty and relayServerURL()/currentAccessToken() resolve empty,
 	// so an earlier start would still be a no-op, but starting it here keeps
@@ -1516,7 +1516,7 @@ func defaultRefreshBackoff(failures int) time.Duration {
 	return delay
 }
 
-// credentialRefresher keeps the account relay link alive (R4/R14): the access
+// credentialRefresher keeps the account relay link alive: the access
 // token is minute-lived and must be renewed well before it expires or the hub
 // link dies permanently. It exchanges the stored refresh token at the server's
 // refresh endpoint, persists the rotated credential, and lets the HubLink
@@ -1770,7 +1770,7 @@ func waitForRefresh(ctx context.Context, delay time.Duration) error {
 	}
 }
 
-// directReconcileInterval is the reconciliation cadence (D12): the same
+// directReconcileInterval is the reconciliation cadence: the same
 // one-minute period the retired revocation poller ran on.
 const directReconcileInterval = time.Minute
 
@@ -1801,7 +1801,7 @@ type deviceListItem struct {
 // state.DirectCredentials against the account server's device list and
 // deletes the local direct credential of any desktop fingerprint that is no
 // longer listed, or listed but not active. A pull that cannot reach or
-// authenticate to the server changes nothing (D13) — the caller always
+// authenticate to the server changes nothing — the caller always
 // retries on the next tick rather than treating "unreachable" as "revoked".
 type directCredentialReconciler struct {
 	state       *state.State
@@ -1851,7 +1851,7 @@ func (r *directCredentialReconciler) run(ctx context.Context) {
 // Any failure to reach a usable answer — network error, timeout, non-2xx
 // status other than 401, a malformed body, or a 401 whose single refresh
 // attempt also fails — leaves every stored direct credential untouched and
-// logs at Warn; the next tick or reconnect tries again (D13). Credentials and
+// logs at Warn; the next tick or reconnect tries again. Credentials and
 // tokens are never logged, only counts and error shapes.
 func (r *directCredentialReconciler) reconcileOnce(ctx context.Context) {
 	// Only credentials already on file when the list is requested can be judged
@@ -1931,7 +1931,7 @@ func (r *directCredentialReconciler) fetchDevices(ctx context.Context) ([]device
 
 // apply deletes the local direct credential of every desktop fingerprint in
 // onFile — the credentials stored when fetched was requested — that fetched
-// does not vouch for (D12). It names only those fingerprints rather than
+// does not vouch for. It names only those fingerprints rather than
 // replacing the whole map, so a credential EnsureDirectCredential issues after
 // the request went out is never judged by this answer and survives untouched;
 // State's own mutex still serializes the two calls.
@@ -1964,7 +1964,7 @@ func (r *directCredentialReconciler) apply(ctx context.Context, onFile map[strin
 // end at the Multiplexer boundary: Conn and every registered handler see only
 // a FrameConn.
 //
-// 保留号(relaytransport.SignalChannelID,决策 13/14)是一个例外:它不是一条 RPC
+// 保留号(relaytransport.SignalChannelID)是一个例外:它不是一条 RPC
 // 连接,服务端也从不在它上面完成 auth.pair / auth.connect 握手——把它交给
 // protorpc.NewConn 只会让第一帧的协议解码失败。它交给 serveAccountSignal,而不是
 // RPC 注册表。
@@ -1988,7 +1988,7 @@ func (d *Daemon) serveRelayChannels(ctx context.Context, mux *relaytransport.Mul
 	}
 }
 
-// serveAccountSignal consumes the reserved account-signal channel (决策 13):
+// serveAccountSignal consumes the reserved account-signal channel:
 // it replaces enginesnapshot.Manager's own dial + retry loop against the now
 // deleted /v1/account/channel endpoint. The channel is server-opened and
 // only-out — a read failure or an empty payload both mean "this channel is
@@ -2307,7 +2307,7 @@ func openDB(dataDir string) (*gorm.DB, error) {
 	// WAL 不是调优,是这个库的工作负载本身要求的:写侧是轮内每个定稿时刻一次 checkpoint
 	// 事务,读侧是 session.pull 的翻页补齐 —— 一段开着的读事务。回滚日志模式下两者互斥:
 	// 读事务持 SHARED,写事务提交要 EXCLUSIVE,于是写方只能在 busy_timeout 上干等 5 秒,
-	// 超时那次写入就失败了(R3)。WAL 下读方读快照、写方追加,谁也不挡谁。
+	// 超时那次写入就失败了。WAL 下读方读快照、写方追加,谁也不挡谁。
 	//
 	// synchronous(NORMAL): SQLite 默认的 FULL 档在 WAL 下每次提交都 fsync WAL,实测每次
 	// 提交约 603µs,NORMAL 档约 213µs。WAL + NORMAL 仍然崩溃安全:进程崩溃不损坏数据库,
@@ -2352,7 +2352,7 @@ func (d *Daemon) DBStat() handlers.DBStat {
 var _ handlers.DBStatPort = (*Daemon)(nil)
 
 // transcriptStore 是 handlers.TranscriptPort 的 daemon 级实现:把一轮执行的转录写进
-// 本实例的库,用的是与桌面端**同一份**消息与块仓储(transcript_repo,决策 8)。
+// 本实例的库,用的是与桌面端**同一份**消息与块仓储(transcript_repo)。
 //
 // 它自己往 ctx 上注入本 Daemon 的 db 句柄:转录的生产者是脱离请求 ctx 的 fanout
 // goroutine(它可能拿到的只是一个裸 ctx),而 daemon 故意不写 db.SetDefault(同进程
@@ -2376,7 +2376,7 @@ var (
 //
 // source 是提交这一轮的对端身份(本机自己发的那一句为空值,不盖任何来源)。
 //
-// 会话身份是 conversation_id,而共用的消息实体按**本机数字主键**挂靠(决策 9)——
+// 会话身份是 conversation_id,而共用的消息实体按**本机数字主键**挂靠——
 // 翻译在这里做一次,handlers 那一层不认识那个数字。会话行还没建成时交回
 // (nil, nil):这一轮的转录就此不落,而不是拿它陪葬打断执行。
 func (t transcriptStore) StartTurn(
@@ -2439,7 +2439,7 @@ func (t transcriptStore) StartTurn(
 // userMessageRow 编出一行还没落库的用户消息,开轮与插话都用它。
 //
 // 正文走共用的累积器:一句纯文本落成什么块,两个宿主必须一致。附件跟在文本后面进同一行 ——
-// AddBlock 会先把文本段 flush 掉再 push,顺序因此与桌面端的 userBlocksForSend 一字不差(决策 3)。
+// AddBlock 会先把文本段 flush 掉再 push,顺序因此与桌面端的 userBlocksForSend 一字不差。
 //
 // 先过 TurnAttachments:content 是那条消息的**全部**块(桌面端 buildRunRequest 派过来的、插话带着
 // 的都是),里面已经含着与 text 同一句话的文本块,直接相加会把这句话落成两个文本块、还多占一个
@@ -2531,8 +2531,7 @@ func (t transcriptStore) AppendUserMessages(
 	return users, nil
 }
 
-// SegmentTurn 在插话被消费的那一刻把这一轮切开(spec
-// 2026-09-07-host-transcript-user-input 决策 1)。
+// SegmentTurn 在插话被消费的那一刻把这一轮切开。
 //
 // 一次事务落三样:收口的 current、每条插话的一行用户消息、承接后半段的空 assistant。
 // 半截分段会在转录里留下一条没有下文的用户消息,而它已经带着号发给了对端 —— 那一段
@@ -2773,7 +2772,7 @@ func lockFrameNumbering(sessionID int64) func() {
 }
 
 // AllocateFrameSeqs 给这些帧位置取下一串号并落库。取号与发布不可分:调用方取到了才
-// 发得出去(规格「帧编号」)。
+// 发得出去。
 func (t transcriptStore) AllocateFrameSeqs(
 	ctx context.Context, sessionID int64, keys []transcript.FrameKey,
 ) ([]int64, error) {
@@ -3091,7 +3090,7 @@ func (t transcriptPurger) DeleteAll(ctx context.Context, peerFingerprint devicef
 	}
 	// 台账也一并清:它给这条转录的每一帧记着号,转录没了那些行就没有主人。留着不会
 	// 让别的会话读错号(会话主键是 AUTOINCREMENT,不重用),但它是这条转录的一部分
-	// ——「身份行与它的全部转录一并消失」(规格「生命周期与删除」)。
+	// ——「身份行与它的全部转录一并消失」。
 	if _, err := transcript_repo.FrameSeq().DeleteBySession(ctx, sessionID); err != nil {
 		return 0, err
 	}
@@ -3100,10 +3099,10 @@ func (t transcriptPurger) DeleteAll(ctx context.Context, peerFingerprint devicef
 
 // durableFrameReader 是补齐的读侧。它没有自己的存储:每次调用都现从 transcript_repo
 // 读出这条会话的消息与块,经共用投影器(internal/pkg/transcript)折成持久帧。
-// 只投影持久帧:预览帧从不落库,补齐因此天然不带逐 token 的过程(规格「两级帧与补齐」)。
+// 只投影持久帧:预览帧从不落库,补齐因此天然不带逐 token 的过程。
 //
 // 编号只在**真被补齐**时落库(durableFrames);清单那条只读探测按台账预测,不写一行
-// —— 「未被访问的对话不付出任何代价」(规格「帧编号」)。
+// —— 「未被访问的对话不付出任何代价」。
 type durableFrameReader struct {
 	db *gorm.DB
 	// holds 与本 Daemon 的 transcriptStore 共用一份,见 frameHolds。
@@ -3243,7 +3242,7 @@ func (j durableFrameReader) numberedFrames(ctx context.Context, peerSessionID st
 	return keyed, nil
 }
 
-// LatestSeq 报这条会话的持久编号计数器此刻的末尾(规格「生命周期与删除」)。
+// LatestSeq 报这条会话的持久编号计数器此刻的末尾。
 //
 // 它**只读不写**:未编号的帧按「真去分配一次会拿到什么号」预测(PredictLatestSeq),
 // 而不是就地补齐编号。清单 RPC 是对端每代连接开轮前的一次探测,拿它给每一条对话

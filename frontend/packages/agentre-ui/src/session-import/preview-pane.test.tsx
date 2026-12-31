@@ -6,11 +6,11 @@ import type { ImportPreviewResult } from "./ports";
 import type { TranscriptMessage } from "../transcript/dto";
 
 /**
- * 右栏（规格「预览」）。三条验收：
+ * 右栏。三条验收：
  *
  * 1. 预览用的是**真实转录渲染链**，不是第二个简化渲染器 —— 所以后端投影出来的
  *    工具卡、缺口说明块（`notice`）在这里就已经长成导进去之后的样子。
- * 2. 缺口在导入**前**说一次（G1，决策 11）。
+ * 2. 缺口在导入**前**说一次（G1）。
  * 3. 末尾说清「后面还有多少轮」，别让人以为导的就是这几轮。
  */
 function message(over: Partial<TranscriptMessage>): TranscriptMessage {
@@ -156,7 +156,7 @@ describe("转录预览栏", () => {
     expect(box.textContent).toContain("open transcript: no such file");
   });
 
-  it("Given cwd 已不存在, When 渲染, Then 说清「转录照导、续跑关掉」而不是假装能跑（决策 16）", () => {
+  it("Given cwd 已不存在, When 渲染, Then 说清「转录照导、续跑关掉」而不是假装能跑", () => {
     render(
       <PreviewPane
         state={{

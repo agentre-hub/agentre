@@ -124,7 +124,7 @@ func TestProjectSvcDelete_GivenSubtree_ThenEachProjectIsAnnouncedChildrenFirstAf
 	assert.Less(t, slices.Index(announced, 3), slices.Index(announced, 2), "孙项目先于它的父项目")
 	assert.Less(t, slices.Index(announced, 2), slices.Index(announced, 1), "子项目先于被删的那个项目")
 	assert.Less(t, slices.Index(announced, 4), slices.Index(announced, 1), "子项目先于被删的那个项目")
-	// 每条通知带的是那一行自己的同步元数据（基版本取自它，R4a）。
+	// 每条通知带的是那一行自己的同步元数据（基版本取自它）。
 	for _, n := range rec.seen {
 		if n.change.LocalID == 3 {
 			assert.Equal(t, syncmeta_entity.SyncMeta{SyncID: "sync-leaf", SyncVersion: 3}, n.change.Meta)
@@ -205,7 +205,7 @@ func TestProjectSvcDelete_GivenProjectNotFound_ThenRejects(t *testing.T) {
 }
 
 // DeleteLeaf 是不级联的那一条：agrctl 的 `delete project` 走它。命令面的约定是带
-// 子项目的项目拒删（docs/specs/2026-09-22-agrctl-resource-management.md，server 侧
+// 子项目的项目拒删（server 侧
 // 执行者在 ctl_svc 里判的是同一条），审批卡上也只写得出被删的那一个项目——让它跟着
 // Delete 一起级联，就是凭一张只提了一个名字的卡删掉一整棵子树。
 func TestProjectSvcDeleteLeaf_GivenSubprojects_ThenRefusesAndTouchesNothing(t *testing.T) {

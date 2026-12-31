@@ -19,7 +19,7 @@ import {
   type NewSessionTarget,
 } from "./new-session-device-host";
 
-// 新会话设备芯片的桌面端接缝（规格 2026-11-25「会话」）：派发方案取自
+// 新会话设备芯片的桌面端接缝：派发方案取自
 // ListNewSessionCandidates（带本会话换用的引擎配置与手动设备），设备上下线推送时重算；
 // 把选中的设备与引擎配置报给父级；无处可跑时就地修复、找一份能跑的引擎配置。
 
@@ -491,7 +491,7 @@ describe("NewSessionDeviceHost", () => {
     expect(onUseEngineProfile).toHaveBeenCalledWith(2);
 
     await user.click(within(panel).getByRole("button", { name: "Add path" }));
-    // 「添加路径」打开项目设置并聚焦那台设备（规格「会话」），不只是落到那一节。
+    // 「添加路径」打开项目设置并聚焦那台设备，不只是落到那一节。
     expect(screen.getByTestId("project-settings-drawer")).toHaveAttribute(
       "data-focus-device",
       SELF.fingerprint,

@@ -406,7 +406,7 @@ test.describe.serial("desktop smoke", () => {
   });
 });
 
-// ---- 右侧工具窗（spec 2026-11-24-chat-right-toolwindows）----
+// ---- 右侧工具窗----
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", ["-c", "user.name=e2e", "-c", "user.email=e2e@example.invalid", ...args], {

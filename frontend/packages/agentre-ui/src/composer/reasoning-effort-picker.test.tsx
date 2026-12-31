@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ReasoningEffortPicker } from "./reasoning-effort-picker";
 
 /**
- * 会话级思考力度选择器（spec 2026-09-01「会话级思考力度的选择与生效」）。
+ * 会话级思考力度选择器。
  *
  * 这颗控件在桌面端与 agentre-server 的 composer 底栏各渲染一次，所以它在包里，
  * 只吃平坦入参：会话行上的值、后端配置的值、一个回调。持久化、IPC、回滚全在宿主。
@@ -292,7 +292,7 @@ describe("ReasoningEffortPicker", () => {
     );
 
     const trigger = screen.getByTestId("effort-pill");
-    // 决策 9：与右侧两个计量器同款读数形态——静止时没有底，hover 才出底；
+    // 与右侧两个计量器同款读数形态——静止时没有底，hover 才出底；
     // 无边框改版后连 hover 的描边也去掉，只靠填充回应。
     expect(trigger.className).not.toMatch(/(^|\s)(hover:)?border(-\S+)?(\s|$)/);
     expect(trigger.className).toContain("hover:bg-accent");

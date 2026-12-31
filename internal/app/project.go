@@ -33,13 +33,13 @@ type ProjectReorderRequest struct {
 	OrderedIDs []int64 `json:"orderedIDs"`
 }
 
-// ProjectSetLocalPathRequest 就地指定「本机未配置路径」项目的本机路径（R10）。
+// ProjectSetLocalPathRequest 就地指定「本机未配置路径」项目的本机路径。
 type ProjectSetLocalPathRequest struct {
 	ID   int64  `json:"id"`
 	Path string `json:"path"`
 }
 
-// ProjectMergeRequest 合并两个本地项目行（R11a）。
+// ProjectMergeRequest 合并两个本地项目行。
 type ProjectMergeRequest struct {
 	SourceID int64 `json:"sourceID"`
 	TargetID int64 `json:"targetID"`
@@ -73,7 +73,7 @@ type ProjectItem struct {
 	SortOrder   int    `json:"sortOrder"`
 	Createtime  int64  `json:"createtime"`
 	Updatetime  int64  `json:"updatetime"`
-	// LocalPathMissing 为 true 表示"本机未配置路径"（R10）：项目行照常存在，只是
+	// LocalPathMissing 为 true 表示"本机未配置路径"：项目行照常存在，只是
 	// 这台设备还没有可用的本机工作目录。前端项目树据此挂「未配置」角标，基本页签
 	// 据此把只读路径字段换成「指定…」入口。
 	LocalPathMissing bool `json:"localPathMissing"`
@@ -238,7 +238,7 @@ func (a *App) ProjectLocationRemove(projectID int64, deviceID string) error {
 	return codedError(project_location_svc.Default().RemoveByProjectAndDevice(a.ctx, projectID, deviceID))
 }
 
-// ProjectSetLocalPath 就地指定本机路径，解除「本机未配置路径」状态（R10）。
+// ProjectSetLocalPath 就地指定本机路径，解除「本机未配置路径」状态。
 func (a *App) ProjectSetLocalPath(req *ProjectSetLocalPathRequest) (*ProjectItem, error) {
 	var id int64
 	var path string
@@ -253,8 +253,8 @@ func (a *App) ProjectSetLocalPath(req *ProjectSetLocalPathRequest) (*ProjectItem
 	return toProjectItem(p), nil
 }
 
-// ProjectClearLocalPath 清掉本机路径，把项目打回「本机未配置路径」（规格 2026-08-21
-// 决策 6）。机器上的目录不动。与 ProjectSetLocalPath 分开：那一条上空路径仍是错误。
+// ProjectClearLocalPath 清掉本机路径，把项目打回「本机未配置路径」。机器上的目录不动。与
+// ProjectSetLocalPath 分开：那一条上空路径仍是错误。
 func (a *App) ProjectClearLocalPath(id int64) (*ProjectItem, error) {
 	p, err := project_svc.Default().ClearLocalPath(a.ctx, id)
 	if err != nil {
@@ -263,7 +263,7 @@ func (a *App) ProjectClearLocalPath(id int64) (*ProjectItem, error) {
 	return toProjectItem(p), nil
 }
 
-// ProjectMerge 把两个本地项目行合并成一个（R11a）。
+// ProjectMerge 把两个本地项目行合并成一个。
 func (a *App) ProjectMerge(req *ProjectMergeRequest) (*ProjectItem, error) {
 	var svcReq *project_svc.MergeProjectsRequest
 	if req != nil {

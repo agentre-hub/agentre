@@ -72,7 +72,7 @@ export type SettingsNavProps = {
   activePage: SettingsPageId;
   backendGap: number;
   onPageChange: (page: SettingsPageId) => void;
-  // R12:未登录时「同步」这个导航项整个不出现(不是灰掉)。
+  // 未登录时「同步」这个导航项整个不出现(不是灰掉)。
   syncEnabled: boolean;
   /**
    * 列头「设置」用什么元素渲染。对话框里传 DialogTitle，让它同时是对话框的可及名；
@@ -81,7 +81,7 @@ export type SettingsNavProps = {
   titleAs?: React.ElementType;
 };
 
-// R12:未登录时本规格引入的一切都不存在——过滤掉「同步」这一项,不是禁用它。
+// 未登录时本规格引入的一切都不存在——过滤掉「同步」这一项,不是禁用它。
 export function visibleNavItems<T extends { id?: SettingsPageId }>(
   items: T[],
   syncEnabled: boolean,

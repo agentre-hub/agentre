@@ -145,8 +145,8 @@ func TestOpen_GivenTheTargetCannotBeReached_WhenOpening_ThenTheCauseIsAttributed
 }
 
 // Given 目标连不上(三种原因任一),When 开转发流,Then 回绝在 Details 里带回这条声明
-// 的 id 与规范化目标 —— 宿主手上只有映射 id,而失败页要说「<目标> 上没有服务在监听」
-// (规格「失败的呈现」)。目标取自声明,不是请求。
+// 的 id 与规范化目标 —— 宿主手上只有映射 id,而失败页要说「<目标> 上没有服务在监听」。目标取自声明,
+// 不是请求。
 func TestOpen_GivenTheTargetCannotBeReached_ThenTheRefusalNamesTheDeclaredTarget(t *testing.T) {
 	for name, dialErr := range map[string]error{
 		"连接被拒":   &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED},
@@ -238,7 +238,7 @@ func TestList_GivenStoredMappings_WhenListing_ThenEveryFieldIsMapped(t *testing.
 
 // Given 三种写法各一个从没声明过的目标,When 新增,Then 都规范化成同一种形状落库,
 // 并把**设备定下的那一行**交回来(id、启用位、时间戳都由设备定,调用方不猜)。
-// 规格「映射与目标」一节:纯端口是环回的简写,host:port 按 http 处理,
+// 纯端口是环回的简写,host:port 按 http 处理,
 // http(s)://host[:port] 端口省略时按协议取 80/443。
 func TestCreate_GivenAFreeTarget_WhenCreating_ThenTheStoredRowComesBack(t *testing.T) {
 	for name, tc := range map[string]struct {

@@ -292,7 +292,7 @@ func TestExecuteCleanup(t *testing.T) {
 			So(resp.Deleted, ShouldResemble, ids)
 			So(m.srv.callCount(), ShouldEqual, cleanupConcurrency)
 			So(pendingRows, ShouldEqual, 12)
-			// 完成提示只报离线机器（spec「执行」）；server 那份留在本地待删除里补发，不进结果。
+			// 完成提示只报离线机器；server 那份留在本地待删除里补发，不进结果。
 			So(resp.Pending, ShouldResemble, []CleanupPending{})
 		})
 

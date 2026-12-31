@@ -142,7 +142,7 @@ describe("ToolApprovalCard", () => {
     expect(screen.queryByText("Approve")).toBeNull();
   });
 
-  // toolKey==="ctl" 的变更清单卡(方案 B,spec 决策 6)细节渲染由
+  // toolKey==="ctl" 的变更清单卡(方案 B)细节渲染由
   // ctl-approval-card.test.tsx 覆盖;这里只锚路由入口本身的两个职责——
   // 认出 ctl 分派给新卡,认不出(其它 toolKey / 畸形 toolInput)时不改行为。
   it("dispatches to the ctl change-list card when toolKey is ctl", () => {

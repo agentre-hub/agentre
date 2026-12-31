@@ -319,7 +319,7 @@ func (s stubRelayDial) Open(ctx context.Context, daemonFP devicefp.Carrier, peer
 }
 
 func TestPool_Borrow_RelayConfigured_LANWinsWhenRelayUnavailable(t *testing.T) {
-	Convey("relay configured but unavailable: LAN path wins (one path down is not failure, R6)", t, func() {
+	Convey("relay configured but unavailable: LAN path wins (one path down is not failure)", t, func() {
 		// 直连赢下时 Borrow 不再等中转那条 goroutine 收场(它可能一直挂着),所以
 		// 中转看到的参数要经由 channel 交接,不能在两条 goroutine 之间裸读一个变量。
 		type relayCall struct {
@@ -386,7 +386,7 @@ func TestPool_Borrow_RelayConfigured_LANUnauthorized_StaysDeviceUnauthorized(t *
 }
 
 func TestPool_Borrow_RelayConfigured_BothFail_ReportsBothReasons(t *testing.T) {
-	Convey("both paths fail: error names each path's reason (R6)", t, func() {
+	Convey("both paths fail: error names each path's reason", t, func() {
 		f := newPoolFixture(t, remote_device_svc.WithRelayDial(stubRelayDial{open: func(_ context.Context, _ devicefp.Carrier, _ devicefp.Initiator) (client.ProtobufConnection, error) {
 			return nil, errors.New("relay down")
 		}}))
@@ -560,7 +560,7 @@ func TestPool_Borrow_NoLocalPairing_AccountRejected_StaysDeviceUnauthorized(t *t
 	})
 }
 
-// R5:未配对时两条路径并发,直连与中转在 daemon 眼里是同一个对端 —— 路径切换不会
+// 未配对时两条路径并发,直连与中转在 daemon 眼里是同一个对端 —— 路径切换不会
 // 变成另一个对端。决策 8 之后这件事的成立方式变了:身份不再由两条路径各自「出示」
 // 一个字符串然后指望它们相等,而是由**同一枚账号凭据**的 pfp claim 决定,daemon 从
 // 验过的凭据里取(见 daemon/auth 的 HandleAccount 测试)。所以这里钉的是:两条路径

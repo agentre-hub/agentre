@@ -203,7 +203,7 @@ func TestDeleteByUser_PropagatesToOtherCopies(t *testing.T) {
 }
 
 // 入站删除（server 转来的、或别的设备发来的 SESSION_DELETE）走 chatSvc.Delete：只删本机
-// 这份，不再往外传播（决策 10）——否则 server 转来的删除会被再发回 server。
+// 这份，不再往外传播——否则 server 转来的删除会被再发回 server。
 func TestDelete_InboundPathDoesNotPropagate(t *testing.T) {
 	Convey("Given 已登录且对话在配对的 agentred 上 When 入站路径调 Delete Then 不调 server、不借 agentred 连接、不记待删除", t, func() {
 		m := setupDeletePropagationTest(t)

@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { FreeGroupHeader } from "./free-group-header";
 
 describe("FreeGroupHeader", () => {
-  it("一条自由会话都没有时组头照在，＋ 也照在（决策 6）", async () => {
+  it("一条自由会话都没有时组头照在，＋ 也照在", async () => {
     const user = userEvent.setup();
     const onNewSession = vi.fn();
     render(
@@ -25,7 +25,7 @@ describe("FreeGroupHeader", () => {
     expect(onNewSession).toHaveBeenCalledTimes(1);
   });
 
-  it("虚拟组没有可设置的东西，所以没有 ⋮（决策 6）", () => {
+  it("虚拟组没有可设置的东西，所以没有 ⋮", () => {
     render(
       <FreeGroupHeader
         expanded
@@ -115,7 +115,7 @@ describe("FreeGroupHeader", () => {
 });
 
 /**
- * 导入入口（规格 2026-08-26，决策 13）：四条轴共用同一条菜单条目，所以这一档也得
+ * 导入入口：四条轴共用同一条菜单条目，所以这一档也得
  * 有个地方挂宿主递进来的动作 —— 它与 ＋ 并排，不是替换 ＋。
  */
 describe("宿主递进来的动作", () => {

@@ -335,7 +335,7 @@ func (SubagentProgressHandler) Apply(ctx context.Context, ev agentruntime.Event,
 		} else {
 			info.Status, info.Runs = b.Status, nil
 		}
-		// R4/R10:TotalTokens/ToolUses/DurationMs 三者来自同一个 CLI usage 对象
+		// TotalTokens/ToolUses/DurationMs 三者来自同一个 CLI usage 对象
 		// (taskUsage,值类型无存在性区分)。task_progress 帧偶尔缺 usage,解码成
 		// 零值后若无条件赋值,会把已经攒起来的 token 数 / 工具数 / 耗时抹回 0——
 		// 真实 CLI 帧本身单调递增,0 只可能是缺失/异常帧,故 0 值不覆盖已记录值。
@@ -375,9 +375,9 @@ func (SubagentProgressHandler) Apply(ctx context.Context, ev agentruntime.Event,
 }
 
 // SubagentModelHandler 接住 agentruntime.SubagentModel(claudecode 从 subagent 内部
-// assistant 帧解析出的实际模型,R2)。独立事件类型,刻意不复用 SubagentProgressHandler
+// assistant 帧解析出的实际模型)。独立事件类型,刻意不复用 SubagentProgressHandler
 // —— 那个 handler 对 TotalTokens/LastToolName/ToolUses 是无条件赋值,混进一个只带
-// 模型的 SubagentInfo 会把已累计的进度清零(R4)。
+// 模型的 SubagentInfo 会把已累计的进度清零。
 type SubagentModelHandler struct{}
 
 func (SubagentModelHandler) Apply(ctx context.Context, ev agentruntime.Event, acc *turn.Accumulator, emit turn.Emitter, tc *turn.TurnContext) error {
@@ -404,7 +404,7 @@ func (SubagentModelHandler) Apply(ctx context.Context, ev agentruntime.Event, ac
 	}
 	if emit != nil {
 		// 只带 toolUseId + model,不携带 toolUses/totalTokens/status 等累计态字段
-		// (R4)—— 前端浅合并若拿到整个 info/block 快照,SubagentStateBlock.Status
+		// —— 前端浅合并若拿到整个 info/block 快照,SubagentStateBlock.Status
 		// 的 JSON 标签没有 omitempty,会把已有状态覆盖成空串。
 		emit.Emit(ctx, streamOf(tc), map[string]any{
 			"kind":      "subagent_model",
@@ -415,7 +415,7 @@ func (SubagentModelHandler) Apply(ctx context.Context, ev agentruntime.Event, ac
 	return nil
 }
 
-// RecordSubagentModel 把子代理的实际模型记到 overlay 上,交回是否写入。first-wins(R3):
+// RecordSubagentModel 把子代理的实际模型记到 overlay 上,交回是否写入。first-wins:
 // 模型一经记录,后续帧不再改写。agrctl 卡的单运行快照跟着对齐。它是累加器之外的同一条规则:
 // 宿主在父轮结束后经仓储改写原消息里的卡时也调它。
 func RecordSubagentModel(b *blocks.SubagentStateBlock, model string) bool {
@@ -444,7 +444,7 @@ func (SubagentDoneHandler) Apply(ctx context.Context, ev agentruntime.Event, acc
 		if r.Info.Status == "" {
 			b.Status = "completed"
 		}
-		// 与 SubagentProgressHandler 同一守卫(R4):0 值不覆盖已记录值。一帧不带
+		// 与 SubagentProgressHandler 同一守卫:0 值不覆盖已记录值。一帧不带
 		// usage 对象的 task_notification 解码成零值 taskUsage{},若无条件赋值会把
 		// Progress 阶段已累计的 token 数 / 工具数 / 耗时清零。
 		if r.Info.TotalTokens != 0 {

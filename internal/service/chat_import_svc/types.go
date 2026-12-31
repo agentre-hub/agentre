@@ -145,13 +145,12 @@ type ImportRequest struct {
 	ConversationID string `json:"conversationId"`
 	// ProjectID 可为 0(自由会话)。
 	ProjectID int64 `json:"projectId"`
-	// Cwd 是用户另选的工作目录("选择新目录"那条出口,spec「续跑」)。空 = 用磁盘
+	// Cwd 是用户另选的工作目录("选择新目录"那条出口)。空 = 用磁盘
 	// 转录里记的那个。非空时这条会话**一律只读**:provider session id 是按原目录
-	// 记的,claude 的 --resume 换个目录就找不到它(决策 16)——换来的只是"接着聊
+	// 记的,claude 的 --resume 换个目录就找不到它——换来的只是"接着聊
 	// 时从哪儿起 CLI"有了答案。
 	Cwd string `json:"cwd"`
-	// RequestID 由前端生成,用来在写库途中通过 Cancel 主动中断这一笔导入
-	// (spec「导入过程给出按轮计的进度,可取消」)。留空 = 不可中断,沿用
+	// RequestID 由前端生成,用来在写库途中通过 Cancel 主动中断这一笔导入。留空 = 不可中断,沿用
 	// engine_profile_svc.CancelTest 的同一条约定。
 	RequestID string `json:"requestId"`
 }
@@ -180,7 +179,7 @@ type ImportResponse struct {
 	// AlreadyImported 为真时 SessionID 指向库里早就存在的那条,本次一行都没写。
 	AlreadyImported bool `json:"alreadyImported"`
 	// ReadOnly 为真表示 cwd 已不存在,转录照导但没写 provider_session_id,
-	// 这条会话不能接着对话(spec 决策 16)。
+	// 这条会话不能接着对话。
 	ReadOnly      bool   `json:"readOnly"`
 	Cwd           string `json:"cwd"`
 	ImportedTurns int    `json:"importedTurns"`

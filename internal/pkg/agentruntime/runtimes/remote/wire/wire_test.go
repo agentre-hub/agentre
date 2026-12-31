@@ -131,7 +131,7 @@ func TestEventFrame_RoundTrip(t *testing.T) {
 	assert.Equal(t, ev, decoded.Event)
 }
 
-// Given 帧分两级(spec 决策 4),预览帧不带 seq、持久帧带 seq;
+// Given 帧分两级,预览帧不带 seq、持久帧带 seq;
 // When  两级帧各自走一遍 JSON 往返;
 // Then  preview 这一格原样往返,而且它是**显式**的一格:持久帧上它不落键,
 //
@@ -295,7 +295,7 @@ func TestRunParams_RawBackendOpaque(t *testing.T) {
 
 func TestRunParams_HasNoOpenClawSecretField(t *testing.T) {
 	// 唯一的豁免:DesktopCtlToken 是桌面端签给本会话、**只有桌面端自己验**的 agrctl
-	// 会话级 token(spec 2026-09-22),agentred 要原样带回桌面端,本来就得过线;它
+	// 会话级 token,agentred 要原样带回桌面端,本来就得过线;它
 	// 不是 OpenClaw / provider 那种执行侧凭据。
 	exempt := map[string]bool{"DesktopCtlToken": true}
 	typ := reflect.TypeOf(RunParams{})

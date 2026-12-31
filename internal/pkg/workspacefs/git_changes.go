@@ -23,8 +23,8 @@ const maxUntrackedTextSize = 1 << 20 // 1 MiB
 // 取路径与状态,`git diff --numstat -z HEAD` 取已跟踪文件的 +/− 行数。
 //
 // status 带 -uall:默认的 -unormal 会把一个全新目录折成单条 "newdir/" 记录,
-// 既看不到里面的文件、也算不出行数(而 agent 新建的文件恰恰是最需要看行数的,
-// 设计决策 10),扁平行模型的 basename 还会变成空串。被忽略的条目不受影响,
+// 既看不到里面的文件、也算不出行数(而 agent 新建的文件恰恰是最需要看行数的),扁平行模型的 basename
+// 还会变成空串。被忽略的条目不受影响,
 // 仍然不出现在 status 输出里。
 //
 // scope==ScopeBranch("本分支档"):baseline 必须非空,调用方先用

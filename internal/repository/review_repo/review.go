@@ -67,7 +67,7 @@ type ReviewRepo interface {
 	// 供本地附件清理任务判断哪些附件仍被引用。
 	ReferencedAttachmentHashes(ctx context.Context) (map[string]struct{}, error)
 	// ListUntombstonedByProject 项目名下全部审阅，含本机已软删、墓碑尚未送达的行：
-	// 删项目时它们的墓碑要一并上行（R6），按可见性过滤会让那些墓碑永远发不出去。
+	// 删项目时它们的墓碑要一并上行，按可见性过滤会让那些墓碑永远发不出去。
 	ListUntombstonedByProject(ctx context.Context, projectID int64) ([]*review_entity.Review, error)
 	// Delete 软删一篇审阅，连同它的动态、对话串、评论与清单标记（它们的墓碑各有自己的标识）。
 	Delete(ctx context.Context, id int64) error
@@ -113,7 +113,7 @@ func (r *reviewRepo) insert(ctx context.Context, row *review_entity.Review) erro
 	if row.ReviewStatus == "" {
 		row.ReviewStatus = sharedreview.StatusPending
 	}
-	// 同步标识在行创建时就地生成，未登录期间也照常写入（R1/R12a）。
+	// 同步标识在行创建时就地生成，未登录期间也照常写入。
 	row.EnsureSyncID()
 	return db.Ctx(ctx).Create(row).Error
 }

@@ -11,8 +11,8 @@ import (
 
 // SubagentCards 是 serveSend 对「子代理卡」的窄依赖(ISP,chat_svc 实现):把
 // `agrctl send` 建出的子会话绑到调用方会话当前轮里发出这次 send 的那条 shell 调用上,
-// 原地升级成子代理卡(spec 2026-10-27「Binding」「Card lifecycle」)。带不带 --wait 都绑:
-// 异步 send 的卡片 kind 是 agrctl_async,跟着子轮收尾(spec 2026-12-04 决策 1、2)。
+// 原地升级成子代理卡。带不带 --wait 都绑:
+// 异步 send 的卡片 kind 是 agrctl_async,跟着子轮收尾。
 //
 // 刻意不并进 ChatGateway:那是 subagent_svc 也在用的 chat_svc.HeadlessRunnerGateway
 // 别名,拓宽它会让另一个消费方平白背上这项能力。
@@ -53,8 +53,7 @@ const (
 // 否挂上了卡片端口(绑定可能还待定),调用方据此决定要不要在响应之后继续跟这一轮。
 //
 // 前提:会话 token(才知道是哪个会话发起的)、新建的子会话(续写既有会话没有「派给哪个
-// agent」可匹配)。带不带 --wait 都绑:异步 send 的子轮就是卡片的锚点(spec 2026-12-04
-// 「Binding」)。
+// agent」可匹配)。带不带 --wait 都绑:异步 send 的子轮就是卡片的锚点。
 func (h *ctlHandler) watchSubagentCard(
 	ctx context.Context, cred credential, req sendRequest, childSessionID int64,
 ) (chat_svc.CtlSendWatch, bool) {

@@ -54,8 +54,8 @@ type DeviceView struct {
 	// 一次 health.ping(与供应商目录同一条路:进程内缓存,不落库 —— 它描述的是当前那个
 	// daemon 进程,机器换了版本下一次心跳就覆盖)。
 	//
-	// 两者分开而不是一个展示串(决策 4):版本号要能比较,短 commit 为空才是「非发布
-	// 构建」的判据(决策 5) —— 未注入版本的构建自称 1.0.0,比任何 0.x 正式版都「新」,
+	// 两者分开而不是一个展示串:版本号要能比较,短 commit 为空才是「非发布
+	// 构建」的判据 —— 未注入版本的构建自称 1.0.0,比任何 0.x 正式版都「新」,
 	// 缺了这道闸就会把本地构建的机器判成最新、把正式版判成过期。
 	DaemonVersion string `json:"daemonVersion,omitempty"`
 	DaemonCommit  string `json:"daemonCommit,omitempty"`
@@ -104,30 +104,30 @@ type RemoteDeviceSvc interface {
 	// DiscardAdoptedDevices 去掉全部收编来的行，返回台数。登出时调用：那些行的依据
 	// 就是「账号说有这台机器」，账号断了依据就没了（见 adopt.go）。
 	DiscardAdoptedDevices(ctx context.Context) (int, error)
-	// RecordAccountDirect 记录一次账号握手下发的自动直连内容（D3/D6）：按 daemon
+	// RecordAccountDirect 记录一次账号握手下发的自动直连内容：按 daemon
 	// 指纹落地为「来自账号的直连」的设备行——保存下发的全部地址与 pin-cert 模式的
 	// 证书，凭据存进系统钥匙串。已有的账号直连行按新下发内容整体覆盖（换证书/换
 	// 地址的场景，如 D16）；已有的手动配对行原样不动，手动永远赢（D14 的另一半）；
 	// 这台机器被用户手动移除过时（今天的移除记录），拒绝落地，同 AdoptAccountDevices
-	// 的墓碑判据（D15）。见 record_account_direct.go。
+	// 的墓碑判据。见 record_account_direct.go。
 	RecordAccountDirect(ctx context.Context, d AccountDirectDelivery) error
 	// RecordDirectSuccess 记录一次直连成功所用的地址，供设备面板"地址位"展示最近
-	// 一次直连成功的地址（D6）。只对「来自账号的直连」行生效，且地址必须在这一行
+	// 一次直连成功的地址。只对「来自账号的直连」行生效，且地址必须在这一行
 	// 下发的地址列表内；其余情况静默忽略。
 	RecordDirectSuccess(ctx context.Context, deviceID int64, address string) error
-	// ClearAccountDirect 登出时把全部「来自账号的直连」行清回收编行的形状（D10）：
+	// ClearAccountDirect 登出时把全部「来自账号的直连」行清回收编行的形状：
 	// 地址、证书与钥匙串里的本地直连凭据一并清掉，行本身留着，此后按 IsRelayOnly
 	// 的收编行处理。返回本次清掉的台数。见 clear_account_direct.go。
 	ClearAccountDirect(ctx context.Context) (int, error)
 	// Remove 解除本机与一台 agentred 的配对(见 remove.go)。本机一定删;RemoveResult 说明
 	// 那台 agentred 上这台桌面端的配对是不是还在。
 	Remove(ctx context.Context, id int64) (*RemoveResult, error)
-	// SessionDevice 按指纹答「这条会话所在的设备现在是什么状态」（spec 2026-11-30
-	// 「会话所在设备已移除」）：最后的名称、在线态与是否已被移除。见 session_device.go。
+	// SessionDevice 按指纹答「这条会话所在的设备现在是什么状态」：最后的名称、在线态与是否已被移
+	// 除。见 session_device.go。
 	SessionDevice(ctx context.Context, fingerprint devicefp.Carrier) (*SessionDeviceState, error)
-	// ListRemoved 按指纹列出本机的移除记录（D15），每台机器一条。见 restore.go。
+	// ListRemoved 按指纹列出本机的移除记录，每台机器一条。见 restore.go。
 	ListRemoved(ctx context.Context) ([]RemovedDevice, error)
-	// Restore 删掉一台机器的全部移除记录，让收编把仍在账号里的它请回来（D15）。见 restore.go。
+	// Restore 删掉一台机器的全部移除记录，让收编把仍在账号里的它请回来。见 restore.go。
 	Restore(ctx context.Context, fingerprint devicefp.Carrier) error
 	UpdateTLS(ctx context.Context, id int64, mode, pem string) (*DeviceView, error)
 	Refresh(ctx context.Context, id int64) (*DeviceView, error)
@@ -158,13 +158,13 @@ type RemoteDeviceSvc interface {
 	// RecordDeviceOS overwrites the in-memory OS (GOOS/GOARCH) the daemon reported
 	// on its last heartbeat; empty before the first heartbeat / when it is not reported.
 	RecordDeviceOS(deviceID int64, os string)
-	// Upgrade triggers the remote one-click upgrade RPC on deviceID(spec「远程
-	// 一键升级」)。渠道不再由调用方传入,而是取桌面端自己的构建渠道
+	// Upgrade triggers the remote one-click upgrade RPC on deviceID。渠道不再由调用方传入,而是取桌
+	// 面端自己的构建渠道
 	// (paths.CurrentChannel,决策 10:设置删除后这是唯一的渠道来源):正式版 /
-	// Beta / Nightly 发送自身渠道;Dev 没有发布(决策 9),在借连接之前拒绝且不
+	// Beta / Nightly 发送自身渠道;Dev 没有发布,在借连接之前拒绝且不
 	// 发任何请求;渠道标记非法时同样拒绝(启动期本应已挡住,这里是最后一道)。
 	// force 越过活跃轮次闸门,必须由调用方在得到 UpgradeRejectActiveTurns 之后、
-	// 经过一次显式确认才能置真(决策 8/21:二次确认承担拦截,主动作本身不禁用)。
+	// 经过一次显式确认才能置真(二次确认承担拦截,主动作本身不禁用)。
 	// 应答只回受理结果,升级过程由调用方从版本号变化推断(不在这次调用里等重启)。
 	Upgrade(ctx context.Context, deviceID int64, force bool) (*UpgradeResult, error)
 }

@@ -1,5 +1,5 @@
-// Package sessionengine 回答「一条已有会话用哪份引擎配置」的只读那一半（spec 2026-11-25
-// 决策 10：会话第一轮钉住设备与引擎配置，此后不再改变）。会话在哪台设备、哪个目录不归它管，
+// Package sessionengine 回答「一条已有会话用哪份引擎配置」的只读那一半（会话第一轮钉住设备与引擎配
+// 置，此后不再改变）。会话在哪台设备、哪个目录不归它管，
 // 由 dispatch_svc 的 SessionPlace / SessionCwd 回答。
 //
 // 单开一个叶子包而不是留在 chat_svc：chat_svc 的轮次入口、它的只读读者（工具审批、提问
@@ -124,10 +124,10 @@ func ForSessionWithMember(ctx context.Context, sess *chat_entity.Session, a *age
 	return withMemberModel(ctx, a, profile)
 }
 
-// WithMemberOverride 把成员的模型 / 力度覆盖落到会话用的这份引擎配置上（spec 2026-12-10
-// 决策 3：会话 > 成员 > 引擎配置；会话那一层由各消费点照旧叠在结果之上）。
+// WithMemberOverride 把成员的模型 / 力度覆盖落到会话用的这份引擎配置上（会话 > 成员 > 引擎配置；会
+// 话那一层由各消费点照旧叠在结果之上）。
 //
-// 只有这份正是成员此刻生效的那份时才用（决策 4：会话这次改用了别的配置、或钉住的配置后来
+// 只有这份正是成员此刻生效的那份时才用（会话这次改用了别的配置、或钉住的配置后来
 // 不再是成员生效的那份，都完全按那份配置跑）；哪一项适用只有共享规则一份
 // （agent_entity.MemberModelFor → dispatch.ApplyMemberOverride），不适用的那一项按引擎配置跑。
 //

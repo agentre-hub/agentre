@@ -89,7 +89,7 @@ func (s *chatSvc) AnswerToolPermission(ctx context.Context, req *AnswerToolPermi
 	if err != nil || a == nil {
 		return nil, i18n.NewError(ctx, code.AgentNotFound)
 	}
-	// 投回这一轮正在跑的那个 runner：会话钉住的引擎配置、钉住的那台设备（决策 10）。
+	// 投回这一轮正在跑的那个 runner：会话钉住的引擎配置、钉住的那台设备。
 	be, err := sessionExecBackend(ctx, sess, a)
 	if err != nil {
 		return nil, err

@@ -169,7 +169,7 @@ func TestStream_SubagentNestingAndTaskEvents(t *testing.T) {
 
 // TestStream_SubagentModelEvent 验证 R2：parent_tool_use_id 非空 + message.model 非空
 // 的 subagent 内部帧产出 EventSubagentModel；主 agent 自己的帧（m1，parent 为空）即便
-// 带 message.model（"claude-opus-5"）也绝不产出该事件——隔离不变量（R5）不能因为新事件
+// 带 message.model（"claude-opus-5"）也绝不产出该事件——隔离不变量不能因为新事件
 // 类型回退。fixture 里的 m2 帧对应真 CLI 2.1.220 抓帧第 12 帧的形状。
 func TestStream_SubagentModelEvent(t *testing.T) {
 	events, _ := collectAll(t, "testdata/stream_subagent.jsonl")

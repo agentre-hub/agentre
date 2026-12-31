@@ -16,8 +16,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/mock_session_dispatch"
 )
 
-// dispatch_test.go 钉住 serveSend 与派发关系登记(chat_svc.DispatchRecorder)的契约
-// (spec 2026-11-24 决策 21):会话 token 发出的每次 send(带不带 --wait、隔离与否)都在起轮
+// dispatch_test.go 钉住 serveSend 与派发关系登记(chat_svc.DispatchRecorder)的契约:会话 token 发出的
+// 每次 send(带不带 --wait、隔离与否)都在起轮
 // 之前登记一行,起轮成功转运行中,被派发方那一轮收尾时落终态;握手 token 没有派发方,不登记。
 
 const dispatchID = int64(77)

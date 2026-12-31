@@ -94,7 +94,7 @@ func memoryOwnerRef(p syncwire.MemoryPayload) ref {
 	}
 }
 
-// refs 归属是阻塞引用（R2a）：它在本机还不存在就暂缓落地，不写悬空归属。
+// refs 归属是阻塞引用：它在本机还不存在就暂缓落地，不写悬空归属。
 func (memoryAdapter) refs(in *inbound) []ref {
 	var p syncwire.MemoryPayload
 	_ = json.Unmarshal(in.Payload, &p)
@@ -151,7 +151,7 @@ func (memoryAdapter) remove(ctx context.Context, in *inbound) error {
 // removeOwnedMemories 归属被同步落地的墓碑删掉时，把它名下的记忆（含已归档）一并删掉。
 //
 // 记忆是硬删，删后读不到同步元数据，所以先读出来；已经在账号上的每一条排一条出站墓碑
-// （R6：删除必须到达各端），与归属行的删除跑在同一个 ctx（同一个落地事务）里——要么都
+// （删除必须到达各端），与归属行的删除跑在同一个 ctx（同一个落地事务）里——要么都
 // 落、要么都不落。从没上过账号的行（SyncAccountID == 0）server 上没有副本，不欠墓碑。
 func removeOwnedMemories(ctx context.Context, owner memory_entity.Owner) error {
 	rows, err := memory_repo.Memory().ListByOwners(ctx, []memory_entity.Owner{owner})

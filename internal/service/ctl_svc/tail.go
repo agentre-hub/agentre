@@ -36,7 +36,7 @@ func parseCursor(s string) (int64, error) {
 	return seq, nil
 }
 
-// tailLine 是 tail 输出的一行 NDJSON(spec「跟随输出」)。Type 是稳定的事件类别;Kind 是
+// tailLine 是 tail 输出的一行 NDJSON。Type 是稳定的事件类别;Kind 是
 // 原始事件类型;Data 是事件原样。Preview=true 的是实时增量,随后同一段内容还会以持久行
 // (不带 preview)再出现一次,只有持久行推进游标。
 type tailLine struct {

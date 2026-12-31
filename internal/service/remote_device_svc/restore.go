@@ -13,7 +13,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// RemovedDevice 是一台被用户从本机移除过的机器（D15）：只有指纹与移除时的名字，
+// RemovedDevice 是一台被用户从本机移除过的机器：只有指纹与移除时的名字，
 // 移除记录里不再有地址、证书或凭据。
 type RemovedDevice struct {
 	Fingerprint devicefp.Carrier `json:"fingerprint"`

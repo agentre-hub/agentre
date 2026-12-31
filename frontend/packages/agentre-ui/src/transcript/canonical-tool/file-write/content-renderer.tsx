@@ -9,7 +9,7 @@ import type { FileWriteDTO } from "../types";
 
 // content-renderer.tsx —— canonical.file.write 的内容正文渲染器,与
 // file-edit/hunk-renderer.tsx 同一角色:把「一次写入长什么样」从卡片外壳里抽出
-// 来,好让整卡与活动块的行内展开体共用同一份渲染(spec 决策 13:展开体按
+// 来,好让整卡与活动块的行内展开体共用同一份渲染(展开体按
 // canonical.kind 复用既有卡片正文,不因为改成活动行就退化成裸文本)。
 //
 // 带行号 + 横向滚动 + 截断条(含「复制完整内容」)三件都属于正文:后端在

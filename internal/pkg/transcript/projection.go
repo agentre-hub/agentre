@@ -182,7 +182,7 @@ func ProjectMessages(conversationID string, messages []*transcript_entity.Messag
 				if err := appendEvent(withStartsMessage(withToolCwd(event, toolCwds), index == startsAt)); err != nil {
 					return nil, nil, err
 				}
-				// 投射不出来的块原样往下送(R8)。它是一等的密封事件,所以既过得了
+				// 投射不出来的块原样往下送。它是一等的密封事件,所以既过得了
 				// 协议边界,又不必在这里对载荷做任何解释 —— 上面那张 switch 只覆盖
 				// 它认得的几种,落库的块类型比它多。
 			} else if err := appendEvent(agentruntime.UnrecognizedBlock{

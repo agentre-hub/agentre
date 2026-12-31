@@ -34,7 +34,7 @@ func registerPeerWaiterRepos(t *testing.T, ctrl *gomock.Controller) *mock_chat_r
 	sessRepo := mock_chat_repo.NewMockSessionRepo(ctrl)
 	agtRepo := mock_agent_repo.NewMockAgentRepo(ctrl)
 	profiles := mock_engine_profile_repo.NewMockEngineProfileRepo(ctrl)
-	// 跑在远端的会话第一轮就钉住了那台设备与那份引擎配置（决策 10）。
+	// 跑在远端的会话第一轮就钉住了那台设备与那份引擎配置。
 	row := &chat_entity.Session{
 		ID: 42, ConversationID: convID(42), AgentID: 7, Status: consts.ACTIVE,
 		EngineProfileID: remoteWaiterProfile().ID, ExecDeviceID: 7, ExecDeviceFingerprint: testDeviceFingerprint(7),
@@ -90,7 +90,7 @@ func TestPendingPeerSessionWaiters_GivenRemoteSessionBlockedOnDecision_ThenServe
 	backend := remoteWaiterBackend()
 	sessRepo := registerPeerWaiterRepos(t, ctrl)
 	installPairedDevice(t, ctrl, 7)
-	// 这一次落库写是**那一轮**借连接时记的执行归属（R15b），不是下面那次只读查询干
+	// 这一次落库写是**那一轮**借连接时记的执行归属，不是下面那次只读查询干
 	// 的 —— 后者一次都不许写，由 registerPeerWaiterRepos 的严格替身钉死。
 	sessRepo.EXPECT().UpdateExecDaemon(gomock.Any(), int64(42), int64(7), testDeviceFingerprint(7)).
 		Return(nil).Times(1)

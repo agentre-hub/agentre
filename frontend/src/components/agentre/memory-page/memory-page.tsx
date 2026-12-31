@@ -25,7 +25,7 @@ import type { CreatorContext } from "./to-entry-view";
 import { useMemoryDirectory } from "./use-memory-directory";
 
 /**
- * 记忆页（spec 2026-11-11「记忆页」）：左列归属目录，右侧是选中的归属、最近变更或
+ * 记忆页：左列归属目录，右侧是选中的归属、最近变更或
  * 搜索结果。选中项只活在路由的 query 里（`lib/app-routing.ts` 的
  * `memoryOwnerPath` / `parseMemorySelection`），所以别处的深链与左列点击是同一条路。
  *

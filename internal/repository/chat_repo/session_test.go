@@ -421,7 +421,7 @@ func TestSessionRepo_Create(t *testing.T) {
 			"",                // purpose
 			0, "", "", "", "", // context_window, permission_mode, permission_mode_at_launch, provider_key, model_key
 			"", "", // cli_model_mode, cli_model
-			"max",                  // reasoning_effort —— 草稿态选好的档位随建档一并落库(spec 2026-09-01「新建会话」)
+			"max",                  // reasoning_effort —— 草稿态选好的档位随建档一并落库
 			int64(0), "", int64(0), // exec_device_id, exec_device_fingerprint, event_cursor —— 新建会话默认本机执行、无游标
 			int64(0),  // engine_profile_id —— 新建会话默认未钉住引擎配置
 			"", false, // memory_snapshot, memory_snapshot_taken —— 新建会话等首个回合再取记忆快照
@@ -526,7 +526,7 @@ func TestSessionRepo_SoftDelete(t *testing.T) {
 // 主 Wails 实例 Startup 后调一次,防止 app crash / restart 留下永远卡 RUNNING 的会话。
 //
 // **跑在远端 daemon 上的会话被排除在外**:那一轮的执行者是另一台机器上的进程,它不随
-// 桌面 App 退出而消亡(R4:断连不终止会话)。把它一并翻成 error 是在报一个假失败 ——
+// 桌面 App 退出而消亡(断连不终止会话)。把它一并翻成 error 是在报一个假失败 ——
 // 会话此刻很可能正在远端跑着,而且如果它在桌面端离线期间什么新内容都没产出,补齐重放
 // 不会写任何状态,这条假失败就永久留在界面上。它们的去向改由补齐按 daemon 交回的
 // 生命周期逐条判定(见 chat_svc.CatchUpRemoteSessions / ResetActiveSessionsByIDs)。
@@ -702,7 +702,7 @@ func TestSessionRepo_CompleteFork(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-// TestSessionRepo_UpdateExecDaemon 钉死「这条会话跑在哪台 daemon 上」的写入 SQL(R12)。两条不变式
+// TestSessionRepo_UpdateExecDaemon 钉死「这条会话跑在哪台 daemon 上」的写入 SQL。两条不变式
 // 都在**同一条**语句里:
 //   - (实例标识, 游标) 始终是同一个 daemon 实例上的一对:实例标识变了,老游标指的是老实例
 //     帧编号里的位置,必须归零;拆成两次写会留下一个「游标看起来对新 daemon 有效」的崩溃窗口。
@@ -740,7 +740,7 @@ func TestSessionRepo_UpdateExecDaemon_GivenNoMatchingRowOrAFailure(t *testing.T)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-// TestSessionRepo_PinSession 钉死第一轮钉住的写入(spec 2026-11-25 决策 10):引擎配置与设备
+// TestSessionRepo_PinSession 钉死第一轮钉住的写入:引擎配置与设备
 // 三列(连同换设备时归零的游标)在**一条**语句里写,先写先得 —— WHERE 只放行未软删、还没钉
 // 引擎配置、且设备列为空或就是这台设备的会话;没写进去时报出是哪一种,不能当成已保存。
 func TestSessionRepo_PinSession(t *testing.T) {
@@ -845,7 +845,7 @@ func TestSessionRepo_PinSession(t *testing.T) {
 	})
 }
 
-// TestSessionRepo_SaveMemorySnapshot 钉死会话记忆快照的写入(spec 2026-11-11 决策 11):
+// TestSessionRepo_SaveMemorySnapshot 钉死会话记忆快照的写入:
 // 只写快照两列,且 WHERE 守住「还没取过」—— 快照在首个回合定下后不再变,一份读得早
 // 的实体再取一次也盖不掉已经存下的那份。
 func TestSessionRepo_SaveMemorySnapshot(t *testing.T) {
@@ -924,7 +924,7 @@ func TestSessionRepo_UpdateEventCursor(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-// TestSessionRepo_UpdateKeepsRemoteExecColumns 回归(R12):轮次收尾的整行回写不得
+// TestSessionRepo_UpdateKeepsRemoteExecColumns 回归:轮次收尾的整行回写不得
 // 抹掉轮次进行中定向写下的执行位置与游标。
 //
 // 真机复现的形态(逐 250ms 采样,两次独立运行一致):轮次进行中三列都对
@@ -983,8 +983,8 @@ func TestSessionRepo_UpdateKeepsRemoteExecColumns(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-// TestSessionRepo_UpdateKeepsEngineProfileID 单独锁住会话粘性回归守卫(spec 2026-11-25
-// 决策 10):engine_profile_id 只由 PinSession 窄写、不在 Update 的白名单里;
+// TestSessionRepo_UpdateKeepsEngineProfileID 单独锁住会话粘性回归守卫:engine_profile_id 只由
+// PinSession 窄写、不在 Update 的白名单里;
 // 轮次收尾的整行 Save 用的是轮次开始时读出的旧实体(那时这一列还是 0),若它混进了
 // SET,收尾会把刚钉住的引擎配置抹回 0 —— 下一轮又按成员当前生效的配置重新派发。
 func TestSessionRepo_UpdateKeepsEngineProfileID(t *testing.T) {
@@ -1021,7 +1021,7 @@ func TestSessionRepo_UpdateKeepsEngineProfileID(t *testing.T) {
 
 // TestSessionRepo_UpdateKeepsCwd 回归:整行回写不得抹掉会话钉住的工作目录。
 //
-// cwd 由导入在建档时写入(spec 2026-08-26「续跑」:工作目录取磁盘转录里记录的 cwd),
+// cwd 由导入在建档时写入(工作目录取磁盘转录里记录的 cwd),
 // 此后没有任何路径会再写它;而轮次收尾走的是整行 Save,手里那份实体可能是别处
 // 现造的(例如带外轮的旧快照)。不 Omit 的话它会把这一列拍成空串 —— 会话从此按
 // agent 默认目录起 CLI,那条 provider session id 在那儿根本不存在,续跑当场断掉。
@@ -1045,8 +1045,8 @@ func TestSessionRepo_UpdateKeepsCwd(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-// TestSessionRepo_UpdateModelTarget 钉死会话级 ModelTarget 切换的写入 SQL(spec
-// 2026-08-11 决策 1):provider_key 与 model_key 两条在**同一条** UPDATE 语句里原子写入,
+// TestSessionRepo_UpdateModelTarget 钉死会话级 ModelTarget 切换的写入 SQL:provider_key 与 model_key
+// 两条在**同一条** UPDATE 语句里原子写入,
 // 只动这两列(+ updatetime),不能顺带把并发轮次正在写的状态列一起盖掉 —— 切换允许在轮
 // 中发生,整行 Save 在这里是错的。
 func TestSessionRepo_UpdateModelTarget(t *testing.T) {
@@ -1097,7 +1097,7 @@ func TestSessionRepo_UpdateModelTargetProviderDefault(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-// TestSessionRepo_UpdateKeepsModelTarget 回归(spec 2026-08-11 决策 1/2):ModelTarget
+// TestSessionRepo_UpdateKeepsModelTarget 回归:ModelTarget
 // 切换允许发生在轮中,而轮次收尾的整行 Save 用的是**轮次开始时**读出的那份实体 —— 那
 // 会儿 provider_key / model_key 还是旧值。这两列若不在 Update 的 Omit 清单里,收尾就
 // 会把用户刚切好的 target 悄悄冲回去,下一轮又打回旧目标(症状与 R12 的执行位置被抹平
@@ -1831,7 +1831,7 @@ func TestSessionRepo_ListIDsByProviderSessions_NoIDs(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-// 建档即有身份:conversation_id 由**建行的这一刻**铸出(spec 决策 1),而不是等
+// 建档即有身份:conversation_id 由**建行的这一刻**铸出,而不是等
 // 第一次上线时现算 —— 现算的值取决于当时手上有哪个指纹,离线建的对话与它上线后
 // 报出去的身份就会是两个值。铸在仓储层是因为 chat_sessions 有 5 个建行调用方,
 // 逐个铸必然漏一个,而漏掉的那条对话在线上没有身份。
@@ -1866,7 +1866,7 @@ func TestSessionRepo_Create_GivenNoConversationID_ThenMintsOne(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-// 号可以是别人铸的:浏览器把新对话派到这台桌面端上跑时(R17),v7 是浏览器铸的,
+// 号可以是别人铸的:浏览器把新对话派到这台桌面端上跑时,v7 是浏览器铸的,
 // 本机这一行必须原样收下 —— 另铸一个会让同一条对话在两侧有两个身份。
 func TestSessionRepo_Create_GivenACallerSuppliedConversationID_ThenKeepsItVerbatim(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
@@ -1931,8 +1931,8 @@ func TestSessionRepo_FindByConversationID_GivenNoSuchRow_ThenReturnsNil(t *testi
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-// TestSessionRepo_UpdateReasoningEffort 钉死会话级思考力度切换的写入 SQL(spec
-// 2026-09-01 决策 1):只写 reasoning_effort 一列(+ updatetime)。切换允许在轮中发生,
+// TestSessionRepo_UpdateReasoningEffort 钉死会话级思考力度切换的写入 SQL:只写 reasoning_effort 一列
+// (+ updatetime)。切换允许在轮中发生,
 // 整行 Save 会把并发轮次正在写的状态列一起盖掉 —— 与 UpdateModelTarget 同一条理由。
 func TestSessionRepo_UpdateReasoningEffort(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
@@ -1985,7 +1985,7 @@ func TestSessionRepo_UpdateKeepsReasoningEffort(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-// 批量清理（spec 2026-11-12「批量清理」）：候选集口径与会话索引一致（未软删），可见集
+// 批量清理：候选集口径与会话索引一致（未软删），可见集
 // 排除子 agent 委派会话，子 agent 集只取它们；最后活动按 last_message_at，从没有过消息
 // （0）的按 createtime；project / agent 0 = 不收窄。
 func TestSessionRepo_ListForCleanup(t *testing.T) {

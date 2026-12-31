@@ -143,9 +143,9 @@ func fireSessionDeleted(ctx context.Context, sessionID int64) {
 	}()
 }
 
-// Delete 软删会话行，并物理清除它的转录（消息/块）、帧编号台账、替换恢复状态、认领的工作根、派发关系与任务关联
-// （规格「可观察的要求」6）：会话删除后不留可恢复的转录残余，只有 chat_sessions 行
-// 本身保持软删（不回填历史上已软删的会话，见决策 6）。任一清理步骤失败都直接把错误
+// Delete 软删会话行，并物理清除它的转录（消息/块）、帧编号台账、替换恢复状态、认领的工作根、派发关
+// 系与任务关联：会话删除后不留可恢复的转录残余，只有 chat_sessions 行
+// 本身保持软删（不回填历史上已软删的会话）。任一清理步骤失败都直接把错误
 // 返回给调用方，不吞掉——调用方（含 server 侧的删除重试）据此重放。
 func (s *chatSvc) Delete(ctx context.Context, req *DeleteRequest) (*DeleteResponse, error) {
 	if err := chat_repo.Session().SoftDelete(ctx, req.SessionID); err != nil {
@@ -177,7 +177,7 @@ func (s *chatSvc) Delete(ctx context.Context, req *DeleteRequest) (*DeleteRespon
 	if _, err := chat_repo.ReplacementRecoveryCleanup().DeleteReplacementRecovery(ctx, req.SessionID); err != nil {
 		return nil, operationFailedWithCause(ctx, err)
 	}
-	// 会话认领的工作根集合(spec 2026-11-24「会话删除时关联清理」):库里的行与认领方、
+	// 会话认领的工作根集合:库里的行与认领方、
 	// 本服务在本进程里为它记着的认领 / 位置状态。
 	if err := s.workRootsPort().ForgetSession(ctx, req.SessionID); err != nil {
 		return nil, operationFailedWithCause(ctx, err)
@@ -197,7 +197,7 @@ func (s *chatSvc) Delete(ctx context.Context, req *DeleteRequest) (*DeleteRespon
 
 // DeleteByUser 是用户在桌面端删除一条对话：先照 Delete 删本机那一份（失败照旧报错，
 // 不发起其它删除），再把删除带到 server 与执行端的副本（见 delete_propagation.go）。
-// 别处删不掉不影响返回，只留一笔待删除。入站删除不走这里，走 Delete（决策 10）。
+// 别处删不掉不影响返回，只留一笔待删除。入站删除不走这里，走 Delete。
 func (s *chatSvc) DeleteByUser(ctx context.Context, req *DeleteRequest) (*DeleteResponse, error) {
 	// 删除前先读出对话身份与执行端：软删之后按主键就读不到了。
 	sess, err := chat_repo.Session().Find(ctx, req.SessionID)

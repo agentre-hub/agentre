@@ -28,7 +28,7 @@ type CLIDeps struct {
 	// 的同源值：会话 provider_key 覆盖 agent 绑定、经缺失/停用回退后的那家）。空串 =
 	// 调用方没有会话级覆盖信息可报（见下）。
 	//
-	// 只用于 claudecode 的 ANTHROPIC_BASE_URL/AUTH_TOKEN 门控（spec 2026-08-10 决策 6）：
+	// 只用于 claudecode 的 ANTHROPIC_BASE_URL/AUTH_TOKEN 门控：
 	// Token/GatewayURL 是否非空只代表「hook 子进程能不能访问 /hook/v1/location」——
 	// Claude Code 无论是否绑 provider 都会拿到它俩（PostToolUse hook 需要），不能拿它俩
 	// 当「这一轮要不要把 LLM 流量指向网关」的信号，必须单独看 ProviderKey。
@@ -84,8 +84,8 @@ func BuildClaudeCodeEnv(b *engine_profile_entity.Backend, deps CLIDeps) (map[str
 		// hook 子进程总能拿到这两个，无论是否 CLI 登录模式。
 		env["AGENTRE_GATEWAY_URL"] = deps.GatewayURL
 		env["AGENTRE_GATEWAY_TOKEN"] = deps.Token
-		// 只有当本轮有 effective provider 时才让 claude CLI 走 gateway 做 LLM 转发
-		// （决策 6）：deps.ProviderKey 优先（backend 未绑定但会话选了 agentre 供应商时
+		// 只有当本轮有 effective provider 时才让 claude CLI 走 gateway 做 LLM 转发：
+		// deps.ProviderKey 优先（backend 未绑定但会话选了 agentre 供应商时
 		// 也要生效），未传时回落 b.LLMProviderKey，保持无会话概念的探测类调用点行为不变。
 		if strings.TrimSpace(deps.ProviderKey) != "" || (b != nil && strings.TrimSpace(b.LLMProviderKey) != "") {
 			env["ANTHROPIC_BASE_URL"] = deps.GatewayURL
@@ -225,7 +225,7 @@ func BuildAntigravityEnv(b *engine_profile_entity.Backend, deps CLIDeps) (map[st
 
 // CodexReasoningEffortConfigValue 把落库的 reasoning_effort 映射为 codex CLI 配置值。
 // 六档（low/medium/high/xhigh/max）原样透传：codex-cli 对 model_reasoning_effort
-// 不做本地枚举校验、原样转发给上游（spec 2026-09-01「三后端下发档位的收敛」，本机
+// 不做本地枚举校验、原样转发给上游（本机
 // 0.150.1 实测），所以 max 不降档。非法值（含大小写错、含空格）→ ""
 // 表示不下发，走 codex 自身默认。
 func CodexReasoningEffortConfigValue(s string) string {

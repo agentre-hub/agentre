@@ -535,7 +535,7 @@ describe("peer-session-store", () => {
     expect(s.lifecycleState).not.toBe("running");
   });
 
-  it("submitAnswer surfaces alreadyHandled (R10)", async () => {
+  it("submitAnswer surfaces alreadyHandled", async () => {
     (PeerAttach as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
       latestSeq: 0,
     });
@@ -563,7 +563,7 @@ describe("peer-session-store", () => {
     expect(res).toEqual({ alreadyHandled: true });
   });
 
-  it("submitToolPermission surfaces alreadyHandled (R10)", async () => {
+  it("submitToolPermission surfaces alreadyHandled", async () => {
     (PeerAttach as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
       latestSeq: 0,
     });

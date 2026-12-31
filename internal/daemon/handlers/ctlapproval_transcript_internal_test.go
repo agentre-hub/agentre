@@ -476,7 +476,7 @@ func TestTurnTranscript_GivenFinishFails_ThenTheReportedMessageStillLandsOnce(t 
 
 // Given 收口写库失败
 // When  finish 收口
-// Then  记一条 Error,带 sessionId / assistantMsgId / error(spec 2026-11-05 决策 7:轮末落库
+// Then  记一条 Error,带 sessionId / assistantMsgId / error(轮末落库
 //
 //	失败一律记 Error 并带这两个 id)。
 func TestTurnTranscript_GivenFinishPersistFails_ThenLogsErrorWithSessionAndAssistantIDs(t *testing.T) {

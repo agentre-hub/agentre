@@ -338,7 +338,7 @@ function useChatActions({
           permissionModeOverride ??
           (isModeSwitchable ? permissionModeValue : ""),
         // 新建会话首发前预选：瞬态 ModelTarget 随 SendRequest.ProviderKey/ModelKey 透传,
-        // 与 Session 一同落库（spec 2026-08-11「新建与已有会话流程」）。已有会话后端忽略
+        // 与 Session 一同落库。已有会话后端忽略
         // 该字段（改 target 走 SetChatSessionModelTarget）。
         ...(targetSessionId === 0 && cliModelMode
           ? { cliModelMode, cliModel: cliModel ?? "" }
@@ -346,7 +346,7 @@ function useChatActions({
         ...(targetSessionId === 0 && providerKey
           ? { providerKey, modelKey }
           : {}),
-        // 草稿态选中的思考力度：同一条规则（spec 2026-09-01「新建会话」），随首条
+        // 草稿态选中的思考力度：同一条规则，随首条
         // 消息与 Session 一同落库。空串 = 跟随后端配置，不必发（后端缺省即空）；
         // 已有会话由后端忽略（改档位走 SetChatSessionReasoningEffort）。
         ...(targetSessionId === 0 && reasoningEffort

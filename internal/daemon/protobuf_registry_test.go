@@ -29,7 +29,7 @@ func TestProtobufAuthAccountResponsePreservesInstanceUUID(t *testing.T) {
 	})
 	require.True(t, response.GetOk())
 	require.Equal(t, "daemon-instance", response.GetInstanceUuid())
-	// 决策 8:应答回写 daemon 认定的对端身份 —— 调用方本端指纹的唯一来源。
+	// 应答回写 daemon 认定的对端身份 —— 调用方本端指纹的唯一来源。
 	require.Equal(t, "sha256:from-credential", response.GetPeerFingerprint())
 }
 
@@ -45,7 +45,7 @@ func withInjectedBuildIdentity(t *testing.T, version, commit string) {
 	})
 }
 
-// 决策 4:health.ping 与 auth.account 各自独立带出版本号与短 commit,取值来自
+// health.ping 与 auth.account 各自独立带出版本号与短 commit,取值来自
 // 构建注入而非硬编码或对 BuildIdentity() 展示串的解析。
 func TestProtobufAuthAccountResponseCarriesInjectedBuildVersionAndCommit(t *testing.T) {
 	withInjectedBuildIdentity(t, "v1.2.3", "abcdef1234567890")
@@ -57,7 +57,7 @@ func TestProtobufAuthAccountResponseCarriesInjectedBuildVersionAndCommit(t *test
 	require.Equal(t, "abcdef1", response.GetDaemonCommit())
 }
 
-// 决策 5:短 commit 未注入(非发布构建)时必须是空串,消费端据此判「开发构建,
+// 短 commit 未注入(非发布构建)时必须是空串,消费端据此判「开发构建,
 // 永不劝升」,而不是把它误判成缺失字段。
 func TestProtobufAuthAccountResponseReportsEmptyCommitForNonReleaseBuild(t *testing.T) {
 	withInjectedBuildIdentity(t, "v1.2.3", "")

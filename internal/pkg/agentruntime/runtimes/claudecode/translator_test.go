@@ -530,7 +530,7 @@ func TestTranslate_CompactBoundary(t *testing.T) {
 	})
 }
 
-// TestTranslate_SubagentModel EventSubagentModel → agentruntime.SubagentModel（R2）。
+// TestTranslate_SubagentModel EventSubagentModel → agentruntime.SubagentModel。
 // pkg/claudecode 侧 parseAssistantContentWithUsage 是 ParentToolUseID/Model 都非空
 // 这条不变量的唯一生产者(pkg/claudecode/session_test.go 已钉住该契约);translate 本身
 // 不重复判空。

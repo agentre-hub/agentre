@@ -154,7 +154,7 @@ func TestAgentAdapter_LoadWithoutAvatar_SkipsUpload(t *testing.T) {
 }
 
 // TestAgentAdapter_LoadAvatarUploadFailure_StillReturnsPayload 上传失败不阻塞
-// Agent 本身照常同步（R16a）：load 仍然返回一份合法载荷。
+// Agent 本身照常同步：load 仍然返回一份合法载荷。
 func TestAgentAdapter_LoadAvatarUploadFailure_StillReturnsPayload(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
@@ -219,7 +219,7 @@ func TestAgentAdapter_ApplyFetchesAvatarWhenNotHeld(t *testing.T) {
 }
 
 // TestAgentAdapter_ApplySkipsFetchWhenAlreadyHoldingSameHash 已经持有同一份哈希
-// 内容时不重新取（R16a）。
+// 内容时不重新取。
 func TestAgentAdapter_ApplySkipsFetchWhenAlreadyHoldingSameHash(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	hash := avatarHash(testAvatarDataURL)

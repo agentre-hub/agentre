@@ -36,7 +36,7 @@
  *   不进正文      context_window_updated / runtime_status /
  *                 permission_mode_changed（都是会话级）、tool_use_end（新 API 无
  *                 对应事件）、retry（桌面端明写「只 emit 不落 block」）
- *   真·未知       词表外的字符串 → notice 块 + 原样 raw（R8）
+ *   真·未知       词表外的字符串 → notice 块 + 原样 raw
  *
  * 「不进正文」不等于丢弃，是**另有归宿**：`reduceSessionState` 把这一档单独归约一遍，
  * 交给正文之外的那些显示面 —— 上下文窗口与权限模式归 Composer 底栏，retry 归转录末行
@@ -465,7 +465,7 @@ const CANONICAL_SLOTS: Readonly<Record<string, string>> = {
  * 结构体本身，字段名逐字相同。
  *
  * 词表外的 kind（比本仓新的对端）**不挂 canonical**，退回裸工具卡 —— 入参照样
- * 在，如实呈现（R8）。编一个空壳出来只会让 CanonicalToolRouter 画一张读不出内容
+ * 在，如实呈现。编一个空壳出来只会让 CanonicalToolRouter 画一张读不出内容
  * 的卡，比普通工具卡更糟。
  */
 function canonicalFromWire(ev: unknown): CanonicalDTO | undefined {
@@ -1143,7 +1143,7 @@ function applyFrame(
       // 桌面端 UnsupportedRequestNoticeHandler 落一块结构化 NoticeBlock
       // （blocks.EncodeUnsupportedRequestNotice 同形）——这里投影出同一形状：
       // noticeKind 认出这条提示，noticePurpose 是只读的用途分类，从不是协议
-      // 方法名或原始参数（spec 2026-09-17 "Unsupported Hermes requests"）。
+      // 方法名或原始参数。
       // 具体文案（含哪种用途）由渲染层按 noticePurpose 走 i18n 拼出。
       openAssistant(st, sessionId).blocks.push({
         type: "notice",
@@ -1375,7 +1375,7 @@ function applyFrame(
       // 类型上这里已经是 never（上面覆盖了 EventKind 的全部取值），所以 Go 那边
       // 新增一个 kind 时这一句会立刻变红，逼一次「它该落到哪」的决定。
       // 但 default 分支本身要留着：kindOf 是断言不是校验，运行期照样可能收到
-      // 词表外的字符串，那时如实呈现（R8）比抛错或吞掉正确。
+      // 词表外的字符串，那时如实呈现比抛错或吞掉正确。
       if (kind !== undefined) {
         const _unhandledEventKind: never = kind;
         void _unhandledEventKind;

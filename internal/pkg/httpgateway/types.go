@@ -49,7 +49,7 @@ type TokenIssuer interface {
 }
 
 // TokenRouter 是 chat flow 用的网关口：在 TokenIssuer 之上多出「按会话有效 ModelTarget 路由」
-// 的两件能力（决策 3/9）——
+// 的两件能力——
 //   - IssueTokenFor：按本轮的 effective ProviderKey+ModelKey（会话 > agent 绑定）签发；
 //   - SetTokenTarget：**不换 token 字符串**地改既有 token 的路由目标。
 //

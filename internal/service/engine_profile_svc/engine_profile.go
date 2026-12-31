@@ -29,7 +29,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
-// EngineProfileSvc 引擎配置应用服务（spec 2026-11-25 决策 2）：配置的读写、账号默认、
+// EngineProfileSvc 引擎配置应用服务：配置的读写、账号默认、
 // 引用回落与删除。配置不属于某台设备；同步走 syncwire.KindEngineProfile，在哪台设备上跑
 // 由 dispatch_svc 派发，Hermes / OpenClaw 凭据存在设备本机（按 serve 地址 / 配置 sync_id）。
 type EngineProfileSvc interface {

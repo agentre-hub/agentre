@@ -18,7 +18,7 @@ var ErrPayloadCredential = errors.New("sync payload carries a credential or a pr
 // ErrPayloadNotObject 表示载荷不是一个 JSON 对象。
 var ErrPayloadNotObject = errors.New("sync payload must be a json object")
 
-// ErrPayloadAvatarContent 表示载荷里出现了头像正文而不是内容哈希（R16a）。
+// ErrPayloadAvatarContent 表示载荷里出现了头像正文而不是内容哈希。
 var ErrPayloadAvatarContent = errors.New("sync payload carries avatar content instead of a content hash")
 
 // ErrPayloadMissingField 表示载荷少了该 kind 的必填字段。字段是否在场只看原始 JSON:
@@ -232,7 +232,7 @@ func checkPayloadKey(kind, key string, value any, inPluginConfig bool) error {
 	if norm == "clipath" && kind == KindEngineProfile {
 		return ErrPayloadCredential
 	}
-	// 头像正文只按内容哈希单独传（R16a）；这个键名一旦出现在载荷里，不论值是
+	// 头像正文只按内容哈希单独传；这个键名一旦出现在载荷里，不论值是
 	// 什么，都说明有代码路径想把正文塞进同步载荷——直接挡住，不看值的内容。
 	if norm == "avatardataurl" {
 		return ErrPayloadAvatarContent

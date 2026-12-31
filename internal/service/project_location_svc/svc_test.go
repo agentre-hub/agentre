@@ -213,7 +213,7 @@ func TestRemoveByProjectAndDevice(t *testing.T) {
 	})
 }
 
-// 规格「项目」:默认设备只能是有路径的设备;移除默认设备的路径时一并清除默认设置,且这一改
+// 默认设备只能是有路径的设备;移除默认设备的路径时一并清除默认设置,且这一改
 // 随项目载荷排进上行。清除本身由 repo.Delete 在同一事务里完成(同步下行删路径也走它),
 // 所以替身按真实 repo 的契约:Delete 之后再读项目,默认设备已经是空。
 func TestRemoveByProjectAndDevice_GivenTheDefaultDevice_ThenTheDefaultIsCleared(t *testing.T) {

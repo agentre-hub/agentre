@@ -26,7 +26,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/memory_svc"
 )
 
-// MemoryLevel 一个执行目标的会话能带上多少记忆（spec 2026-11-11 决策 12）。
+// MemoryLevel 一个执行目标的会话能带上多少记忆。
 type MemoryLevel string
 
 const (
@@ -64,7 +64,7 @@ func turnCapabilities(runner agentruntime.Runtime, be *engine_profile_entity.Bac
 }
 
 // sessionMemorySnapshot 返回这条会话每个回合接在 agent 提示词之后的记忆段落。首个回合
-// 取一次并存到会话行上，之后原样沿用（决策 11）：回退、重新生成、编辑重发都在同一个
+// 取一次并存到会话行上，之后原样沿用：回退、重新生成、编辑重发都在同一个
 // 会话里，进程与应用重启后会话行照样带着它。空串也是一份快照 —— 开关为关或后端不支持
 // 时「不带」同样在首个回合定下，会话中途改开关不影响这条会话。
 func (s *chatSvc) sessionMemorySnapshot(
@@ -156,7 +156,7 @@ type memorySection struct {
 	omitted int
 }
 
-// memoryCopy 段落里的固定文字（决策 16：跟随界面语言；条目原文照搬）。
+// memoryCopy 段落里的固定文字（跟随界面语言；条目原文照搬）。
 type memoryCopy struct {
 	title            string
 	global, agent    string

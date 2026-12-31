@@ -211,7 +211,7 @@ func TestPairedAgentredRepo_Rename(t *testing.T) {
 	})
 }
 
-// D6：账号下发内容落到一行既有记录（首次记录一台从未见过的机器走 Create，见
+// 账号下发内容落到一行既有记录（首次记录一台从未见过的机器走 Create，见
 // remote_device_svc.RecordAccountDirect，不测这个 repo 方法）。
 func TestPairedAgentredRepo_UpsertAccountDirect(t *testing.T) {
 	convey.Convey("UpsertAccountDirect sets address + urls json + cert + origin=account", t, func() {
@@ -228,7 +228,7 @@ func TestPairedAgentredRepo_UpsertAccountDirect(t *testing.T) {
 	})
 }
 
-// D10/D14：清回收编行的形状——地址、证书、下发地址列表、来源标记一并清空。
+// 清回收编行的形状——地址、证书、下发地址列表、来源标记一并清空。
 func TestPairedAgentredRepo_ClearAccountDirect(t *testing.T) {
 	convey.Convey("ClearAccountDirect resets url/tls/direct urls/origin", t, func() {
 		ctx, _, mock := testutils.Database(t)
@@ -243,7 +243,7 @@ func TestPairedAgentredRepo_ClearAccountDirect(t *testing.T) {
 	})
 }
 
-// D6：地址位跟着最近一次直连成功的地址走，不碰下发的全部地址列表。
+// 地址位跟着最近一次直连成功的地址走，不碰下发的全部地址列表。
 func TestPairedAgentredRepo_UpdateDirectAddress(t *testing.T) {
 	convey.Convey("UpdateDirectAddress sets only the address slot", t, func() {
 		ctx, _, mock := testutils.Database(t)

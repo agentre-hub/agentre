@@ -82,10 +82,10 @@ const (
 	// turn 内实时显示用量占比,不必"等一轮跑完才出条"。
 	EventInit EventKind = "init"
 	// EventSubagentModel 来自 subagent 内部 assistant 帧（parent_tool_use_id 非空）
-	// 携带的 message.model 字段。「实际执行」胜过「调用意图」（R2）——上游用它覆盖
+	// 携带的 message.model 字段。「实际执行」胜过「调用意图」——上游用它覆盖
 	// canonical 投影阶段记录的入参别名（如 "haiku"）。仅当 parent_tool_use_id 与
 	// message.model 都非空才 emit；主 agent 自己的帧（parent_tool_use_id 为空）即便
-	// 带 model 也不产出，避免污染 EventInit/EventDone 的既有 Model 语义（R5）。
+	// 带 model 也不产出，避免污染 EventInit/EventDone 的既有 Model 语义。
 	// 老 CLI 不发 message.model 时同样不产出，走降级路径不阻断。
 	//
 	// 同一子代理只认第一个实际模型（R3 first-wins）由上游累计态负责去重；本层每次

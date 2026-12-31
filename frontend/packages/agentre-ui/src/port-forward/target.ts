@@ -1,7 +1,7 @@
 // frontend/packages/agentre-ui/src/port-forward/target.ts
 //
 // 端口转发目标的纯呈现 / 校验逻辑 —— 两个宿主共用同一份判定,不各写一份
-// (规格「映射与目标」决策 8:写法合不合法的**权威**判定恒在设备侧,这里的
+// (写法合不合法的**权威**判定恒在设备侧,这里的
 // `isLikelyValidPortForwardTarget` 只是给新增表单一点即时反馈,判不全不是 bug——
 // 判不出来的一律放行,交给设备的 -32076 兜底)。
 

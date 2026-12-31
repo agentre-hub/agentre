@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { BoardDevicePill, type BoardDeviceOption } from "./board-device-pill";
 import { BoardEnginePill, type BoardEngineOption } from "./board-engine-pill";
 
-// 看板任务的「引擎配置」与「设备」两颗（规格 2026-11-25「看板任务」）：都可选；从任务开会话
+// 看板任务的「引擎配置」与「设备」两颗：都可选；从任务开会话
 // 时分别作本会话的引擎配置与手动指定的设备，规则同新会话。两端画的是这一份，候选由宿主算。
 
 const PROFILES: BoardEngineOption[] = [

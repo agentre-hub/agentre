@@ -207,7 +207,7 @@ describe("OrgIndex 一屏之内", () => {
     expect(lineTokens(container)).toEqual([]);
   });
 
-  // 决策 12「筛选不常驻占位」：顶栏只有搜索框与**一个**筛选入口，两维筛选都收在
+  // 顶栏只有搜索框与**一个**筛选入口，两维筛选都收在
   // 那个入口里。否决过的正是「常驻两个下拉」——未筛选时它们既不说明用途也占掉一行。
   it("顶栏只有搜索框与一个筛选入口：两维不各占一个常驻下拉", () => {
     setup();
@@ -526,7 +526,7 @@ describe("OrgIndex 行的密度", () => {
     expect(screen.queryByText("No target")).toBeNull();
   });
 
-  // 规格 2026-12-10「组织索引」：LoadOrg 只给适用的模型覆盖；有就在配置名后接型号。
+  // LoadOrg 只给适用的模型覆盖；有就在配置名后接型号。
   it("Given members whose model override applies, When the index renders, Then the tail adds the model and a CLI-default override reads CLI default", () => {
     setup({
       agents: agents.map((a) =>

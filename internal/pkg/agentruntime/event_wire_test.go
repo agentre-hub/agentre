@@ -373,7 +373,7 @@ func TestUnmarshalEvent_AllKindsCovered(t *testing.T) {
 }
 
 func TestUserMessageEvent_RoundTrip(t *testing.T) {
-	// R18:「开新一轮」发起方标记。Text 是发起方的用户文本,SourceDevice / SourceDeviceName
+	// 「开新一轮」发起方标记。Text 是发起方的用户文本,SourceDevice / SourceDeviceName
 	// 是发起方设备身份(R19 名字缺失时空,前端回退指纹)。
 	cases := []struct {
 		name string

@@ -20,7 +20,7 @@ import (
 
 // localPathReportSettingKey 是「上次成功上报的内容指纹」的存放位置——与
 // cursorSettingKey 同一模式，住在本地 key-value 设置表，记账号是同样的理由
-// （R13a：换账号后这份状态不该沿用）。
+// （换账号后这份状态不该沿用）。
 const localPathReportSettingKey = "sync.local_paths.report"
 
 // localPathReportState 是本机路径上报侧的进度：上次成功上报的整份快照内容指纹，
@@ -62,10 +62,10 @@ func (s *service) saveLocalPathReportState(ctx context.Context, st localPathRepo
 	})
 }
 
-// buildLocalPathSnapshot 读一份「本机为哪些项目配了路径」的整份快照（R16）。纯
-// 读取——project_repo.List 是这个函数唯一碰到的仓储调用，不写入任何本地表（R17）。
+// buildLocalPathSnapshot 读一份「本机为哪些项目配了路径」的整份快照。纯
+// 读取——project_repo.List 是这个函数唯一碰到的仓储调用，不写入任何本地表。
 //
-// accountID 是当前登录账号：属于**另一个**账号的行一律不进快照（R13a）。这条与
+// accountID 是当前登录账号：属于**另一个**账号的行一律不进快照。这条与
 // 账号级对象上行的门（notify.go 的 EligibleForSync）是同一条边界，且在这里分量更
 // 重——快照带的是那台机器上的绝对路径，隐私一节写明「一台共用机器上换账号登录，
 // 不应把上一个账号的项目名、Agent 与路径发到新账号下」。
@@ -100,7 +100,7 @@ func listLocalPaths(ctx context.Context, include func(*project_entity.Project) b
 	return items, nil
 }
 
-// localPathSnapshotFingerprint 是整份快照的内容指纹（R16）：本机路径的修改不触及
+// localPathSnapshotFingerprint 是整份快照的内容指纹：本机路径的修改不触及
 // 任何一张表的 Updatetime 之外的痕迹，判「发不发」只能靠对内容取哈希，不能靠时间戳。
 func localPathSnapshotFingerprint(items []syncwire.LocalPathItem) string {
 	h := sha256.New()
@@ -147,7 +147,7 @@ func (s *service) acquireLocalPathReport(ctx context.Context) (func(), error) {
 	}
 }
 
-// ReportLocalPathsNow 见 SyncSvc 接口注释（规格 2026-08-21 决策 4）。
+// ReportLocalPathsNow 见 SyncSvc 接口注释。
 //
 // 它就是 reportLocalPathsOnce，只是从轮询之外多开了一个调用点：内容指纹、跳过
 // 逻辑、失败时不推进指纹这三条一律照旧。**刻意不是另写一份「强制上报」**——
@@ -156,7 +156,7 @@ func (s *service) ReportLocalPathsNow(ctx context.Context) error {
 	return s.reportLocalPathsOnce(ctx)
 }
 
-// reportLocalPathsOnce 是本机路径上报的唯一入口（R16）：只被 Start 的 30 秒轮询
+// reportLocalPathsOnce 是本机路径上报的唯一入口：只被 Start 的 30 秒轮询
 // ticker 调用，NotifyLocalChange 触发的编辑当场上行绝不途经它——上报与「编辑当场
 // 上行」刻意解耦，见 Start 的注释。
 //

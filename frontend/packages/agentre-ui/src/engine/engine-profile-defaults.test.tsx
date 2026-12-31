@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { EngineProfilesPanel } from "./engine-profiles";
 import type { EngineProfileView, EngineSettingsPorts } from "./ports";
 
-// 规格 2026-12-18「新建默认值」：新建出来的配置默认跳过审批；编辑既有配置一律显示原值。
+// 新建出来的配置默认跳过审批；编辑既有配置一律显示原值。
 
 function profile(over: Partial<EngineProfileView>): EngineProfileView {
   return {

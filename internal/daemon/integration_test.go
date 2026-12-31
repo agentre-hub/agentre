@@ -286,7 +286,7 @@ func TestIntegration_FullFlow(t *testing.T) {
 	assert.Equal(t, convID(42), ack.GetConversationId())
 
 	// 8. Drain at least one text_delta frame. 这一轮的第一帧是用户那一行的**持久帧**
-	// (宿主实时发布,规格「两级帧与补齐」第 3 条),逐 token 的 text_delta 跟在它后面。
+	// (宿主实时发布),逐 token 的 text_delta 跟在它后面。
 	got := drainEventFrames(t, events, 3*time.Second, 2)
 	var sawText bool
 	for _, f := range got {
@@ -370,7 +370,7 @@ func TestIntegration_TLS_AllModes(t *testing.T) {
 	d.mu.RUnlock()
 	wssURL := lan.URL()
 	require.True(t, strings.HasPrefix(wssURL, "wss://"), "expected wss URL, got %q", wssURL)
-	// D2:配了证书就不生成,自动直连固定的就是这张证书。
+	// 配了证书就不生成,自动直连固定的就是这张证书。
 	assert.Equal(t, certPEM, lan.CertificatePEM(), "auto-direct pins the configured certificate")
 	assert.Equal(t, lan.AdvertiseURLs(), lan.DirectURLs())
 	generatedCert, generatedKey := lancert.Paths(dir)
@@ -407,7 +407,7 @@ func TestIntegration_TLS_AllModes(t *testing.T) {
 	}
 }
 
-// D1:未配证书的 agentred 首次启动生成自签证书并落在数据目录,重启沿用同一张;同一 LAN
+// 未配证书的 agentred 首次启动生成自签证书并落在数据目录,重启沿用同一张;同一 LAN
 // 端口 ws 与 wss 都能用(bootRigInDir 就是经 ws:// 配对的),status / pair 仍只印 ws://。
 func TestIntegration_LANCertificate_GeneratedOnFirstBootReusedOnRestartAndServedBesideWS(t *testing.T) {
 	// 短前缀:t.TempDir() 的长路径会超过 macOS 104 字节的 unix socket 上限。
@@ -611,7 +611,7 @@ func TestIntegration_UnauthGuard(t *testing.T) {
 	require.ErrorAs(t, err, &rfsErr)
 	assert.Equal(t, int32(-32001), rfsErr.Code)
 
-	// workspacefs.* 是独立方法族(spec 设计决策 5),同样套 requireAuth 闭包,
+	// workspacefs.* 是独立方法族,同样套 requireAuth 闭包,
 	// 未授权应回 -32001。
 	err = protorpc.CallMessage(callCtx, c.Conn(), uint32(agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_LIST_DIR), &agentrewire.WorkspaceFsListDirRequest{}, &agentrewire.WorkspaceFsListDirResponse{})
 	require.Error(t, err, "workspacefs.listDir must be rejected without auth")
@@ -791,7 +791,7 @@ func bootRigInDir(t *testing.T, dir string) *pairedTestRig {
 }
 
 // bootDirectRigInDir 同 bootRigInDir,但把回环地址当作他机可达:集成用例的 daemon 只
-// 监听 127.0.0.1,生产判定下它没有可下发的直连地址(D5)。换上这个判定,自动直连的
+// 监听 127.0.0.1,生产判定下它没有可下发的直连地址。换上这个判定,自动直连的
 // 下发、证书固定与 auth.direct 才能在真实连接上走完。
 func bootDirectRigInDir(t *testing.T, dir string) *pairedTestRig {
 	t.Helper()
@@ -1096,7 +1096,7 @@ func bootSteerAwareRig(t *testing.T, r *steerAwareRunner) *pairedTestRig {
 	return rig
 }
 
-// TestIntegration_SteerConsumedCarriesSubmitterSource (R17):
+// TestIntegration_SteerConsumedCarriesSubmitterSource:
 // 一台已配对设备(rigDeviceFingerprint / "test-mac")起一轮后发一条 mid-turn steer,
 // daemon 必须把**提交方**的对端指纹与设备名盖到 SteerConsumed 的 ConsumedSteer 上,
 // 并随密封 EventFrame 原样回到客户端 —— 桌面端靠它区分「本机发的(与本地指纹相等,不
@@ -2500,7 +2500,7 @@ func liveDirectEndpoint(d *Daemon) ([]string, string) {
 	return d.lan.DirectURLs(), d.lan.CertificatePEM()
 }
 
-// D3 + D8:桌面端在 server 可达时经 auth.account 拿到下发内容;server 停掉之后,两台
+// 桌面端在 server 可达时经 auth.account 拿到下发内容;server 停掉之后,两台
 // 桌面端各自对下发地址固定证书、出示本地直连凭据完成 auth.direct —— 不访问 server,
 // 得到与中转 auth.account 相同的对端指纹与账号身份:一台起的会话被另一台接管并回答
 // 待决策,已不是属主的发起端仍从扇出里看到它被解决(扇出只认同账号的连接)。
@@ -2556,7 +2556,7 @@ func TestIntegration_AutoDirect_GivenDesktopsHoldTheirDelivery_WhenTheAccountSer
 	assert.Equal(t, introspectionsBefore, accounts.introspections.Load(), "auth.direct never asked the account server")
 }
 
-// D3 + D4:只有桌面端的账号握手带下发内容并记账;daemon 重启(端口换了)之后同一台
+// 只有桌面端的账号握手带下发内容并记账;daemon 重启(端口换了)之后同一台
 // 桌面端再握手,凭据沿用重启前落盘的那一张,地址取此刻的值。
 func TestIntegration_AutoDirect_GivenAccountHandshakes_ThenOnlyADesktopIsDeliveredAndARestartReusesItsCredentialAtTheCurrentAddress(t *testing.T) {
 	dir, err := os.MkdirTemp("", "ard-direct")
@@ -2590,7 +2590,7 @@ func TestIntegration_AutoDirect_GivenAccountHandshakes_ThenOnlyADesktopIsDeliver
 	require.NoError(t, err, "the credential issued before the restart still authenticates")
 }
 
-// D5:找不到可被他机访问的直连地址(这里是证书落不了盘,LAN 只剩 ws)时,桌面端的账号
+// 找不到可被他机访问的直连地址(这里是证书落不了盘,LAN 只剩 ws)时,桌面端的账号
 // 握手照常成功,但不下发地址,也不签发凭据。
 func TestIntegration_AutoDirect_GivenNoDirectAddress_WhenADesktopHandshakes_ThenNothingIsDeliveredOrIssued(t *testing.T) {
 	dir, err := os.MkdirTemp("", "ard-direct")
@@ -2610,7 +2610,7 @@ func TestIntegration_AutoDirect_GivenNoDirectAddress_WhenADesktopHandshakes_Then
 	assert.Empty(t, rig.d.state.Snapshot().DirectCredentials)
 }
 
-// D5:LAN 显式监听回环地址时,LAN server 自己仍列得出 wss://127.0.0.1 —— 但别的机器
+// LAN 显式监听回环地址时,LAN server 自己仍列得出 wss://127.0.0.1 —— 但别的机器
 // 一个也够不着。桌面端的账号握手照常成功,不下发地址、证书,也不签发凭据。
 func TestIntegration_AutoDirect_GivenTheLANListensOnLoopbackOnly_WhenADesktopHandshakes_ThenNothingIsDeliveredOrIssued(t *testing.T) {
 	dir, err := os.MkdirTemp("", "ard-direct")
@@ -2664,7 +2664,7 @@ func TestReachableDirectURLs_GivenCandidateAddresses_ThenOnlyThoseAnotherMachine
 	assert.Empty(t, reachableDirectURLs([]string{"wss://127.0.0.1:7456/rpc", "wss://[::1]:7456/rpc"}, reachableFromAnotherMachine))
 }
 
-// D11:agentred 登出(与 `agentred logout` 同一条路:daemon 停着时读盘、Logout、写盘)
+// agentred 登出(与 `agentred logout` 同一条路:daemon 停着时读盘、Logout、写盘)
 // 之后,它签发过的凭据被拒;再登录另一个账号,那张凭据仍被拒。
 func TestIntegration_AutoDirect_GivenTheDaemonLoggedOutAndThenIntoAnotherAccount_WhenAnIssuedCredentialIsPresented_ThenItIsRejected(t *testing.T) {
 	dir, err := os.MkdirTemp("", "ard-direct")
@@ -2796,7 +2796,7 @@ func accountClientForIntegration(t *testing.T, d *Daemon, fingerprint devicefp.I
 	result, err := cli.AuthAccount(ctx, &agentrewire.AuthAccountRequest{Credential: mint(string(fingerprint))})
 	require.NoError(t, err)
 	require.True(t, result.GetOk())
-	// 决策 8:daemon 认定的对端身份逐字等于凭据的 pfp,并回写给调用方。
+	// daemon 认定的对端身份逐字等于凭据的 pfp,并回写给调用方。
 	require.Equal(t, string(fingerprint), result.GetPeerFingerprint())
 	require.Equal(t, string(fingerprint), cli.SelfFingerprint())
 	return cli
@@ -3197,8 +3197,7 @@ func awaitEventOfType[E agentruntime.Event](t *testing.T, frames <-chan wire.Eve
 //
 // 三段断言各钉一个方向:手机按 R12 接管这条会话后回答待决策,已经不是属主的桌面端仍
 // 收到解决事件(接管不把另一方踢下线);而同账号的第三条连接从没上过这条会话,一条也
-// 收不到 —— 帧上只有裸 sessionId,推给它就是落进它自己那条同号会话(R12「会话主键结构
-// 不变」)。
+// 收不到 —— 帧上只有裸 sessionId,推给它就是落进它自己那条同号会话。
 func TestIntegration_MultiClientLiveEvents_SameAccountConnsShareOneSessionStream(t *testing.T) {
 	rig := bootRemoteRig(t, []agentruntime.Event{agentruntime.Done{}})
 	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, &twoClientApprovalRunner{}))
@@ -3288,7 +3287,7 @@ func sessionOrigins(sessions []wire.SessionSummary) map[string]devicefp.Initiato
 // 跑完一轮后,客户端能列出这条会话(带生命周期状态与最新 seq)、并按游标把这条转录
 // 投影出的每一个持久帧按 seq 升序**逐条**重放出来。
 //
-// 补齐只服务持久帧(规格「两级帧与补齐」):两条 TextDelta 在累积器里合并成同一个
+// 补齐只服务持久帧:两条 TextDelta 在累积器里合并成同一个
 // text 块,折出**一条**帧而不是两条;turnStarted / runResultDone 是没有编号的生命
 // 周期信号,不进这段转录。一轮因此只落 3 个持久帧:用户那句话、assistant 合并后的
 // 正文、收口的 Done。
@@ -3380,7 +3379,7 @@ func TestIntegration_SessionCatchup_ListAndPullReplayTheWholeTurn(t *testing.T) 
 	assert.False(t, past.HasMore)
 	assert.Equal(t, int64(9999), past.Cursor)
 
-	// 待决策查询:这个 backend 不实现审批协议,必须回空列表而不是报错(R7)。
+	// 待决策查询:这个 backend 不实现审批协议,必须回空列表而不是报错。
 	var waiters wire.SessionPendingWaitersResult
 	require.NoError(t, callRig(t, rig.cli, wire.MethodSessionPendingWaiters,
 		wire.SessionPendingWaitersParams{ConversationID: convID(900)}, &waiters))
@@ -3901,7 +3900,7 @@ func (m *memCursor) LoadCursor(_ context.Context, sessionID int64, fp devicefp.C
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if fp != m.fp {
-		// R12:实例标识对不上就判游标失效。
+		// 实例标识对不上就判游标失效。
 		return 0, false, nil
 	}
 	return m.seqs[sessionID], true, nil
@@ -4159,7 +4158,7 @@ func (c *connStateLog) sawAfterReconnect(sessionID int64) bool {
 // 补齐落定**之后**才产生,用来验证会话确实回到了实时推送,而不是补完就哑了。
 //
 // phase2 以一次工具往返收尾而不是纯文本增量:逐 token 的正文只在收口(FinishTurn)
-// 时才定稿落库(决策 5,ShouldCheckpointAfter 不认 TextDelta),ToolResult 是本轮唯一
+// 时才定稿落库(ShouldCheckpointAfter 不认 TextDelta),ToolResult 是本轮唯一
 // 会触发 checkpoint 的时刻。没有它,断连期间产生的内容在重连那一刻根本还没落库,
 // 补齐也就无从谈起 —— 这不是本用例要验的东西,让 phase2 在落库之后再断连才问得到
 // 「重连补齐补不补得回来」。
@@ -4429,7 +4428,7 @@ func (*haltingBackendRunner) Abort(context.Context, int64, uint64) (agentruntime
 // When  在同一个数据目录上重新起一台 daemon;
 // Then  崩溃之前 checkpoint 过的那些块仍在库里 —— 在途那一轮靠 checkpoint 抗崩溃,
 //
-//	不另立 WAL(决策 5,桌面端 dispatcher_runtime.go 是同一条)。
+//	不另立 WAL(桌面端 dispatcher_runtime.go 是同一条)。
 func TestIntegration_MidTurnCrash_KeepsTheCheckpointedBlocks(t *testing.T) {
 	toolInput, err := json.Marshal(map[string]any{"path": "README.md"})
 	require.NoError(t, err)
@@ -4492,11 +4491,11 @@ func daemonFrameSeqRows(t *testing.T, d *Daemon, sessionID int64) int64 {
 //     一帧的号必须正好等于它,否则对端会把两者的差当成跳号;
 //   - 它**一行都不写**。规格明写清单无副作用(remote.Runtime.turnStartFloor 正是
 //     靠这一条在每代连接开轮前探一次高水位),取号只发生在「真要发布或真被补齐」
-//     那一刻(规格「帧编号」)。拿真去分配一次来回答高水位,会让一次只读探测替这个
+//     那一刻。拿真去分配一次来回答高水位,会让一次只读探测替这个
 //     对端的每一条对话都补齐编号。
 //
-// 跑完一轮之后台账里已经有号了:宿主实时发布持久帧时就取了(规格「两级帧与补齐」
-// 第 3 条)。所以判据不是「台账为空」,而是**清单前后一行不差**。
+// 跑完一轮之后台账里已经有号了:宿主实时发布持久帧时就取了。所以判据不是「台账为空」,而是**清单前后
+// 一行不差**。
 func TestIntegration_SessionList_ReportsTheHighWaterWithoutNumberingAnything(t *testing.T) {
 	rig := bootRemoteRig(t, []agentruntime.Event{
 		agentruntime.TextDelta{Text: "hello"},
@@ -4538,9 +4537,7 @@ func TestIntegration_SessionList_ReportsTheHighWaterWithoutNumberingAnything(t *
 
 // Given 一轮带着附件（浏览器控制台发的图走的就是 runtime.run 的 userBlocks）派发到 agentred;
 // When  去 agentred 自己的库里看那一行用户消息;
-// Then  文本块与附件块都在 —— 附件此前只到模型、从不进宿主的转录
-//
-//	(spec 2026-09-07-host-transcript-user-input 决策 3)。
+// Then  文本块与附件块都在 —— 附件此前只到模型、从不进宿主的转录。
 //
 // blockCapturingRunner 记下这一轮 backend 真正收到的 UserBlocks —— 「附件送没送去
 // 执行」这件事只有在这里看得见。
@@ -4655,8 +4652,7 @@ func (*steerThenFinishRunner) Abort(context.Context, int64, uint64) (agentruntim
 //
 // 此前 agentred 把 SteerConsumed 整个丢掉(internal/pkg/transcript/dispatcher.go:37
 // 不注册它),插话文本一个字都不进转录,前后两段正文还被并成一个块:用户自己打的字
-// 从此哪儿都找不回来,那是 2026-09-05 不变量 1 的「漏」
-// (spec 2026-09-07-host-transcript-user-input 决策 1)。
+// 从此哪儿都找不回来,那是 2026-09-05 不变量 1 的「漏」。
 func TestIntegration_SteerConsumed_SegmentsTheHostTranscript(t *testing.T) {
 	rt := &steerThenFinishRunner{}
 	rig := bootRemoteRig(t, []agentruntime.Event{agentruntime.Done{}})
@@ -4691,7 +4687,7 @@ func TestIntegration_SteerConsumed_SegmentsTheHostTranscript(t *testing.T) {
 		`[{"type":"text","data":{"sourceDevice":"`+string(rigDeviceFingerprint)+`","sourceDeviceName":"test-mac",`+
 			`"text":"follow-up-from-user"}}]`,
 		messages[2].BlocksJSON,
-		"插话落成一行用户消息,并带**提交方**的来源标识(R17)")
+		"插话落成一行用户消息,并带**提交方**的来源标识")
 	assert.Equal(t, "assistant", messages[3].Role)
 	assert.Equal(t, `[{"type":"text","data":{"text":"after-steer"}}]`, messages[3].BlocksJSON)
 
@@ -4891,7 +4887,7 @@ func (*steerWhileToolNeverResolvesRunner) Abort(context.Context, int64, uint64) 
 // 用例 TestSend_SteerConsumedSplitsAnywayWhenPendingToolNeverResolves),而 agentred
 // 只在「工具收口」那一刻才 flush —— 结果不止是分段位置不同:插话被一路拖到轮末,再由
 // turnTranscript.finish 连同 pendingSteers 一起丢掉,用户自己打的字哪儿都找不回来。
-// 同一件事两台宿主两种结果,正是 8012c2b3 要治的那条(决策 1)。
+// 同一件事两台宿主两种结果,正是 8012c2b3 要治的那条。
 func TestIntegration_SteerWhileToolNeverResolves_SegmentsAnyway(t *testing.T) {
 	rt := &steerWhileToolNeverResolvesRunner{
 		tail: []agentruntime.Event{agentruntime.TextDelta{Text: "after-steer"}, agentruntime.Done{}},
@@ -4979,7 +4975,7 @@ func TestIntegration_SteerAsTheLastEventOfTheTurn_StillLandsAtFinish(t *testing.
 // When  去问 claudecode runtime 拿没拿到 hook 位置簿;
 // Then  拿到了 —— 远端会话里 PostToolUse hook 的 cwd(Bash `cd` 之后的目录)只在这台
 //
-//	设备上可得(spec 决策 17),漏注入时 hook 照常上报、却没人把它盖到工具事件上,
+//	设备上可得,漏注入时 hook 照常上报、却没人把它盖到工具事件上,
 //	桌面端永远看不到远端会话的 `cd`。
 func TestIntegration_DaemonBoot_WiresTheClaudecodeHookLocations(t *testing.T) {
 	rig := bootRemoteRig(t, []agentruntime.Event{agentruntime.Done{}})

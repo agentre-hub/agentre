@@ -131,7 +131,7 @@ export type ResolvedWorkspacePath = {
 };
 
 /**
- * 对话里记忆卡片的宿主端口（spec 2026-11-11「对话里」）。可选：宿主不提供时，记忆写入
+ * 对话里记忆卡片的宿主端口。可选：宿主不提供时，记忆写入
  * 退回通用的命令呈现（agentre-server 今天就是这样）。
  */
 export interface MemoryTranscriptPorts {
@@ -175,8 +175,8 @@ export interface TranscriptPorts {
    */
   openPath?(path: string): Promise<void>;
   /**
-   * 两条路都在时，点击链接默认走哪一条。浮窗据此给出**相反**的那条（spec
-   * 「文件链接浮窗」）。设置仍归宿主：包只读这个答案，不知道设置怎么存。宿主不
+   * 两条路都在时，点击链接默认走哪一条。浮窗据此给出**相反**的那条。设置仍归宿主：包只读这个答案，
+   * 不知道设置怎么存。宿主不
    * 提供时浮窗不出相反按钮，点击按今天的 previewFile 握手分流。
    */
   fileOpenDefault?(): "preview" | "external";

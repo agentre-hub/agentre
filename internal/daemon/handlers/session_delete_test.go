@@ -231,7 +231,7 @@ func TestSessionDelete_GivenAccountCallerNamingAnInitiator_ThenDeletesForThatPee
 }
 
 // Given 局域网配对的桌面(没有账号)删除时没点名发起端, When 这条对话是别的对端发起的,
-// Then 删除仍按它自己的指纹收窄、不去找主人 —— 配对身份只能删自己发起的对话(决策 16);
+// Then 删除仍按它自己的指纹收窄、不去找主人 —— 配对身份只能删自己发起的对话;
 // 那条对话主人的常驻子进程(以及 pi 此刻在飞的那一轮)也原样不动:释放广播只按对话号
 // 折算的进程内键走、不分对端,删 0 行时照发就等于让配对身份打断别人的会话。
 func TestSessionDelete_GivenPairedCallerWithoutInitiator_ThenStaysScopedToItsOwnPeer(t *testing.T) {

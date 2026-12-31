@@ -7,14 +7,14 @@ import { ProjectGlyph, type ProjectGlyphInfo } from "./project-glyph";
 /**
  * 会话行行首那 14px 槽位。
  *
- * 决策 4/8：槽位里放的是**分组没说的那一维** —— 按项目（或按机器）分组时放 Agent
+ * 槽位里放的是**分组没说的那一维** —— 按项目（或按机器）分组时放 Agent
  * 字形，按 Agent 分组时放项目字形（与项目组头同源，见 project-glyph.tsx）。
  * 同位置同尺寸，切换分组时列表不跳动。
  *
  * 这一维解析不出来时**槽位保留、字形置灰**，不是不渲染：少画一个字形会让这一行的
  * 左缘比邻居往左缩，整列参差。
  *
- * 「按时间」是两行行式（决策 5），三维都以行内文字给出，不占这个槽 —— 返回 null。
+ * 「按时间」是两行行式，三维都以行内文字给出，不占这个槽 —— 返回 null。
  */
 
 /** 槽位宽高锁死 14px：几档换着渲染的东西不同，占位必须完全一样。 */
@@ -28,7 +28,7 @@ export type RowLeadingSlotProps = {
   axis: IndexAxis;
   /**
    * 会话的 Agent；`null` = 发起端没报过 Agent 标识的会话。
-   * `avatarIcon` / `avatarDataUrl` 是完整身份（规格 2026-11-02 决策 17）：
+   * `avatarIcon` / `avatarDataUrl` 是完整身份：
    * 上传图片 ▸ 预设 ▸ 图标 ▸ 首字母。
    */
   agent?: {

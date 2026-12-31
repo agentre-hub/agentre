@@ -40,7 +40,7 @@ type PairedAgentredRepo interface {
 	UpdateLastSeen(ctx context.Context, id, ts int64, lastError string) error
 	Rename(ctx context.Context, id int64, name string) error
 	Delete(ctx context.Context, id int64) error
-	// UpsertAccountDirect 把一行既有记录写成「来自账号的直连」的内容（D6）：地址位
+	// UpsertAccountDirect 把一行既有记录写成「来自账号的直连」的内容：地址位
 	// address（由 remote_device_svc.RecordAccountDirect 决定：仍在下发列表里的最近成功地址，否则第一个）、
 	// 账号一次下发的全部地址 urlsJSON、pin-cert 证书 tlsCertPEM，来源标记为 account。
 	// 只更新既有行——首次记录一台从未见过的机器走 Create，不走本方法。
@@ -49,7 +49,7 @@ type PairedAgentredRepo interface {
 	// （D10 桌面端登出 / D14 手动配对覆盖前先清）：地址、pin-cert 证书、下发的地址
 	// 列表与来源标记一并清空；keychain 里的凭据不归这里管，由调用方另外删除。
 	ClearAccountDirect(ctx context.Context, id int64) error
-	// UpdateDirectAddress 只更新地址位（D6：设备面板显示最近一次直连成功的地址），
+	// UpdateDirectAddress 只更新地址位（设备面板显示最近一次直连成功的地址），
 	// 不动下发的全部地址列表与证书。
 	UpdateDirectAddress(ctx context.Context, id int64, address string) error
 }

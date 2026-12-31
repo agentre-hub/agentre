@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ModelTargetPicker } from "../../index";
 import type { PickerEngineSection } from "../../index";
 
-// 新会话的模型胶囊弹层顶部「引擎配置」一节（规格 2026-11-25「会话」）：默认是成员生效的那
+// 新会话的模型胶囊弹层顶部「引擎配置」一节：默认是成员生效的那
 // 份，可为本会话换一份；第一轮发出后锁定，只读显示钉住的那份。
 
 const OPTIONS: PickerEngineSection["options"] = [

@@ -4,7 +4,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/engine_profile_svc"
 )
 
-// 引擎配置（spec 2026-11-25 决策 2）：用什么、怎么干活的那份配置，不属于某台设备；
+// 引擎配置：用什么、怎么干活的那份配置，不属于某台设备；
 // 在哪台设备上跑由派发决定，CLI 路径属于设备设置。
 
 // ListEngineProfiles 列出全部活的引擎配置（带账号默认标记与直接引用它的成员数）。

@@ -30,7 +30,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
-// peerRunAdapter 是从 web 把新对话派到这台桌面端上（R17）的入口形状：runtime.run
+// peerRunAdapter 是从 web 把新对话派到这台桌面端上的入口形状：runtime.run
 // 落到 chatSvc.RunPeerSession。测试经由它调用，与 internal/peer 的 inboundSessionAdapter
 // 同构，避免在 chat_svc 测试里反向 import internal/peer。
 type peerRunAdapter interface {
@@ -129,7 +129,7 @@ func TestRunPeerSession_GivenUnknownSession_ThenCreatesFreshDesktopSessionAndRun
 			return nil
 		})
 
-	// 首轮消息落库（事务内），携带对端来源标识（R21：浏览器发起的消息带来源 pill）。
+	// 首轮消息落库（事务内），携带对端来源标识（浏览器发起的消息带来源 pill）。
 	m.dbMock.ExpectBegin()
 	m.message.EXPECT().NextSeq(gomock.Any(), int64(100)).Return(1, nil)
 	m.message.EXPECT().Create(gomock.Any(), gomock.Any()).
@@ -340,7 +340,7 @@ func TestRunPeerSession_GivenUnknownAgentSyncId_ThenRejectsWithoutCreatingSessio
 
 // Given 对端把一条新对话派到这台桌面端上并带着草稿态选中的思考力度，When 这台机器
 // 建出会话行，Then 那一档钉在**这条会话自己**的那一列上（与 LLMProviderKey /
-// LLMModelKey 同一条规则，spec 2026-09-01「新建会话」）。
+// LLMModelKey 同一条规则）。
 //
 // 空串是有含义的取值：对端什么都没选时这一列留空 = 跟随后端配置，绝不把后端配的
 // 档位写成「这条会话自己选的」——那会让此后改后端配置对它失效。
@@ -417,7 +417,7 @@ const peerRunUserText = "这张图里是什么"
 // Then  附件既落进它转录里的那一行用户消息,也随这一轮送去执行 ——
 //
 //	此前 RunPeerSession 只把 params.UserText 交给 send,UserBlocks 整个丢掉:
-//	那一侧的图既不落转录,也不进模型(spec 2026-09-07-host-transcript-user-input 决策 3)。
+//	那一侧的图既不落转录,也不进模型。
 //
 // 这一格的两个真实调用方填法不同,两种都要试:浏览器控制台只放图
 // (agentre-server 的 useSessionSend.encodeUserBlocks),而桌面端派过来的是那条用户

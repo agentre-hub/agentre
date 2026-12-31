@@ -1,6 +1,6 @@
 // Package transcript_repo 提供转录（消息 + 块）的持久化访问：写入、块拆分、
 // CheckpointBlocks 差分、按定位键与类型的点查、按筛选条件收窄的删除。两个宿主
-// （桌面端 / agentred）各自一个 SQLite 库，按 db.Ctx(ctx) 写，共用同一份实现（决策 8）；
+// （桌面端 / agentred）各自一个 SQLite 库，按 db.Ctx(ctx) 写，共用同一份实现；
 // chat_repo 只留会话。
 package transcript_repo
 
@@ -45,7 +45,7 @@ type MessageRepo interface {
 	// 留给「本来就要读整条转录」的调用方(如导出、builtin 历史重放);读路径(LoadSession)
 	// 不再走它 —— 见 ListMeta 的说明。
 	List(ctx context.Context, sessionID int64) ([]*transcript_entity.Message, error)
-	// ListMeta 只取消息元数据,不碰块表。读路径是「元数据全量 + 块按需取」(决策 6):
+	// ListMeta 只取消息元数据,不碰块表。读路径是「元数据全量 + 块按需取」:
 	// 元数据全量保证前端能看到的信息集合不缩水(轮次、token 计数、错误、时间),
 	// 正文则由 FillBlocks 按窗口补,一条 8k 块的会话不再整条搬进内存。
 	// 返回的实体 BlocksJSON 是空串,表示「这条消息的正文没补过」。
@@ -864,7 +864,7 @@ type SubagentProgress struct {
 	ToolUses     int
 	DurationMs   int
 	LastToolName string
-	// Model 是子代理内部帧解析出的实际模型(R2)。first-wins 在上游 SubagentModelHandler
+	// Model 是子代理内部帧解析出的实际模型。first-wins 在上游 SubagentModelHandler
 	// 已经保证,这里只是把它跟其它进度字段一起搬进跨轮补丁;空值代表"这一轮没有新模型
 	// 可写",patch 时跳过,不抹掉已记录的值。
 	Model string

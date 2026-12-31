@@ -648,7 +648,7 @@ func TestDriveAutonomousTurn_LocalInitiatedRound_PersistsUserMessageWithoutSourc
 			assert.Equal(t, []string{"user", "assistant"}, createdRoles)
 		})
 
-		convey.Convey("落库行里没有来源字段(R22:呈现与今天逐像素一致)", func() {
+		convey.Convey("落库行里没有来源字段(呈现与今天逐像素一致)", func() {
 			require.NotNil(t, createdUser)
 			assert.Contains(t, createdUser.BlocksJSON, "本机发的消息")
 			assert.NotContains(t, createdUser.BlocksJSON, "sourceDevice",
@@ -753,7 +753,7 @@ func TestDriveAutonomousTurn_PersistFailure_FlipsErrorEmitsAndInterrupts(t *test
 		convey.Convey("3. 主动中断 CLI 当前这一轮,使子进程解除等待", func() {
 			assert.Equal(t, []int64{100}, runner.Calls(), "应请求中断这一轮")
 			assert.Equal(t, []uint64{7}, runner.Tokens(),
-				"异步中断必须携带失败轮的 per-turn token,精确寻址(决策 1)")
+				"异步中断必须携带失败轮的 per-turn token,精确寻址")
 		})
 
 		convey.Convey("4. Hard invariant:事件流仍被抽干,发生在前三步之后", func() {
@@ -1309,7 +1309,7 @@ func TestDriveAutonomousTurn_KeepsBackgroundSubagentRunning(t *testing.T) {
 }
 
 // 轮被截断(StopErr)不等于进程退出,这里也不知道是哪个进程:后台任务不随这一轮收尾,
-// 交给进程退出时按归属处理,归属不明的留到下次启动(规格 2026-12-01「什么时候处理」)。
+// 交给进程退出时按归属处理,归属不明的留到下次启动。
 func TestDriveAutonomousTurn_TruncatedTurn_LeavesBackgroundSubagentRunning(t *testing.T) {
 	convey.Convey("自主轮被截断时后台 subagent 不随这一轮收尾", t, func() {
 		m := setupChatTest(t)
@@ -1668,7 +1668,7 @@ func TestDriveAutonomousTurn_RemotePreviewFramesStillRenderPerToken(t *testing.T
 	})
 }
 
-// 补齐重放一轮时,消费方按本地状态分三路(spec 2026-09-07「补齐与本地在飞的那一轮」)。
+// 补齐重放一轮时,消费方按本地状态分三路。
 //
 // 起因:发起方派发一轮时本地已经建了一行 assistant;它断线、宿主独自跑完、它重连补齐 ——
 // 若这时再建一行,一个 prompt 底下就挂两个助手回合,其中一个空白无解释。
@@ -1858,7 +1858,7 @@ func TestDriveAutonomousTurn_PreviewSteerConsumedRendersButDoesNotPersist(t *tes
 	})
 }
 
-// ── 补齐轮懒开行(R5)──────────────────────────────────────────────────────────────
+// ── 补齐轮懒开行──────────────────────────────────────────────────────────────
 //
 // 远端父会话的父轮结束后,agentred 改写原消息里那张 agrctl 卡,变化的块以新 seq 的持久帧
 // 发来;桌面端没有在飞的轮,这些帧开出一条补齐轮(TriggerCatchUp)。它们全被写回更早那条

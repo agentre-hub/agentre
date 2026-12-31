@@ -20,7 +20,7 @@ const (
 	KindPersonalToken = "personal_token"
 )
 
-// Scope is one permission a personal token can hold (spec 「个人 token 与范围」).
+// Scope is one permission a personal token can hold.
 type Scope string
 
 const (
@@ -114,7 +114,7 @@ func AuthorizeMethod(state protorpc.AuthState, methodID uint32) (Scope, error) {
 }
 
 // holds reports whether granted satisfies required. chat includes the session
-// reads (spec: chat 「含 read 中对会话的读取」).
+// reads (chat 「含 read 中对会话的读取」).
 func holds(granted []string, required Scope) bool {
 	for _, scope := range granted {
 		if Scope(scope) == required || (required == ScopeRead && Scope(scope) == ScopeChat) {

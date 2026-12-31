@@ -10,7 +10,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 )
 
-// GitChanges 返回 req.Root 的 git 变动列表(未提交档或本分支档,设计决策 8)。
+// GitChanges 返回 req.Root 的 git 变动列表(未提交档或本分支档)。
 //   - req.Root 必须是非空绝对路径,格式不合法 → rpcerror.ErrInvalidParams。
 //   - req.Scope 取值之外的字符串是 host 侧调用方的编程错误(不是 git 故障),
 //     → rpcerror.ErrInvalidParams,不走单条 git 子命令的静默容错。

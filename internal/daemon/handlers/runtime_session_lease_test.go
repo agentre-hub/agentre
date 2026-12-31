@@ -19,7 +19,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 )
 
-// 桌面端随一轮附带的租约跟着这条会话在 agentred 上的进程走(规格「agentred：按需租用」):
+// 桌面端随一轮附带的租约跟着这条会话在 agentred 上的进程走:
 // 这一轮的结果出来之后,后台任务 / subagent / 自主续轮还在经网关调用供应商。这一组用的是
 // 真的租约缓存、没登录账号的 agentred(向 server 申请必然失败),所以网关拿不拿得到 key
 // 全看附带的那一份还在不在。

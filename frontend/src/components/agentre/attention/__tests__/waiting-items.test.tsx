@@ -1,5 +1,5 @@
 /**
- * 空白页下方的待处理（规格 2026-12-23-home-redesign「待处理卡片」「桌面端」）：
+ * 空白页下方的待处理：
  * 与状态栏同一口径的等待中对话 + 等我处理的审阅，内容按会话读取，当场提交。
  */
 import { act, render, screen, waitFor, within } from "@testing-library/react";

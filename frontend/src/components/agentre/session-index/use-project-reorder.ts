@@ -22,14 +22,14 @@ import type { app } from "../../../../wailsjs/go/models";
 
 type UseProjectReorderOptions = {
   axis: IndexAxis;
-  /** 搜索或状态 chip 生效中。过滤后的列表里顺序没有意义（决策 9）。 */
+  /** 搜索或状态 chip 生效中。过滤后的列表里顺序没有意义。 */
   filtering: boolean;
   projectByID: Map<number, app.ProjectItem>;
   refreshProjectData: () => void;
 };
 
 type ProjectReorder = {
-  /** 只在「按项目」下开启，且筛选生效时禁用（决策 9）。*/
+  /** 只在「按项目」下开启，且筛选生效时禁用。*/
   dragDisabled: boolean;
   sensors: ReturnType<typeof useSensors>;
   collisionDetection: CollisionDetection;

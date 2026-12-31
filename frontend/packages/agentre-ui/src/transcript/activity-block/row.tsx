@@ -209,7 +209,7 @@ export function ActivityRow({
 // 失败行不报预览:它的右侧留给红色 exit N,失败详情点开就在展开体里。
 //
 // 还没落定的一步(没有结果 / 后台还在跑)在这里报状态标记而不是结果信息 ——
-// 「没有标记 = 成功」要成立,没成功的那些步就必须留着标记(spec 决策 10)。
+// 「没有标记 = 成功」要成立,没成功的那些步就必须留着标记。
 function StepTrailing({ facts }: { facts: ReturnType<typeof stepFacts> }) {
   const { t } = useUiTranslation();
   return (

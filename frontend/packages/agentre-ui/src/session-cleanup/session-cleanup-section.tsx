@@ -1,5 +1,5 @@
 /**
- * 批量清理对话历史（规格 2026-11-12「批量清理」）。桌面端「数据 & 备份」与控制台
+ * 批量清理对话历史。桌面端「数据 & 备份」与控制台
  * 「隐私」共用这一份：条件 → 预览计数 → 确认 → 执行 →（部分失败 → 重试剩下的）。
  * 宿主只经 `SessionCleanupPorts` 提供计数与删除，toast / 关标签页经 `onDone`。
  */
@@ -473,8 +473,7 @@ function CopyRow({ copy }: { copy: CleanupCopyView }) {
       : copy.kind === "account"
         ? t("sessionCleanup.confirm.copyAccount")
         : copy.label;
-  // 机器怎么连着：离线、局域网配对才画图标，在线是常态、不出声（spec 2026-11-13
-  // 决策 15）。图标说状态，下面一行只说后果。
+  // 机器怎么连着：离线、局域网配对才画图标，在线是常态、不出声。图标说状态，下面一行只说后果。
   const reach =
     copy.kind !== "machine"
       ? null

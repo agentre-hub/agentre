@@ -20,7 +20,7 @@ function withCliModels(
   };
 }
 
-// spec 2026-10-26 决策 7：CLI 自带模型段对走 CLI 登录态的后端按 backendType 通用渲染，
+// CLI 自带模型段对走 CLI 登录态的后端按 backendType 通用渲染，
 // Codex 与 Claude Code 一样能从后端设置里挑 CLI 自己的模型。
 function setup(type: "codex" | "claudecode", defaultModel: string) {
   const backend = {

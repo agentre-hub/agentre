@@ -39,8 +39,8 @@ func TestListDevices(t *testing.T) {
 		So(out[0].ID, ShouldEqual, int64(42))
 		So(out[0].IsThisDevice, ShouldBeTrue)
 		So(out[1].IsThisDevice, ShouldBeFalse)
-		// 中继在线登记(R20)必须透传到桌面端 —— 设备面板靠它判定中转路径
-		// 是否可达(R15「呈现可达路径而非凭据来源」),丢掉它就只剩 Status 可用。
+		// 中继在线登记必须透传到桌面端 —— 设备面板靠它判定中转路径
+		// 是否可达,丢掉它就只剩 Status 可用。
 		So(out[0].Online, ShouldBeFalse)
 		So(out[1].Online, ShouldBeTrue)
 	})

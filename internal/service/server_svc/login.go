@@ -117,7 +117,7 @@ func (s *service) StartLogin(ctx context.Context, serverURL string) (*StartLogin
 			zap.String("serverURL", serverURL), zap.Error(err))
 		return nil, localsync.VersionMismatchUserError(ctx, err)
 	}
-	// R5 决策 8:桌面端指纹一律复用 LAN 配对 keychain 指纹,不另生成随机值。
+	// 桌面端指纹一律复用 LAN 配对 keychain 指纹,不另生成随机值。
 	// server_state 里的指纹是 keychain 值的镜像(硬不变量),不一致时以 keychain 为准。
 	fp, err := s.ensureDeviceFingerprint()
 	if err != nil {

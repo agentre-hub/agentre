@@ -163,7 +163,7 @@ func (s *service) uploadLoop(ctx context.Context) {
 			s.handleLoginReset(ctx)
 		}
 
-		// 跨日自动解除配额暂停（spec：配额拒绝直到次日、手动重试或新登录）。
+		// 跨日自动解除配额暂停（配额拒绝直到次日、手动重试或新登录）。
 		if today := s.now().Format("2006-01-02"); today != lastDay {
 			lastDay = today
 			if repo := s.repo(); repo != nil {

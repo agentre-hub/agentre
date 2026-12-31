@@ -113,7 +113,7 @@ func (p *Inbound) serve(ctx context.Context) {
 	}
 }
 
-// drainReservedChannel 读掉并丢弃保留通道上的帧（决策 13/14）。
+// drainReservedChannel 读掉并丢弃保留通道上的帧。
 //
 // 这条入站链路拨的是与 agentred 同一个端点（/v1/relay/daemon），而服务端在那个
 // 端点上给每一条连接都开一条保留通道运送账号信号。桌面端在这里**不消费**它：

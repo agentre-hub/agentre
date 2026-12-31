@@ -116,8 +116,8 @@ func TestReconnectRemote_SwapsLeaseAndKeepsCacheEntry(t *testing.T) {
 // 它是这条连接上五类通知 handler 的属主,也是自主续轮消费方(startAutonomousWatcher,
 // 每会话只订阅一次)订阅的那个实例。为同一条连接另造一个 runtime,新实例会把 handler
 // 抢注过去,而消费方还挂在旧实例上 —— 别的端在这台机器上发起的一轮于是被投进一个没有
-// 消费方的补齐轮:什么都不落库(R18),同时新实例的会话表是空的,对那条会话提交工具
-// 决议当场 ErrNoActiveTurn(R10)。
+// 消费方的补齐轮:什么都不落库,同时新实例的会话表是空的,对那条会话提交工具
+// 决议当场 ErrNoActiveTurn。
 func TestBorrowRemoteRuntime_ReusesRuntimeWhilePooledConnLives(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	t.Cleanup(ctrl.Finish)
@@ -412,7 +412,7 @@ func (s staticPairedDevices) Get(_ context.Context, deviceID int64) (*remote_dev
 	return nil, nil
 }
 
-// noopExecDaemonRecorder 吞掉借出成功后那次会话行写入（R15b），其余方法同上。
+// noopExecDaemonRecorder 吞掉借出成功后那次会话行写入，其余方法同上。
 type noopExecDaemonRecorder struct {
 	chat_repo.SessionRepo
 }
@@ -482,8 +482,8 @@ func TestReleaseRemoteRuntimeGeneration_ReleasesTheLeaseItHeld(t *testing.T) {
 //     cache,查到的是覆盖它的那个,generation 比不上就直接返回。那条池化连接的池引用
 //     永远掉不下去,再也不会空闲回收;
 //   - 两个 runtime 同时挂在**同一条**连接上抢注同名 handler,先来的那一轮的事件会被
-//     路由到不认识它的那个实例然后静默丢弃(R18),对那条会话提交工具决议当场
-//     ErrNoActiveTurn(R10)—— 正是本轮要修掉的那个形态。
+//     路由到不认识它的那个实例然后静默丢弃,对那条会话提交工具决议当场
+//     ErrNoActiveTurn—— 正是本轮要修掉的那个形态。
 //
 // 怎么把那个窗口从「偶尔」压成「每轮都穿」——两件事叠起来,都是真实调度做得到的:
 //

@@ -357,7 +357,7 @@ func TestPiModelFallback(t *testing.T) {
 
 // TestPiResultModelPlaceholder 锁住 result.Model 在 pi 真实 usage 帧上报前的占位:
 // effectiveModel = firstNonEmpty(解析出的 ModelID, backendDefault)。#26 override 已移除,
-// 占位随解析出的 ModelID 与 CLI 登录态的后端默认模型（spec 2026-10-26 决策 7）。
+// 占位随解析出的 ModelID 与 CLI 登录态的后端默认模型。
 func TestPiResultModelPlaceholder(t *testing.T) {
 	Convey("Given pi-agent runtime 且 pi 不报模型(无 usage 帧)", t, func() {
 		restore := SetSessionFactoryForTest(func(_ agentruntime.RunRequest, _ map[string]string, _ string) (sessionHandle, error) {
@@ -1867,7 +1867,7 @@ func TestCloseSession_GivenIdlePooledSession_WhenDeleted_ThenItIsReleased(t *tes
 // 处理:驱逐并重新 spawn。
 //
 // 这里此前是 `ok && got != want`:没记录过就当成「没变」,于是一条来路不明的池内进程
-// 会被原样复用。统一取「未记录即已变」(spec 2026-08-26 决策 4)——误判为变化的代价是
+// 会被原样复用。统一取「未记录即已变」——误判为变化的代价是
 // 多起一次进程,误判为未变化的代价是整轮跑在上一个供应商/模型上而无人发觉。
 func TestRun_GivenUnrecordedLaunchIdentity_WhenRunningAgain_ThenTheOldSessionIsEvicted(t *testing.T) {
 	Convey("Given 池里有一条没记录过启动身份的 pi 会话", t, func() {

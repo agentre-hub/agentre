@@ -329,7 +329,7 @@ func InitWithProgress(ctx context.Context, progress func(Step)) (*Runtime, error
 	notification_svc.RegisterNotifier(sysnotify.New())
 
 	// PostToolUse hook 子进程经 gateway 报工具跑完之后的目录(Bash `cd` 之后),runtime 据此把
-	// 位置盖到工具事件上(spec 2026-11-24-chat-right-toolwindows 决策 15/17)。
+	// 位置盖到工具事件上。
 	claudecode.Default().SetHookLocations(gw.HookLocations())
 
 	// 安装 agrctl 伴随 CLI 并把 PostToolUse hook 指向它（<AppDataDir>/bin/agrctl）。hook 每次

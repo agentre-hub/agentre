@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// Item 是数据源脚本产出的一条新条目（spec「数据源脚本」）。
+// Item 是数据源脚本产出的一条新条目。
 type Item struct {
 	Title     string          `json:"title"`
 	DedupeKey string          `json:"dedupeKey,omitempty"`
@@ -21,7 +21,7 @@ func (i Item) hasPayload() bool {
 	return len(i.Payload) > 0 && string(i.Payload) != "null" && json.Valid(i.Payload)
 }
 
-// RenderPrompt 是提示词模板的纯函数实现（spec「提示词模板」）：只替换 {{items}} /
+// RenderPrompt 是提示词模板的纯函数实现：只替换 {{items}} /
 // {{itemCount}} / {{date}}，未知变量原样保留，替换结果不再被扫描。triggerAtMs 是本次
 // 触发时刻，{{date}} 取它在 automation 时区下的 YYYY-MM-DD。
 func RenderPrompt(template string, items []Item, triggerAtMs int64, timezone string) string {

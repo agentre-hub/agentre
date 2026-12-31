@@ -148,7 +148,7 @@ func TestStartLogin_FreshInstall_PersistsFingerprintEarly(t *testing.T) {
 }
 
 func TestStartLogin_ReusesKeychainFingerprint(t *testing.T) {
-	Convey("StartLogin presents the LAN pairing keychain fingerprint, not a random one (R5)", t, func() {
+	Convey("StartLogin presents the LAN pairing keychain fingerprint, not a random one", t, func() {
 		var authorizeFP atomic.Value
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")

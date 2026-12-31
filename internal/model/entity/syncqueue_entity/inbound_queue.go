@@ -1,11 +1,11 @@
 package syncqueue_entity
 
-// InboundQueueItem 入站队列的一行（R2a）：已收到但因引用目标未到达而暂缓落地
+// InboundQueueItem 入站队列的一行：已收到但因引用目标未到达而暂缓落地
 // 的行，保留 30 天，超期丢弃并转入 LostChange（ReasonDiscarded）。载荷带密钥的对象
 // （供应商）在这里只是一条「账号那一版还没落地」的标记，不按 30 天回收（sync_svc/keyed.go）。
 type InboundQueueItem struct {
 	ID int64 `gorm:"column:id;primaryKey;autoIncrement"`
-	// SyncAccountID 这条暂缓行属于哪个账号（R13a）。
+	// SyncAccountID 这条暂缓行属于哪个账号。
 	SyncAccountID int64 `gorm:"column:sync_account_id;type:bigint;not null;default:0"`
 	// EntityType 指向账号级七张表中的哪一张。
 	EntityType string `gorm:"column:entity_type;type:text;not null"`

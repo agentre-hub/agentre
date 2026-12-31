@@ -808,7 +808,7 @@ describe("App", () => {
   });
 
   it("Given lastPath holds a path that is not a page, When the app starts, Then it lands on chat with settings closed", async () => {
-    // 规格「路由与恢复」：设置是弹窗不是页面，/settings 按未知路径落到默认页。
+    // 设置是弹窗不是页面，/settings 按未知路径落到默认页。
     localStorage.setItem(lastPathStorageKey, "/settings");
 
     render(<App />);

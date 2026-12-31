@@ -16,7 +16,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 )
 
-// 会话的后台工作汇总(规格 2026-12-22):主对话那一轮之外,这个会话还有多少 AI 在干活、还有
+// 会话的后台工作汇总:主对话那一轮之外,这个会话还有多少 AI 在干活、还有
 // 多少命令开着。界面、通知、退出确认都读这里的同一个答案。三个来源:
 //
 //   - observed:本机进程或执行端经 agentruntime.BackgroundWorkSource 报出的当前值,最准;

@@ -15,7 +15,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/workspace_fs_svc"
 )
 
-// 「同一份代码上在跑」(spec 2026-11-24-chat-right-toolwindows 决策 22):关联工具窗的第四组。
+// 「同一份代码上在跑」:关联工具窗的第四组。
 // 只比较本桌面端拥有的会话 —— 其它宿主在同一台 agentred 上开的会话在本机库里没有行,拿不到
 // 当前位置与变更,本来就比不了 —— 且只看正在运行(一轮在跑 / 等待用户,或有后台活动)的。
 // 判定键是(执行设备, AI 当前所在的工作根)。

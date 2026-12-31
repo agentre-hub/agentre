@@ -67,7 +67,7 @@ function respondWith(opts: {
 // 补发也会落在订阅建立之前。所以连接态必须随 LoadSession 响应同步回来,由这里播种。
 // 不播种的后果不是少一个提示,而是用户在整个退避窗口里只看到普通打字指示器,
 // 分不清"agent 在想"与"网断了"(R13 明说这是本改动新引入的困惑)。
-describe("useChatSession 播种连接态 (R13)", () => {
+describe("useChatSession 播种连接态", () => {
   beforeEach(() => {
     loadChatSession.mockReset();
     useChatStreamsStore.setState({ streams: new Map() });

@@ -17,7 +17,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
 )
 
-// TestEncodeBlockData 覆盖块正文编码的三条分支(决策 3/4):未超阈值原样存、超阈值压缩存、
+// TestEncodeBlockData 覆盖块正文编码的三条分支:未超阈值原样存、超阈值压缩存、
 // 压缩后反而变大时回落原样存。三条分支的解码结果都必须与入参逐字节相等。
 func TestEncodeBlockData(t *testing.T) {
 	t.Run("未超阈值原样存储", func(t *testing.T) {

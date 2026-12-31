@@ -52,7 +52,7 @@ func (o Owner) Valid() bool {
 	}
 }
 
-// State 条目状态：只有正常与已归档两种（决策 8）。
+// State 条目状态：只有正常与已归档两种。
 type State string
 
 const (
@@ -137,7 +137,7 @@ type Memory struct {
 	ChangedAt       int64        `gorm:"column:changed_at;type:bigint;not null;default:0"`
 	Createtime      int64        `gorm:"column:createtime;type:bigint;not null;default:0"`
 	Updatetime      int64        `gorm:"column:updatetime;type:bigint;not null;default:0"`
-	// SyncMeta 账号级同步元数据（决策 15：记忆是一个同步种类）。
+	// SyncMeta 账号级同步元数据（记忆是一个同步种类）。
 	syncmeta_entity.SyncMeta `gorm:"embedded"`
 }
 
@@ -198,7 +198,7 @@ func (m *Memory) Edit(summary, detail string, actor Actor, now int64) bool {
 	return true
 }
 
-// RestorePrevious 把当前内容与上一版对调（决策 9）。没有上一版返回 false。
+// RestorePrevious 把当前内容与上一版对调。没有上一版返回 false。
 func (m *Memory) RestorePrevious(actor Actor, now int64) bool {
 	if !m.HasPrevious() {
 		return false
@@ -234,7 +234,7 @@ func (m *Memory) recordChange(action ChangeAction, actor Actor, now int64) {
 }
 
 // SplitByBudget 按「置顶在前、其余按最近修改（同时刻 id 新的在前）」排序，从头取到
-// 预算放不下为止；放不下的那条及其后全部本次不带（决策 5）。不改动入参顺序。
+// 预算放不下为止；放不下的那条及其后全部本次不带。不改动入参顺序。
 func SplitByBudget(entries []*Memory, budget int) (carried, over []*Memory) {
 	ordered := slices.Clone(entries)
 	slices.SortStableFunc(ordered, func(a, b *Memory) int {

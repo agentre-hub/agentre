@@ -15,7 +15,7 @@ import (
 // accountResourcesPath 是账号 server 上的资源接口，正文与桌面的 resourcesPath 同一份 Ctl* 契约。
 const accountResourcesPath = "/v1/ctl/resources"
 
-// executorKind 是一次调用连到的执行者（spec「执行者与会话引用」）。
+// executorKind 是一次调用连到的执行者。
 type executorKind int
 
 const (
@@ -125,7 +125,7 @@ func isHuman(s *sys) bool {
 	return s.stdinIsTTY && !hasAgentEnvMarker(s.lookupEnv)
 }
 
-// refuseExternal 是账号登录态的客户端护栏（spec 决策 17）：登录态 + 外部程序不能发起 / 继续 /
+// refuseExternal 是账号登录态的客户端护栏：登录态 + 外部程序不能发起 / 继续 /
 // 停止对话、回答待处理项或写资源，要用个人 token。它防误用，不是安全边界——安全边界是个人
 // token 的范围，由 server / agentred 检查。
 func (x *executor) refuseExternal(s *sys, what string) error {

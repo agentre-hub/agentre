@@ -10,7 +10,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/turnhandover"
 )
 
-// 会话里排队中与未发送的消息(规格 2026-12-24-shared-message-queue):在本机执行的会话 turnHandover 是
+// 会话里排队中与未发送的消息:在本机执行的会话 turnHandover 是
 // 唯一的记录,在 agentred 上执行的以那边为准(见 hosted_queue.go),界面只显示它们给的内容。经这台电脑
 // 发出的每条消息附带的来源、对界面内容的回答记在 turnHandover 里,送达时从那里取。
 

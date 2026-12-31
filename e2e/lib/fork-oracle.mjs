@@ -1,4 +1,4 @@
-// 分支对话的只读 SQLite 取证口（spec 2026-12-04-chat-fork-branch）。
+// 分支对话的只读 SQLite 取证口。
 //
 // `e2e/fixtures/db.ts` 仍是桌面冒烟的主 oracle：会话 id / 消息计数 / provider 会话都从
 // 那里拿。这里只补分叉规格要看、别处用不到的五列（来源会话与分叉点、待派生的来源与

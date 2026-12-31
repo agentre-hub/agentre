@@ -17,7 +17,7 @@ import (
 )
 
 // registerProjects 装配一个 project_repo 桩，只期望 List 被调用一次——本机路径
-// 上报是纯读取（R17），任何 Create/Update/Delete 调用在 gomock 严格模式下都会
+// 上报是纯读取，任何 Create/Update/Delete 调用在 gomock 严格模式下都会
 // 让测试当场失败，这就是「上报不写本地库」的守卫。
 func registerProjects(t *testing.T, rows []*project_entity.Project) *mock_project_repo.MockProjectRepo {
 	t.Helper()
@@ -47,7 +47,7 @@ func projectRowForAccount(syncID, path string, accountID int64) *project_entity.
 }
 
 // TestReportLocalPathsOnce_GivenRowsOfAnotherAccount_ThenExcludedFromSnapshot
-// R13a：「登录的账号与本地行记录的账号不同时，这些行**不上行、也不携带原同步
+// 「登录的账号与本地行记录的账号不同时，这些行**不上行、也不携带原同步
 // 标识**」。本机路径快照同样受这条约束——它带的是上一个账号的项目同步标识与
 // 那台机器上的**绝对路径**，隐私一节写明「一台共用机器上换账号登录，不应把上一个
 // 账号的项目名、Agent 与路径发到新账号下」。
@@ -144,7 +144,7 @@ func TestNotifyLocalChange_DoesNotTriggerLocalPathReport(t *testing.T) {
 }
 
 // TestReportLocalPathsOnce_GivenReportFails_KeepsPreviousFingerprintForRetry
-// R16：上报失败时保留服务端上一次的清单，按退避重试——不推进已保存的指纹，
+// 上报失败时保留服务端上一次的清单，按退避重试——不推进已保存的指纹，
 // 下一轮内容指纹依旧不同，自然重试。
 func TestReportLocalPathsOnce_GivenReportFails_KeepsPreviousFingerprintForRetry(t *testing.T) {
 	h := newHarness(t, true)
@@ -169,8 +169,8 @@ func TestReportLocalPathsOnce_GivenLoggedOut_DoesNothing(t *testing.T) {
 	assert.Empty(t, h.transport.localPathReports)
 }
 
-// ReportLocalPathsNow 是「刚刚有人从 web 改了本机路径，别等 30 秒」那一下（规格
-// 2026-08-21 决策 4）。它与 R16 的轮询共用同一条上报路径与同一枚内容指纹，只是
+// ReportLocalPathsNow 是「刚刚有人从 web 改了本机路径，别等 30 秒」那一下。它与 R16 的轮询共用同一
+// 条上报路径与同一枚内容指纹，只是
 // 触发时机不同——web 上写完那一刻界面就要能读到新值，等一轮轮询会让人以为没生效。
 
 func TestReportLocalPathsNow_GivenChangedSnapshot_ThenReportsImmediately(t *testing.T) {
@@ -253,7 +253,7 @@ func TestThisComputerLocalPaths_GivenLoggedOut_ThenEveryProjectPathOnThisCompute
 }
 
 // TestThisComputerLocalPaths_GivenLoggedIn_ThenSameAccountBoundaryAsTheReport 登录后这份
-// 情况还会经账号中继答给同账号的别的桌面端,因此与上报同一条换账号边界(R13a):别的账号
+// 情况还会经账号中继答给同账号的别的桌面端,因此与上报同一条换账号边界:别的账号
 // 的行不在。
 func TestThisComputerLocalPaths_GivenLoggedIn_ThenSameAccountBoundaryAsTheReport(t *testing.T) {
 	h := newHarness(t, true)

@@ -122,7 +122,7 @@ describe("LayoutToggles", () => {
     );
   });
 
-  // Given 对话页的新建会话提示页（不显示图标条与工具窗，2026-11-24 spec）, When 渲染,
+  // Given 对话页的新建会话提示页（不显示图标条与工具窗）, When 渲染,
   // Then 底部 / 右侧开关读为未显示且不可点（屏幕上没有工具窗，与 ⌘J / ⌥⌘B 此时不生效
   // 一致），保存的布局不被改写；会话列表开关照常可用。
   it("on the new-session page (no strip) the region toggles read hidden and are disabled", async () => {

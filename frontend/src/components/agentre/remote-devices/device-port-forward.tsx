@@ -3,8 +3,8 @@
 // 设备行下的「端口转发」子块(规格 2026-09-06 决策 10,2026-09-21 改收目标写法):
 // 把共享包的 `PortForwardSection` 接到 PortForward* 那五个 wails 绑定上。
 //
-// 这一层只做三件宿主专属的事:调绑定、把过桥的业务码翻成出路、拉系统浏览器
-// (决策 11)。呈现规则与新增表单(哪个控件在什么条件下渲染、目标写法怎么校验)
+// 这一层只做三件宿主专属的事:调绑定、把过桥的业务码翻成出路、拉系统浏览器。呈现规则与新增表单(哪个
+// 控件在什么条件下渲染、目标写法怎么校验)
 // 全在共享包里,两个宿主共用。
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
@@ -36,8 +36,7 @@ import { BrowserOpenURL } from "../../../../wailsjs/runtime/runtime";
  * 文案一改就静默失灵,而且中英两套要各猜一遍。
  *
  * `INVALID_PORT`(21003)不再从新增声明这条路上回来了:新增改收目标写法之后,
- * 端口越界这条理由并进了 `INVALID_TARGET`(21004,对应设备侧 -32076,见规格
- * 「映射与目标」)。
+ * 端口越界这条理由并进了 `INVALID_TARGET`(21004,对应设备侧 -32076)。
  */
 const DEVICE_OFFLINE = 21000;
 const NOT_DECLARED = 21001;
@@ -276,7 +275,7 @@ export function DevicePortForward({ deviceId, offline, offlineDetail }: Props) {
         setUnreachable(true);
         return;
       }
-      // 判定权威恒在设备侧(规格「映射与目标」决策 8):两个码都指着目标那一格,
+      // 判定权威恒在设备侧:两个码都指着目标那一格,
       // 但出路不同——一个换个目标,一个把写法改对(3000 / host:port /
       // http(s)://host[:port] 三种之外的,以及路径/查询串/用户信息/端口越界/
       // 主机为空,六种理由都归 -32076)。
@@ -331,7 +330,7 @@ export function DevicePortForward({ deviceId, offline, offlineDetail }: Props) {
           onOpen={handleOpen}
           onCopyAddress={handleCopy}
           // 离线时收起来的只有**新增入口**:它领向一张填完必然提交失败的表单,是条
-          // 多步的死路。已经列出来的那些行整行保留、只是打不开(规格「三种非常态」)
+          // 多步的死路。已经列出来的那些行整行保留、只是打不开
           // —— 启停与删除照常画,按下去撞上离线由 handleFailure 收成离线态,不是
           // 一句机器原话。
           onCreate={isOffline ? undefined : handleCreate}

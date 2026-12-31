@@ -10,7 +10,7 @@
 // internal/app 的通知回调把窗口切回前台，本组件常驻挂载，弹窗随即可见。
 //
 // 关闭（× 或 Esc）与批准/拒绝共用同一条路径：都调 AnswerCtlApproval，区别只是 allow
-// 的值——「关闭等同拒绝」不是本地状态，是真的替用户答了一次「拒绝」（spec 决策 12）。
+// 的值——「关闭等同拒绝」不是本地状态，是真的替用户答了一次「拒绝」。
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 import { Check, ShieldAlert, Terminal, X } from "lucide-react";

@@ -217,7 +217,7 @@ func TestIssueUpdate_WritesStagePosition(t *testing.T) {
 }
 
 // TestIssueReassignProject 见 SessionRepo.ReassignProject 的同名用例：WHERE 里
-// 只能有 project_id，软删的 issue 也得跟着改挂（R11a）。
+// 只能有 project_id，软删的 issue 也得跟着改挂。
 func TestIssueReassignProject(t *testing.T) {
 	ctx, mock, repo := setupIssueRepo(t)
 	mock.ExpectBegin()
@@ -385,7 +385,7 @@ func TestIssueCountUnfinishedByProject(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-// TestIssueCreate_GeneratesSyncID 行创建时就地生成同步标识（R1）。
+// TestIssueCreate_GeneratesSyncID 行创建时就地生成同步标识。
 func TestIssueCreate_GeneratesSyncID(t *testing.T) {
 	ctx, mock, repo := setupIssueRepo(t)
 	mock.ExpectBegin()
@@ -399,7 +399,7 @@ func TestIssueCreate_GeneratesSyncID(t *testing.T) {
 }
 
 // TestIssueCreate_PreservesAnIncomingSyncID 下行落地的任务必须沿用源端的同步标识
-// （R1：标识终身不变）。这一条正是 issue / label 不需要 issue_labels 那样一个专用
+// （标识终身不变）。这一条正是 issue / label 不需要 issue_labels 那样一个专用
 // UpsertFromSync 的理由：它们有自增主键，同步层用 FindRow / FindLocalID 就能按标识
 // 认出本机那一行，而 Create 只在标识为空时才生成——把标识先填好交给它，它原样落库。
 func TestIssueCreate_PreservesAnIncomingSyncID(t *testing.T) {

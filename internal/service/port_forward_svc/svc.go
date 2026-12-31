@@ -59,7 +59,7 @@ type PortForwardSvc interface {
 // `PortForwardMappingView` 同形,前端零转换喂进去。
 //
 // Address 不由本层产出:桌面端那条 `127.0.0.1:<端口>` 地址要等本机监听绑上之后
-// 才有(规格「两端的入口」),本层只管声明本身。留在这里是为了让视图类型与共享
+// 才有,本层只管声明本身。留在这里是为了让视图类型与共享
 // 包保持同一个形状,由上层补齐。
 type MappingView struct {
 	ID      string `json:"id"`

@@ -1,7 +1,7 @@
 /**
  * chat-panel-host.lazy-mount.test.tsx — 恢复的 tab 按需挂载 + 非活动 tab 的渲染隔离。
  *
- * 契约（spec 2026-11-05 perf-sweep「启动与切换会话」「渲染」，决策 10 / 11）：
+ * 契约（spec 2026-11-05 perf-sweep「启动与切换会话」「渲染」）：
  *   - 恢复的 tab 只有活动的那个立即挂载并发请求；其它 tab 首次被激活时才挂载，之后保持挂载。
  *   - tab 条状态 / 后台会话的流式状态不依赖面板挂载。
  *   - 非活动 tab 不随自己会话的文字 delta 重渲染；切回时内容是最新的。
@@ -438,7 +438,7 @@ describe("ChatPanelHost 恢复 tab 按需挂载", () => {
   });
 });
 
-// 开跑前就失败的一轮（spec 2026-11-30）：落在 tab 上的那一半。转录与状态的竞态在
+// 开跑前就失败的一轮：落在 tab 上的那一半。转录与状态的竞态在
 // chat-panel/__tests__/turn-end.test.tsx。
 describe("ChatPanelHost 开跑前就失败的一轮", () => {
   const A = 41;

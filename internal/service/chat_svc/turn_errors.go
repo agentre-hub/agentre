@@ -27,8 +27,8 @@ import (
 	"github.com/agentre-hub/agentre/pkg/claudecode"
 )
 
-// shouldSignChatGateway 决定本轮要不要给 CLI 子进程签一个 gateway token（spec
-// 2026-08-10 决策 6）。Claude Code local 无论是否有 provider 都要签——PostToolUse
+// shouldSignChatGateway 决定本轮要不要给 CLI 子进程签一个 gateway token。Claude Code local 无论是否
+// 有 provider 都要签——PostToolUse
 // hook 子进程访问 /hook/v1/location 靠它，与 LLM 是否走网关无关（网关路由那半独立由
 // BuildClaudeCodeEnv 按 effective provider 门控）。Codex local 没有 hook，只有本轮
 // 存在 effective provider（prov 非 nil：会话 provider_key 覆盖 agent 绑定后解析出的
@@ -102,7 +102,7 @@ func (s *chatSvc) signChatTokenFor(
 // 到所选供应商,此时装不上 ANTHROPIC_* / codex model_provider,子进程会**静默**
 // 退回 CLI 自身登录态,把这段对话打到用户没选的那家上游。与 resolveBackend
 // 对「backend 已绑 provider」那半的判定同一口径 —— 那半只看 be.LLMProviderKey,
-// 覆盖不到「登录态 backend 上会话自己选了供应商」这条新路径(决策 6/7)。
+// 覆盖不到「登录态 backend 上会话自己选了供应商」这条新路径。
 // 只对真正经网关取 LLM 的后端成立,见 gatewayRoutesLLM。
 func (s *chatSvc) sessionGateway(
 	ctx context.Context, sess *chat_entity.Session, be *engine_profile_entity.Backend, prov *llm_provider_entity.LLMProvider,

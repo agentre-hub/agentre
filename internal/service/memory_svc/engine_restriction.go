@@ -15,7 +15,7 @@ const (
 	TierNone      = "none"
 )
 
-// 受限原因（spec 2026-11-11「让用户知道哪里不带」）。判档只看生效引擎配置的运行时，
+// 受限原因。判档只看生效引擎配置的运行时，
 // 不再逐台设备看，所以没有「那台设备需要升级」这一种。
 const (
 	ReasonBuiltinSummaries   = "builtin_summaries"   // 内置运行时只能读摘要

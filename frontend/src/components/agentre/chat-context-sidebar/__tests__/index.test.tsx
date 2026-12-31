@@ -436,7 +436,7 @@ describe("ChatContextToolWindows · three tool windows", () => {
     expect(
       screen.getAllByRole("region").map((r) => r.getAttribute("aria-label")),
     ).toEqual(["Outline"]);
-    // 大纲的标题只有名称，不带数量（spec：变更、关联才带数量）。
+    // 大纲的标题只有名称，不带数量（变更、关联才带数量）。
     expect(
       within(screen.getByRole("region", { name: "Outline" })).getByRole(
         "heading",

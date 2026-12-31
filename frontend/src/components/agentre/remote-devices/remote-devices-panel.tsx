@@ -43,7 +43,7 @@ import {
   type SyncVersionMismatch,
 } from "../sync/version-mismatch";
 
-// 规格「界面与交互 › 登录」: entry point for the standard device-authorization
+// entry point for the standard device-authorization
 // flow, and the signed-in identity + sign-out affordance once connected. The
 // remote devices panel is the natural host — it already renders the signedOut
 // marker and claim guidance that this flow closes the loop on.
@@ -261,11 +261,11 @@ export function RemoteDevicesPanel({
   }, [focusRequest, loadState, entries, setRowExpanded]);
 
   const onlineCount = devices.filter((d) => d.online).length;
-  // 账号设备清单里的桌面端（R19）：不参与 LAN 配对行合并，单独作为可展开行。
+  // 账号设备清单里的桌面端：不参与 LAN 配对行合并，单独作为可展开行。
   const desktopDevices = (accountDevices ?? []).filter(
     (d) => d.kind === "desktop",
   );
-  // 决策 1:整页一行都没有时引导就是这一页(且无处可退,不给收起);只要页面上还有
+  // 整页一行都没有时引导就是这一页(且无处可退,不给收起);只要页面上还有
   // 一行设备,它就默认收起,由页头那唯一一个入口召唤 —— 引导不自作主张展开。
   // 加载中/加载失败在下面提前返回,两种情况都到不了这里。
   //
@@ -382,7 +382,7 @@ export function RemoteDevicesPanel({
           onSubmit={async (request) => {
             await add(request);
             setGuideRequested(false);
-            // 决策 7:每一台配对成功都衔接到引擎配置,不只有第一台。
+            // 每一台配对成功都衔接到引擎配置,不只有第一台。
             setShowBackendGuide(true);
           }}
         />

@@ -103,7 +103,7 @@ type ChatTranscriptProps = {
   /** 占位 assistant 的 model 为空时，脚注用会话当前模型。 */
   fallbackModel?: string;
   /**
-   * 还有更早的消息只拿到了元数据(正文没随本次加载下发,spec 2026-08-27 决策 6)。
+   * 还有更早的消息只拿到了元数据(正文没随本次加载下发)。
    * 为真时转录顶部给出「取回更早正文」的入口,并在用户滚回顶部时自动去取。
    */
   hasEarlierMessages?: boolean;

@@ -275,7 +275,7 @@ describe("成员", () => {
     );
   });
 
-  // 成员不再绑在某台设备上（规格 2026-11-25）：新会话在哪跑由派发算，加成员不再看
+  // 成员不再绑在某台设备上：新会话在哪跑由派发算，加成员不再看
   // 「那台设备配没配路径」。夹具故意带着旧载荷里的 deviceID，证明宿主不再读它。
   it("Given 一名 Agent 旧载荷里带着一台没配路径的设备, When 打开加成员, Then 候选照常可选、不写「先配远端路径」", async () => {
     mockProject();
@@ -444,7 +444,7 @@ describe("本机那一行", () => {
 describe("远端设备那几行", () => {
   /**
    * 「机器与路径」那一节回答的是「这个项目在哪」，不是「账号里有哪些机器」——
-   * 所以包只直接列本机与已配路径的那几台。成员不再绑在某台设备上（规格 2026-11-25），
+   * 所以包只直接列本机与已配路径的那几台。成员不再绑在某台设备上，
    * 宿主答不出「有成员在上面」，`hasMember` 不再给。
    */
   it("Given 成员旧载荷里带着那台设备的指纹, When 打开项目设置, Then 那台设备不因成员而直接在列，仍收在「＋」后面", async () => {
@@ -509,7 +509,7 @@ describe("远端设备那几行", () => {
     renderDrawer();
 
     // 它没有路径、没有成员、也不是本机 —— 这一节只列相关的，所以先从「＋」里
-    // 把它挑出来（2026-08-27）。
+    // 把它挑出来。
     fireEvent.click(await screen.findByTestId("project-paths-add-open"));
     fireEvent.click(await screen.findByTestId("project-paths-add-42"));
 
@@ -565,7 +565,7 @@ describe("远端设备那几行", () => {
   });
 });
 
-describe("「添加路径」聚焦那台设备（规格 2026-11-25「会话」）", () => {
+describe("「添加路径」聚焦那台设备", () => {
   it("Given a paired agentred without a path, When the drawer opens focused on its fingerprint, Then its row is listed and its path input has focus", async () => {
     mockProject();
     appMocks.RemoteDeviceList.mockResolvedValue([
@@ -607,7 +607,7 @@ describe("「添加路径」聚焦那台设备（规格 2026-11-25「会话」�
   });
 });
 
-describe("默认设备（规格 2026-11-25「项目」）", () => {
+describe("默认设备", () => {
   it("Given the project default is a paired agentred, When the paths load, Then that row carries the default mark keyed by its fingerprint and this computer offers 设为默认", async () => {
     mockProject();
     appMocks.ProjectLocationList.mockResolvedValue([

@@ -10,7 +10,7 @@
  * 的第二道：把词表当数据遍历，落进 `default` 分支的 kind 会被点名。
  *
  * `default` 的产物是一张 `notice` 卡，上面印着整坨 JSON。它对**真·词表外**的判别值
- * （比本仓新的对端、坏帧）是正确的（R8：如实呈现，不吞掉）；对词表**内**的 kind 却是
+ * （比本仓新的对端、坏帧）是正确的（如实呈现，不吞掉）；对词表**内**的 kind 却是
  * 事故 —— agentre-server 上线时 usage 每次 API call 就来一条，正文里 JSON 比回答还多；
  * 桌面端 Peer Tab 则是把它们印成自造的 `raw` 块，最终渲染成一行
  * `(debug) unimplemented block type: raw`，载荷连看都看不到。两侧同一个根因。
@@ -209,7 +209,7 @@ describe("EventKind 词表的归宿", () => {
     expect(blockTypes).toEqual([]);
   });
 
-  // Given 一个真·词表外的判别值；When 归约；Then 落 notice 并把载荷原样带上（R8）。
+  // Given 一个真·词表外的判别值；When 归约；Then 落 notice 并把载荷原样带上。
   // 这一条与上面那条是一体两面：default 必须留着，但只许收词表外的东西。
   it("词表外的判别值仍如实落 notice", () => {
     const [msg] = reduceFrames(

@@ -1,6 +1,6 @@
 // frontend/src/components/agentre/remote-devices/desktop-device-row.tsx
 //
-// 设备页里的桌面端行（这台电脑与账号里的其它桌面端，R19，决策 13）：行本身是共享包的
+// 设备页里的桌面端行（这台电脑与账号里的其它桌面端）：行本身是共享包的
 // DeviceListRow；未运行时按 R2 说明「Agentre 没开」（与 agentred 的「离线」区分）。展开
 // 一行看它上报的情况；另一台正在运行的桌面端还在下面列出它的会话列表，点击一条会话 →
 // 切到聊天页并打开 Peer Tab。

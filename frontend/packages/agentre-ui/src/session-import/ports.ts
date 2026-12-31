@@ -1,5 +1,5 @@
 /**
- * 导入本地会话这一面的宿主边界（规格 2026-08-26）。
+ * 导入本地会话这一面的宿主边界。
  *
  * 与 `project/ports.ts` 同一条路子：包只认这里这几个 view 与 port，不认识桌面端的
  * Wails 绑定，也不认识 agentre-server 的 REST。**能力差异用可选 port 表达，不用
@@ -71,7 +71,7 @@ export interface ImportTranscriptMetaView {
   endedAt: number;
   origin: string;
   gaps: ImportGapView[];
-  /** 为假时导入降级为只读：转录照导，续跑关掉（决策 16）。 */
+  /** 为假时导入降级为只读：转录照导，续跑关掉。 */
   cwdExists: boolean;
   imported: boolean;
   importedSessionId: string;
@@ -91,7 +91,7 @@ export interface ImportPreviewResult {
   remainingTurns: number;
 }
 
-/** 设备选择器里的一台机器（第一维筛选，规格「远端」）。 */
+/** 设备选择器里的一台机器（第一维筛选）。 */
 export interface ImportDeviceView {
   id: string;
   name: string;
@@ -103,12 +103,12 @@ export interface ImportDeviceView {
   fingerprint?: string;
 }
 
-/** 续跑要绑的 agent —— 它带出 backend / provider / model（决策 15）。 */
+/** 续跑要绑的 agent —— 它带出 backend / provider / model。 */
 export interface ImportAgentOption {
   id: string;
   name: string;
   color?: string;
-  /** 与候选后端不同的 agent 接不住这条会话，选择器里不列（规格「续跑」）。 */
+  /** 与候选后端不同的 agent 接不住这条会话，选择器里不列。 */
   backend: string;
   backendLabel?: string;
   model?: string;
@@ -148,7 +148,7 @@ export interface ImportRunRequest {
    * 用户另选的工作目录（`pickDirectory` 的结果）。空 = 用磁盘转录里记的那个。
    *
    * 它是**这条会话去哪跑**，不是候选列表的筛选条件：写入侧把它落在会话的 cwd 上。
-   * 换了目录的会话仍然只读 —— provider session id 是按原目录记的（决策 16）。
+   * 换了目录的会话仍然只读 —— provider session id 是按原目录记的。
    */
   cwd: string;
   /** 这一笔导入的标识：`cancelImport` 拿同一个值把它停掉。 */
@@ -194,7 +194,7 @@ export interface SessionImportPorts {
    * 选中的目录成为**这条会话的工作目录**（随 `runImport` 的 `cwd` 交回宿主，
    * 写入侧落在会话那一列上），而不是改扫描筛选。它不会把这条会话变得可续跑：
    * provider session id 是按原目录记的，claude 的 `--resume` 换个目录找不到它
-   * （决策 16）——换来的是「接着聊时从哪儿起 CLI」有了答案。
+   * ——换来的是「接着聊时从哪儿起 CLI」有了答案。
    *
    * **可选**：宿主弹得出目录选择器才声明。
    */

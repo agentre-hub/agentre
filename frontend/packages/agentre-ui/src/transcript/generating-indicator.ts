@@ -10,7 +10,7 @@ const NOTICE_KIND_CLI_MODEL = "cli_model";
 
 /**
  * isNoticeOnlyMessage 判断一条消息是不是「只承载切换类 notice 的旁白行」
- *（供应商切换 / 会话级思考力度切换,spec 2026-09-01 决策 7）。
+ *（供应商切换 / 会话级思考力度切换）。
  *
  * 这两类切换 notice 都是独立落库的一条消息(桌面端 session_provider.go 的
  * appendProviderSwitchNotice / appendReasoningEffortSwitchNotice):role 是

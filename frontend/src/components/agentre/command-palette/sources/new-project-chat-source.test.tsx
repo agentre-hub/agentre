@@ -230,7 +230,7 @@ describe("newProjectChatSource.renderItem — shows 'New project chat with <name
     expect(container.textContent).toContain("CEO 助手");
   });
 
-  // 成员不再绑在某台设备上（规格 2026-11-25）：这次会话在哪跑由新会话的设备芯片决定，
+  // 成员不再绑在某台设备上：这次会话在哪跑由新会话的设备芯片决定，
   // 面板行不再画「Agent 的设备」与那台设备上的路径，也不因它离线变灰。夹具故意带着旧载荷
   // 里的设备字段，证明行不再读它们。
   it("Given an agent whose old payload names an offline device, When rendered, Then the row shows no device chip and is not dimmed", () => {

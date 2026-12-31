@@ -229,8 +229,8 @@ export const desktopTranscriptPorts = {
   // 读 .getState() 而不是订阅:这是一次性的点击响应,不需要 ports 对象本身随
   // 设置变化重建。
   //
-  // 入口模式是 "directory":转录里点一条路径要看的是「这个文件**现在**长什么样」
-  // (spec「入口与可用性」),面板据此走 readFile 读工作区正文。
+  // 入口模式是 "directory":转录里点一条路径要看的是「这个文件**现在**长什么样」,面板据此走 readFile
+  // 读工作区正文。
   //
   // `force`:用户在浮窗 / 失败提示里明确选了「预览」,设置不拦它。
   //
@@ -249,7 +249,7 @@ export const desktopTranscriptPorts = {
     return true;
   },
 
-  // 点了一条不在已认领根内的绝对路径（spec 决策 20）：后端按自动认领的规则当场认领，
+  // 点了一条不在已认领根内的绝对路径：后端按自动认领的规则当场认领，
   // 回完整集合。集合同时落到会话的工作根状态上，标题栏胶囊与转录的根归属随之更新。
   async claimPath(sessionId, absPath) {
     const roots = await WorkspaceFsClaimPath(sessionId, absPath);

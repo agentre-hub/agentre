@@ -164,7 +164,7 @@ func TestInitCreatesOnlyCurrentDatabaseSchema(t *testing.T) {
 		"web_apps":       {"name", "icon", "html", "origin_conversation_id", "panel_json", "shareable", "status", "sync_id", "sync_origin_fingerprint"},
 		"device_apps":    {"app_id", "name", "kind", "state", "source", "source_json", "dir", "managed", "autostart", "uses_agents", "visitor_aware", "entry", "config_json", "agent_access_json"},
 		"app_sessions":   {"conversation_id", "subject_kind", "subject_id", "kind", "person", "created_at"},
-		// 工作根认领集合(spec 2026-11-24「识别信号 · 认领」):重启后仍在。
+		// 工作根认领集合:重启后仍在。
 		"session_work_roots": {"session_id", "path", "worktree"},
 		// 附带的插件每台设备只预装一次，记录与插件行分开。
 		"plugin_preinstalls": {"plugin_key", "createtime"},
@@ -196,7 +196,7 @@ func TestInitCreatesOnlyCurrentDatabaseSchema(t *testing.T) {
 		}
 	}
 
-	// 块表的三个索引(spec 2026-08-27-schema-overhaul「改动清单一」):
+	// 块表的三个索引:
 	// UNIQUE(message_id, idx) 决定重组顺序并按消息取块、(tool_call_id, type, message_id)
 	// 是块级操作的定位键、(type, message_id) 是派生视图「按类型取块」那一路。索引缺失
 	// 编译期抓不到,也不会让任何用例变红 —— 只是悄悄退回全表串扫,正是本轮要消灭的形态。
@@ -210,7 +210,7 @@ func TestInitCreatesOnlyCurrentDatabaseSchema(t *testing.T) {
 		}
 	}
 
-	// 对话身份那一列上的唯一索引(spec 2026-08-31 决策 12):它既是「一条对话在本机
+	// 对话身份那一列上的唯一索引:它既是「一条对话在本机
 	// 只有一行」的约束,也是 conversation_id → 本地主键那一次查询的走法。索引缺失
 	// 编译期抓不到,只会让反向寻址退回全表串扫、并放任重复行落库。
 	if !gormDB.Migrator().HasIndex("chat_sessions", "ux_chat_sessions_conversation_id") {
@@ -441,8 +441,7 @@ func (lockedKeychain) Get(string) (string, error) { return "", errors.New("locke
 func (lockedKeychain) Set(string, string) error   { return errors.New("locked") }
 func (lockedKeychain) Delete(string) error        { return errors.New("locked") }
 
-// TestSQLiteDSNShape 回归(design decisions 1/2/5, docs/specs/2026-08-07-autonomous-turn-resilience.md
-// 「SQLite 事务与锁定行为」):DSN 必须带 _txlock=immediate,令所有事务以 BEGIN
+// TestSQLiteDSNShape 回归(design decisions 1/2/5):DSN 必须带 _txlock=immediate,令所有事务以 BEGIN
 // IMMEDIATE 开启 —— 写锁在 BEGIN 时即取,冲突走 busy handler 等锁,而不是像默认的
 // deferred 事务那样在写升级时撞 SQLITE_BUSY 立即失败(实测 0.2ms 内即报错,busy
 // handler 根本不参与)。同时带 _pragma=synchronous(NORMAL)(WAL 下仍崩溃安全),且不
@@ -1070,7 +1069,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, row.id, testConversationID(row.id), 1, row.sta
 // TestResetStaleActiveSessionsLeavesRemoteSessionsAlone 钉死启动期清理的边界:跑在
 // 远端 daemon 上的会话不归它管。
 //
-// 那一轮的执行者是另一台机器上的进程,它不随桌面 App 退出而消亡(R4:断连不终止会话)。
+// 那一轮的执行者是另一台机器上的进程,它不随桌面 App 退出而消亡(断连不终止会话)。
 // 在连上那台 daemon 之前无从知道它是不是还在跑,一律翻成 error 就是报一个假失败;而一条
 // 在桌面端离线期间没产出任何新内容的远端会话不会被补齐重放改写,那条假失败会**永久**
 // 留在界面上 —— 恰好推翻「关掉 App 再打开,看得到这段时间远端跑出来的全部内容」。

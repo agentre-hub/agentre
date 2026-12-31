@@ -184,7 +184,7 @@ function renderIndicatorHost(opts: {
   );
 }
 
-describe("断连期间的活信号 (R13)", () => {
+describe("断连期间的活信号", () => {
   it("重连态渲染断连形态而非打字形态", () => {
     renderIndicatorHost({ reconnecting: true });
     expect(screen.queryByLabelText(TYPING_ARIA)).toBeNull();
@@ -235,7 +235,7 @@ describe("断连期间的活信号 (R13)", () => {
 
   it("三点的相位延迟随周期一同翻倍,三点间的相位差才是同一条曲线", () => {
     // 相位延迟是曲线的一部分:周期翻倍而延迟不动,三点会挤成几乎同相地一起呼吸,
-    // 那是另一条曲线,不是「同一曲线放慢一倍」(R13)。
+    // 那是另一条曲线,不是「同一曲线放慢一倍」。
     const delaysOf = (dots: HTMLElement[]): number[] =>
       dots.map((dot) => {
         const m = /\[animation-delay:([\d.]+)s\]/.exec(dot.className);

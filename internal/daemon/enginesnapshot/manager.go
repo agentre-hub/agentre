@@ -83,7 +83,7 @@ type Manager struct {
 	// argv(含凭据),落盘会把执行期秘密写进 state.json。
 	profiles map[string]Profile
 	// removed 是**当前快照里已经没有**的配置的最后一份副本,同样只在内存里。它只服务
-	// 已钉住它的会话(spec 2026-11-25「被删的按最后的设置继续」),从不被列出、也不
+	// 已钉住它的会话,从不被列出、也不
 	// 提供给新会话;daemon 重启后自然消失。
 	removed map[string]Profile
 	// members 是快照成员一节,按成员同步标识存放,同样只在内存里。它只随整份快照换,不留

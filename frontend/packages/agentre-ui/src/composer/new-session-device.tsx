@@ -31,7 +31,7 @@ import { Skeleton } from "../ui/skeleton";
 import { useTouch } from "../ui/touch";
 
 /**
- * 新会话「将在 [设备] 上运行」与「无处可跑」（规格 2026-11-25「会话」）。
+ * 新会话「将在 [设备] 上运行」与「无处可跑」。
  *
  * 判定由宿主经共享派发函数算好递进来（桌面端 `ListNewSessionCandidates`，控制台走 server
  * 的派发函数），这里只负责怎么读：芯片、按派发顺序的设备弹层、设为项目默认设备、逐设备
@@ -350,7 +350,7 @@ function DeviceLine({
   const { partsOf, fullNameOf } = useDeviceLabels(plan.devices);
   const [open, setOpen] = React.useState(false);
   // 芯片的项目图标跟着设备走，不跟着「怎么选中的」走：手动选中项目默认设备、或刚把它
-  // 设为项目默认，芯片同样是项目图标（规格「会话」）。
+  // 设为项目默认，芯片同样是项目图标。
   const byProjectDefault =
     Boolean(projectDefault) && chosen.fingerprint === projectDefault;
   // 芯片嵌在句子中间：用占位符取整句再切开，各语言自己决定芯片前后的字。

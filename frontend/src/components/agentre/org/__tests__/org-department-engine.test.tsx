@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// 部门详情「成员默认引擎」（规格 2026-11-25「部门」）：在「归属 / 负责人」下，同一张引擎卡
+// 部门详情「成员默认引擎」：在「归属 / 负责人」下，同一张引擎卡
 // 与选择弹层；第一项为「跟随上级部门」（顶层部门为「跟随账号默认」）。
 
 const app = vi.hoisted(() => ({

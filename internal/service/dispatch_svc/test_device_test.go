@@ -12,7 +12,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// 规格「引擎配置」:「测试连接」在一台能运行它的设备上执行:桌面端优先本机,本机不能运行时
+// 「测试连接」在一台能运行它的设备上执行:桌面端优先本机,本机不能运行时
 // 用派发规则选出的第一台。返回空即本机。
 func TestTestDevice(t *testing.T) {
 	ctx := context.Background()

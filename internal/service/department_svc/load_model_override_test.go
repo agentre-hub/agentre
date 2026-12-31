@@ -17,7 +17,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
-// TestLoad_ModelOverride 锁住组织索引行尾的型号（spec 2026-12-10「组织索引」）：LoadOrg 给每名
+// TestLoad_ModelOverride 锁住组织索引行尾的型号：LoadOrg 给每名
 // 成员带上它在生效引擎配置上**适用**的模型覆盖与型号人读名；不适用（来源对不上、运行时不支持
 // 覆盖）或没设时不带。供应商型号在这里批量解析一次，没有适用的供应商覆盖时不查供应商。
 func TestLoad_ModelOverride(t *testing.T) {

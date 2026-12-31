@@ -52,8 +52,7 @@ type MutableAgentSpawnChildBlocks = Omit<AgentSpawnChildBlocks, "byRun"> & {
   byRun: Map<string, TranscriptBlock[]>;
 };
 
-// `cwd`(正文 / 计划 / 工具 / 工具权限项):这一项产生时 AI 所在的目录(spec
-// 2026-11-24-chat-right-toolwindows「AI 当时所在目录」)。工具项取自己的记录;其余取
+// `cwd`(正文 / 计划 / 工具 / 工具权限项):这一项产生时 AI 所在的目录。工具项取自己的记录;其余取
 // 同一轮里它之前最近一个工具块的记录,再没有就是这一轮开始时的位置。缺省 = 没有
 // 记录,链接回落到会话工作目录。
 export type RenderItem =
@@ -89,7 +88,7 @@ export type RenderItem =
       block: TranscriptBlock;
       /**
        * 同一条消息里的全部图片块（含本轮 liveBlocks，按出现顺序，含 block 自己）。
-       * 查看器的「同组」就是它（spec 2026-11-06-image-viewer-and-copy 决策 4）：
+       * 查看器的「同组」就是它：
        * 每个图片块各占一行虚拟行，渲染那一行时看不到兄弟行，所以在这里一次算好。
        */
       group: TranscriptBlock[];
@@ -256,7 +255,7 @@ export function buildRenderItems({
   // can_use_tool control_request 也不携带未来的 tool_use_id。
   const pendingPermsByTool = new Map<string, number[]>();
   // AI 此刻所在的目录:随主线工具块(tool_use / tool_result)的记录前移,子代理的
-  // 块在 consumeBlock 入口就被跳过,所以它们的位置不移动主线(spec 决策 16)。
+  // 块在 consumeBlock 入口就被跳过,所以它们的位置不移动主线。
   let location = turnStartCwd || undefined;
   const located = <T extends RenderItem>(item: T): T => {
     if (location) (item as { cwd?: string }).cwd = location;
@@ -721,7 +720,7 @@ export type TranscriptRow = {
    */
   message?: TranscriptMessage;
   /**
-   * R17:非本机发出的用户消息的来源设备标识。仅当调用方在 sourceByMessageId
+   * 非本机发出的用户消息的来源设备标识。仅当调用方在 sourceByMessageId
    * 里给这条用户消息提供了来源时才有值(本机发出的恒为 undefined —— 呈现与
    * 今天完全一致)。是设备属性,不是会话事件,渲染层把它放在角色标签之后。
    */
@@ -749,7 +748,7 @@ export type TranscriptRowsResult = {
 };
 
 /**
- * R17:从消息数组里收集「非本机发出的用户消息 → 来源设备显示名」,交给
+ * 从消息数组里收集「非本机发出的用户消息 → 来源设备显示名」,交给
  * buildTranscriptRows 的 sourceByMessageId。
  *
  * 规则:角色必须是 user、消息上带了 sourceDevice(daemon 盖的提交方指纹)、且它 !=
@@ -831,7 +830,7 @@ export type BuildTranscriptRowsArgs = {
    */
   cache?: WeakMap<TranscriptMessage, TranscriptRow[]>;
   /**
-   * R17:用户消息 id → 来源设备标识。只在多客户端、消息确实由他端发出时才有
+   * 用户消息 id → 来源设备标识。只在多客户端、消息确实由他端发出时才有
    * 条目;本机发出的消息不在表里,输出与不传逐项一致(单客户端界面零变化)。
    */
   sourceByMessageId?: ReadonlyMap<number, string>;
@@ -1060,7 +1059,7 @@ function buildRows(args: BuildTranscriptRowsArgs): SettledTranscriptRows {
   let location: string | undefined = args.initialCwd || undefined;
   for (const m of displayMessages) {
     const autonomous = autonomousIds.has(m.id);
-    // R17:来源标识只属于「非本机发出的用户消息」—— 其它角色恒 undefined。
+    // 来源标识只属于「非本机发出的用户消息」—— 其它角色恒 undefined。
     const sourceDevice =
       m.role === "user" ? sourceByMessageId?.get(m.id) : undefined;
     const origin =
@@ -1310,7 +1309,7 @@ export function buildTranscriptRows(
 // measureElement 动态测量覆盖,估值只影响冷跳收敛速度 —— 但如果估值系统性偏小,
 // 会导致 getTotalSize() 系统性偏小,滚动条长度/贴底位置在测量前后跳变。
 //
-// 校准基准(2026-07-20,对话流字号/间距重构后):正文 --text-prose 从 14px/1.625
+// 校准基准(对话流字号/间距重构后):正文 --text-prose 从 14px/1.625
 // 变成 15px/1.7,单行行高 14×1.625=22.75px → 15×1.7=25.5px,比例 25.5/22.75 ≈
 // 1.1209。这一档同时是 text/placeholder 行原有估值 132(单行纯文本消息,含头像/
 // 名字/时间戳/footer chrome)的缩放依据:132 × 1.1209 ≈ 148。

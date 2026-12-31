@@ -512,7 +512,7 @@ func TestListPeerSessions_GivenSessionModelTarget_ThenReportsItAndDeclaresSuppor
 
 // Given 桌面端的会话行上钉了思考力度，When 账号对端要会话清单，Then 那一格照样报出来。
 //
-// 与上面两格同一形态的显示镜像（spec 2026-09-01 决策 1）：空**有含义** —— 跟随该会话
+// 与上面两格同一形态的显示镜像：空**有含义** —— 跟随该会话
 // 那一档 backend 的配置，所以留空而不是补一个档位。
 func TestListPeerSessions_GivenSessionReasoningEffort_ThenReportsIt(t *testing.T) {
 	deps := setupPeerSessionTest(t)

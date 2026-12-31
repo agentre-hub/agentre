@@ -370,7 +370,7 @@ func TestFailAndAbortBeforeStream_WriteMetadataOnly(t *testing.T) {
 
 // Given 还没开始流式就结束的一轮(failTurn / abortTurnBeforeStream),收尾写库失败
 // When  收尾
-// Then  记一条 Error,带 sessionId / assistantMsgId / error(spec 2026-11-05 决策 7:轮末 / 中止 /
+// Then  记一条 Error,带 sessionId / assistantMsgId / error(轮末 / 中止 /
 //
 //	出错路径的落库失败一律带这两个 id)。
 func TestFailAndAbortBeforeStream_GivenPersistFails_ThenLogsErrorWithSessionAndAssistantIDs(t *testing.T) {

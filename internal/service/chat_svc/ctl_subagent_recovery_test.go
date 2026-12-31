@@ -27,7 +27,7 @@ import (
 )
 
 // 桌面重启后,承载 agrctl 的进程已随上一个桌面进程死掉:本机父会话里仍是 running/waiting
-// 的 agrctl 卡永远等不到收尾(spec「卡片状态不说谎」「取消」「重载」)。启动清理把它们
+// 的 agrctl 卡永远等不到收尾。启动清理把它们
 // 收成已取消,走与运行期同一条写入分工(handlers.ApplyAgrctlInfo),单运行快照跟着翻。
 
 // settleCutoff 是这些用例里的「启动时刻」;孤儿卡的宿主消息都建于它之前。
@@ -187,7 +187,7 @@ func TestSettleOrphanedAgrctlCards_SkipsCardsCreatedAfterCutoff(t *testing.T) {
 	})
 }
 
-// ── 异步卡重启后跟着子会话(spec 2026-12-04 决策 7、「重启与重载」)───────────────
+// ── 异步卡重启后跟着子会话───────────────
 
 const resumeChildID = int64(99)
 
@@ -510,7 +510,7 @@ func TestSettleOrphanedAgrctlCards_GivenRemoteParentAsyncCard_WhenTheChildAlread
 
 // Given 重启后正在跟的一张异步卡 When 用户从卡片(或后台弹层)停掉子会话 Then 卡片收成已停止
 // —— 重启后子会话这一轮没有进程内的轮次结果,会话行只会落成 idle,不能因此把它说成完成
-// (spec 2026-12-04「收尾」「重启与重载」:被停显示已停止)。
+// (被停显示已停止)。
 func TestSettleOrphanedAgrctlCards_GivenFollowedAsyncCard_WhenTheChildIsStopped_ThenSettlesStopped(t *testing.T) {
 	withResumePoll(t)
 	Convey("given a remote-executed child still running when the desktop restarts", t, func() {

@@ -32,7 +32,7 @@ func originDeviceOf(originFingerprint devicefp.LastWriter) string {
 }
 
 // Status 同步区要展示的状态。未登录时 Enabled 为 false —— 界面据此让整个同步项
-// 不存在（R12）。读不出登录状态是错误，不当成未登录：启动时的自动添加据 Enabled 判断
+// 不存在。读不出登录状态是错误，不当成未登录：启动时的自动添加据 Enabled 判断
 // 「本机的数据就是全部」。
 func (s *service) Status(ctx context.Context) (*Status, error) {
 	who, err := s.readAccount(ctx)
@@ -96,8 +96,8 @@ func (s *service) versionMismatchView() *SyncVersionMismatchView {
 	}
 }
 
-// ListLostChanges 「没能同步的改动」列表（R5）：三种原因共用一份，只列当前账号的
-// ——上一个账号的记录留在本地，但不在新账号下展示（R13a）。
+// ListLostChanges 「没能同步的改动」列表：三种原因共用一份，只列当前账号的
+// ——上一个账号的记录留在本地，但不在新账号下展示。
 func (s *service) ListLostChanges(ctx context.Context) ([]*LostChangeView, error) {
 	accountID, _, _, _, ok := s.account(ctx)
 	if !ok {
@@ -125,7 +125,7 @@ func (s *service) ListLostChanges(ctx context.Context) ([]*LostChangeView, error
 
 // RestoreLostChange 把某一版恢复成当前值：这是一次普通的本地修改，按 R3 正常上行。
 //
-// 目标已经在别处被删除时明确失败（R5a）——本机已经收到那份墓碑，或者上行时被
+// 目标已经在别处被删除时明确失败——本机已经收到那份墓碑，或者上行时被
 // server 按基版本判定拒绝。两种情况都返回 TargetDeleted，界面据此说明「恢复不会
 // 让它回来」并给出「按这份内容新建」。
 func (s *service) RestoreLostChange(ctx context.Context, id int64) (*RestoreOutcome, error) {
@@ -168,7 +168,7 @@ func (s *service) RestoreLostChange(ctx context.Context, id int64) (*RestoreOutc
 		},
 	})
 	if err := s.SyncOnce(ctx); err != nil {
-		// 服务端此刻不可达：改动已经落在本地并留在队列里，联网后补齐（R7）。
+		// 服务端此刻不可达：改动已经落在本地并留在队列里，联网后补齐。
 		return &RestoreOutcome{Restored: true}, syncqueue_repo.LostChange().Delete(ctx, row.ID)
 	}
 	_, deleted, found, err = syncstate_repo.SyncState().FindVersion(ctx, row.EntityType, row.EntitySyncID)
@@ -181,7 +181,7 @@ func (s *service) RestoreLostChange(ctx context.Context, id int64) (*RestoreOutc
 	return &RestoreOutcome{Restored: true}, syncqueue_repo.LostChange().Delete(ctx, row.ID)
 }
 
-// RecreateFromLostChange 按这份内容新建一个对象（R5a）：分配新的同步标识，作为一个
+// RecreateFromLostChange 按这份内容新建一个对象：分配新的同步标识，作为一个
 // 新对象正常上行——它不是复活，原来那个仍然是墓碑（R6 不被破坏）。
 func (s *service) RecreateFromLostChange(ctx context.Context, id int64) error {
 	accountID, _, _, _, ok := s.account(ctx)
@@ -220,9 +220,9 @@ func (s *service) DiscardLostChange(ctx context.Context, id int64) error {
 	return syncqueue_repo.LostChange().Delete(ctx, row.ID)
 }
 
-// inboundOfLostChange 把一条留存记录翻回落地用的下行项。**自然键必须一起带上**
-// （R5a）：路径记录靠 (项目同步标识, agentred 指纹) 才解析得出归属，远端 backend
-// 靠指纹才不会被当成本机的——这两项不在正文里，是上行项的顶层字段（决策 26）。
+// inboundOfLostChange 把一条留存记录翻回落地用的下行项。**自然键必须一起带上**：路径记录靠 (项目同
+// 步标识, agentred 指纹) 才解析得出归属，远端 backend
+// 靠指纹才不会被当成本机的——这两项不在正文里，是上行项的顶层字段。
 func inboundOfLostChange(row *syncqueue_entity.LostChange, syncID string) *inbound {
 	return &inbound{
 		Kind:                row.EntityType,

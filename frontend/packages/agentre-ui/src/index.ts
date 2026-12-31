@@ -32,14 +32,14 @@ export {
   resolveModelBrand,
 } from "./engine/ai-brand-logo";
 // 设备的端口转发小节：桌面端设备行下的子块与控制台设备卡展开区渲染同一份行与
-// 同一份新增表单(规格「控制台界面」:两个宿主各自只接数据与动作)。
+// 同一份新增表单(两个宿主各自只接数据与动作)。
 export { PortForwardSection } from "./port-forward/port-forward-section";
 export type {
   PortForwardCreateInput,
   PortForwardMappingView,
 } from "./port-forward/port-forward-section";
 // 目标的纯呈现/校验：行上「环回只显示端口」与新增表单的即时反馈校验，两处共用
-// 同一份判定，权威判定恒在设备侧(规格「映射与目标」决策 8)。
+// 同一份判定，权威判定恒在设备侧。
 export {
   formatPortForwardTarget,
   isExplicitHttpsTarget,
@@ -336,7 +336,7 @@ export type { StatusMarkState } from "./ui/status-mark";
 // ── 会话索引 ───────────────────────────────────────────────────────────────
 // 行、分组容器，以及**轴投影本身**（规格 2026-08-18「共享包承载什么」把它收了
 // 进来：组怎么分、怎么排、兜底组摆在哪只该有一份实现）。留在宿主的是各端的取数与
-// 装配，以及**可选轴清单**——桌面端三档、server 控制台四档（决策 17）。
+// 装配，以及**可选轴清单**——桌面端三档、server 控制台四档。
 export { SessionGroup } from "./session-index/session-group";
 // 组的展开偏好。宿主要把某一组打开（刚在它下面建了东西、得让人看见）就写这里，
 // 挂着的组会跟着动。
@@ -398,7 +398,7 @@ export type {
   ScopeTab,
   ScopeValue,
 } from "./session-index/scope-list";
-// 导入本地会话（规格 2026-08-26）：入口条目、候选列表、转录预览与对话框都归包，
+// 导入本地会话：入口条目、候选列表、转录预览与对话框都归包，
 // 宿主只提供 ports（发现 / 预览 / 写入 / 打开会话）。
 export { ImportLocalSessionMenu } from "./session-import/import-menu";
 export { ImportSessionDialog } from "./session-import/import-dialog";
@@ -409,7 +409,7 @@ export type {
   ImportPreviewResult,
   SessionImportPorts,
 } from "./session-import/ports";
-// 批量清理对话历史（规格 2026-11-12）：条件 / 预览 / 确认 / 重试整段归包，宿主只提供 ports。
+// 批量清理对话历史：条件 / 预览 / 确认 / 重试整段归包，宿主只提供 ports。
 export { SessionCleanupSection } from "./session-cleanup/session-cleanup-section";
 export type { SessionCleanupSectionProps } from "./session-cleanup/session-cleanup-section";
 export type {
@@ -616,7 +616,7 @@ export {
   TranscriptRowView,
 } from "./transcript/transcript-row-view";
 export type { TranscriptRenderContextValue } from "./transcript/transcript-row-view";
-// 一轮失败的分类与那句事实：失败卡与宿主的出错通知共用这一个匹配点（spec C3）。
+// 一轮失败的分类与那句事实：失败卡与宿主的出错通知共用这一个匹配点。
 export {
   classifyTurnFailure,
   turnFailureFact,
@@ -823,7 +823,7 @@ export { OrgInsertLine } from "./org/org-insert-line";
 export { OrgPlacementField } from "./org/org-placement-field";
 export type { OrgPlacement } from "./org/org-placement-field";
 export { OrgToolList } from "./org/org-tool-list";
-// 成员「执行」栏与部门「成员默认引擎」（规格 2026-11-25「成员与部门」）：引擎卡与选择弹层、
+// 成员「执行」栏与部门「成员默认引擎」：引擎卡与选择弹层、
 // 「在哪跑」约束、「现在能跑在」、技能授权芯片。取数与写入都归宿主。
 export {
   OrgEngineField,
@@ -834,7 +834,7 @@ export type {
   OrgEngineFollow,
   OrgEngineProfileOption,
 } from "./org/org-engine-field";
-// 引擎卡下沿的「模型」「力度」两行（规格 2026-12-10「成员的模型与思考力度」）。
+// 引擎卡下沿的「模型」「力度」两行。
 export { OrgMemberModelStrip } from "./org/org-member-model-strip";
 export type {
   OrgMemberModelOverride,
@@ -1180,7 +1180,7 @@ export type {
 
 // ── 两层隔离框（插件页面与网页应用）────────────────────────────────────
 // 外层与内层均以 sandbox="allow-scripts allow-forms" 与严格 CSP 隔离，
-// 经 MCP Apps (2026-01-26) JSON-RPC 2.0 协议与宿主通信。
+// 经 MCP Apps JSON-RPC 2.0 协议与宿主通信。
 export { SandboxFrame } from "./sandbox/sandbox-frame";
 export { OpenLinkConfirmDialog } from "./sandbox/open-link-confirm-dialog";
 export type { OpenLinkConfirmDialogProps } from "./sandbox/open-link-confirm-dialog";

@@ -1,4 +1,4 @@
-// 设置 › 设备页的视图契约（spec 2026-11-25「设备页」「上报的内容」）。
+// 设置 › 设备页的视图契约。
 //
 // 设备情况的形状就是 pkg/syncwire.DeviceFactsReport 的 JSON：桌面端经 Wails 拿到的是 Go
 // 结构体序列化的那一份，控制台从 server 读到的是 server 持久化的同一份上报，两个宿主都

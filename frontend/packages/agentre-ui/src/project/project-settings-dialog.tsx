@@ -95,7 +95,7 @@ export interface ProjectSettingsDialogProps {
   focus?: "members" | "paths";
   /**
    * 直落到某一台设备（设备指纹，对 `ProjectMachineView.fingerprint`）：新会话「无处
-   * 可跑」里那台设备的「添加路径」（规格 2026-11-25「会话」）。落到「机器与路径」那一节，
+   * 可跑」里那台设备的「添加路径」。落到「机器与路径」那一节，
    * 那台机器即便收在「＋」后面也直接列出来，并把光标放进它的路径框。宿主不认识这台
    * 设备时只落到那一节。给了它就不必再给 `focus`。
    */
@@ -442,7 +442,7 @@ export function ProjectSettingsDialog({
               }
               onCommitPath={writeMachinePath}
               onChoose={(machine) => {
-                // 本机目录用系统原生对话框比任何自绘面板都好（决策 11）。
+                // 本机目录用系统原生对话框比任何自绘面板都好。
                 if (machine.isSelf && ports.pickLocalDirectory) {
                   void ports.pickLocalDirectory().then((picked) => {
                     if (picked) writeMachinePath(machine, picked);
@@ -925,7 +925,7 @@ function MachineDot({ online }: { online: boolean }) {
 
 /**
  * 名字前那一枚机器图标。离线时它让位给离线图标（名「离线」）—— 一枚顶一枚，不在
- * 机器图标旁边再挂一枚；在线是常态，不画在线标记（spec 2026-11-13 决策 15）。
+ * 机器图标旁边再挂一枚；在线是常态，不画在线标记。
  */
 function MachineIcon({
   kind,

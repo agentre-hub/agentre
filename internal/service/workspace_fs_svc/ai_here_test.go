@@ -29,7 +29,7 @@ func aiHereRoots(roots []WorkRootView) []string {
 	return out
 }
 
-// spec「工作根与 worktree 跟随」:下拉里 AI 当前所在的根标「AI 在这里」—— WorkRoots
+// 下拉里 AI 当前所在的根标「AI 在这里」—— WorkRoots
 // 据会话的 AI 当前位置标出恰好一个根(位置不在任何根内时一个都不标)。
 func TestWorkRoots_MarksTheRootTheAIIsIn(t *testing.T) {
 	convey.Convey("WorkRoots 标出 AI 当前所在的根", t, func() {

@@ -293,7 +293,7 @@ message AuthAccountResponse {
   // The daemon's currently reachable wss:// addresses — the same address set
   // AdvertiseURLs computes for the LAN listener, filtered to routable
   // interfaces, and only ever wss (never ws): auto direct is TLS-pinned or
-  // nothing (spec 2026-09-11-opaque-credentials-auto-direct D3/D5). Empty
+  // nothing. Empty
   // means the daemon found no address another machine could reach (e.g. it
   // only listens on loopback) — the caller then keeps relaying and must not
   // request or expect direct_credential.
@@ -304,7 +304,7 @@ message AuthAccountResponse {
   repeated string direct_urls = 7;
   // The PEM-encoded certificate the daemon's LAN listener presents on the
   // addresses above. The caller pins against this exact value during the TLS
-  // handshake before it ever sends direct_credential (D7) — it is the
+  // handshake before it ever sends direct_credential — it is the
   // "already-verified account connection" delivery path D13 in the spec's
   // safety section relies on instead of the daemon ever publishing this
   // through server storage or an API.
@@ -314,7 +314,7 @@ message AuthAccountResponse {
   // existing one is still on file) for this caller. The caller presents it
   // verbatim in AuthDirectRequest.credential once TLS pinning against
   // tls_cert_pem has passed; the daemon never asks the account server about
-  // it (D8). Opaque to the caller — it carries no parseable claims, matching
+  // it. Opaque to the caller — it carries no parseable claims, matching
   // the opaque-token posture the rest of this round applies to every
   // credential.
   string direct_credential = 9;
@@ -364,8 +364,7 @@ message AuthConnectResponse {
 message AuthRevokeRequest { string device_fingerprint = 1; }
 message AuthRevokeResponse { bool ok = 1; }
 
-// AuthDirectRequest is the auto-direct handshake (spec
-// 2026-09-11-opaque-credentials-auto-direct D8): presented only after the
+// AuthDirectRequest is the auto-direct handshake: presented only after the
 // caller has already TLS-pinned the daemon's certificate (delivered on a
 // prior AuthAccountResponse), on a connection that has not yet completed
 // AuthAccount or AuthConnect. The daemon verifies credential entirely
@@ -382,7 +381,7 @@ message AuthDirectRequest {
 
 // AuthDirectResponse mirrors the identity fields of AuthAccountResponse: a
 // successful direct handshake must hand the caller the same account identity
-// and peer fingerprint a relayed AuthAccount would have (D8), so the caller's
+// and peer fingerprint a relayed AuthAccount would have, so the caller's
 // connection is indistinguishable from a relayed one for every downstream
 // purpose (session fan-out, account-level operations). Fields that describe
 // the *delivery* of auto-direct itself (direct_urls / tls_cert_pem /
@@ -1454,15 +1453,14 @@ message RuntimeRunResponse {
   string launch_permission_mode = 3;
   string provider_fallback_key = 4;
   // 本轮用户消息的**最高持久帧号**。发起方据它把游标推进到「我已经持有的内容」,
-  // 补齐于是不会再把这条它自己写下的用户消息交回来(spec 2026-09-07 决策 1)。
+  // 补齐于是不会再把这条它自己写下的用户消息交回来。
   // 一条用户消息可能不止一个块,所以约定是最高的那个号,不是第一个。
   // 0 = 宿主没给(拒绝该轮、落库前失败)——
   // 发起方此时不推进游标。
   int64 user_message_seq = 5;
   // 本轮用户消息的**最低持久帧号**。带附件的一条用户消息占不止一帧,只有最高号
   // 时游标闸门(「号正好接在游标之后才推进」)再也不成立 —— 带附件的那一轮于是退回
-  // 补齐重放自己提问的老毛病。发起方拿这一格比闸门、拿 user_message_seq 定落点
-  // (spec 2026-09-07-host-transcript-user-input 决策 4)。
+  // 补齐重放自己提问的老毛病。发起方拿这一格比闸门、拿 user_message_seq 定落点。
   //
   // 0 = 宿主没给,与 user_message_seq 同一条处置:不推进游标。只占一帧时它等于
   // user_message_seq。
@@ -1900,7 +1898,7 @@ message RuntimeStatus { string status = 1; }
 // UnsupportedRequestNotice carries only the closed purpose vocabulary
 // (agentruntime.UnsupportedRequestPurpose) for a backend reverse request
 // Agentre answered immediately with no card — never the protocol method name
-// or raw params (spec 2026-09-17 "Unsupported Hermes requests").
+// or raw params.
 message UnsupportedRequestNotice { string purpose = 1; }
 // Done ends a turn. The fields are that turn's stats, filled by whoever ends
 // the turn above the runtime — a desktop's chat_svc, which has them at hand
@@ -2231,7 +2229,7 @@ message ImageBlock {
 
 // ── portforward.* ─────────────────────────────────────────────────────────────
 //
-// 「把设备 127.0.0.1 上某个端口转出去」那一族(spec 2026-09-06-device-port-forward)。
+// 「把设备 127.0.0.1 上某个端口转出去」那一族。
 // 它分两半,挂在两个不同的注册面上:
 //
 //   声明族  list / create / set_enabled / delete —— 改的是**那台设备自己**持有的
@@ -2243,7 +2241,7 @@ message ImageBlock {
 // 设备侧按那条声明里存的目标拨号,映射必须存在且已启用。给 open 请求加一格目标就
 // 等于把「转到哪台机器」交给调用方决定,而这条限制的立论正是「不依赖任何客户端
 // 做对」——它必须在设备侧判得出来,open 的协议里因此不能有位置放它。**声明**本身
-// 带着完整目标(协议、主机、端口,见 spec「映射与目标」):主机名在设备上解析,
+// 带着完整目标(协议、主机、端口):主机名在设备上解析,
 // https 在设备上做 TLS。
 
 // PortForwardMapping 是一条声明:这台机器允许把某个目标转出去。目标(协议、主机、
@@ -2550,7 +2548,7 @@ message BackendConnectionTestResponse {
 // agentre-server 两个执行者是消费方。两个执行者分属两个 Go module，互相不能 import，
 // 所以契约住在它们共同依赖的协议 module 里。
 //
-// 分工（spec 决策 7）：名字/路径解析、flag 解析、输出格式与 help 都只在 agrctl 里实现；
+// 分工：名字/路径解析、flag 解析、输出格式与 help 都只在 agrctl 里实现；
 // 执行者只接受**按 id** 的操作和字段集合，变更清单里每个字段的前后值由执行者对照自己的
 // 当前数据计算——客户端给的值只是「要改成什么」，从不被当作「原来是什么」。
 //
@@ -2568,12 +2566,12 @@ enum CtlKind {
   CTL_KIND_DEPARTMENT = 2;
   CTL_KIND_PROJECT = 3;
   CTL_KIND_PROVIDER = 4;
-  // 模型是提供方下的子资源（spec 决策 9）。
+  // 模型是提供方下的子资源。
   CTL_KIND_MODEL = 5;
-  // 记忆（spec 2026-11-11「Agent 读写记忆」）：只对会话级 token 开放；读只见本会话可见的
+  // 记忆：只对会话级 token 开放；读只见本会话可见的
   // 正常条目，写入不出审批卡、以该会话的 agent 身份进行，delete 是归档。
   CTL_KIND_MEMORY = 6;
-  // 引擎配置（spec 2026-11-25 决策 15）：没有设备字段与按设备的 CLI 路径。
+  // 引擎配置：没有设备字段与按设备的 CLI 路径。
   CTL_KIND_ENGINE = 7;
   // 程序应用：供会话内的 agent 登记、列举或删除本机应用（写操作走会话审批）。
   CTL_KIND_APP = 8;
@@ -2625,7 +2623,7 @@ message CtlAgent {
   int64 engine_id = 10;
   // 只读：true = engine_id 是继承来的（部门链或账号默认），成员自己没有指定。
   bool engine_follows = 11;
-  // 成员的模型覆盖（spec 2026-12-10）；缺席 = 跟随引擎配置。只能在生效引擎配置的同一个
+  // 成员的模型覆盖；缺席 = 跟随引擎配置。只能在生效引擎配置的同一个
   // 模型来源里选；写入时缺席即清除。
   CtlModelOverride model_override = 12;
   // 成员的思考力度覆盖：low | medium | high | xhigh | max；空 = 跟随引擎配置。

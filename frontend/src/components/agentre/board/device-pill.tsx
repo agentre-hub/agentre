@@ -39,7 +39,7 @@ function toOption(d: dispatch_svc.DeviceResult): BoardDeviceOption {
 }
 
 /**
- * 任务表单执行段的**设备**那一颗（规格 2026-11-25「看板任务」）的桌面端接线：呈现在共享
+ * 任务表单执行段的**设备**那一颗的桌面端接线：呈现在共享
  * 包，候选与能不能跑取自派发函数（`ListNewSessionCandidates`，带任务的成员、项目与引擎
  * 配置），设备上下线推送时重算。
  */

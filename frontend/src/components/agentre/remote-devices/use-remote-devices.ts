@@ -20,7 +20,7 @@ import type {
 export type DeviceView = remote_device_svc.DeviceView;
 export type AddRequest = remote_device_svc.AddRequest;
 
-/** 一台被用户从这台桌面移除过、仍在账号里的机器（D15），名字取账号清单里的当前名字。 */
+/** 一台被用户从这台桌面移除过、仍在账号里的机器，名字取账号清单里的当前名字。 */
 export type RemovedDeviceView = { fingerprint: string; name: string };
 
 // ── R15 可达路径 ─────────────────────────────────────────────────────────────
@@ -85,7 +85,7 @@ export type DeviceRowModel = LanDeviceRow | AccountDeviceRow;
  * 三种都产生行(全外连接)。以 LAN 为左表做左连接会漏掉最后一种 —— 一台
  * 只登记在账号里、本机从没配对过的 agentred 就整台看不见。
  *
- * removedFingerprints 是用户从这台桌面移除过的机器(D15):它们即使还在账号里也不产生
+ * removedFingerprints 是用户从这台桌面移除过的机器:它们即使还在账号里也不产生
  * 账号独有行。本机还有存活配对行的指纹照常显示 —— 移除之后又亲手配对回来的机器,存活行
  * 就是用户最新的意图。
  */
@@ -119,7 +119,7 @@ export function mergeDeviceSources(
       relayInUse = relayReachable;
       paths.push({ kind: "relay", state: relayReachable ? "in-use" : "dead" });
     } else if (acc) {
-      // 中转路径是否可达,取 daemon 在 server 上的中继在线登记(R20),
+      // 中转路径是否可达,取 daemon 在 server 上的中继在线登记,
       // 而不是账号侧的授权标志 —— R15 要求这一行呈现「可达路径」而非
       // 「凭据来源」。授权被撤销的机器无法再续期在线登记,Online 会自行落回 false。
       const relayReachable = acc.online;
@@ -151,9 +151,9 @@ export function mergeDeviceSources(
   for (const acc of accountByFp.values()) {
     if (claimedFingerprints.has(acc.fingerprint)) continue;
     if (removed.has(acc.fingerprint)) continue;
-    // kind=desktop 的机器由 DesktopDeviceRow 单独成行(R19),这里再出一行
+    // kind=desktop 的机器由 DesktopDeviceRow 单独成行,这里再出一行
     // 就是同一台机器在面板上出现两次。cli 设备(agrctl login)不参与派发,
-    // 不进设备页(spec 2026-11-25「设备页」)。
+    // 不进设备页。
     if (acc.kind === "desktop" || acc.kind === "cli") continue;
     const relayReachable = acc.online;
     rows.push({

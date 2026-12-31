@@ -1,6 +1,6 @@
 package engine_profile_svc
 
-// 引擎配置（spec 2026-11-25 决策 2）的 Wails 请求 / 响应类型。字段与后端那一组同名同义，
+// 引擎配置的 Wails 请求 / 响应类型。字段与后端那一组同名同义，
 // 只是去掉了设备（DeviceID / DeviceName / Online）与 CLI 路径，运行时类型只在新建时给出。
 
 // EngineProfileItem 一份引擎配置（已 join LLM Provider 摘要）。

@@ -58,7 +58,7 @@ func TestPlan_EngineViewMemberOverride(t *testing.T) {
 			So(p.Engine.ReasoningEffort, ShouldEqual, "xhigh")
 		})
 
-		Convey("新会话改用另一份引擎配置（决策 4）：EngineView 是那份配置本身的模型与力度", func() {
+		Convey("新会话改用另一份引擎配置：EngineView 是那份配置本身的模型与力度", func() {
 			p, err := w.svc(t).Plan(ctx, &dispatch_svc.PlanRequest{AgentID: 1, EngineProfileID: 22})
 			So(err, ShouldBeNil)
 			So(p.Engine.ModelKey, ShouldEqual, "m-haiku")

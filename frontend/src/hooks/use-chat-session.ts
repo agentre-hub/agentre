@@ -108,7 +108,7 @@ function preserveMessageIdentity(
 
 // DERIVED_VIEW_BLOCK_TYPES 是派生视图算得出结论所需要的块类型。
 //
-// 读路径只随 LoadChatSession 下发最近一个窗口的完整正文(spec 2026-08-27 决策 6),
+// 读路径只随 LoadChatSession 下发最近一个窗口的完整正文,
 // 而后台任务面板、大纲与任务进度条都要看**整条会话**:
 //   - tool_use 带着后台任务的 subagent 元数据、编辑类工具名与 canonical 载荷;
 //   - text 是大纲每一轮的标题;

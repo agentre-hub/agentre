@@ -23,7 +23,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 )
 
-// 排队中与未发送的消息以执行端为准（规格 2026-12-24-shared-message-queue）：每次变化都发一份完整快照。
+// 排队中与未发送的消息以执行端为准：每次变化都发一份完整快照。
 
 // queueEvent 是界面收到的 chat:message-queue。
 type queueEvent struct {

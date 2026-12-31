@@ -6,7 +6,7 @@ import "slices"
 //
 // agentred 不参与 sync_objects:它从 server 拉一份**快照**(账号下的供应商元数据、引擎
 // 配置、这台设备的 CLI 路径覆盖),需要某个供应商的 key 时再用设备凭据**租**一份,只放
-// 内存(规格「凭据 › agentred:按需租用」)。
+// 内存。
 //
 // **快照里没有 key。** 整个 module 里键名是 api_key 的字段只有两处:发给桌面端的
 // LLMProviderPayload,与发给 agentred 的 LeaseResponse —— engine_test.go 按源码钉住这一条。

@@ -51,7 +51,7 @@ import {
 import { ModelTargetPicker, type PickerProvider } from "./model-target-picker";
 import type { HermesAuthProviderView } from "./ports";
 
-// 六档词表是全工作区唯一的思考力度词表（spec 2026-09-01 决策 2）：claudecode / codex /
+// 六档词表是全工作区唯一的思考力度词表：claudecode / codex /
 // piagent / builtin 四个支持力度的后端在编辑器里呈现同一张表，不再按后端裁剪——本机
 // 实测 codex-cli 对 max 不做本地枚举校验、原样透传，此前对 codex 隐藏 max 的前提已
 // 不成立（「三后端下发档位的收敛」）。
@@ -904,8 +904,7 @@ export function ApprovalField({
 
 // ReasoningEffortField shadcn Select 把"思考力度"以六档（默认 + low/medium/high/xhigh/max）
 // 暴露给用户，四个支持力度的后端呈现同一张表（调用方按 type !== "openclaw" 门控是否
-// 渲染这颗字段，本组件自己不再按后端裁剪选项——spec 2026-09-01「三后端下发档位的
-// 收敛」)。
+// 渲染这颗字段，本组件自己不再按后端裁剪选项)。
 //
 // Select 不接受空字符串作为 SelectItem value，所以把 "" 映射为字面量 "default"，
 // 在 onValueChange 回传时再翻译回 ""，与后端枚举对齐。

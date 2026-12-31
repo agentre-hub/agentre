@@ -1,5 +1,5 @@
 // 扫描 CLI 的规则：各设备的结果怎么汇总、哪些运行时该建、建成什么样。两个宿主只提供
-// 「扫描」（EngineSettingsPorts.scanCLIs）与新建，判断全在这里（规格 2026-12-18 决策 12）。
+// 「扫描」（EngineSettingsPorts.scanCLIs）与新建，判断全在这里。
 import { newEngineProfileDefaults } from "../engine-profile-defaults";
 import {
   buildEngineProfileDraft,

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 /**
  * 宿主外壳那两份样式表的契约。
  *
- * 包里的 CSS 分两类（spec 2026-08-21-cross-host-ui-alignment 决策 1）：
+ * 包里的 CSS 分两类：
  * **组件自带的**跟组件走、由组件自己 import（见 chat-input/placeholder-style.test.ts）；
  * **宿主外壳的**——滚动条、body 字体、可点元素的手型、toast 主题——不属于任何一个
  * 组件，做成显式入口由宿主 import。这一份守的是后者。

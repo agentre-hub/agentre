@@ -17,7 +17,7 @@ import { TouchProvider } from "./touch";
  * 它原来只住在 `agentre-server`（`src/components/ui/dialog-shell.tsx`），因为
  * 「桌面端没有对应形态」——2026-08-21 那一轮据此把它留在了宿主。这一轮桌面端的项目
  * 弹窗**正要获得**这个形态（保存态在头部、脚部只有「完成」、错误落脚部左侧、窄屏贴底
- * sheet），前提没了，它就该进包（规格 2026-08-22 决策 6）。
+ * sheet），前提没了，它就该进包。
  *
  * 这份用例钉的是那七条规范本身。每一条都对着一个具体毛病：
  *
@@ -331,7 +331,7 @@ describe("DialogShellHeader 的保存态", () => {
   });
 });
 
-describe("DialogShell · 关闭后焦点回到触发控件（触屏档，D5）", () => {
+describe("DialogShell · 关闭后焦点回到触发控件（触屏档）", () => {
   function Host() {
     const [open, setOpen] = React.useState(false);
     return (

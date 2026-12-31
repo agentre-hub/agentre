@@ -1,5 +1,5 @@
-// Package leases holds the provider credential leases an agentred runs with
-// (规格「凭据 › agentred：按需租用」). A lease is a provider's key and endpoint for a
+// Package leases holds the provider credential leases an agentred runs with. A lease is a
+// provider's key and endpoint for a
 // bounded time. It lives in this process's memory only: nothing here ever
 // reaches state.json, so a restart starts empty and re-requests on first use.
 //

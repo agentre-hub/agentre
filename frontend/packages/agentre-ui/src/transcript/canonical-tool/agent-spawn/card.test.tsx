@@ -76,7 +76,7 @@ describe("AgentSpawnCard", () => {
     expect(screen.getByText("Agent")).toBeDefined();
     expect(screen.getByText("review PR")).toBeDefined();
     expect(screen.getByText("code-reviewer")).toBeDefined();
-    // R9: running 态下 toolUses/totalTokens 以无文案的极简形式渲染在头部
+    // running 态下 toolUses/totalTokens 以无文案的极简形式渲染在头部
     // (状态胶囊左侧),而非旧形态的 "3 tools"/"1.2K tok" 文案。
     expect(screen.getByTestId("agent-spawn-progress").textContent).toBe(
       "3 · 1.2K",
@@ -107,12 +107,12 @@ describe("AgentSpawnCard", () => {
       },
     } as unknown as TranscriptBlock;
     const { container } = render(<AgentSpawnCard toolBlock={block} />);
-    // 成功态没有状态胶囊(spec 决策 10),合并进来的运行时态改由头部次级信息作证。
+    // 成功态没有状态胶囊,合并进来的运行时态改由头部次级信息作证。
     expect(screen.queryByTestId("agent-spawn-status-pill")).toBeNull();
     expect(screen.getByTestId("agent-spawn-outcome")).toHaveTextContent(
       "12.0s",
     );
-    // R8: 完整的工具数/tokens/耗时下沉到展开区 meta 行,不再出现在头部;
+    // 完整的工具数/tokens/耗时下沉到展开区 meta 行,不再出现在头部;
     // 展开卡片、把查询限定在展开容器内,证明它们确实进了那个区域。
     const details = expandCard(container);
     expect(
@@ -150,7 +150,7 @@ describe("AgentSpawnCard", () => {
     expect(container.querySelector(".animate-spin")).toBeNull();
   });
 
-  it("renders an outlined model badge from the tool-input alias (A1)", () => {
+  it("renders an outlined model badge from the tool-input alias", () => {
     const block = {
       type: "tool_use",
       toolName: "Task",
@@ -172,7 +172,7 @@ describe("AgentSpawnCard", () => {
     expect(badge.className).not.toContain("bg-secondary");
   });
 
-  it("overrides the alias with the normalized runtime model once the subagent frame arrives (A2)", () => {
+  it("overrides the alias with the normalized runtime model once the subagent frame arrives", () => {
     const block = {
       type: "tool_use",
       toolName: "Task",
@@ -193,7 +193,7 @@ describe("AgentSpawnCard", () => {
     );
   });
 
-  it("shows only the model badge when subagentType is absent (A3)", () => {
+  it("shows only the model badge when subagentType is absent", () => {
     // 缺失与降级规则 2:subagent_type 缺失但模型存在时,只渲染模型徽标。
     const block = {
       type: "tool_use",
@@ -215,7 +215,7 @@ describe("AgentSpawnCard", () => {
     expect(screen.queryByTestId("agent-spawn-role-badge")).toBeNull();
   });
 
-  it("renders no badge when neither source has a model (A4)", () => {
+  it("renders no badge when neither source has a model", () => {
     const block = {
       type: "tool_use",
       toolName: "Task",
@@ -254,7 +254,7 @@ describe("AgentSpawnCard", () => {
     expect(screen.queryByRole("img", { name: "Running" })).toBeNull();
   });
 
-  it("shows a unit-less numeric progress at the status pill's left while running (R9, A10)", () => {
+  it("shows a unit-less numeric progress at the status pill's left while running", () => {
     const block = {
       type: "tool_use",
       toolName: "Task",
@@ -278,11 +278,11 @@ describe("AgentSpawnCard", () => {
     expect(progressAriaLabel).toContain("3");
     expect(progressAriaLabel).toContain("14.5K");
     expect(progress.textContent).not.toMatch(/tok|个工具/);
-    // R9: 这个元素被定义为"纯数字、无文案"。aria-label 服务读屏且不可见,
+    // 这个元素被定义为"纯数字、无文案"。aria-label 服务读屏且不可见,
     // 符合 R9；但 title 会在鼠标悬停时可见地弹出同样的文案,等于把 R9 刚
     // 去掉的文案又从后门带回来了,必须不存在。
     expect(progress).not.toHaveAttribute("title");
-    // R8/A10: 展开区 meta 行(带标签的完整值)与头部极简进度同时存在——展开
+    // 展开区 meta 行(带标签的完整值)与头部极简进度同时存在——展开
     // 卡片、把查询限定在展开容器内,证明完整值确实也进了那个区域。
     const details = expandCard(container);
     expect(
@@ -293,7 +293,7 @@ describe("AgentSpawnCard", () => {
     ).toBe("14.5K tok");
   });
 
-  it("hides the minimal progress once the dispatch is done (R9, A10)", () => {
+  it("hides the minimal progress once the dispatch is done", () => {
     const block = {
       type: "tool_use",
       toolName: "Task",
@@ -311,7 +311,7 @@ describe("AgentSpawnCard", () => {
     expect(screen.queryByTestId("agent-spawn-progress")).toBeNull();
   });
 
-  it("gives the description a much larger shrink priority than the minimal progress, so description gives way first (R11)", () => {
+  it("gives the description a much larger shrink priority than the minimal progress, so description gives way first", () => {
     // jsdom 不做布局,像素级的"谁先被截断"验证留给人工复核(spec 测试接缝已注明)。
     // 这里锁住让位次序背后真正起作用的机制:两者若用同一个收缩因子,会按各自
     // 内容宽度成比例同时收缩,描述短、进度长时进度反而先被挤;要让描述真的先
@@ -464,7 +464,7 @@ describe("AgentSpawnCard", () => {
     expect(screen.queryByTestId("agent-spawn-resumed")).toBeNull();
   });
 
-  it("shows the uncut model value in the expanded meta row, not the shortened badge form (R8)", () => {
+  it("shows the uncut model value in the expanded meta row, not the shortened badge form", () => {
     const block = {
       type: "tool_use",
       toolName: "Task",
@@ -484,7 +484,7 @@ describe("AgentSpawnCard", () => {
     ).toBe("claude-haiku-4-5-20251001");
   });
 
-  it("omits zero-value items from the meta row instead of showing a 0 placeholder (A12)", () => {
+  it("omits zero-value items from the meta row instead of showing a 0 placeholder", () => {
     const block = {
       type: "tool_use",
       toolName: "Task",
@@ -511,7 +511,7 @@ describe("AgentSpawnCard", () => {
     expect(within(details).queryByText(/0 tok/)).toBeNull();
   });
 
-  it("shows the model badge's full text without a width-independent cap when space is not the constraint (R7)", () => {
+  it("shows the model badge's full text without a width-independent cap when space is not the constraint", () => {
     // 修订后的 R7:横向空间充足时徽标必须完整显示裁剪后的全文,不做与可用
     // 宽度无关的固定截断(此前 max-w-[16ch] 无条件生效,720px 下也在约 16
     // 字符处切掉)。实现决策 9 仍然成立——网关接入的第三方模型名是任意串,
@@ -534,7 +534,7 @@ describe("AgentSpawnCard", () => {
     expect(badge.className).not.toMatch(/max-w-\[/);
   });
 
-  it("puts truncate on an inner span and overflow-hidden on the flex item, so the ellipsis actually renders (R7)", () => {
+  it("puts truncate on an inner span and overflow-hidden on the flex item, so the ellipsis actually renders", () => {
     // 上一轮的测试只断言 className 里出现过 "truncate" 这个词,抓不到
     // "truncate 加在 inline-flex 元素上不生效"这个缺陷——text-overflow:
     // ellipsis 只作用于块级容器,加在 flex 容器本身,文本子节点会变成匿名
@@ -566,7 +566,7 @@ describe("AgentSpawnCard", () => {
     expect(innerSpan!.textContent).toBe(longModel);
   });
 
-  it("gives the model badge a smaller shrink priority than the minimal progress, so it is the last to yield (R7, R11)", () => {
+  it("gives the model badge a smaller shrink priority than the minimal progress, so it is the last to yield", () => {
     // R11 的让位次序是"任务描述 → 极简进度 → 其它",模型徽标属于"其它":
     // 排在描述与极简进度都已经让位之后才开始收缩。用同样的机制(flex-shrink
     // 权重比较)锁住这个次序,而不是像描述/进度那样只比较两者——这里额外
@@ -1645,7 +1645,7 @@ describe("AgentSpawnCard steps region as an activity block", () => {
     } as unknown as TranscriptBlock;
     render(<AgentSpawnCard toolBlock={block} />);
 
-    // 成功态不再有任何状态胶囊 —— 「没有标记 = 成功」(spec 决策 10)。
+    // 成功态不再有任何状态胶囊 —— 「没有标记 = 成功」。
     expect(screen.queryByTestId("agent-spawn-status-pill")).toBeNull();
     expect(screen.queryByText(/DONE/)).toBeNull();
     const outcome = screen.getByTestId("agent-spawn-outcome");
@@ -2037,7 +2037,7 @@ describe("AgentSpawnCard for agrctl-upgraded shell calls", () => {
   });
 });
 
-// 不带 --wait 的 agrctl send 也升级成子代理卡(2026-12-04 spec):卡片跟着子会话收尾,
+// 不带 --wait 的 agrctl send 也升级成子代理卡:卡片跟着子会话收尾,
 // 停止 = 停掉子会话(宿主提供 stopSession 端口),SUMMARY 不退回 shell 的派发结果。
 describe("AgentSpawnCard for async agrctl cards", () => {
   const asyncCard = (sub: Record<string, unknown> = {}): TranscriptBlock =>

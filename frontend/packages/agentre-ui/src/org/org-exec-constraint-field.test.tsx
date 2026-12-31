@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { OrgExecConstraintField } from "./org-exec-constraint-field";
 
-// 「在哪跑」（规格「成员详情『执行』栏」3）：三段切换 任意设备 / 带标签 / 指定设备。带标签时
+// 「在哪跑」：三段切换 任意设备 / 带标签 / 指定设备。带标签时
 // 显示标签芯片与「+ 标签」（候选来自设备已有标签）；指定设备时显示设备芯片、可多选。只有
 // 完整的约束才交给宿主保存：带标签至少一个标签，指定设备至少一台。
 

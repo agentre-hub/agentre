@@ -18,7 +18,7 @@ import (
 //   - relPath 越界(含 ".."、绝对路径、跟随符号链接后逃出 root)→
 //     wire.ErrPathRefused,与 ListDir / GitFileContent 同一道边界。
 //   - 结果字段(binary / tooLarge / contentType)按叶子包的判定原样透传,不在
-//     这里新增错误码(spec 决策 5:binary/tooLarge 走视图字段)。
+//     这里新增错误码(binary/tooLarge 走视图字段)。
 func (h *Handlers) ReadFile(ctx context.Context, req wire.ReadFileReq) (*wire.ReadFileResp, error) {
 	if req.Root != "" && !filepath.IsAbs(req.Root) {
 		return nil, rpcerror.ErrInvalidParams
@@ -34,7 +34,7 @@ func (h *Handlers) ReadFile(ctx context.Context, req wire.ReadFileReq) (*wire.Re
 		}
 		// 文件不存在是可分辨的一类,且**排在越界之后**:relPath 自身越界的请求已
 		// 被上面那道 ErrPathRefused 摘走,因此这个码不会成为"cwd 外那个 relPath
-		// 在不在"的探测器(决策 6)。root 内的符号链接断链会落到这里而不是越界档,
+		// 在不在"的探测器。root 内的符号链接断链会落到这里而不是越界档,
 		// 这是 spec 明写的语义("含符号链接断链"),也是叶子包既有的判定次序。
 		// 叶子包在 EvalSymlinks / Stat 两处都 %w 包着原始的 *PathError,
 		// fs.ErrNotExist 同时覆盖"目标不存在"与"中间某段不存在"。

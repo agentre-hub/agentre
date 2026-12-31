@@ -75,7 +75,7 @@ func TestPairedAgentred_Check(t *testing.T) {
 	})
 }
 
-// D6：一行「来自账号的直连」只由 Origin=="account" 判定，与 IsRelayOnly 正交——
+// 一行「来自账号的直连」只由 Origin=="account" 判定，与 IsRelayOnly 正交——
 // 一台账号下发过地址的机器 url 非空、IsRelayOnly()==false，但它不是手动配对来的。
 func TestPairedAgentred_IsAccountDirect(t *testing.T) {
 	Convey("Origin==account is an account-direct row", t, func() {
@@ -96,7 +96,7 @@ func TestPairedAgentred_IsAccountDirect(t *testing.T) {
 	})
 }
 
-// D6：DirectURLsJSON 装的是账号一次下发的全部地址；地址位（URL 字段）单独跟着
+// DirectURLsJSON 装的是账号一次下发的全部地址；地址位（URL 字段）单独跟着
 // 「最近一次直连成功」的语义走，不与这个列表混同。
 func TestPairedAgentred_DirectURLs(t *testing.T) {
 	Convey("round-trips through Set/Get", t, func() {

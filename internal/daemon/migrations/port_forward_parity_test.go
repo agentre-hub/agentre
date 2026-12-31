@@ -7,8 +7,8 @@ import (
 	desktopmigrations "github.com/agentre-hub/agentre/migrations"
 )
 
-// portForwardTables 是两个宿主必须同形的一张表:设备端口转发映射(规格
-// 2026-09-06「设备端口转发」)。它由**同一份** internal/model/entity/port_forward_entity
+// portForwardTables 是两个宿主必须同形的一张表:设备端口转发映射。它由**同一份**
+// internal/model/entity/port_forward_entity
 // 与 internal/repository/port_forward_repo 代码读写,但落在两个进程的两个 SQLite
 // 库上:桌面端由顶层 migrations/ 建,agentred 由 internal/daemon/migrations/ 手抄
 // 一份建(202612010102 的注释写着「逐字取自」)。手抄没有编译器把关——

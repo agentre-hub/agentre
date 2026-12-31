@@ -45,7 +45,7 @@ type activeSession struct {
 	compact bool
 	// reportedModel 是 pi 这一轮在 usage 帧上报的模型(不含占位),轮末记进 CLI 模型账。
 	reportedModel string
-	// turnToken 本会话当前活跃轮的 per-turn token(决策 1):每轮入口递增,值随
+	// turnToken 本会话当前活跃轮的 per-turn token:每轮入口递增,值随
 	// RunResult 暴露给 chat_svc。Abort(turnToken!=0) 只在该 token 仍是当前活跃轮时
 	// 才中断,否则 stale no-op。piagent 只有用户轮,被中断轮类型恒为 userTurn。
 	turnToken atomic.Uint64
@@ -157,7 +157,7 @@ func launchIdentity(req agentruntime.RunRequest, cwd string) string {
 		thinking = req.Backend.ReasoningEffort
 	}
 	// 绑了供应商时 --model 是网关模型、只能随启动参数换,进身份;CLI 登录态的模型靠
-	// set_model 热切换(决策 6),不进身份——换模型不逐出进程,spawn 仍按会话选择下发 --model。
+	// set_model 热切换,不进身份——换模型不逐出进程,spawn 仍按会话选择下发 --model。
 	// 同理，绑定模型的仅文本能力写进 --extension 与 AGENTRE_PI_PROVIDERS，切了必须重起进程。
 	model := ""
 	textOnly := ""

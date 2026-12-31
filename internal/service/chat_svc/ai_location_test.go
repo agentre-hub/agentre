@@ -118,7 +118,7 @@ func TestObserveToolEvent_PushesOncePerChangeNotPerEvent(t *testing.T) {
 	assert.Equal(t, locRepo, location(t, svc))
 }
 
-// 决策 16:子代理的位置变化只参与认领,不移动主会话的 AI 当前位置;同一目录不重复认领。
+// 子代理的位置变化只参与认领,不移动主会话的 AI 当前位置;同一目录不重复认领。
 func TestObserveToolEvent_SubagentClaimsButDoesNotMoveLocation(t *testing.T) {
 	svc, port, rec := newLocationSvc(t, cwdMsg(t, 1, "c0", locRepo, ""))
 	ctx := context.Background()

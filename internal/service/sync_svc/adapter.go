@@ -12,13 +12,13 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// errRefMissing 表示引用的目标在本机还没有落地（R2a）：该行暂缓落地，不写悬空引用。
+// errRefMissing 表示引用的目标在本机还没有落地：该行暂缓落地，不写悬空引用。
 var errRefMissing = errors.New("sync: referenced object has not arrived yet")
 
-// ref 是一份载荷依赖的跨机引用（R2）。二选一：
+// ref 是一份载荷依赖的跨机引用。二选一：
 //   - Kind + SyncID：同步组里的另一个对象，解析成接收端的本地自增 ID；
 //   - Fingerprint：一台 agentred，解析成本机 paired_agentreds 里同指纹那行的本地 ID
-//     （R2b：本机没有配对它时解析不出）。
+//     （本机没有配对它时解析不出）。
 //
 // Optional 标记「解析不出也要把本行落下来」的软引用：审阅引用的 Agent 与任务就是
 // 这一类——本机不认识那个 Agent，不代表账号里没有它，把整条审阅按 R2a 暂缓反而让
@@ -51,17 +51,17 @@ type adapter interface {
 	// 每个引用解析出的本地 ID。本机独有的列（projects.path、头像正文、device_id
 	// 缓存）一律保留不动。
 	apply(ctx context.Context, in *inbound, resolved map[string]int64) error
-	// remove 落地一次删除（墓碑到达，R6）。
+	// remove 落地一次删除（墓碑到达）。
 	remove(ctx context.Context, in *inbound) error
 	// dependents 列出随本行一并上行的从属行（独立的同步对象，但只跟着本行的
 	// 写入路径变化）。
 	dependents(ctx context.Context, syncID string) ([]relatedRow, error)
 	// dependentsOnClaim 列出那些**引用本行、却在本行还没有同步标识时上过行**的行。
 	// 它们那份载荷把引用写成了空串（server 上是不属于任何东西的孤儿行），而它们
-	// 自己已经同步过（版本非 0），不会随下一次变更自己重发——本行刚被认领（R12a）
+	// 自己已经同步过（版本非 0），不会随下一次变更自己重发——本行刚被认领
 	// 是它们唯一能把引用补正的机会。
 	dependentsOnClaim(ctx context.Context, syncID string) ([]relatedRow, error)
-	// children 列出本行被删除时一并落墓碑的子行（R6）。
+	// children 列出本行被删除时一并落墓碑的子行。
 	children(ctx context.Context, syncID string) ([]relatedRow, error)
 }
 
@@ -88,7 +88,7 @@ func (baseAdapter) children(context.Context, string) ([]relatedRow, error)   { r
 func (baseAdapter) dependentsOnClaim(context.Context, string) ([]relatedRow, error) { return nil, nil }
 
 // defaultAdapters 装配账号级表的适配器。avatar 是头像内容存取的窄接口，只有
-// agentAdapter 用到（R16a）；单机模式下 New(nil) 传进来的是真正的 nil 接口，
+// agentAdapter 用到；单机模式下 New(nil) 传进来的是真正的 nil 接口，
 // agentAdapter 据此优雅退化成只带哈希、不取正文。
 func defaultAdapters(avatar avatarTransport) map[string]adapter {
 	list := []adapter{
@@ -159,7 +159,7 @@ func resolveRefs(ctx context.Context, refs []ref) (map[string]int64, ref, error)
 }
 
 // localIDOfFingerprint 把 agentred 指纹解析成本机 paired_agentreds 的行 ID。
-// 判据是「本地配对表里有没有这个指纹」，不是有没有配对令牌（R2b）。
+// 判据是「本地配对表里有没有这个指纹」，不是有没有配对令牌。
 func localIDOfFingerprint(ctx context.Context, fingerprint devicefp.Carrier) (int64, error) {
 	rows, err := remote_device_repo.PairedAgentred().List(ctx)
 	if err != nil {
@@ -184,7 +184,7 @@ func resolvedID(resolved map[string]int64, r ref) int64 {
 	return resolved[r.key()]
 }
 
-// syncKinds 是同步组的全部对象类型，按「被引用者在前」排列——认领（R12a）与任何
+// syncKinds 是同步组的全部对象类型，按「被引用者在前」排列——认领与任何
 // 需要遍历全部类型的地方都按它走，父行因此先入队、先落地（R2a 的暂缓少绕一圈）。
 //
 // 词表与次序归契约所有（syncwire.Kinds）：两端各枚举一遍的话，漏掉一个新

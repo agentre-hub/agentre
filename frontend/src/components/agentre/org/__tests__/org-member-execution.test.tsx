@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// 成员详情「执行」栏（规格 2026-11-25「成员详情『执行』栏」）：自上而下 引擎 / 技能 / 在哪跑 /
+// 成员详情「执行」栏：自上而下 引擎 / 技能 / 在哪跑 /
 // 现在能跑在 四块。读走 Wails（本文件就地替身），写走宿主经 useOrgData.mutate 递进来的口子。
 
 const app = vi.hoisted(() => ({
@@ -533,7 +533,7 @@ describe("成员详情「执行」栏", () => {
   });
 });
 
-// 规格 2026-12-10「成员详情『执行』栏」：引擎卡下沿「模型」「力度」两行。读走 GetMemberEngine
+// 引擎卡下沿「模型」「力度」两行。读走 GetMemberEngine
 // 的覆盖 / 适用 / 生效字段与生效配置的目录，写经宿主递进来的两个窄写口（走自动保存状态）。
 describe("成员详情「执行」栏 · 模型与力度", () => {
   const standard = {

@@ -1,4 +1,4 @@
-// 启动后账号还没有任何引擎配置时，按本机已装的 CLI 自动建好（规格 2026-12-18）。
+// 启动后账号还没有任何引擎配置时，按本机已装的 CLI 自动建好。
 // 建哪些、写什么默认值都在共享包；这里只管「什么时候可以判断」与告诉用户。
 import * as React from "react";
 import { useTranslation } from "react-i18next";

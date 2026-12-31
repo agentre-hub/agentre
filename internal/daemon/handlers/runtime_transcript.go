@@ -2,11 +2,11 @@ package handlers
 
 // runtime_transcript.go 是 agentred 的转录写入侧:把一轮执行的后端事件累积成块并
 // 落库。它与桌面端 chat_svc 的那一路**同形**,而且用的是同一份代码 ——
-// internal/pkg/transcript 的 dispatcher + accumulator(决策 2)、
-// internal/repository/transcript_repo 的消息与块仓储(决策 8)。
+// internal/pkg/transcript 的 dispatcher + accumulator、
+// internal/repository/transcript_repo 的消息与块仓储。
 //
 // 这里没有的东西同样是刻意的:发射器(RPC 通知 vs Wails 事件)、会话行与生命周期、
-// usage / error 的适配器,都归各自宿主持有(规格「复用边界」)。
+// usage / error 的适配器,都归各自宿主持有。
 
 import (
 	"context"
@@ -108,7 +108,7 @@ func (discardEmitter) Emit(context.Context, string, any) {}
 // userText 与 userBlocks 都空(自主续轮)时不落用户行 —— 那一轮不是任何人发起的,
 // 凭空造一句会在转录里印出一条没人说过的话。
 //
-// userBlocks 是这一轮随文本一起来的附件,与文本落进同一行用户消息(决策 3)。
+// userBlocks 是这一轮随文本一起来的附件,与文本落进同一行用户消息。
 //
 // source 是提交这一轮的对端身份,盖进用户那一行 —— 它必须骑在转录里,来源才随持久帧
 // 一起投影给消费方、也才补得齐。
@@ -116,7 +116,7 @@ func (discardEmitter) Emit(context.Context, string, any) {}
 // 后两个返回值是用户那一行占掉的持久帧的**最低号与最高号**(没有用户行 / 取号失败
 // 时都是 0)。Run 把它们放进应答交给发起方:发起方拿最低号比闸门(它与游标之间不许
 // 有洞)、拿最高号定落点,游标从此表达「我已经持有的内容」—— 补齐不再重放它自己
-// 写下的那条用户消息(spec 2026-09-07 决策 1;区间见
+// 写下的那条用户消息(区间见
 // 2026-09-07-host-transcript-user-input 决策 4)。带附件的一条用户消息占不止一帧,
 // 所以这里必须是区间而不是单个号。
 // 正因为这两个号要随应答走,本函数必须在 Run 的**同步段**跑完,不能留在 fanout 协程里。
@@ -174,7 +174,7 @@ func (h *RuntimeHandlers) beginTranscript(
 // 让共用的 SubagentDone handler 把「不属于本轮」的后台任务终态翻到它派遣卡所在的那条更早
 // 的消息上;SessionID / ProcessID / TaskOwners 让开始帧按进程认领任务(会话键用 backend 会话键,
 // 进程退出与点停止时按同一个键判断归属)。宿主那几格(AssistantMsg / Session)留空 —— 它们是
-// 桌面端的接线,不共用(规格「复用边界」)。
+// 桌面端的接线,不共用。
 func (t *turnTranscript) newTurnContext() *turn.TurnContext {
 	tc := &turn.TurnContext{Waits: turn.NewWaitTracker(), SessionID: t.rid, ProcessID: t.pid, TaskOwners: t.owners}
 	if t.cards != nil {
@@ -323,7 +323,7 @@ func (t *turnTranscript) persistApproval(ctx context.Context, card ctlApprovalCa
 // 从头重放它已经看过的内容 —— 那正是硬不变量 1 禁止的「重」。
 //
 // 取号与发布不可分:号从台账里取(一次事务),取到了才发 —— 取号失败就不发,否则对端
-// 会持有一个宿主认不回来的号(规格「帧编号」)。桌面端做宿主时走的是同一条路
+// 会持有一个宿主认不回来的号。桌面端做宿主时走的是同一条路
 // (chat_svc.publishPeerMessageFrames)。
 //
 // 返回这一发里取到的**最低号与最高号**,没发出任何帧时都是 0。开轮那一发的返回值随
@@ -573,7 +573,7 @@ func (t *turnTranscript) precedeReply(ctx context.Context, steers []agentruntime
 }
 
 // checkpoint 把此刻的累积状态落库(只写变化的块行)。这是在途那一轮唯一的抗崩溃
-// 手段(决策 5):宿主在轮中消失时,checkpoint 过的块留下,没 checkpoint 的尾巴丢失。
+// 手段:宿主在轮中消失时,checkpoint 过的块留下,没 checkpoint 的尾巴丢失。
 func (t *turnTranscript) checkpoint(ctx context.Context) {
 	// 轮内只发已经定稿的那些帧 —— 结尾还会继续长的正文块与消息级派生帧留给收口那一发。
 	t.checkpointMessage(ctx, t.msg, t.acc, false)
@@ -605,7 +605,7 @@ func (t *turnTranscript) checkpointMessage(
 		return
 	}
 	acc.CommitCheckpoint(cp)
-	// 块落了库才轮到取号(决策 3)。
+	// 块落了库才轮到取号。
 	_, _ = t.publishDurable(ctx, msg, final)
 }
 
@@ -725,8 +725,7 @@ func (t *turnTranscript) appendReported(ctx context.Context) {
 //
 // 后台任务有权活过发起它的那一轮,它的终态却只在之后才到:自主续轮的 CompletedTask,或并进
 // 别人那一轮的一条 SubagentDone。卡早已随发起它的那条消息落库,过不了当前这一轮的累加器;
-// 不走这里,agentred 落库的那张卡就永远停在 running —— 对端补齐、控制台读到的都是它
-// (spec 2026-10-27-agrctl-send-subagent-card,Problem 7)。
+// 不走这里,agentred 落库的那张卡就永远停在 running —— 对端补齐、控制台读到的都是它。
 //
 // 它实现 turn.SubagentFlipper,由共用的 SubagentDone handler 在本轮找不到那张卡时调用;
 // 桌面端的同位实现是 chat_svc.subagentFlipperAdapter。

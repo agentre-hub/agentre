@@ -22,7 +22,7 @@ import (
 
 // 本文件锁住 spec 2026-12-10「会话」与「执行端 · 本机与 agentred / 派到另一台桌面端」：
 // 每一轮按 会话 > 成员覆盖 > 引擎配置 解析供应商模型、CLI 模型与思考力度；成员覆盖只在会话用的
-// 正是成员生效的那份引擎配置时才用（决策 4），不适用的那一项按引擎配置跑（决策 8）。
+// 正是成员生效的那份引擎配置时才用，不适用的那一项按引擎配置跑。
 
 func overrideMember(o syncwire.MemberOverride) *agent_entity.Agent {
 	a := &agent_entity.Agent{ID: 401}

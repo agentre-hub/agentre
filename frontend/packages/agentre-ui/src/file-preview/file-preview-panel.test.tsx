@@ -115,7 +115,7 @@ function lastEditor() {
   };
 }
 
-// 面板**不带容器**（spec 决策 3：容器是宿主的布局问题），所以这里抓的是面板根
+// 面板**不带容器**（容器是宿主的布局问题），所以这里抓的是面板根
 // 本身，而不是某个宿主才会给的 landmark。
 function panel() {
   return screen.findByTestId("file-preview-panel");
@@ -449,7 +449,7 @@ describe("路径条上的设备指示", () => {
   });
 });
 
-// ── HTML：渲染 / 源码 / 双栏（spec「HTML 预览」）────────────────────────────
+// ── HTML：渲染 / 源码 / 双栏────────────────────────────
 describe("FilePreviewPanel HTML", () => {
   const HTML = "<h1>Report</h1><script>1</script>";
 

@@ -13,7 +13,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 )
 
-// 色调是设计系统的 8 档**颜色名**，不是用途名（决策 6）：标签一旦可自建，`bug` /
+// 色调是设计系统的 8 档**颜色名**，不是用途名：标签一旦可自建，`bug` /
 // `feature` 这类语义名就只配得上内置目录，配不上用户自己的标签。取值与前端的色调表
 // （共享包的 toneClassNames）同源，颜色本身由设计系统的 token 管理。
 const (
@@ -77,7 +77,7 @@ type Label struct {
 	Status     int    `gorm:"column:status;type:int;not null;default:1"`
 	Createtime int64  `gorm:"column:createtime;type:bigint;not null;default:0"`
 	Updatetime int64  `gorm:"column:updatetime;type:bigint;not null;default:0"`
-	// SyncMeta 账号级同步元数据（R1）：标签目录跨机共享，内置的五个按名字收敛
+	// SyncMeta 账号级同步元数据：标签目录跨机共享，内置的五个按名字收敛
 	// （见 SeedLabelSyncID）。
 	syncmeta_entity.SyncMeta `gorm:"embedded"`
 }

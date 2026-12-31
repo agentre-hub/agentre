@@ -252,7 +252,7 @@ func (h *Handlers) dialTarget(ctx context.Context, mapping *port_forward_entity.
 
 // withDeclaredTarget 给「目标连不上」的回绝附上这条声明的 id 与规范化目标
 // (Details,约定见 rpcerror.CodePortForwardNoListener):宿主手上只有映射 id,而它的
-// 失败页要把话说到具体的目标上(规格「失败的呈现」)。交回的是一份副本 —— 包级的
+// 失败页要把话说到具体的目标上。交回的是一份副本 —— 包级的
 // 三个错误值是共享的,不能就地写。
 func withDeclaredTarget(refusal *rpcerror.Error, mapping *port_forward_entity.PortForward) error {
 	details, err := proto.Marshal(&agentrewire.PortForwardMapping{Id: mapping.ID, Target: mapping.Target})
@@ -264,7 +264,7 @@ func withDeclaredTarget(refusal *rpcerror.Error, mapping *port_forward_entity.Po
 	return &named
 }
 
-// dialFailure 把一次拨号失败归成「目标连不上」的三种原因之一(规格「失败归因」):
+// dialFailure 把一次拨号失败归成「目标连不上」的三种原因之一:
 // 名字解析失败、TLS 校验失败,其余一律算连接被拒 / 够不着 —— 三件事用户要做的不同
 // (去查主机名、去勾「忽略证书错误」、去把服务起起来)。按错误的类型判,不按文本。
 //
@@ -317,7 +317,7 @@ func (h *Handlers) List(ctx context.Context, _ *agentrewire.PortForwardListReque
 }
 
 // Create 新增一条声明,交回**设备落库之后**的那一行。目标**不可编辑**:要换目标
-// 就删掉重建(规格「映射与目标」一节),所以这里没有 Update。
+// 就删掉重建,所以这里没有 Update。
 func (h *Handlers) Create(ctx context.Context, request *agentrewire.PortForwardCreateRequest) (*agentrewire.PortForwardCreateResponse, error) {
 	scheme, host, port, err := normalizeTarget(request.GetTarget())
 	if err != nil {
@@ -408,8 +408,7 @@ func validPortNumber(port int) bool {
 	return port > 0 && port <= 65535
 }
 
-// defaultPortFor 是 http(s)://host[:port] 省略端口时按协议取的默认值(规格
-// 「映射与目标」一节)。
+// defaultPortFor 是 http(s)://host[:port] 省略端口时按协议取的默认值。
 func defaultPortFor(scheme string) int {
 	if scheme == "https" {
 		return 443
@@ -484,7 +483,7 @@ func normalizeHostPortTarget(raw string) (string, string, int, error) {
 }
 
 // canonicalTarget 把规范化的三元组拼回线上/库里那条规范字符串——总是带着端口,
-// 即便端口等于协议的默认值(规格「映射与目标」一节)。
+// 即便端口等于协议的默认值。
 // IPv6 字面量带回方括号,这条串才能被 storedTarget 原样读回来。
 func canonicalTarget(scheme, host string, port int) string {
 	return scheme + "://" + net.JoinHostPort(host, strconv.Itoa(port))
@@ -520,8 +519,8 @@ func internalError(err error) error {
 //     只能发生在把行折成帧的这一步——放到每个消费方各自做,迟早有一处忘了,那一
 //     处的列表会把时间显示成公元五万年。
 //   - **没有所有者那一格,库上与线上都没有。** 全部映射对这台设备上的任何合法
-//     客户端都是同一份,不按来源拆分,所以那一列会是恒定值(规格「数据」一节;
-//     port_forward_entity 的包注释展开了同一条理由)。线上留一格更糟——用调用方
+//     客户端都是同一份,不按来源拆分,所以那一列会是恒定值(port_forward_entity 的包注释展开了同一条理
+//     由)。线上留一格更糟——用调用方
 //     的身份去填,答的是「谁在问」而不是「谁声明的」。
 func toWire(row *port_forward_entity.PortForward) *agentrewire.PortForwardMapping {
 	return &agentrewire.PortForwardMapping{

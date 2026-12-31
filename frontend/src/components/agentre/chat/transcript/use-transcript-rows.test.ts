@@ -4,7 +4,7 @@ import type { chat_svc } from "../../../../../wailsjs/go/models";
 
 import { cwdBeforeWindow } from "./use-transcript-rows";
 
-// spec「AI 当时所在目录」：文字块没有同轮之前的工具块时用这一轮开始时的 AI 当前位置，
+// 文字块没有同轮之前的工具块时用这一轮开始时的 AI 当前位置，
 // 重新加载后不变。转录只渲染正文取全的那一段（以及压缩折叠之后的那一段）；那之前 AI
 // 在哪，从窗口外只带派生视图块的消息、以及被折叠掉的那部分算出来。
 

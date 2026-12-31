@@ -87,7 +87,7 @@ func TestAdd(t *testing.T) {
 		So(view.ID, ShouldEqual, 7)
 		So(view.URL, ShouldEqual, validAddReq().URL)
 	})
-	// D14：这一行是「来自账号的直连」（有地址、pin-cert、账号凭据），用户对它手动
+	// 这一行是「来自账号的直连」（有地址、pin-cert、账号凭据），用户对它手动
 	// LAN 配对，转成手动配对行——先清掉账号直连的痕迹（地址/证书/来源标记），
 	// 再按今天的升级流程写入新的手动地址与 TLS，行不重建（同一台机器只有一行）。
 	Convey("manually pairing an account-direct row converts it to a manually paired row", t, func() {

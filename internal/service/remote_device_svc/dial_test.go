@@ -54,7 +54,7 @@ func newFakeDaemonWith(t *testing.T, instanceUUID string, reject *rpcerror.Error
 }
 
 // newTLSFakeDaemon 是只听 wss 的同一台假 agentred。cert 为 nil 时出示 httptest 自带的
-// 证书;给了就出示它 —— 用来造「地址上的证书与固定值不一致」(D16)。
+// 证书;给了就出示它 —— 用来造「地址上的证书与固定值不一致」。
 func newTLSFakeDaemon(t *testing.T, instanceUUID string, reject *rpcerror.Error, cert *tls.Certificate) *fakeDaemon {
 	t.Helper()
 	d := &fakeDaemon{}
@@ -97,7 +97,7 @@ func (d *fakeDaemon) handler(instanceUUID string, reject *rpcerror.Error, protoc
 				case agentrewire.RpcMethod_RPC_METHOD_AUTH_DIRECT:
 					response, _ = proto.Marshal(&agentrewire.AuthDirectResponse{Ok: true, InstanceUuid: instanceUUID, ProtocolVersion: protocolVersion, PeerFingerprint: "sha256:as-the-daemon-sees-me"})
 				default:
-					// 回写对端认定的本端身份(决策 8):调用方在请求体里已经报不了。
+					// 回写对端认定的本端身份:调用方在请求体里已经报不了。
 					response, _ = proto.Marshal(&agentrewire.AuthAccountResponse{Ok: true, InstanceUuid: instanceUUID, ProtocolVersion: protocolVersion, PeerFingerprint: "sha256:as-the-daemon-sees-me"})
 				}
 				out.Body = &agentrewire.RpcFrame_Response{Response: &agentrewire.Response{MethodId: f.GetRequest().GetMethodId(), EncodedPayload: response}}
@@ -147,7 +147,7 @@ func (d *fakeDaemon) received() []*agentrewire.Request {
 	return append([]*agentrewire.Request(nil), d.frames...)
 }
 
-// 直连的账号握手就是一次 auth.account:daemon 侧全靠缓存的公钥本地验签(R3),
+// 直连的账号握手就是一次 auth.account:daemon 侧全靠缓存的公钥本地验签,
 // 客户端不为此多跑任何一轮。
 func TestRealDial_OpenAccount_PresentsCredentialInOneRoundTrip(t *testing.T) {
 	Convey("OpenAccount completes with a single auth.account request over the direct connection", t, func() {
@@ -169,7 +169,7 @@ func TestRealDial_OpenAccount_PresentsCredentialInOneRoundTrip(t *testing.T) {
 		var p agentrewire.AuthAccountRequest
 		So(proto.Unmarshal(frames[0].GetEncodedPayload(), &p), ShouldBeNil)
 		So(p.GetCredential(), ShouldEqual, "acct-jwt")
-		// 决策 8:请求体里没有对端身份可报了 —— daemon 从这枚凭据里取,并在应答里
+		// 请求体里没有对端身份可报了 —— daemon 从这枚凭据里取,并在应答里
 		// 回写它认定的那个值。
 		So(c.SelfFingerprint(), ShouldEqual, "sha256:as-the-daemon-sees-me")
 	})

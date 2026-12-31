@@ -1,4 +1,4 @@
-// Package model_price_svc 管自定义单价（spec 2026-12-22-token-usage「计价规则」「单价」）：
+// Package model_price_svc 管自定义单价：
 // 按「供应商 + 完整模型名或系列」设、改、清除，对全部日期生效，随账号同步。
 //
 // 取价与算账不在这里：List 的结果交给 usagekit.Catalog.Custom，规则只有那一份。

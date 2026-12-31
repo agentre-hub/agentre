@@ -112,7 +112,7 @@ func TestAnswerUserQuestion(t *testing.T) {
 			answerAndAssertSubmitted(t, m, fake, engine_profile_entity.TypeCodex, 43, 8, 13, "ask-001", []string{"backend"})
 		})
 
-		// 会话已经钉住某份引擎配置时(决策 10),正在等待应答的这一轮已经跑在那份配置
+		// 会话已经钉住某份引擎配置时,正在等待应答的这一轮已经跑在那份配置
 		// 上——答案必须投回同一个 runner,不能按成员此刻生效的配置重新解析
 		// (那可能已经被改成别的引擎,导致投递方向与实际运行的进程对不上)。
 		convey.Convey("会话钉住引擎配置时答案投回那一份,不是成员此刻生效的那份", func() {

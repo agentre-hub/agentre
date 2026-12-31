@@ -1,7 +1,6 @@
 // frontend/src/components/agentre/session-index/index-page.tsx
 //
-// 单一会话索引 —— 合并前的「对话」与「项目」两个页面
-// （规格 2026-08-16）。
+// 单一会话索引 —— 合并前的「对话」与「项目」两个页面。
 //
 // 右栏一行不改：TabStrip + ChatPanelHost 本来就挂在 AppLayout 上、两条路由共用同一份
 // 实例。本页只是左栏 + 它的数据通路。
@@ -133,7 +132,7 @@ export function SessionIndexPage() {
   const openNewSession = useChatTabsStore((s) => s.openNewSession);
   const openTerminal = useChatTabsStore((s) => s.openTerminal);
 
-  // ── 导入本地会话（规格 2026-08-26）─────────────────────────────────────────
+  // ── 导入本地会话─────────────────────────────────────────
   // null = 对话框没开。入口按自己那一维预填，所以状态本身就是那份预填。
   const [importPrefill, setImportPrefill] =
     React.useState<ImportDialogPrefill | null>(null);
@@ -150,7 +149,7 @@ export function SessionIndexPage() {
   const { statusFilter, setStatusFilter, unreadCount, visibleSessionIDs } =
     useIndexFilter({ sessionIDs: allSessionIDs });
 
-  // ── 首屏外当前对话补行（规格「在列表中定位」）────────────────────────────────
+  // ── 首屏外当前对话补行────────────────────────────────
   // 分组只加载首屏（项目 5 条 / 时间 30 条），更早的当前对话不在任何已加载页里时，
   // 把它单补到所属分组末尾、「查看全部」之前；不命中当前搜索词或状态筛选时不补。
   const selectedStatus = useSessionStatusStore((s) =>
@@ -423,11 +422,11 @@ export function SessionIndexPage() {
   // ── 会话行的改名 / 删除 ───────────────────────────────────────────────────
   const sessionActions = useSessionActions();
 
-  // ── 拖拽排序：只在「按项目」下开启，且筛选生效时禁用（决策 9） ─────────────
+  // ── 拖拽排序：只在「按项目」下开启，且筛选生效时禁用 ─────────────
   const { dragDisabled, sensors, collisionDetection, handleDragEnd } =
     useProjectReorder({
       axis,
-      // 搜索与状态 chip 都让顺序失去意义（决策 9）—— 前者现在是取数级的过滤，
+      // 搜索与状态 chip 都让顺序失去意义—— 前者现在是取数级的过滤，
       // 不再体现在 visibleSessionIDs 上，得单独报给拖拽。
       filtering: searching || visibleSessionIDs !== null,
       projectByID,

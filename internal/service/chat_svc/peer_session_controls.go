@@ -93,7 +93,7 @@ func (s *chatSvc) RunPeerSession(ctx context.Context, params wire.RunParams, sou
 	}
 	// 附件在最前面解:解不开就拒绝整轮,而不是丢掉附件照跑 —— 静默跑一轮「用户以为
 	// 发了图、模型没看见」的对话,比一个明确的错误更糟。解在建会话之前,失败时库里
-	// 也不会留下一条为它新建的空会话(spec 2026-09-07-host-transcript-user-input 决策 3)。
+	// 也不会留下一条为它新建的空会话。
 	userBlocks, err := decodePeerUserBlocks(params.UserText, params.UserBlocks)
 	if err != nil {
 		return nil, err
@@ -102,7 +102,7 @@ func (s *chatSvc) RunPeerSession(ctx context.Context, params wire.RunParams, sou
 	if err != nil && !errors.Is(err, ErrPeerSessionNotFound) {
 		return nil, err
 	}
-	// 解析不出来的是对端**新铸**的对话(R17:浏览器把新对话派到这台桌面端上跑)。
+	// 解析不出来的是对端**新铸**的对话(浏览器把新对话派到这台桌面端上跑)。
 	// 新建的会话行与对端铸的号在这里对上,此后这条对话双向都寻址得到。
 	if sessionID == 0 {
 		return s.runFreshPeerSession(ctx, params, source, userBlocks)
@@ -126,7 +126,7 @@ func (s *chatSvc) RunPeerSession(ctx context.Context, params wire.RunParams, sou
 	}, sendOptions{checkBackend: s.preflightPeerRemoteExecution})
 }
 
-// runFreshPeerSession 在桌面端上为远端对端新建一条会话并跑首轮（R17）。对端只携带
+// runFreshPeerSession 在桌面端上为远端对端新建一条会话并跑首轮。对端只携带
 // 账号级 agentSyncId 与该项目在本机的 cwd，本机据此解析本地 agent / project 行，然后
 // 走与桌面端自己发消息完全相同的 Send 路径（排队、权限模式、转录落库都发生）——
 // 会话行、标题与转录因此都住在这台机器上，返回的也是本机的真实会话 id。
@@ -501,7 +501,7 @@ func decodePeerUserBlocks(userText string, in []cagoblocks.StoredBlock) ([]cagob
 // 总线上的名字,载荷是新会话的本地 id。
 //
 // 桌面端左栏只在本机界面操作、多端同步落地(sync:applied)与本机改配置
-// (config:changed)时重拉;对端把新对话派到这台机器上跑(R17)时三者都不发生,
+// (config:changed)时重拉;对端把新对话派到这台机器上跑时三者都不发生,
 // 那条对话于是迟迟不出现在「随手对话」/ 项目组里,直到用户碰巧做了点别的。
 const SessionsChangedEvent = "chat:sessions-changed"
 

@@ -1,6 +1,6 @@
 // 远程一键升级整簇:只有它要用 Dialog 与 CommandCard,因此独立于 device-row.tsx。
 //
-// ── 远程一键升级(spec「远程一键升级」+「桌面端呈现」)──────────────────────
+// ── 远程一键升级──────────────────────
 // 触发点是动作菜单里的「升级 agentred」;这里只负责把 useDeviceUpgrade 的状态机
 // 翻成菜单项的文案/可用性,以及升级中/成功/超时之后行下方的一句话反馈。
 
@@ -24,10 +24,10 @@ import type { AgentredVersionState } from "./agentred-version";
 import type { UpgradeMenuItem } from "./device-action-menu";
 import { useDeviceUpgrade, type UpgradePhase } from "./use-device-upgrade";
 
-/** 菜单项:已是最新与开发构建保留为禁用态并注明版本(决策 5/20,入口不隐藏)。
- * 活跃轮次拒绝之后不禁用、文案改口(决策 21),真正的拦截交给下面的确认对话框。
+/** 菜单项:已是最新与开发构建保留为禁用态并注明版本(入口不隐藏)。
+ * 活跃轮次拒绝之后不禁用、文案改口,真正的拦截交给下面的确认对话框。
  *
- * 桌面端自己是 Dev 构建时例外(决策 9):Dev 没有发布,不提供远端一键升级,这一项
+ * 桌面端自己是 Dev 构建时例外:Dev 没有发布,不提供远端一键升级,这一项
  * 完全不出现(而不是禁用态) —— 与上面"已是最新/开发构建"的禁用态是两回事,那两种
  * 说的是远端机器的状态,这里说的是本机没有能力提供这个功能。 */
 export function upgradeMenuItem(
@@ -36,7 +36,7 @@ export function upgradeMenuItem(
   upgrade: ReturnType<typeof useDeviceUpgrade>,
   t: TFunction,
   channel: BuildChannel | null,
-  // onCopyCommand 由调用点补：它对每一态都一样(始终并列 —— 决策 18),不该在下面
+  // onCopyCommand 由调用点补：它对每一态都一样(始终并列 ),不该在下面
   // 五个分支里各写一遍。
 ): Omit<UpgradeMenuItem, "onCopyCommand"> | undefined {
   if (channel === "dev") {
@@ -254,7 +254,7 @@ function UpgradeFailure({
   );
 }
 
-/** 活跃轮次的二次确认(决策 8/21):只有点了这里的「仍然升级」,force=true
+/** 活跃轮次的二次确认:只有点了这里的「仍然升级」,force=true
  * 才会真的出现在请求里 —— 点菜单项那一下只打开这个对话框。 */
 export function ActiveTurnsConfirm({
   phase,

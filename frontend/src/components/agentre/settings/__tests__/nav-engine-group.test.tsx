@@ -8,7 +8,7 @@ import i18n from "@/i18n";
 import { settingsNavSections } from "../pages";
 import { SettingsNav } from "../nav";
 
-// 规格「引擎配置」：设置导航的「引擎」组依次为 LLM 供应商、引擎配置、设备、用量；
+// 设置导航的「引擎」组依次为 LLM 供应商、引擎配置、设备、用量；
 // 原「Agent 后端」改名「引擎配置」，原「集成 › 远端」挪进来改名「设备」。
 describe("settings nav engine group", () => {
   it("引擎组依次是 LLM 供应商、引擎配置、设备、用量，集成组不再有远端", () => {

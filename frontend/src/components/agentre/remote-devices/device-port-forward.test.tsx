@@ -136,7 +136,7 @@ describe("DevicePortForward", () => {
     render(<DevicePortForward deviceId={DEVICE_ID} offline={false} />);
     expect(await screen.findByText("5173")).toBeInTheDocument();
 
-    // 规格「三种非常态」:离线时那一行整行保留、只是打不开——启停与删除照常画。
+    // 离线时那一行整行保留、只是打不开——启停与删除照常画。
     appMocks.PortForwardSetEnabled.mockRejectedValue(coded(21000, "offline"));
     await userEvent.click(
       screen.getByRole("switch", { name: "Enable mapping" }),
@@ -410,7 +410,7 @@ describe("DevicePortForward", () => {
     expect(rows()[0]).toHaveTextContent("3000");
   });
 
-  // 规格「控制台界面」:目标是 https 时才出现「忽略证书错误」勾选框,勾了就该照原样
+  // 目标是 https 时才出现「忽略证书错误」勾选框,勾了就该照原样
   // 过桥给 PortForwardCreate 的 insecure 位。
   it("新增一条 https 目标的映射并勾选忽略证书错误:insecure 位照原样过桥", async () => {
     appMocks.PortForwardList.mockResolvedValue([]);
@@ -477,7 +477,7 @@ describe("DevicePortForward", () => {
     await userEvent.click(screen.getByRole("button", { name: "Add" }));
 
     // 这句现在只有一个出处:共享包 `agentre-ui` 的 `portForward.add.invalidTarget`
-    // (规格「映射与目标」决策 15)——表单即时校验与设备 -32076 回绝说的是同一句,
+    // ——表单即时校验与设备 -32076 回绝说的是同一句,
     // 不再是宿主 `remote.json` 自己那句英文。
     await waitFor(() => {
       expect(screen.getByTestId("port-forward-add-error")).toHaveTextContent(

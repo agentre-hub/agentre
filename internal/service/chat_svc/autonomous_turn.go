@@ -268,7 +268,7 @@ func (s *chatSvc) refuseAutonomousTurnWhileShuttingDown(
 //     槽位不释放,后续用户 turn 全部卡死。排在 1-3 发起之后。
 //
 // 四步互相独立,任何一步失败都不影响其余步骤,也不 panic、不阻塞 watcher goroutine
-// (spec:「失败处置本身不得抛出或阻塞 watcher goroutine」)。
+// (「失败处置本身不得抛出或阻塞 watcher goroutine」)。
 func (s *chatSvc) failAutonomousTurnPersist(
 	ctx context.Context,
 	sess *chat_entity.Session,
@@ -299,7 +299,7 @@ func (s *chatSvc) failAutonomousTurnPersist(
 	// selectRunner / Abort 失败(含子进程已消失)在那里只记日志,不影响前两步已经产
 	// 生的结果,这里的布尔判据也就无人可报,直接丢弃。
 	//
-	// turnToken 携带本轮的身份(决策 1):异步中断到达时若这一轮仍是当前活跃轮就中断,
+	// turnToken 携带本轮的身份:异步中断到达时若这一轮仍是当前活跃轮就中断,
 	// 否则 stale no-op —— drain 完成后即使新轮已起,迟到的中断也不会杀掉新轮。
 	go func() { _, _ = s.requestRuntimeAbort(ctx, be, sessionID, turnToken) }()
 

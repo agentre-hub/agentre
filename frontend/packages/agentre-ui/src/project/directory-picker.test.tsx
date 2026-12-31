@@ -16,7 +16,7 @@ import type {
 } from "./ports";
 
 /**
- * 目录选择器，两端共用那一份（规格 2026-08-22 D 段，决策 11）。
+ * 目录选择器，两端共用那一份（规格 2026-08-22 D 段）。
  *
  * 合之前两端**不是同一个形状**：桌面端 `remote-fs-picker.tsx` 是单机文件浏览器
  * （deviceID 传入、列文件、filter / 隐藏项 / symlink），本仓 `DirectoryPickerDialog.tsx`

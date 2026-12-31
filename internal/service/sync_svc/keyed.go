@@ -144,7 +144,7 @@ func (s *service) applyKeyed(
 		return landingUnchanged, "", err
 	}
 	if deleting {
-		// 用户刚在本机删掉它、删除还没上行：落地会把它建回来（R6）。等删除上行。
+		// 用户刚在本机删掉它、删除还没上行：落地会把它建回来。等删除上行。
 		return landingDeferred, "", nil
 	}
 	if err := s.enqueueInbound(ctx, accountID, in); err != nil {
@@ -232,8 +232,8 @@ func lacksKey(item *syncwire.PushItem) bool {
 // settleKeyed 在本轮已经拉到头之后收尾：retry 时重试没落地的行，再放行「账号那一版也没有
 // key」的本地改动。
 //
-// **必须排在一次完整下行之后**：server 把空页当成「这台设备已经拉完」并刷新 30 天窗口
-// （R6a），下面的单行查询与整份查找都可能拿到空页。
+// **必须排在一次完整下行之后**：server 把空页当成「这台设备已经拉完」并刷新 30 天窗口，下面的单行查
+// 询与整份查找都可能拿到空页。
 //
 // retry 只在轮询与用户「立即重试」时为 true：本地编辑与通道信号也会各跑一轮，让它们也去取
 // 就成了每次编辑、每条信号都是一串请求。

@@ -72,7 +72,7 @@ describe("接缝", () => {
   it("整套调色板都在，选中的那个原样送进 ProjectCreate", async () => {
     const { onCreated } = renderDialog();
 
-    // 调色板收进了字形弹层（2026-08-27）：图标与颜色合成同一枚记号，挑的时候
+    // 调色板收进了字形弹层：图标与颜色合成同一枚记号，挑的时候
     // 就该在一起。
     fireEvent.click(screen.getByRole("button", { name: "Change icon" }));
     expect(screen.getAllByRole("button", { name: /^agent-\d+$/ })).toHaveLength(

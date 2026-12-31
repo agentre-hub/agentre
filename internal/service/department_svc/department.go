@@ -61,7 +61,7 @@ type DepartmentSvc interface {
 type departmentSvc struct {
 	now func() int64
 
-	// 非属主仓储的窄端口(ISP,决策 5):本包只调这几个方法,不该整包依赖
+	// 非属主仓储的窄端口(ISP):本包只调这几个方法,不该整包依赖
 	// agent_repo.AgentRepo / llm_provider_repo.LLMProviderRepo 等胖接口。
 	agents         AgentPort
 	engineProfiles EngineProfilePort

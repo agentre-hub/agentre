@@ -136,7 +136,7 @@ export type TranscriptRenderContextValue = {
   onEdit?: (messageId: number) => void;
   /**
    * 从这条已完成的回复分叉出一个新对话。不传就没有分叉图标；回复失败、或这一轮
-   * 还在生成中时也不给入口（见 spec「分叉入口与可见性」）。
+   * 还在生成中时也不给入口。
    */
   onFork?: (messageId: number) => void;
   /**
@@ -192,7 +192,7 @@ type ChatMessageProps = React.ComponentProps<"article"> & {
   floatingMeta?: boolean;
   /** 正文下面的一行注记（见 MessageRow.note）。 */
   note?: React.ReactNode;
-  /** R17:非本机发出的用户消息的来源设备显示名;undefined = 不渲染来源标识。 */
+  /** 非本机发出的用户消息的来源设备显示名;undefined = 不渲染来源标识。 */
   source?: string;
   /** 外部发起来源（应用或已绑定插件回调，仅用户消息）。 */
   origin?: TranscriptTurnOrigin;
@@ -244,7 +244,7 @@ function ChatMessage({
         <>
           <span className="text-meta text-muted-foreground">{time}</span>
           {origin ? <TurnOriginLabel origin={origin} /> : null}
-          {/* R17:来源标识跟随在角色标签之后,极简 inline pill,不占独立行、不用状态色
+          {/* 来源标识跟随在角色标签之后,极简 inline pill,不占独立行、不用状态色
               (它是设备属性,不是状态)。只有非本机发出的用户消息才有 source。 */}
           {source ? (
             <span className="inline-flex items-center rounded-full bg-muted px-1.5 text-meta text-muted-foreground">
@@ -1141,7 +1141,7 @@ function viewerImageOf(block: TranscriptBlock): ViewerImage | null {
   };
 }
 
-/** 复制成功后按钮上的 ✓ 停留多久（spec「转录里的图片缩略图」）。 */
+/** 复制成功后按钮上的 ✓ 停留多久。 */
 const COPIED_FEEDBACK_MS = 1500;
 
 /**
@@ -1570,20 +1570,20 @@ function RenderItemContent({
     case "notice": {
       // notice 块:供应商回退/切换 notice 由后端投影成结构化 providerKey + providerName
       // + noticeKind (providerNoticePayload),文案走 t();自由文本 / 非结构化的
-      // notice 原样渲染 Text。noticeKind==="switch" 是用户主动切换（决策 9），其余
+      // notice 原样渲染 Text。noticeKind==="switch" 是用户主动切换，其余
       // （含空 noticeKind）沿用既有的供应商回退提示——两者共用 providerKey /
       // providerName 字段，必须靠 noticeKind 而不是「providerKey 是否非空」区分，
       // 因为切换回「跟随 agent 绑定」时 providerKey 本就是空串。
       // providerName 非空就优先显示它（2026-08-10 显示缺陷修复决策 1/2）,为空
       // （供应商已删,后端查不到实体）则回退到裸 providerKey,文案本身不变。
-      // fixed-model 切换时负载还带 modelKey/modelName（spec 2026-08-11 决策 1），
+      // fixed-model 切换时负载还带 modelKey/modelName，
       // transcript 要能读出「固定到哪个模型」而不是只剩供应商名。
-      // noticeKind==="reasoning_effort" 是会话级思考力度切换（spec 2026-09-01 决策 7）：
+      // noticeKind==="reasoning_effort" 是会话级思考力度切换：
       // 同一条通道、同一份负载，只是换字段——档位在 reasoningEffort 上，空串表示
       // 改回跟随后端配置。它同样没有 Text（后端对结构化 notice 一律置空），所以
       // 少了这一支就只剩一个空灰框。
-      // noticeKind==="hermes_unsupported_request" 是 Hermes 反向请求提示（spec
-      // 2026-09-17）：后端只给一个只读用途分类 noticePurpose（从不是协议方法名或
+      // noticeKind==="hermes_unsupported_request" 是 Hermes 反向请求提示：后端只给一个只读用途分类
+      // noticePurpose（从不是协议方法名或
       // 原始参数），这里两段 t() 拼出「Hermes 请求了〈用途〉，Agentre 暂不支持，
       // 已跳过」——用途文案与句子模板分开翻译，purpose 不是自由文本。
       const providerKey = item.block.providerKey;

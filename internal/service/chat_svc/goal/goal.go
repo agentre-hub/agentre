@@ -202,7 +202,7 @@ func (c *Controller) Start(ctx context.Context, in StartInput) (int64, *agentrun
 		AgentStatus:            "idle",
 		Status:                 consts.ACTIVE,
 	}
-	// 会话行与第一轮派发出来的设备、引擎配置（spec 2026-11-25 决策 10）一次写入。
+	// 会话行与第一轮派发出来的设备、引擎配置一次写入。
 	if err := create(ctx, sess); err != nil {
 		return 0, nil, err
 	}
@@ -251,11 +251,11 @@ func (c *Controller) sessionContext(ctx context.Context, sessionID int64) (
 		return nil, nil, nil, nil, nil, i18n.NewError(ctx, code.ChatGoalUnsupported)
 	}
 	// goal 与 turn 共用同一个 codex app-server 会话池,所以供应商必须同一口径解析
-	// (会话 provider_key > agent 绑定,spec 2026-08-10)。各读各的会让 acquireSession
-	// 的启动期比对键(effectiveModel + effectiveProviderKey,决策 4)在 goal 与 turn 之间
+	// (会话 provider_key > agent 绑定)。各读各的会让 acquireSession
+	// 的启动期比对键(effectiveModel + effectiveProviderKey)在 goal 与 turn 之间
 	// 反复翻转 —— 一次 /goal 就把这条会话正在用的 app-server evict 掉重 spawn,而且这次
 	// goal 本身打在用户没选的那家上游。回退 notice 丢弃:goal 不写 transcript,回退提示
-	// 由真正跑轮的那条路径产出。fixed-model 目标失效 → 严格阻止（决策 7）。
+	// 由真正跑轮的那条路径产出。fixed-model 目标失效 → 严格阻止。
 	prov, _, err = c.host.ResolveSessionProvider(ctx, sess, be, prov)
 	if err != nil {
 		return nil, nil, nil, nil, nil, err

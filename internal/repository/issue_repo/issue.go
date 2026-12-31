@@ -81,14 +81,14 @@ func (r *issueRepo) Create(ctx context.Context, i *issue_entity.Issue) error {
 		i.Createtime = now
 	}
 	i.Updatetime = now
-	// 同步标识在行创建时就地生成，未登录期间也照常写入（R1/R12a）。
+	// 同步标识在行创建时就地生成，未登录期间也照常写入。
 	i.EnsureSyncID()
 	return db.Ctx(ctx).Create(i).Error
 }
 
 func (r *issueRepo) Update(ctx context.Context, i *issue_entity.Issue) error {
 	i.Updatetime = time.Now().UnixMilli()
-	// 还没有标识的行在下一次落库时补齐（JIT），已有标识的行原样保留（R1）。
+	// 还没有标识的行在下一次落库时补齐（JIT），已有标识的行原样保留。
 	i.EnsureSyncID()
 	return db.Ctx(ctx).Model(&issue_entity.Issue{}).
 		Where("id = ? AND status = ?", i.ID, consts.ACTIVE).

@@ -1,5 +1,5 @@
 /**
- * 会话的一个工作根（spec 2026-11-24-chat-right-toolwindows「文件链接」）。`primary`
+ * 会话的一个工作根。`primary`
  * 标出会话主根；`name` 是悬浮卡上的根名标签，缺省时用路径最后一段。
  */
 export type LinkRoot = { path: string; name?: string; primary?: boolean };

@@ -81,7 +81,7 @@ describe("ProjectGlyph", () => {
     expect(glyph.className).toContain("bg-secondary");
   });
 
-  it("不属于任何项目时槽位照占，字形置灰（决策 4）", () => {
+  it("不属于任何项目时槽位照占，字形置灰", () => {
     const { container } = render(<ProjectGlyph project={null} />);
 
     // 自由会话没有身份可言，读屏不该把它念成一个项目。

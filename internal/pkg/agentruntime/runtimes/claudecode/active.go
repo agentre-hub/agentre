@@ -73,7 +73,7 @@ type claudeActive struct {
 	mainThreadOutOfBand atomic.Int32
 	// turnSeq 会话级轮计数器:每次 Run(用户轮)入口 / 自主续轮入口 / 后台 subagent
 	// 活动轮入口递增一次,值随 RunResult / AutonomousTurn / SubagentActivity 暴露给
-	// chat_svc,供 Abort 按 token 精确寻址(决策 1)。
+	// chat_svc,供 Abort 按 token 精确寻址。
 	turnSeq atomic.Uint64
 	// curTurnToken / curTurnKind 记录「当前活跃轮」的 token 与类型(0=暂无)。每次轮
 	// 入口(nextTurnToken)覆盖为最新一轮;Abort(turnToken!=0)只在该 token 仍是当前
@@ -371,7 +371,7 @@ func (a *claudeActive) takeAskWaiter(reqID string) *askWaiter {
 	return w
 }
 
-// pendingWaiters snapshots every currently-blocked waiter (R7) — the read
+// pendingWaiters snapshots every currently-blocked waiter — the read
 // half of registerAskWaiter / registerPermWaiter, whose only prior read
 // path was take-by-requestID. Order within each slice is unspecified (map
 // iteration); callers needing a stable order sort by RequestID themselves.

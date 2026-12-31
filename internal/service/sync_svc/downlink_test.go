@@ -15,8 +15,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
-// 本文件守的是账号级实时通道这个**第二个**下行触发源（规格「账号级实时通道 ·
-// 失败处理」与「同步传播」）：
+// 本文件守的是账号级实时通道这个**第二个**下行触发源：
 //
 //	a 收到信号立刻 Pull；
 //	b 建连与每一次重连各自主动 Pull 一次，不等服务端补发；
@@ -245,7 +244,7 @@ func TestDropAccountChannel_GivenNoLiveChannel_IsSafe(t *testing.T) {
 }
 
 // TestStart_GivenAccountChannelConnects_NotifiesConnectListeners 连上账号中继(首次与
-// 每一次重连)要告诉旁听者:设备情况据此整份上报一次(规格「上报时机」)。拨号失败
+// 每一次重连)要告诉旁听者:设备情况据此整份上报一次。拨号失败
 // 不算连上。
 func TestStart_GivenAccountChannelConnects_NotifiesConnectListeners(t *testing.T) {
 	h := newHarness(t, true)

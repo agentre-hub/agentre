@@ -407,7 +407,7 @@ func (w *writeCtx) renamedLabel() string {
 	return docOf(w.doc).name
 }
 
-// confirmDelete：人在终端里删除时再问一次 y/N（spec 决策 5）；其它调用方由执行者审批。
+// confirmDelete：人在终端里删除时再问一次 y/N；其它调用方由执行者审批。
 func confirmDelete(s *sys, caller agentrewire.CtlCaller, spec *kindSpec, label string) error {
 	if caller != agentrewire.CtlCaller_CTL_CALLER_HUMAN {
 		return nil

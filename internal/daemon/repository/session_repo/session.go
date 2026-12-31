@@ -3,7 +3,7 @@
 // 本包,在与桌面端共用的 transcript_repo。
 //
 // 会话身份是 conversation_id 一列:它是这条对话在桌面端、agentred 与 server 三套库以及
-// 线格式上共用的全局唯一标识(规格 2026-08-31「身份键收缩为一列」),因此不再需要拿对端
+// 线格式上共用的全局唯一标识,因此不再需要拿对端
 // 指纹去消歧。peer_fingerprint 退出主键、保留为普通列,继续承担来源标注与授权 —— 读路径
 // 仍按它收窄,一个对端看不见另一个对端名下的会话。
 //
@@ -36,8 +36,8 @@ import (
 // 方携带、幂等覆盖;调用方没报时保持空串。ProviderSessionID 是决策 8 的新列:daemon
 // 每轮从 RunAck 路径收回并落库,续话不再需要调用方提供。
 type DaemonSession struct {
-	// ID 是这条对话在**本机**的数字主键,与全局标识 ConversationID 是两件事
-	// (规格 2026-09-05 决策 9)。它存在的理由只有一个:两个宿主共用的消息实体
+	// ID 是这条对话在**本机**的数字主键,与全局标识 ConversationID 是两件事。它存在的理由只有一个:两
+	// 个宿主共用的消息实体
 	// (transcript_entity.Message.SessionID)按数字主键挂靠转录,daemon 不补这一格
 	// 就无法共用同一份存储。它**不过线**,也从不参与身份判定 —— 对外仍只有
 	// ConversationID(桌面端 chat_entity/session.go 上写的是同一条纪律)。
@@ -196,7 +196,7 @@ type SessionRepo interface {
 
 	// LocalID 交回这条对话在本机的数字主键;库里没有这一行时交回 0(不报错)。
 	//
-	// 它是转录挂靠的那一格(决策 9):共用的消息实体按数字主键归属会话,而线上的
+	// 它是转录挂靠的那一格:共用的消息实体按数字主键归属会话,而线上的
 	// 身份是 conversation_id。不按对端收窄 —— 调用方是本机的转录写入侧,它拿到的
 	// conversation_id 已经过了各自入口的授权;再收窄一次只会让「同一条对话换个对端
 	// 接管」写不进转录。
@@ -233,8 +233,8 @@ func (r *sessionRepo) Upsert(ctx context.Context, s *DaemonSession) error {
 	}
 	s.LastMessageAt = now
 	// 主键冲突时更新元数据与生命周期,保留最初的 createtime。title / agent_sync_id /
-	// project_sync_id / provider_session_id 一并幂等覆盖 —— 每轮起手都携带当轮的值
-	// (R7 / 决策 8)。项目也在这一批里:会话可以换项目,只插不更新就再也改不回来。
+	// project_sync_id / provider_session_id 一并幂等覆盖 —— 每轮起手都携带当轮的值。项目也在这一批
+	// 里:会话可以换项目,只插不更新就再也改不回来。
 	//
 	// 冲突目标必须逐字落在库上那个 PK / UNIQUE 约束上,否则 SQLite 在**运行期**报
 	// 「ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint」——
@@ -503,7 +503,7 @@ func (r *sessionRepo) Delete(ctx context.Context, peerFingerprint devicefp.Initi
 }
 
 func (r *sessionRepo) InterruptAll(ctx context.Context, interruptedState string) (int64, error) {
-	// 只写 lifecycle_state(决策 5,用户决定):启动清扫不是「活动」。写 last_message_at
+	// 只写 lifecycle_state(用户决定):启动清扫不是「活动」。写 last_message_at
 	// 会把这一批会话真实的活动顺序拍平到重启那一毫秒,清单排序与「最后活动」的展示都会
 	// 因为一次重启而失真(要求 7)。
 	tx := db.Ctx(ctx).Model(&DaemonSession{}).

@@ -1,5 +1,5 @@
 /**
- * 导入对话框的全部状态与副作用（规格 2026-08-26）。
+ * 导入对话框的全部状态与副作用。
  *
  * 抽成一支 hook 是为了让 `import-dialog.tsx` 只剩「装配」：扫描/预览/续跑三条
  * 异步线各自带着自己的作废规矩（token、nonce、取消标记），混在 JSX 中间读不出
@@ -38,7 +38,7 @@ function newRequestId(): string {
 const EMPTY_CANDIDATES: readonly ImportCandidateView[] = [];
 const EMPTY_ISSUES: readonly ImportScanIssue[] = [];
 
-/** 入口按自己那一维预填（决策 13）。四条轴各填各的，缺省就是不填。 */
+/** 入口按自己那一维预填。四条轴各填各的，缺省就是不填。 */
 export interface ImportDialogPrefill {
   /** 标题后半段：项目名 / 机器名 / Agent 名。空串就只有「导入本地会话」。 */
   scopeLabel?: string;
@@ -255,7 +255,7 @@ export function useImportSession({
   }, [open]);
 
   /**
-   * 只能选与该候选后端相同的 agent（规格「续跑」）：选一个 codex agent 去接一条
+   * 只能选与该候选后端相同的 agent：选一个 codex agent 去接一条
    * claude 会话，CLI 那边根本不认识这个 id。
    */
   const agentOptions = React.useMemo(() => {

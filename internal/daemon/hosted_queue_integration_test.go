@@ -21,8 +21,8 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/wirecall"
 )
 
-// hosted_queue_integration_test.go:桌面端看一条在 agentred 上执行的会话,队列以 agentred 为准(规格
-// 2026-12-24-shared-message-queue)。桌面端这一侧是它真正用的 remote.Runtime。
+// hosted_queue_integration_test.go:桌面端看一条在 agentred 上执行的会话,队列以 agentred 为准。桌面
+// 端这一侧是它真正用的 remote.Runtime。
 
 const hostedQueueSession = int64(940)
 

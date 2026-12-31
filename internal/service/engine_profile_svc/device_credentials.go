@@ -25,7 +25,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/wirecall"
 )
 
-// 设备本地后端凭据(规格 2026-09-17-device-local-backend-credentials)。
+// 设备本地后端凭据。
 //
 // Hermes / OpenClaw 的凭据只存在后端**绑定的那台设备**上:绑到本机就写本机 keychain,
 // 绑到 agentred 就经连接池借一条已配对连接,请那台设备自己存、自己连。桌面端因此有

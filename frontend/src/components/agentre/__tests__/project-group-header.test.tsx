@@ -136,7 +136,7 @@ describe("ProjectGroupHeader ⋮ menu", () => {
   });
 
   /**
-   * 「成员…」「机器与路径…」已经并回「项目设置…」（2026-08-27）：弹窗一屏放得下，
+   * 「成员…」「机器与路径…」已经并回「项目设置…」：弹窗一屏放得下，
    * 菜单不再为它们各留一条深链。直落某一节的入口只剩「未配置」角标那一个。
    */
   it("Given the ⋮ menu, Then the two section deep links are gone — settings opens at the top", async () => {
@@ -187,7 +187,7 @@ describe("ProjectGroupHeader context menu", () => {
       一项的机会，而右键那份漏掉的正是「成员…」「机器与路径…」。条目现在只在包里
       定义一次，两种容器各渲染一遍，所以这里改守「两处一模一样」。
 
-      那两条深链本身已经并回「项目设置…」（2026-08-27），但这条守卫要守的是
+      那两条深链本身已经并回「项目设置…」，但这条守卫要守的是
       「两个容器同一份」，与条目多少无关。
     */
     expect(menuItemLabels()).toEqual([

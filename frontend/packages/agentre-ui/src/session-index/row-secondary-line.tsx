@@ -9,7 +9,7 @@ import { StatusMark } from "../ui/status-mark";
 import { ProjectGlyph, type ProjectGlyphInfo } from "./project-glyph";
 
 /**
- * 会话行的第二行：**当前轴与行首都没说的那些维**（决策 5/8）。
+ * 会话行的第二行：**当前轴与行首都没说的那些维**。
  *
  *   - 时间轴没有组头也没有行首，三维全落这里；
  *   - 机器轴的组头说了机器、行首说了 Agent，这里只剩项目；
@@ -34,7 +34,7 @@ const GLYPH_CLASS_NAME = "size-full";
 
 export type RowSecondaryLineProps = {
   axis: IndexAxis;
-  /** 会话的 Agent；`avatarIcon` / `avatarDataUrl` 是完整身份（决策 17）。 */
+  /** 会话的 Agent；`avatarIcon` / `avatarDataUrl` 是完整身份。 */
   agent?: {
     name: string;
     color?: string;
@@ -112,7 +112,7 @@ export function RowSecondaryLine({
       <span className="truncate">{formatTurnOrigin(origin, t)}</span>
     ) : null;
 
-  // 决策 8：说哪几维由轴决定，说的顺序在四个轴上是同一套（Agent → 项目 → 机器）；
+  // 说哪几维由轴决定，说的顺序在四个轴上是同一套（Agent → 项目 → 机器）；
   // 外部发起的应用/插件来源正交于分组轴，任意轴上都附在末尾。
   const dimensions: [string, React.ReactNode][] =
     axis === "time"

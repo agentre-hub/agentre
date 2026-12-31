@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 // 外壳扫荡的守卫：外壳、弹层、面板与共享包的会话索引 / 项目 / 导入 / 引导 / 状态条
-// 不再用边或分隔线分区（规格「结构线」）。保留项靠类名区分、不在此列：
+// 不再用边或分隔线分区。保留项靠类名区分、不在此列：
 // 状态色条（border-l-2 border-status-*）、拖放落点、键盘焦点环。
 
 const ROOT = resolve(__dirname, "../../../..");

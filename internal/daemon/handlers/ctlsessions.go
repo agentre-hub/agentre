@@ -507,8 +507,8 @@ func (c *CtlSessions) awaitCtlSendBinding(ctx context.Context, owner ctlSession,
 	}
 }
 
-// bindCtlSend 在 owner 那一轮里匹配发出这次 send 的 shell 调用并占住它(spec「Binding」:
-// 父轮的宿主负责绑定),按 match 判定。reason 非空 = 不绑定;reason 为 no_candidate 时 self
+// bindCtlSend 在 owner 那一轮里匹配发出这次 send 的 shell 调用并占住它(父轮的宿主负责绑定),按 match
+// 判定。reason 非空 = 不绑定;reason 为 no_candidate 时 self
 // 记进这一轮的等待名单,changed 是下一条外层调用的到达信号。
 //
 // 转录锁与会话表的锁不嵌套:先在 t.mu 下取候选,再在 c.mu 下核对这一轮仍是当前轮、候选

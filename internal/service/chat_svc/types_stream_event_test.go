@@ -39,7 +39,7 @@ func TestStreamSubagentActivityStarted_EventMarshal(t *testing.T) {
 }
 
 // TestStreamSubagentModel_EventMarshal 钉住 wire 形状:{kind, toolUseId, model}三个
-// 字段,不夹带 subagent 全量快照(R4)。
+// 字段,不夹带 subagent 全量快照。
 func TestStreamSubagentModel_EventMarshal(t *testing.T) {
 	evt := chat_svc.ChatStreamEvent{
 		Kind:       chat_svc.StreamSubagentModel,

@@ -213,7 +213,7 @@ func setupChatTest(t *testing.T) *chatMocks {
 		}).AnyTimes()
 	// pi 恢复标记落在 app_settings,用真实现走同一份 sqlmock,标记 SQL 才进得了断言。
 	app_setting_repo.RegisterAppSetting(app_setting_repo.NewAppSetting())
-	// 默认宽松桩：第一轮把派发出来的设备与引擎配置钉进会话行（spec 2026-11-25 决策 10），以及
+	// 默认宽松桩：第一轮把派发出来的设备与引擎配置钉进会话行，以及
 	// 借到远端连接后记下执行设备，对这批既有测试都是无关副作用。gomock 按注册顺序匹配,
 	// AnyTimes() 注册在最前会拦掉这两个方法的全部调用,因此不要在具体测试里对同一方法再叠加
 	// 精确期望(永远匹配不到);验证钉住本身的用例在 engine_pin_test.go / session_pin_test.go
@@ -223,7 +223,7 @@ func setupChatTest(t *testing.T) *chatMocks {
 		func(_ context.Context, _ int64, pin chat_repo.SessionPin) (chat_repo.SessionPinResult, error) {
 			return chat_repo.SessionPinResult{Outcome: chat_repo.SessionPinSaved, Stored: pin}, nil
 		}).AnyTimes()
-	// 默认宽松桩:首个回合把记忆快照存到会话行上(spec 2026-11-11 决策 11)。这批用例的
+	// 默认宽松桩:首个回合把记忆快照存到会话行上。这批用例的
 	// agent 记忆开关是零值(关),存下的是空快照;快照本身的行为在
 	// memory_snapshot_internal_test.go 里用专门搭的环境覆盖。
 	m.session.EXPECT().SaveMemorySnapshot(gomock.Any(), gomock.Any(), gomock.Any()).Return(true, nil).AnyTimes()
@@ -1060,7 +1060,7 @@ func TestLoadSession_PopulatesDeviceFields(t *testing.T) {
 		})
 
 		convey.Convey("钉在远端设备上 + device 在线 → DeviceID/DeviceName/Online 填充", func() {
-			// 跑在远端的会话第一轮就钉住了那台设备（决策 10）。
+			// 跑在远端的会话第一轮就钉住了那台设备。
 			m.session.EXPECT().Find(ctx, int64(101)).Return(&chat_entity.Session{
 				ID: 101, AgentID: 51, Status: consts.ACTIVE, EngineProfileID: 61, ExecDeviceFingerprint: "sha256:device-7",
 			}, nil)
@@ -1106,7 +1106,7 @@ func TestLoadSession_PopulatesDeviceFields(t *testing.T) {
 			assert.False(t, resp.Session.DeviceRemoved, "读不出来不是「已移除」：保持今天的降级")
 		})
 
-		// spec 2026-11-30「会话所在设备已移除」：设备被移除后会话头与提示条要说「已移除」，
+		// 设备被移除后会话头与提示条要说「已移除」，
 		// 并显示它最后的名称 —— 不能再把它当成一台离线的机器。
 		convey.Convey("设备已移除 + 移除记录里留着名字 → DeviceRemoved, 名字取最后那个", func() {
 			m.session.EXPECT().Find(ctx, int64(105)).Return(&chat_entity.Session{
@@ -1174,7 +1174,7 @@ func TestLoadSession_PopulatesDeviceFields(t *testing.T) {
 			assert.False(t, resp.Session.Online)
 		})
 
-		convey.Convey("会话钉在另一份引擎配置上 → 聊天头解析钉住的那份与那台设备，而不是成员此刻生效的那份(决策 10)", func() {
+		convey.Convey("会话钉在另一份引擎配置上 → 聊天头解析钉住的那份与那台设备，而不是成员此刻生效的那份", func() {
 			m.session.EXPECT().Find(ctx, int64(103)).Return(&chat_entity.Session{
 				ID: 103, AgentID: 53, Status: consts.ACTIVE, EngineProfileID: 72, ExecDeviceFingerprint: "sha256:device-9",
 			}, nil)
@@ -1200,7 +1200,7 @@ func TestLoadSession_PopulatesDeviceFields(t *testing.T) {
 		convey.Convey("钉住的那份引擎配置已被删除 → 按它最后的设置展示，后端字段不留空", func() {
 			// 会话钉在 72 上，那份配置后来被删。展示口径若读不到它，整组后端字段留空，前端
 			// activeBackendType 为空串，composer 的模型 pill 与权限模式 pill 一起不渲染。钉住的
-			// 会话按被删配置最后的设置继续（决策 10），展示与执行同一口径（FindAnyStatus）。
+			// 会话按被删配置最后的设置继续，展示与执行同一口径（FindAnyStatus）。
 			m.session.EXPECT().Find(ctx, int64(104)).Return(&chat_entity.Session{
 				ID: 104, AgentID: 54, Status: consts.ACTIVE, EngineProfileID: 72,
 			}, nil)
@@ -1225,7 +1225,7 @@ func TestLoadSession_PopulatesDeviceFields(t *testing.T) {
 // 面板要能区分"本机未配置路径"和其它没有 cwd 的情形，靠的就是这个字段——Wails
 // 边界只过 Error() 字符串，没有它前端只能拿到空 cwd，猜不出具体原因。
 func TestLoadSession_PopulatesCwdUnavailableReason(t *testing.T) {
-	convey.Convey("LoadSession 把 resolveSessionCwd 的错误分类成 CwdUnavailableReason（R10）", t, func() {
+	convey.Convey("LoadSession 把 resolveSessionCwd 的错误分类成 CwdUnavailableReason", t, func() {
 		m := setupChatTest(t)
 		ctx := context.Background()
 
@@ -2291,7 +2291,7 @@ func TestSend_PersistsProviderSessionIDBeforeStreamDrains(t *testing.T) {
 	assert.True(t, persistedBeforeDrain, "provider session id must be persisted before the runtime event stream drains")
 }
 
-// TestSend_FreshSessionReflectsLocalProviderSessionID 覆盖挂账修复(2026-08-11)的
+// TestSend_FreshSessionReflectsLocalProviderSessionID 覆盖挂账修复的
 // 生产者侧:chat_svc 在本地 sess.ProviderSessionID 为空(regenerate 无锚点 / provider 会话
 // 失效恢复同此)时,必须在 RunRequest 上声明 FreshSession=true,daemon 才不拿落库旧 id 续话;
 // 本地有可续的原生会话时保持 false,决策 8 的续话语义原样。
@@ -3257,7 +3257,7 @@ func TestGoal_CodexRoutesToGoalController(t *testing.T) {
 // （唯一口径）」）。
 //
 // goal 与 turn 共用同一个 codex app-server 会话池：acquireSession 的启动期比对键是
-// (effectiveModel, effectiveProviderKey)（决策 4），goal 侧若还按 agent 绑定解析
+// (effectiveModel, effectiveProviderKey)，goal 侧若还按 agent 绑定解析
 // Provider，两边比对键就不一致 —— 一次 /goal 会把这条会话正在用的 app-server evict 掉
 // 重 spawn（下一轮 turn 再 evict 一次），而且这次 goal 本身就打在用户没选的那家上游。
 // 登录态后端（backend 未绑定、会话自己选了一家）是最直接的形态：Provider 会整个丢成 nil。
@@ -3375,8 +3375,7 @@ func TestStartGoal_CreatesCodexSessionAndSetsGoalBeforeFirstTurn(t *testing.T) {
 }
 
 // TestStartGoal_NewSessionPersistsDraftSelections 钉死「草稿态的瞬态选择随首次建会话
-// 一起落库」对 /goal 同样成立（spec 2026-08-11「新建与已有会话流程」、2026-09-01
-// 「新建会话」）：用 /goal 起头的新会话与首条 Send 建出的会话是同一件事，所选
+// 一起落库」对 /goal 同样成立：用 /goal 起头的新会话与首条 Send 建出的会话是同一件事，所选
 // ModelTarget / 思考力度不能在这条路上被丢掉。
 func TestStartGoal_NewSessionPersistsDraftSelections(t *testing.T) {
 	convey.Convey("Given a new Codex chat with a provider and effort picked in the draft, when /goal starts it, then both are persisted with the session and the goal runs on that provider", t, func() {
@@ -5983,7 +5982,7 @@ func TestSend_SteerConsumedSplitsMessages(t *testing.T) {
 		if assert.Len(t, consumed.UserMessages, 1) {
 			assert.Equal(t, int64(1002), consumed.UserMessages[0].ID)
 			assert.Equal(t, "follow-up", consumed.UserMessages[0].Blocks[0].Text)
-			// R17: 他端消息的来源标识随 UserMessages 带出(本机为空)。
+			// 他端消息的来源标识随 UserMessages 带出(本机为空)。
 			assert.Equal(t, devicefp.Initiator("sha256:remote-peer"), consumed.UserMessages[0].SourceDevice)
 			assert.Equal(t, "iPhone", consumed.UserMessages[0].SourceDeviceName)
 		}
@@ -6252,7 +6251,7 @@ func TestSend_AutoContinuesMultipleLevels(t *testing.T) {
 		assert.ElementsMatch(t, []string{"qid-c"}, consumedQueuedIDs[1])
 	}
 
-	// R17: 合并出的 auto-continue user 消息带提交方来源(取第一条非空;本地/未知为空)。
+	// 合并出的 auto-continue user 消息带提交方来源(取第一条非空;本地/未知为空)。
 	var autoUserMsg *chat_svc.ChatMessage
 	for _, ev := range m.events {
 		payload, ok := ev.Payload.(chat_svc.ChatStreamEvent)
@@ -10398,7 +10397,7 @@ func TestStop_OrphanWaitingSessionReconciledToIdle(t *testing.T) {
 }
 
 // TestStop_OutOfBandTurnIsInterruptedNotReconciled 钉死规范「中断带外轮」承诺的第二
-// 个可观察改善(docs/specs/2026-08-07-autonomous-turn-resilience.md):「带外轮独占帧流
+// 个可观察改善:「带外轮独占帧流
 // 期间，用户点『停止』能真正中断这一轮」。带外轮(自主续轮 / 后台 subagent 活动轮)
 // 不进 activeCancels —— 只放宽 Runtime.Abort 的活跃判据够不着这条通路:Stop 在
 // activeCancels 取不到条目时直接走 reconcileOrphanStop,把一个真在跑的会话谎报成

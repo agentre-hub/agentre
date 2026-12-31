@@ -24,7 +24,7 @@ type ExternalApproval struct {
 	RequestID string
 	Input     blocks.CtlApprovalInput
 	// Caller 是 agrctl 上报的调用方进程信息（CtlWriteRequest.caller_info），只作提示、
-	// 不作为信任依据（spec「外部调用的审批弹窗」）；没上报时为 nil。
+	// 不作为信任依据；没上报时为 nil。
 	Caller *CallerInfo
 }
 
@@ -37,7 +37,7 @@ type CallerInfo struct {
 }
 
 // ExternalApprovals 是桌面端全局审批弹窗背后的待审批队列（外部调用：握手 token、stdin
-// 不是 TTY）。执行者只管入队与撤下，4 分钟的挂起上限由执行者计时（spec 决策 12）。
+// 不是 TTY）。执行者只管入队与撤下，4 分钟的挂起上限由执行者计时。
 type ExternalApprovals interface {
 	// Enqueue 由执行者调用：把请求放上队列，返回应答 channel（true = 批准）。
 	Enqueue(ctx context.Context, a ExternalApproval) (<-chan bool, error)

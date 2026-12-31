@@ -54,7 +54,7 @@ func TestResolveProjectCwd(t *testing.T) {
 			convey.So(err, convey.ShouldBeNil)
 			convey.So(cwd, convey.ShouldEqual, "/repo")
 		})
-		convey.Convey("本地: 本机未配置路径 (R10) → ProjectLocalPathMissing,可与 ProjectLocationMissing 区分", func() {
+		convey.Convey("本地: 本机未配置路径 → ProjectLocalPathMissing,可与 ProjectLocationMissing 区分", func() {
 			ctx, mocks, svc := setupCwdTestFull(t)
 			mocks.proj.EXPECT().Find(ctx, int64(7)).Return(
 				&project_entity.Project{ID: 7, Path: "", Status: consts.ACTIVE, LocalPathMissing: true}, nil)

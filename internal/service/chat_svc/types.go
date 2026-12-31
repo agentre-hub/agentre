@@ -39,10 +39,10 @@ const (
 	StreamSubagentStarted  ChatStreamEventKind = "subagent_started"
 	StreamSubagentProgress ChatStreamEventKind = "subagent_progress"
 	StreamSubagentDone     ChatStreamEventKind = "subagent_done"
-	// StreamSubagentModel claudecode 从 subagent 内部 assistant 帧解析出实际模型时 emit
-	// (R2)。独立 kind,只带 ToolCallID + Model 两个字段——不复用 StreamSubagentProgress
+	// StreamSubagentModel claudecode 从 subagent 内部 assistant 帧解析出实际模型时 emit。独立 kind,
+	// 只带 ToolCallID + Model 两个字段——不复用 StreamSubagentProgress
 	// 的整份 Subagent 快照,避免与已累计的 toolUses/totalTokens/status 混在一起经前端
-	// 浅合并时把已有状态覆盖掉(R4)。
+	// 浅合并时把已有状态覆盖掉。
 	StreamSubagentModel ChatStreamEventKind = "subagent_model"
 	StreamRetry         ChatStreamEventKind = "retry"
 	StreamMessageEnd    ChatStreamEventKind = "message_end"
@@ -353,8 +353,8 @@ type ChatBlock struct {
 	Text  string `json:"text,omitempty"`  // text / thinking / tool_result / notice 文本
 	Level string `json:"level,omitempty"` // notice 级别
 
-	// notice 块专用:供应商回退提示的会话所选 provider_key（spec 2026-08-09 决策 8）,
-	// 或供应商切换提示切换后的会话级 key（2026-08-10 决策 9,空串 = 改回跟随 agent 绑定）。
+	// notice 块专用:供应商回退提示的会话所选 provider_key,
+	// 或供应商切换提示切换后的会话级 key（空串 = 改回跟随 agent 绑定）。
 	// 持久化时编码进 cago blocks.NoticeBlock.Text 的小 JSON,投影(noticeBlockToChatBlock)
 	// 解回这里;非结构化旧 notice 无此字段,前端回退到 Text 原样渲染。
 	ProviderKey string `json:"providerKey,omitempty"`
@@ -363,23 +363,23 @@ type ChatBlock struct {
 	// 渲染时优先用它,空则回退到 ProviderKey —— transcript 要读得懂"改用了哪个供应商"
 	// 而不是一串 UUID。
 	ProviderName string `json:"providerName,omitempty"`
-	// ModelKey 是切换 notice 里切换后的会话级 ModelKey（2026-08-11 决策 1）：固定模型
+	// ModelKey 是切换 notice 里切换后的会话级 ModelKey：固定模型
 	// 切换时非空，provider-default / 跟随 agent 绑定恒为空。
 	ModelKey string `json:"modelKey,omitempty"`
 	// ModelName 是 ModelKey 对应模型的展示名（后端产出 notice 时已解析到的实体），查不
 	// 到时留空；前端渲染时优先用它，空则回退到 ModelKey。
 	ModelName string `json:"modelName,omitempty"`
 	// NoticeKind 区分 notice 的来源:""=供应商回退提示(不写 kind),"switch"=用户
-	// 切换了会话供应商,"reasoning_effort"=用户切换了会话思考力度(2026-09-01 决策 7)。
+	// 切换了会话供应商,"reasoning_effort"=用户切换了会话思考力度。
 	// 前端据它选 t() 文案 —— 切回「跟随 agent 绑定」/「跟随后端配置」时 ProviderKey /
 	// ReasoningEffort 都为空,只有这个字段能把它与「没有 kind 的 notice」区分开。
 	NoticeKind string `json:"noticeKind,omitempty"`
-	// NoticePurpose 仅 noticeKind="hermes_unsupported_request" 时有值(spec
-	// 2026-09-17):Hermes 反向请求的只读用途分类(agentruntime.UnsupportedRequestPurpose
+	// NoticePurpose 仅 noticeKind="hermes_unsupported_request" 时有值:Hermes 反向请求的只读用途分类
+	// (agentruntime.UnsupportedRequestPurpose
 	// 镜像),前端按它选 t() 文案拼出提示句;从不是协议方法名或原始参数。
 	NoticePurpose string `json:"noticePurpose,omitempty"`
-	// ReasoningEffort 是 noticeKind="reasoning_effort" 那条切换 notice 切到的档位
-	// (spec 2026-09-01 决策 7)。空串 + 该 kind = 改回跟随后端配置;其它块恒为空。
+	// ReasoningEffort 是 noticeKind="reasoning_effort" 那条切换 notice 切到的档位。空串 + 该 kind =
+	// 改回跟随后端配置;其它块恒为空。
 	ReasoningEffort string          `json:"reasoningEffort,omitempty"`
 	Image           *ChatBlockImage `json:"image,omitempty"`
 
@@ -402,12 +402,12 @@ type ChatBlock struct {
 	// SubagentRunID 可选；空值表示 runtime/remote peer 未提供，仍作为父卡 fallback step 下行。
 	SubagentRunID string `json:"subagentRunId,omitempty"`
 	// Cwd 仅工具卡(tool_use / tool_result)上填:产生它时 AI 所在的目录,由执行侧
-	// 产生、随工具事件传来并落库(spec 2026-11-24-chat-right-toolwindows 决策 17)。
+	// 产生、随工具事件传来并落库。
 	// 空 = 没有这项记录(执行侧没有给出位置),消费方回落到会话工作目录。
 	Cwd string `json:"cwd,omitempty"`
 	// ResultCwd 仅外层 tool_use 卡上填:这次调用跑完之后 AI 所在的目录(结果的记录)。
 	// 派生视图按类型只取 tool_use、不取 tool_result,前端靠它推出加载窗口之前 AI 最后
-	// 在哪(spec「AI 当时所在目录」:重新加载后不变)。空 = 没有记录。
+	// 在哪(重新加载后不变)。空 = 没有记录。
 	ResultCwd string `json:"resultCwd,omitempty"`
 
 	// 仅外层 Agent / Task 工具的 tool_use block 上填，缓存 subagent 元数据快照
@@ -585,7 +585,7 @@ type ChatBlockSubagent struct {
 	// Resumes 是每一次「中断后被重开」时的既有终态,镜像
 	// blocks.SubagentStateBlock.Resumes；长度即恢复次数,空=从未中断过。
 	Resumes []blocks.SubagentInterruption `json:"resumes,omitempty"`
-	// Model 是子代理内部 assistant 帧解析出的实际模型(R2),first-wins(R3)。镜像
+	// Model 是子代理内部 assistant 帧解析出的实际模型,first-wins。镜像
 	// blocks.SubagentStateBlock.Model；空值表示尚未有内部帧到达。
 	Model string `json:"model,omitempty"`
 	// Origin / ChildSessionID / Isolated / FinalText 镜像 blocks.SubagentStateBlock 同名字段：
@@ -635,7 +635,7 @@ type ChatMessage struct {
 	SurfaceReplies []agentruntime.SurfaceReply `json:"surfaceReplies,omitempty"`
 	// BlocksLoaded 说明 Blocks 是不是这条消息的**全部**正文。
 	//
-	// 读路径是「元数据全量 + 块按需取」(决策 6):LoadSession 只给最近一个窗口的完整
+	// 读路径是「元数据全量 + 块按需取」:LoadSession 只给最近一个窗口的完整
 	// 正文,更早的消息先只给元数据(BlocksLoaded=false,Blocks 空或只含派生视图点名的
 	// 那几类块),前端向上滚动时再经 LoadMessageBlocks 取回。转录只渲染
 	// BlocksLoaded=true 的消息 —— 把半份正文当整份渲染,用户看到的就是缺了工具结果的
@@ -653,7 +653,7 @@ type ChatSessionLite struct {
 	ProviderSessionID string `json:"providerSessionId,omitempty"`
 	// AgentID / ProjectID 是会话的两个归属维度（ProjectID = 0 即未挂项目）。
 	//
-	// 单一会话索引按其中一维分组时，行首要放**另一维**（决策 4：按项目分组时行首是
+	// 单一会话索引按其中一维分组时，行首要放**另一维**（按项目分组时行首是
 	// agent 头像，按 Agent 分组时是项目色文件夹字形；决策 5 的时间轴两维都给）。
 	// 两个都要在 Lite 上：ChatSessionDetail 要等「这条会话被打开过」之后才有，侧栏拿不到。
 	AgentID        int64  `json:"agentId"`
@@ -709,15 +709,15 @@ type ChatSessionDetail struct {
 	// 绑定供应商名；皆无 → 「选择供应商」占位）。
 	ProviderKey      string `json:"providerKey"`
 	AgentProviderKey string `json:"agentProviderKey"`
-	// ModelKey 是这条会话自己选的 ModelKey（spec 2026-08-11 决策 1）：与 ProviderKey 组合
+	// ModelKey 是这条会话自己选的 ModelKey：与 ProviderKey 组合
 	// 成会话 ModelTarget（双空 = inherit-agent；providerKey 非空 + 空 = provider-default；
 	// 双非空 = fixed-model）。AgentModelKey 是该会话所用那一档 backend 绑定的固定模型
 	// key（未绑固定模型时为空）。前端 composer 的供应商 pill 用这四个值水合当前选择并
 	// 渲染「跟随绑定」标签。
 	ModelKey      string `json:"modelKey"`
 	AgentModelKey string `json:"agentModelKey"`
-	// ReasoningEffort 是这条会话自己钉的思考力度（chat_sessions.reasoning_effort，
-	// spec 2026-09-01 决策 1）；空串 = 跟随后端配置。AgentReasoningEffort 是该会话
+	// ReasoningEffort 是这条会话自己钉的思考力度（chat_sessions.reasoning_effort）；空串 = 跟随后端
+	// 配置。AgentReasoningEffort 是该会话
 	// 所用那一档 backend 配置的档位（空 = 后端也没配）。
 	//
 	// 两格分开回传、这里**不合成**有效档位：合成只在执行侧的
@@ -774,7 +774,7 @@ type ChatSessionDetail struct {
 	DeviceID   devicefp.Carrier `json:"deviceID"`
 	DeviceName string           `json:"deviceName"`
 	Online     bool             `json:"online"`
-	// DeviceRemoved 为真表示这台机器已被移除（spec 2026-11-30「会话所在设备已移除」）：
+	// DeviceRemoved 为真表示这台机器已被移除：
 	// 判据只在 remote_device_svc.SessionDevice。为真时前端把会话头与提示条从「离线」换成
 	// 「已移除」，名称取 DeviceName（没有时显示指纹前 12 位）。
 	DeviceRemoved bool   `json:"deviceRemoved,omitempty"`
@@ -786,7 +786,7 @@ type ChatSessionDetail struct {
 	// 填）。前端聊天头用它放宽 chip 显示守卫：远端会话总显示机器 chip；本机会话在还能派到
 	// 别的设备时也显示。0/1 不做区分——两者都不该显示 chip。
 	ExecTargetCount int `json:"execTargetCount"`
-	// CwdUnavailableReason 在 Cwd 为空时给出结构化原因（R10）：Wails 边界只过
+	// CwdUnavailableReason 在 Cwd 为空时给出结构化原因：Wails 边界只过
 	// Error() 字符串，没有结构化通道，前端因此没法从一个失败的 RPC 反推出"是本机
 	// 未配置路径,还是远端没配,还是自由会话压根没有 cwd"——这个字段把
 	// sessionCwd 的错误分类透出来，供会话文件面板据此展示 R10 专用的
@@ -808,12 +808,12 @@ type ChatSessionDetail struct {
 	UsageInput     int64 `json:"usageInput"`
 	UsageOutput    int64 `json:"usageOutput"`
 	UsageCacheRead int64 `json:"usageCacheRead"`
-	// EngineProfileID / EngineProfileSyncID 是这条会话钉住的引擎配置（spec 2026-11-25 决策 10）：
+	// EngineProfileID / EngineProfileSyncID 是这条会话钉住的引擎配置：
 	// 本机 id 与账号级同步标识。第一轮发出前（还没钉住）两项都是零值 —— 模型胶囊据此在第一轮
 	// 之后把引擎配置显示为锁定。钉住的配置后来被删时照样给出（会话按它最后的设置继续）。
 	EngineProfileID     int64  `json:"engineProfileId"`
 	EngineProfileSyncID string `json:"engineProfileSyncId"`
-	// 分支对话的来源(spec 2026-12-04「新对话的来源标识」;非分支会话三格皆零值):会话头据此
+	// 分支对话的来源(非分支会话三格皆零值):会话头据此
 	// 渲染「分叉自」那一段,点它切到来源会话的 tab。ForkedFromTitle 是来源**此刻**的标题
 	// (来源改名后跟着变);ForkedFromDeleted 为真表示来源已删,此时标题是它删除那一刻的标题
 	// (来源行已读不到时退回分叉那一刻保存的),那一段不可点。
@@ -827,7 +827,7 @@ type ChatSessionDetail struct {
 
 // BlockReason 是不可对话 Agent 的结构化原因枚举；空串 = 可对话（与 Chattable=true 一致）。
 // 唯一的原因是「没有生效的引擎配置」：有配置就一定能选来新建会话，实际能不能跑只由派发
-// 结果决定（spec 2026-11-30「能否对话」）。
+// 结果决定。
 type BlockReason string
 
 const (
@@ -899,7 +899,7 @@ type ListAgentsResponse struct {
 	Agents []ChatAgentItem `json:"agents"`
 }
 
-// LoadSessionRequest.SinceVersion 是增量读的游标(spec 2026-11-05 决策 4):前端手上
+// LoadSessionRequest.SinceVersion 是增量读的游标:前端手上
 // 已持有的最大消息版本(上一次响应的 Version)。>0 时 Messages 只含版本大于它的消息
 // (新增的、刚收尾的、以及块后来被改写过的旧消息),每条与全量读里同一条消息逐字一致
 // —— 窗口内带完整正文,窗口外只给元数据;0 = 全量读,与改动前一致。
@@ -918,8 +918,8 @@ type LoadSessionResponse struct {
 	Messages   []ChatMessage     `json:"messages"`
 	Version    int64             `json:"version"`
 	MessageIDs []int64           `json:"messageIds"`
-	// ForkableMessageIDs 是整条会话里此刻可以作为「分叉到新对话」起点的回复 id(spec
-	// 2026-12-04):已完成、没失败的 assistant 回复,后端支持分叉,且定得出它在原 CLI 会话
+	// ForkableMessageIDs 是整条会话里此刻可以作为「分叉到新对话」起点的回复 id:已完成、没失败的
+	// assistant 回复,后端支持分叉,且定得出它在原 CLI 会话
 	// 里的位置。判据与 Fork 的拒绝条件同一份(transcriptfork.BranchForkPoints)。
 	//
 	// 放在会话级而不是挂在单条消息上:往上翻页取回的更早回复不经过 LoadSession,新一轮
@@ -1004,8 +1004,7 @@ const (
 	// 两处各返回一种形状（比如缺 bgRunning、缺 project_id），就是「同一条会话在两个页面
 	// 显示不一样」的根。
 	SessionScopeProject SessionIndexScope = "project"
-	// SessionScopeMachine 跑在某一台机器上的会话 —— 索引的「按机器」轴那一组
-	// （docs/specs/2026-08-21-index-glyph-and-machine-axis.md）。
+	// SessionScopeMachine 跑在某一台机器上的会话 —— 索引的「按机器」轴那一组。
 	//
 	// 分组这一维是 chat_entity.Session.ExecDeviceID，而**不是** ChatSessionLite 上那个
 	// 从 backend 推出来的 DeviceID：前者是会话表上的一列（取数时就分得开），后者索引
@@ -1054,7 +1053,7 @@ type ListIndexSessionsResponse struct {
 }
 
 // ListSessionsByIDsRequest 按 id 取一组会话的索引行 —— 恢复出来、还没激活过的会话
-// 标签用它补标题与 agent（规格 2026-11-27-toolwindow-polish 决策 9）。
+// 标签用它补标题与 agent。
 type ListSessionsByIDsRequest struct {
 	IDs []int64 `json:"ids"`
 }
@@ -1116,7 +1115,7 @@ type SendRequest struct {
 	//   - codex: default / plan
 	// 空串表示不改已有会话；新建 codex 会话空串按 default 落库。
 	PermissionMode string `json:"permissionMode,omitempty"`
-	// ExecDevice 是新会话「在哪台设备上跑」弹层里手动选中的设备（spec「会话」）：仅新建会话
+	// ExecDevice 是新会话「在哪台设备上跑」弹层里手动选中的设备：仅新建会话
 	// 生效，空 = 按派发规则自动选。它此刻不能跑时派发回落到自动结果，不报错。第一轮发出后
 	// 会话已钉在它落到的设备上，这个字段不再起作用。
 	ExecDevice devicefp.Carrier `json:"execDevice,omitempty"`
@@ -1124,9 +1123,9 @@ type SendRequest struct {
 	// 成员生效的那份。只改本会话，第一轮发出后锁定。
 	EngineProfileID int64 `json:"engineProfileId,omitempty"`
 	// ProviderKey 仅新建会话（SessionID=0）生效：所选 LLM ModelTarget 的 ProviderKey，
-	// 随首条消息与 Session 一同 Create 落库（spec 决策 2）。空串 = 跟随 agent 绑定
-	// （inherit-agent）。已有会话在这里忽略——改 target 走 SetChatSessionModelTarget
-	// （2026-08-10 决策 1 / 2026-08-11 决策 1）。非空时校验：供应商必须存在、IsActive 且
+	// 随首条消息与 Session 一同 Create 落库。空串 = 跟随 agent 绑定
+	// （inherit-agent）。已有会话在这里忽略——改 target 走 SetChatSessionModelTarget。非空时校验：供
+	// 应商必须存在、IsActive 且
 	// 与后端 kind 兼容（ProviderTypeMatch），否则 Send 报错。
 	ProviderKey string `json:"providerKey,omitempty"`
 	// ModelKey 仅新建会话（SessionID=0）生效：所选 ModelTarget 的 ModelKey。
@@ -1135,7 +1134,7 @@ type SendRequest struct {
 	// 与 ProviderKey 一并随 Session 落库；已有会话忽略。
 	ModelKey string `json:"modelKey,omitempty"`
 	// ReasoningEffort 仅新建会话（SessionID=0）生效：草稿态选中的思考力度，随首条
-	// 消息与 Session 一同 Create 落库（spec 2026-09-01「新建会话」，与 ProviderKey /
+	// 消息与 Session 一同 Create 落库（与 ProviderKey /
 	// ModelKey 同一条规则）。空串 = 跟随后端配置。取值必须在 entity 那张六档表里，
 	// 否则 Send 报错——非法值不落库，也不留给下游 runtime 静默丢弃。已有会话忽略
 	// 这个字段：改档位走 SetChatSessionReasoningEffort（自下一轮生效 + 转录留痕）。
@@ -1155,10 +1154,10 @@ type SendRequest struct {
 	peerSource peerMessageSource
 	// peerBlocks 只由对端适配器填:runtime.run 带来的 userBlocks(浏览器控制台发的图
 	// 走的就是它)解码之后放在这里,与 Images 走同一条汇合口 —— 它们落进同一行用户
-	// 消息、也一起送去执行,而且同样受图片能力校验管(spec 2026-09-07-host-transcript-user-input
-	// 决策 3)。不进 Wails JSON:本地调用方发图走 Images,不能绕开那一格的解码与体积校验。
+	// 消息、也一起送去执行,而且同样受图片能力校验管。不进 Wails JSON:本地调用方发图走 Images,不能绕
+	// 开那一格的解码与体积校验。
 	peerBlocks []cagoblocks.ContentBlock
-	// conversationID 只由对端适配器填(R17:浏览器把新对话派到这台桌面端上跑,
+	// conversationID 只由对端适配器填(浏览器把新对话派到这台桌面端上跑,
 	// 号是浏览器铸的)。非空时新建的会话行就用这个身份落库 —— 本机另铸一个会让
 	// 同一条对话在两侧有两个身份,对端此后再也 attach 不上它。同样不进 Wails
 	// JSON:本地调用方不能指定一条对话的身份。已存在的会话忽略这个字段。
@@ -1202,11 +1201,11 @@ type SendResponse struct {
 	Stream             string `json:"stream"`
 	// UserMessageSeq 是这一轮用户消息的最高持久帧号,只在桌面端**做宿主**（对端经
 	// runtime.run 派发过来）那条路上有值:发起方据它把游标推进到「我已经持有的
-	// 内容」(spec 2026-09-07 决策 1)。本机自己发消息时没有对端要对齐,留 0。
+	// 内容」。本机自己发消息时没有对端要对齐,留 0。
 	UserMessageSeq int64 `json:"userMessageSeq,omitempty"`
 	// UserMessageMinSeq 是同一条用户消息的最低持久帧号。带附件的一条用户消息占不止
 	// 一帧,发起方拿它比闸门(与游标之间不许有洞)、拿 UserMessageSeq 定落点;只占一帧
-	// 时两者相等(spec 2026-09-07-host-transcript-user-input 决策 4)。
+	// 时两者相等。
 	UserMessageMinSeq int64 `json:"userMessageMinSeq,omitempty"`
 }
 
@@ -1292,7 +1291,7 @@ type DeleteRequest struct {
 }
 type DeleteResponse struct{}
 
-// PreviewCleanupRequest 是批量清理的条件（spec 2026-11-12「批量清理」）。三个维度的 0
+// PreviewCleanupRequest 是批量清理的条件。三个维度的 0
 // 都是「不收窄」：BeforeMs = 0 即「全部」时间；ProjectID = 0 即「全部项目」，未挂项目
 // 的随手对话只在这一格里出现，挑具体项目时不含它们。
 type PreviewCleanupRequest struct {
@@ -1388,7 +1387,7 @@ type RegenerateRequest struct {
 	PermissionMode string `json:"permissionMode,omitempty"`
 }
 
-// ForkRequest 是「把这条回复为止的内容分叉成一个新对话」(spec 2026-12-04)。
+// ForkRequest 是「把这条回复为止的内容分叉成一个新对话」。
 // 原对话一个字都不改:新对话带它自己的会话行与复制过来的转录。
 type ForkRequest struct {
 	SessionID int64 `json:"sessionId"`
@@ -1520,8 +1519,8 @@ type SetChatSessionCLIModelResponse struct {
 	Value string `json:"value"`
 }
 
-// SetChatSessionModelTargetRequest 切换已有会话的 LLM ModelTarget（spec 2026-08-11
-// 决策 1）。ProviderKey 空 = 改回「跟随 agent 绑定」（inherit-agent，CLI 后端即回到自身
+// SetChatSessionModelTargetRequest 切换已有会话的 LLM ModelTarget。ProviderKey 空 = 改回「跟随
+// agent 绑定」（inherit-agent，CLI 后端即回到自身
 // 登录态）；ProviderKey 非空 + ModelKey 空 = provider-default（每轮解析该 Provider 当前
 // 默认）；两者都非空 = fixed-model。
 type SetChatSessionModelTargetRequest struct {
@@ -1532,7 +1531,7 @@ type SetChatSessionModelTargetRequest struct {
 
 // SetChatSessionModelTargetResponse 回传落库后的会话级 target 与该会话所用那一档 backend
 // 的绑定 target，前端据此立刻更新 pill 标签，不必再拉一次 LoadSession（乐观 UI 对账）。
-// 新 target 自下一轮生效：正在进行的轮不受影响（决策 8）。
+// 新 target 自下一轮生效：正在进行的轮不受影响。
 //
 // persisted（ProviderKey / ModelKey）是刚写入 chat_sessions 的两列；agent 绑定
 // （AgentProviderKey / AgentModelKey）供「跟随 agent 绑定」回落标签渲染。effective 目标
@@ -1544,8 +1543,8 @@ type SetChatSessionModelTargetResponse struct {
 	AgentModelKey    string `json:"agentModelKey"`
 }
 
-// SetChatSessionReasoningEffortRequest 切换已有会话的思考力度（spec 2026-09-01
-// 决策 1）。ReasoningEffort 取六档表里的值（"" / low / medium / high / xhigh / max）；
+// SetChatSessionReasoningEffortRequest 切换已有会话的思考力度。ReasoningEffort 取六档表里的值（"" /
+// low / medium / high / xhigh / max）；
 // 空串 = 改回「跟随该会话那一档 backend 的配置」，是要显式写下去的值而不是「不改」。
 type SetChatSessionReasoningEffortRequest struct {
 	SessionID       int64  `json:"sessionId"`
@@ -1554,7 +1553,7 @@ type SetChatSessionReasoningEffortRequest struct {
 
 // SetChatSessionReasoningEffortResponse 回传落库后的会话级档位与该会话所用那一档
 // backend 的配置档位，前端据此立刻更新控件脸上的有效档位与弹层「默认」区块的
-// `→ 跟随后端配置 · <档位>` 解析副行（决策 11），不必再拉一次 LoadSession。
+// `→ 跟随后端配置 · <档位>` 解析副行，不必再拉一次 LoadSession。
 // 有效档位 = ReasoningEffort 非空取它，否则取 BackendReasoningEffort。
 // 新档位自下一轮 spawn 生效：正在进行的轮不受影响。
 type SetChatSessionReasoningEffortResponse struct {

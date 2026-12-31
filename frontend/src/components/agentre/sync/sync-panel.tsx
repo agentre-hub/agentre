@@ -13,7 +13,7 @@ const NOW_REFRESH_INTERVAL_MS = 60_000;
 /**
  * 设置 → 同步(整页新增):同步状态卡 + 「没能同步的改动」卡。未登录时
  * `status` 为 `null`,这里直接不渲染任何内容——调用方(SettingsPage)据同一份
- * `status` 已经让「同步」这个导航项整个不出现(R12),这里只是同一判断的
+ * `status` 已经让「同步」这个导航项整个不出现,这里只是同一判断的
  * 兜底,不重复展示「请先登录」之类的说明。
  */
 export function SyncPanel() {

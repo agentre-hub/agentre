@@ -10,7 +10,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
 
-// V33（spec 2026-12-10 :116）账号模式：账号 server 不查 CLI 目录，agrctl 与控制台的成员执行
+// V33（116）账号模式：账号 server 不查 CLI 目录，agrctl 与控制台的成员执行
 // 设置同一个来源去查——派发计划里第一台能跑这位成员的设备，经 relay 问它的 CLI 模型目录。
 
 // cliWorld 在账号假世界里加一份走 CLI 登录的引擎配置（30）与跟随它的成员 plain-cli（44）：

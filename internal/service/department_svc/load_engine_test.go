@@ -16,7 +16,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/department_svc/mock_deps"
 )
 
-// TestLoad_EffectiveEngine 锁住组织索引行尾的「生效引擎配置」（spec 2026-11-25「组织索引」）：
+// TestLoad_EffectiveEngine 锁住组织索引行尾的「生效引擎配置」：
 // LoadOrg 一次给出每名成员按 成员 › 所在部门 › 上级部门 › 账号默认 解析出的配置，
 // 与 agent_svc.EffectiveEngine 同一条链；引擎配置只读一次清单，不逐成员查库。
 func TestLoad_EffectiveEngine(t *testing.T) {

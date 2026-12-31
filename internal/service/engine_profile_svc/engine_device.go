@@ -136,7 +136,7 @@ func (s *engineDeviceSvc) test(ctx context.Context, req *TestEngineProfileReques
 	if err != nil {
 		return nil, err
 	}
-	// 规格「引擎配置」:测试在一台能运行它的设备上执行 —— 本机优先,本机不能运行时用派发
+	// 测试在一台能运行它的设备上执行 —— 本机优先,本机不能运行时用派发
 	// 规则选出的第一台。草稿点名了设备就照办。分级路由要带上:它用到的供应商也要判。
 	if strings.TrimSpace(req.DeviceID) == "" && s.testDevice != nil {
 		fp, err := s.testDevice(ctx, &engine_profile_entity.EngineProfile{
@@ -345,7 +345,7 @@ func (s *engineDeviceSvc) testOpenClaw(
 		Model:   backend.OpenClawDefaultModel,
 	})
 	latency := time.Since(start).Milliseconds()
-	// 设备情况报「上次连接是否成功」(spec 2026-11-25「上报的内容」):真连出去了才记。
+	// 设备情况报「上次连接是否成功」:真连出去了才记。
 	devicefacts.DefaultConnections().Record(string(engine_profile_entity.TypeOpenClaw), backend.OpenClawGatewayURL, err == nil)
 	if err != nil {
 		// Gateway 客户端自己已经抹过一遍;这里再抹一次,让「凭据不出现在任何应答里」

@@ -324,7 +324,7 @@ func (g *Gateway) IssueToken(ctx context.Context, backend *engine_profile_entity
 }
 
 // IssueTokenFor 与 IssueToken 同形，但 token 路由到显式传入的 ModelTarget
-// （providerKey + modelKey，spec 决策 3/9）：chat flow 传本轮的 effective target
+// （providerKey + modelKey）：chat flow 传本轮的 effective target
 // （会话 provider_key/model_key > agent 绑定），于是「会话换了 target」不必换 backend、
 // 也不必污染 agent 绑定就能改上游。providerKey 为空 = CLI 登录态（只供 hook 上报位置）。
 func (g *Gateway) IssueTokenFor(

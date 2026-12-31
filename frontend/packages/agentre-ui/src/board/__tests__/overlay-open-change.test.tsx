@@ -1,4 +1,4 @@
-// 手机 PWA 整修（D1）：宿主用自己的历史层让系统返回键关浮层，所以包内四块浮层都要
+// 手机 PWA 整修：宿主用自己的历史层让系统返回键关浮层，所以包内四块浮层都要
 // 能「说出开合」并「被外部关掉」。全部可选；不传时与桌面一致。
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";

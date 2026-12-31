@@ -250,7 +250,7 @@ func (r *Runtime) ensureCursorLoaded(ctx context.Context, sid int64, ss *session
 // ── 通知分发(实时 + 补齐共用)────────────────────────────────────────────────
 
 // dispatchNotification 是五类通知的统一入口。R6 的三条规则都在这里,而它们**只**
-// 管持久帧(spec 2026-09-05 决策 4):
+// 管持久帧:
 //   - seq == 游标 + 1  → 消费并推进游标
 //   - seq >  游标 + 1  → **不消费**,改从游标发起一次增量拉取,拉平后再继续
 //   - seq <= 游标      → 丢弃(重复投递)
@@ -290,7 +290,7 @@ func (r *Runtime) dispatch(ctx context.Context, method string, h notifyHandler, 
 		return h(r, ctx, frame)
 	}
 	// 序号闸门按**本进程认识的那条会话**记游标:线上身份是 conversation_id,进程内
-	// 的游标表仍按 int64 索引(决策 6)。翻不出来的对话本进程从未为它发过请求,没有
+	// 的游标表仍按 int64 索引。翻不出来的对话本进程从未为它发过请求,没有
 	// 游标可言 —— 交给 handler 自己按未知会话处理。
 	sid := r.localSessionID(head.ConversationID)
 	if sid == 0 {
@@ -460,7 +460,7 @@ func (r *Runtime) skipSeq(sid int64, ss *sessionSync, seq int64) {
 
 // adoptDispatchedUserMessageSeq 把游标推进到宿主为**本端刚派发的那条用户消息**分配的
 // 持久帧号。那条内容是本端自己写下的,补齐不必也不该再交回来 —— 游标的含义从此是
-// 「我已经持有的内容」,而不是「宿主发过什么」(spec 2026-09-07 决策 1)。
+// 「我已经持有的内容」,而不是「宿主发过什么」。
 //
 // 一条用户消息可能占不止一帧(带附件),所以宿主回的是一个闭区间 [minSeq, maxSeq]:
 // 区间里的每一帧都是本端自己写下的那条消息。
@@ -468,8 +468,7 @@ func (r *Runtime) skipSeq(sid int64, ss *sessionSync, seq int64) {
 // 闸门与实时帧的连续闸同一条,只是比的是**最低号**:minSeq 必须不高于「游标 + 1」——
 // 也就是它与游标之间不许有洞。一个落后的消费方(重连后补齐还没跑完就发了新一轮)
 // 若无条件跳过去,中间那几帧就被永久跳过,那是硬不变量 1 的「漏」,比「重」更糟。
-// 闸门成立时落点是 maxSeq:区间内的帧本端全都持有,游标该盖住整段
-// (spec 2026-09-07-host-transcript-user-input 决策 4)。
+// 闸门成立时落点是 maxSeq:区间内的帧本端全都持有,游标该盖住整段。
 //
 // 两个号任一为 0 都不推进:宿主拒绝了该轮、在落库前失败,或对端是只认最高号那一格的
 // 旧构建 —— 判不出有没有洞就不动游标,行为退回决策 4 之前。
@@ -540,7 +539,7 @@ func frameRoute(frame any) (struct {
 // stampSeq 把补齐页里那一条自己的 seq 盖到帧上。
 //
 // 补齐页里的 params **不含 seq**(编号另记),所以补齐重放必须先盖再喂,
-// 否则每一帧都解出 seq=0,被「不大于游标就丢弃」的规则整段吞掉(R6)。
+// 否则每一帧都解出 seq=0,被「不大于游标就丢弃」的规则整段吞掉。
 //
 // 从前这一步要 json.Unmarshal 出帧、盖上、再 json.Marshal 回去;帧现在就是帧,
 // 盖一下即可。
@@ -921,7 +920,7 @@ func (r *Runtime) pinCursorFor(ctx context.Context, sid int64) (*sessionSync, in
 		return nil, 0, fmt.Errorf("load session cursor: %w", err)
 	}
 	if !valid {
-		// R12:实例标识对不上(daemon 重装 / 换机 / 数据目录被清)。记录的游标指向
+		// 实例标识对不上(daemon 重装 / 换机 / 数据目录被清)。记录的游标指向
 		// 另一个 daemon 实例的帧编号,拿它去拉会静默跳过整段转录,只能按已中断处理。
 		return nil, 0, errSessionUnrecoverable
 	}
@@ -1043,7 +1042,7 @@ func (r *Runtime) failAllSessions() {
 // failSession 只收尾一条会话(它接不回去了,但连接是好的)。
 //
 // 终止理由是 ErrRunInterrupted 而不是 ErrDaemonDisconnected:走到这里意味着 daemon
-// 重启后把它标成了中断态(R10)、它不在这台 daemon 上、或实例标识对不上导致游标失效
+// 重启后把它标成了中断态、它不在这台 daemon 上、或实例标识对不上导致游标失效
 // (R12 判「按已中断处理」)—— 连接明明是通的,说「连不上了」是错的。R15 要求这两种
 // 情形由消息文案区分,而文案的唯一依据就是这里交出去的哨兵。
 func (r *Runtime) failSession(sid int64) {
@@ -1250,7 +1249,7 @@ func (r *Runtime) sessionSummaries(ctx context.Context, conversationIDs []string
 				// 表里的零值格。
 				continue
 			}
-			// 这张表按 conversation_id 索引。账号级清单(R12)里两个对端各有一条**同号**
+			// 这张表按 conversation_id 索引。账号级清单里两个对端各有一条**同号**
 			// 会话曾经是常态,靠"自己那条胜出"的特判躲开并轨;对话身份全局唯一之后,那类
 			// 并轨由构造消失 —— 不是被更好地防住了,是没有了。
 			out[s.ConversationID] = s

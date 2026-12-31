@@ -32,7 +32,7 @@ func gapText(ctx context.Context, kind transcriptimport.GapKind) string {
 
 // gapNotifier 决定缺口说明块落在哪一轮。
 //
-// 口径(spec 决策 11):同一条缺口在**导入前**与**转录内**各说一次 —— 转录内说的
+// 口径:同一条缺口在**导入前**与**转录内**各说一次 —— 转录内说的
 // 那一次落在它第一次真的发生的那一轮,而不是每轮都重复一遍(42 轮的会话会变成
 // 42 条灰字)。
 //

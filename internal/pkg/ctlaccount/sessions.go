@@ -544,7 +544,7 @@ func (a *Client) sessionModel(c modelChoice, agentSyncID, backendType string) st
 }
 
 // followedModelID 是一条没钉模型（跟随）的会话实际跑的模型：它那位 agent 这一层之后的模型
-// （spec 2026-12-10：成员覆盖适用时是成员设定的，否则是生效引擎配置 —— CtlAgent.engine_id，
+// （成员覆盖适用时是成员设定的，否则是生效引擎配置 —— CtlAgent.engine_id，
 // 引擎配置不分设备 —— 的固定模型；执行者没报生效值时退回引擎配置的）。走 CLI 登录时是交给
 // CLI 的模型。提供方默认 / CLI 默认、找不到，或者引擎配置的运行时不是这条会话的运行时（这条
 // 会话跑的不是它）时交回空串 —— 不猜。

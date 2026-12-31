@@ -11,7 +11,7 @@ import { BoardCard } from "../board-card";
 import type { BoardCardDragBinding, BoardCardView, BoardPorts } from "../types";
 
 /**
- * 看板卡片上的审阅胶囊（规格 2026-12-10「看板」）：一个任务关联了审阅时，卡片右下角
+ * 看板卡片上的审阅胶囊：一个任务关联了审阅时，卡片右下角
  * 多一枚「状态 · 第 N 轮」的小签，有未解决对话串时再加数量；点它打开审阅，而不是
  * 打开卡片。
  *

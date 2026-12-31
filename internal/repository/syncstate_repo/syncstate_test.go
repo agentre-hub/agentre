@@ -17,7 +17,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
-// TestFindLocalID 按同步标识取本机主键——跨机引用落地时靠它翻回本地 ID（R2）。
+// TestFindLocalID 按同步标识取本机主键——跨机引用落地时靠它翻回本地 ID。
 func TestFindLocalID(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
 	repo := NewSyncState()
@@ -52,7 +52,7 @@ func TestFindLocalID_GivenUnknownKind_Errors(t *testing.T) {
 	assert.ErrorIs(t, err, ErrUnknownKind)
 }
 
-// TestFindVersion 版本守卫读的就是它：本机已有的版本与墓碑标记（R4/R6）。
+// TestFindVersion 版本守卫读的就是它：本机已有的版本与墓碑标记。
 func TestFindVersion(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
 	repo := NewSyncState()
@@ -105,7 +105,7 @@ func TestSaveMeta(t *testing.T) {
 
 // TestClaimForAccount_GivenUnownedRows R12a：登录前已有的行归入当前账号；没有同步
 // 标识的行就地补一个。只认领**存活**的行——本机已经软删的行不该被当成一次新建
-// 推上账号（R6）。未归属的行版本号本来就是 0，认领不动它。
+// 推上账号。未归属的行版本号本来就是 0，认领不动它。
 func TestClaimForAccount_GivenUnownedRows(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
 	repo := NewSyncState()
@@ -222,7 +222,7 @@ func TestClaimForAccount_GivenOneUpdateFails_RollsBackTheWholeBatch(t *testing.T
 }
 
 // TestClaimForAccount_GivenRowOfAnotherAccount_ClaimsItAndZeroesTheVersion
-// 规格 2026-09-04 决策 1 与决策 2：属于上一个账号的存活行也要归入当前账号，且
+// 属于上一个账号的存活行也要归入当前账号，且
 // **版本号必须清零**——它是上一个账号那套序列里的坐标，拿它当基版本上行是撒谎。
 func TestClaimForAccount_GivenRowOfAnotherAccount_ClaimsItAndZeroesTheVersion(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
@@ -342,7 +342,7 @@ func TestClaimForAccount_GivenTableWithoutStatus_SkipsStatusFilter(t *testing.T)
 // 既比不了大小，也会把新序列的全量快照整个挡在门外（版本守卫是「本机版本 >= 来的版本
 // 就不落」）。清零只碰版本号一列，墓碑标记不动。
 //
-// **不按账号过滤**（规格 2026-09-04）：换账号时本机的行还盖着**上一个**账号的版本号，
+// **不按账号过滤**：换账号时本机的行还盖着**上一个**账号的版本号，
 // 按当前账号过滤等于一行都清不到，新账号那份快照于是被守卫挡掉——固定同步标识那一行
 // （系统 Agent）因此会被上一个账号那份覆盖。
 func TestResetVersions(t *testing.T) {
@@ -374,7 +374,7 @@ func TestResetVersions_GivenTableWithoutStatus_SkipsStatusFilter(t *testing.T) {
 
 // TestListUnversioned 版本号只由 server 分配，为 0 就是「server 从没见过这一行」。
 // 判据与 ClaimForAccount 同一套：只要存活的行——本机已经软删或落了墓碑的不该被重新
-// 推上账号（R6）。
+// 推上账号。
 func TestListUnversioned(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
 	repo := NewSyncState()
@@ -450,7 +450,7 @@ func TestClaimForAccount_GivenLoggedOut_DoesNothing(t *testing.T) {
 }
 
 // TestClaimForAccount_GivenTheBoardKinds_ResolvesEveryTable 看板并入同步组带来的三个
-// 对象类型必须都在表名白名单里：认领（R12a）逐个跑一遍同步组的全部类型，任何一个
+// 对象类型必须都在表名白名单里：认领逐个跑一遍同步组的全部类型，任何一个
 // 不在白名单里就在那一次调用上报 ErrUnknownKind，把整轮同步——连同已经在用的九个
 // 类型——一起打断。
 func TestClaimForAccount_GivenTheBoardKinds_ResolvesEveryTable(t *testing.T) {
@@ -600,7 +600,7 @@ func TestSyncState_GivenTheReviewKinds_ResolvesEveryTable(t *testing.T) {
 	}
 }
 
-// 自动化定义的同步入口必须认得 automations 表：它是软删表、有自增 id，认领（R12a）、
+// 自动化定义的同步入口必须认得 automations 表：它是软删表、有自增 id，认领、
 // 按同步标识取本地行与写回元数据都会走到这里；漏掉白名单就在第一轮同步上报
 // ErrUnknownKind，把整轮同步一起打断。
 func TestClaimForAccountAndFindLocalID_GivenAutomation_ResolveTheAutomationsTable(t *testing.T) {

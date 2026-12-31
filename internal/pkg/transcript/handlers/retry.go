@@ -10,7 +10,7 @@ import (
 
 type RetryHandler struct{}
 
-// Apply 仅 emit retry 中间形态(no acc / no persist;spec §1.6)。
+// Apply 仅 emit retry 中间形态(no acc / no persist)。
 func (RetryHandler) Apply(ctx context.Context, ev agentruntime.Event, _ *turn.Accumulator, emit turn.Emitter, tc *turn.TurnContext) error {
 	r := ev.(agentruntime.Retry)
 	if emit != nil {

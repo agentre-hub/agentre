@@ -555,7 +555,7 @@ describe("ChatStreamsHost", () => {
     );
   });
 
-  // subagent_model(R2/R4):后端只带 toolUseId + model 两个字段(不复用整份 Subagent
+  // subagent_model:后端只带 toolUseId + model 两个字段(不复用整份 Subagent
   // 快照),避免浅合并把已累计的 status/toolUses/totalTokens 覆盖成空值。这里断言
   // ChatStreamsHost 把它 merge 进对应 tool_use block 时同样只碰 model 字段。
   it("Given a subagent_model event, When it arrives, Then it merges model into the tool_use block without clearing existing progress fields", async () => {

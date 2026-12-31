@@ -55,7 +55,7 @@ func assertConvergedByPolling(t *testing.T, h *harness) {
 // 连不上：退回 30 秒轮询，即今天的行为——不重试到底、不阻塞任何操作，更不丢变更。
 func TestStart_GivenAccountChannelUnreachable_KeepsPollingAndLosesNothing(t *testing.T) {
 	h := newHarness(t, true)
-	registerProjects(t, nil) // ticker 同时驱动本机路径上报（R16）
+	registerProjects(t, nil) // ticker 同时驱动本机路径上报
 	h.transport.pages = serverOnlyChange()
 	unreachable := errors.New("account channel: dial failed")
 	tr := h.withAccountChannel(func(int) (<-chan localsync.AccountChannelFrame, error) {

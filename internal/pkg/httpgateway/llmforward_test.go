@@ -413,7 +413,7 @@ func TestForwarder_RejectsProviderTypeMismatch(t *testing.T) {
 }
 
 // TestForwarder_SwitchedProviderRoutesSameTokenToNewUpstream 钉死会话切换供应商的转发
-// 侧（规格「网关路由与子进程重启」）：token 字符串整段会话不变（它已烤进 CLI 子进程
+// 侧：token 字符串整段会话不变（它已烤进 CLI 子进程
 // env），换供应商改的只是它的路由目标 —— 同一个 token 的下一条请求必须打到新供应商的
 // BaseURL、带新供应商的 APIKey、body 的 model 改写成新供应商的默认模型。
 func TestForwarder_SwitchedProviderRoutesSameTokenToNewUpstream(t *testing.T) {
@@ -464,7 +464,7 @@ func TestForwarder_SwitchedProviderRoutesSameTokenToNewUpstream(t *testing.T) {
 }
 
 // TestForwarder_SwitchedToMissingProviderKeeps502 切换目标在本机缺失/停用时，转发端点
-// 维持既有的 502（规格「网关路由与子进程重启」）：不静默回落旧供应商 —— 那会让用户以为
+// 维持既有的 502：不静默回落旧供应商 —— 那会让用户以为
 // 换成功了、实际还在老那家上跑。
 func TestForwarder_SwitchedToMissingProviderKeeps502(t *testing.T) {
 	upstream, _ := newRecordingUpstream(t, `{"ok":"old"}`)

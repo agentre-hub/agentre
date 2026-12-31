@@ -10,7 +10,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// SessionWork 是这台 agentred 上每条会话在主对话之外还在跑的工作(规格 2026-12-22「远程会话」),
+// SessionWork 是这台 agentred 上每条会话在主对话之外还在跑的工作,
 // 只在内存里:进程没了,工作也就没了。
 //
 // 它必须 Daemon 级(与 AgentProcesses 同一个理由):进程活过发起它的那条连接,清单又由另一族

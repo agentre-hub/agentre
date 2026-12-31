@@ -170,7 +170,7 @@ func TestRun_ModelResolution(t *testing.T) {
 			So(result.Model, ShouldBeEmpty)
 		})
 
-		// 后端默认模型（spec 2026-10-26 决策 7）：CLI 登录态下后端设了 defaultModel，
+		// 后端默认模型：CLI 登录态下后端设了 defaultModel，
 		// 那一轮就是用它的模型；app-server 没在 thread 结果里回报 model 时不能写 gpt-5.5
 		// 兜底——用户看到的是「实际会跑的模型」，而这个值就是本轮下发并生效的模型。
 		Convey("Given a codex backend default model, when app-server does not report model, then that default is reported instead of the hardcoded fallback", func() {
@@ -338,8 +338,8 @@ func TestRun_ModelChangeEvictsAndRespawns(t *testing.T) {
 	})
 }
 
-// TestRun_ProviderChangeEvictsAndRespawns 锁住 codex 的 evict 比对键扩展(spec
-// 2026-08-10 决策 4):model_provider/base_url 同是启动期 -c 覆盖项(WithModel 绑定在
+// TestRun_ProviderChangeEvictsAndRespawns 锁住 codex 的 evict 比对键扩展:model_provider/base_url 同
+// 是启动期 -c 覆盖项(WithModel 绑定在
 // Client 创建时),两个不同供应商可以配同一个 model id,只比解析出的 ModelID 会漏掉换
 // 供应商 —— 必须把 effectiveProviderKey 也纳入比对,否则会话切换供应商后复用池里的旧
 // app-server 进程,请求仍打旧供应商。
@@ -1625,7 +1625,7 @@ func TestRun_WebInitiatedFreeSessionResolvesCwdFromSyncID(t *testing.T) {
 }
 
 // Given 池里那条 app-server 会话没有记录过启动身份, When 这条会话又来一轮, Then 按
-// 「已变」处理:驱逐并重新 spawn(spec 2026-08-26 决策 4)。
+// 「已变」处理:驱逐并重新 spawn。
 func TestRun_UnrecordedLaunchIdentityEvictsAndRespawns(t *testing.T) {
 	Convey("Given 池里有一条没记录过启动身份的 codex 会话", t, func() {
 		pool := agentruntime.NewCLISessionPool(8)
@@ -1670,7 +1670,7 @@ func TestRun_UnrecordedLaunchIdentityEvictsAndRespawns(t *testing.T) {
 // Given 池里留着一条按某个思考力度起过一轮的 codex app-server, When 下一轮只改了力度
 // (模型/供应商都不变), Then 旧进程被驱逐、重新 spawn —— 力度是 spawn 时经
 // -c model_reasoning_effort= 烤进 app-server 的启动参数,复用旧进程就是拿旧档位跑新
-// 一轮(spec 2026-09-01「三后端下发档位的收敛」)。
+// 一轮。
 func TestRun_GivenReasoningEffortOnlyChanges_WhenRunningAgain_ThenTheOldSessionIsEvicted(t *testing.T) {
 	Convey("Given 一条 codex 会话已经用某个思考力度跑过一轮", t, func() {
 		pool := agentruntime.NewCLISessionPool(8)

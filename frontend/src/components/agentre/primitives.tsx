@@ -16,8 +16,8 @@ import { DeviceTag } from "./device-tag";
 import { type AgentColor, type AgentStatus, statusConfig } from "./types";
 
 /**
- * 身份方块的实现已经搬进共享包 `@agentre-hub/agentre-ui`（规格 2026-08-21
- * 「身份字形归一」）—— 同一枚记号此前在桌面端、包里和 agentre-server 各有一份。
+ * 身份方块的实现已经搬进共享包 `@agentre-hub/agentre-ui`—— 同一枚记号此前在桌面端、包里和
+ * agentre-server 各有一份。
  *
  * 这里只剩**宿主那一半**：把 `avatarIcon` 这个持久化 key 原样递进去。词表、预设
  * 注册表与「key → 节点」这一步都在包里（`org/icon-registry` 的 `iconNode`、

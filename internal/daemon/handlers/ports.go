@@ -50,32 +50,30 @@ type NotifierPort interface {
 	Request(ctx context.Context, method string, params any, result any) error
 }
 
-// TranscriptPort 把这台机器上跑出来的转录落进库:与桌面端**同形**的消息行 + 块行
-// (决策 1 / 8)。同一段内容只有这一种存储形态。
+// TranscriptPort 把这台机器上跑出来的转录落进库:与桌面端**同形**的消息行 + 块行。同一段内容只有这一
+// 种存储形态。
 //
 // 几个方法就是一轮转录的几个时刻:
 //
 //   - StartTurn:起手。把发起这一轮的用户消息落成一条 user 消息行,并建一条空的
 //     assistant 消息行,两行一并交回来。会话身份仍是 conversation_id;它到本机数字
-//     主键的翻译在实现里(决策 9),handlers 这一层不认识那个数字。用户那一行也要
+//     主键的翻译在实现里,handlers 这一层不认识那个数字。用户那一行也要
 //     交回来,是因为它起手就定稿了 —— 调用方当场把它作为持久帧发出去,取到的号才
 //     排在这一轮的最前面(没有用户文本的自主续轮交回 nil)。
 //     userBlocks 是这一轮随文本一起来的附件(runtime.run 的 userBlocks —— 浏览器
 //     控制台发图走的就是它)。它们与文本落在**同一行**用户消息里,顺序是「文本在前、
 //     附件在后」,与桌面端本机发图那条路一字不差(chat_svc.userBlocksForSend)。
-//     此前这一格不存在,附件只到得了模型、进不了任何宿主的转录
-//     (spec 2026-09-07-host-transcript-user-input 决策 3)。
+//     此前这一格不存在,附件只到得了模型、进不了任何宿主的转录。
 //     source 是提交这一轮的对端身份,盖进用户那一行的第一个文本块(没有文本时是第一张图)
 //     —— 与插话那一路(SegmentTurn)和桌面端做宿主时(chat_svc.steerUserMessage)同一份代码、
 //     同一个位置。它必须落在**这一行**上:发起方标识此前只骑在一条另发的预览帧上,
 //     而那条帧不进转录、也不参与补齐,于是转录里没人知道这句话是谁发的。
 //   - Checkpoint:轮内。每个 ToolResult(以及待决策的提出与作答等定稿时刻)之后一次,
-//     只写变化的块行。**在途那一轮抗崩溃只靠它**,不另立 WAL(决策 5)——
+//     只写变化的块行。**在途那一轮抗崩溃只靠它**,不另立 WAL——
 //     同一段内容只存这一种形态。
 //   - SegmentTurn:轮中分段。插话被后端消费掉的那一刻,当前 assistant 就此收口,
 //     后面接上每条插话的一行用户消息与一条空的新 assistant。桌面端做宿主时是同一个
-//     形状(chat_svc.persistConsumedSteers),两个宿主必须落下同一份转录
-//     (spec 2026-09-07-host-transcript-user-input 决策 1)。
+//     形状(chat_svc.persistConsumedSteers),两个宿主必须落下同一份转录。
 //   - PrecedeReply:轮中,而当前这条回复还没开口。在它这里断开只会留下一条空回复,所以插话排到它
 //     前面,它接着用。
 //   - AppendUserMessages:轮末。引擎到收口才报告的插话直接排在收口的回复之后:后面再没有
@@ -90,7 +88,7 @@ type NotifierPort interface {
 // 实现挂在 Daemon 级(一个 daemon 一份库),不是 per-connection:转录的生产者是活过
 // 连接的 fanout goroutine。
 //   - AllocateFrameSeqs:发布。块落了库才轮到取号,取到了才发得出去 —— 实时发布的
-//     持久帧与补齐交出的那一份因此永远是同一串号(决策 3 /「帧编号」)。它属于写入侧
+//     持久帧与补齐交出的那一份因此永远是同一串号。它属于写入侧
 //     而不是补齐读侧:一条持续在线的对端靠它推进游标,重连补齐才只补它真缺的那一段。
 type TranscriptPort interface {
 	StartTurn(ctx context.Context, conversationID, userText string, userBlocks []blocks.ContentBlock, source transcript.UserSource) (user, assistant *transcript_entity.Message, err error)
@@ -144,7 +142,7 @@ type SteerRow struct {
 type SubagentCardPort interface {
 	// FindSubagentCard 交回这条对话里承载 parent_tool_call_id==toolCallID 的 subagent_state
 	// 块的那条消息,正文齐全。会话身份是 conversation_id,它到本机数字主键的翻译在实现里
-	// (与 StartTurn 同一条,决策 9)—— 轮外的调用方手上没有一轮开出来的消息可借主键。
+	// (与 StartTurn 同一条)—— 轮外的调用方手上没有一轮开出来的消息可借主键。
 	// 对话不在本机 / toolCallID 为空 / 找不到时交回 (nil, nil):任务可能不属于这条会话,
 	// 或卡从没建过(前台 Bash 不建卡)。
 	FindSubagentCard(ctx context.Context, conversationID, toolCallID string) (*transcript_entity.Message, error)
@@ -340,7 +338,7 @@ type SelfUpdateActiveTurnsPort interface {
 type SessionDeletePort interface {
 	Delete(ctx context.Context, peerFingerprint devicefp.Initiator, peerSessionID string) (int64, error)
 	// OwnerOf 交回这条对话挂在哪个对端名下,不按调用方收窄;没有这条对话时 found=false。
-	// 只给账号鉴权、且没点名发起端的删除用(决策 16):会话行与转录都按对端收窄,删除
+	// 只给账号鉴权、且没点名发起端的删除用:会话行与转录都按对端收窄,删除
 	// 得先知道该收窄到谁。空指纹本身是合法的对端(本机),所以「不存在」单独交回。
 	OwnerOf(ctx context.Context, conversationID string) (owner devicefp.Initiator, found bool, err error)
 }
@@ -400,7 +398,7 @@ type DurableFrameRow struct {
 //
 // 它的**数据源**是持久化的转录(块 → 帧的投影 + 帧编号台账),交出的是「(seq, 那条
 // 通知)」。它只服务持久帧 —— 预览帧
-// 从不落库,补齐因此天然不重放逐 token 的过程(规格「两级帧与补齐」)。
+// 从不落库,补齐因此天然不重放逐 token 的过程。
 type DurableFrameReaderPort interface {
 	ListSince(ctx context.Context, peerFingerprint devicefp.Initiator, peerSessionID string, cursor int64, limit int) (rows []DurableFrameRow, hasMore bool, err error)
 	LatestSeq(ctx context.Context, peerFingerprint devicefp.Initiator, peerSessionID string) (int64, error)
@@ -410,8 +408,8 @@ type DurableFrameReaderPort interface {
 	// 转录求 seq,是清单分页时最大的一次白读。返回的 map 按 SessionRecord.PeerSessionID
 	// 键出。
 	LatestSeqs(ctx context.Context, rows []SessionRecord) (map[string]int64, error)
-	// OldestSeq 是该会话现存最老那一帧的 seq,一条都没有时 0。agentred 不回收转录(规格
-	// 2026-08-18 决策 8),所以当前实现发过号就报 1;补齐的客户端拿它当下界,分辨「游标之后
+	// OldestSeq 是该会话现存最老那一帧的 seq,一条都没有时 0。agentred 不回收转录,所以当前实现发过号
+	// 就报 1;补齐的客户端拿它当下界,分辨「游标之后
 	// 那一条还没写」与「它已经不在了」。库被从外部恢复或截断的情形,这个实现并不检测。
 	OldestSeq(ctx context.Context, peerFingerprint devicefp.Initiator, peerSessionID string) (int64, error)
 }
@@ -420,7 +418,7 @@ type DurableFrameReaderPort interface {
 // 当前由 cli.* handler 使用；chat.* 走 Runner 内部直拿 *httpgateway.Gateway 没经此端口。
 // 具体实现 *httpgateway.Gateway 自然满足本接口（方法签名一致）。
 //
-// IssueTokenFor / SetTokenTarget 是会话级 ModelTarget 切换用的两件（spec 决策 3/9/12）：
+// IssueTokenFor / SetTokenTarget 是会话级 ModelTarget 切换用的两件：
 // 按 wire 传来的 effective target 签发、以及在**不换 token 字符串**的前提下改既有
 // token 的路由目标 —— token 首轮就烤进 daemon 本机 spawn 的 CLI 子进程 env，重签会让
 // 它立刻 401。
@@ -443,7 +441,7 @@ type UsagePort interface {
 	Book(ctx context.Context, by usage_svc.Attribution, entries []usage.Entry, publish func(frame wire.EventFrame)) error
 }
 
-// EffectiveModel 是 daemon 侧解析出的执行模型（决策 11）：固定模型或当前默认模型。
+// EffectiveModel 是 daemon 侧解析出的执行模型：固定模型或当前默认模型。
 // ModelKey 稳定，ModelID 是实际发给上游的模型 id。
 //
 // ContextWindow / MaxOutput 随执行侧配置一路带下去：前者是目录里填的，留空时取自本机的模型资料
@@ -467,7 +465,7 @@ type EffectiveModel struct {
 // internal/pkg/httpgateway。
 type LLMProviderLookupPort interface {
 	FindByKey(ctx context.Context, key string) (*llm_provider_entity.LLMProvider, error)
-	// ResolveModel 从 daemon 自家目录解析 Provider 的执行模型（决策 11）：
+	// ResolveModel 从 daemon 自家目录解析 Provider 的执行模型：
 	//   - modelKey 空 → provider-default：Provider 当前默认模型（DefaultModelKey 精确命中
 	//     Models 且启用）。Provider 存在但无合法启用默认模型（无默认 / 默认缺失 / 默认停用）
 	//     → error（配置损坏，严格阻止），绝不回落旧单模型字段或空值静默执行；

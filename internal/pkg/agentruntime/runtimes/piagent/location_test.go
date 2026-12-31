@@ -64,7 +64,7 @@ func TestDrainStream_BashCommandsSetToolCwd(t *testing.T) {
 	assert.Equal(t, "/w", loc.Dir())
 }
 
-// 决策 16:子代理的位置变化只参与认领,不移动主会话的位置。子代理嵌套的 bash `cd`
+// 子代理的位置变化只参与认领,不移动主会话的位置。子代理嵌套的 bash `cd`
 // 仍让它自己的调用带上它的目录(chat_svc 据 ParentToolCallID 只认领),但主 agent
 // 之后的调用还在主位置。
 func TestDrainStream_SubagentCdDoesNotMoveMainLocation(t *testing.T) {

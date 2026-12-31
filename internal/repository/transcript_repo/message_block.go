@@ -101,7 +101,7 @@ func loadBlocks(ctx context.Context, messageIDs []int64, types []string) (map[in
 	return grouped, nil
 }
 
-// fillBlocks 给一批消息填上它们的正文,使实体在内存里照旧携带块(决策 7)。
+// fillBlocks 给一批消息填上它们的正文,使实体在内存里照旧携带块。
 // types 非空时只填这几类块,其余块不进内存。重组时解好的块随正文附在实体上,
 // GetBlocks 不必再整份解析一遍正文。
 func fillBlocks(ctx context.Context, msgs []*transcript_entity.Message, types []string) error {

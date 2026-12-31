@@ -20,7 +20,7 @@ import (
 // review_comment → review + 可选 thread（空表示概览普通评论）。
 //
 // 两类引用的处理不一样，这是规格要求的：
-//   - 项目 / 审阅 / 非空对话串是**阻塞**引用：父行先要落地（R2a），否则本行暂缓。
+//   - 项目 / 审阅 / 非空对话串是**阻塞**引用：父行先要落地，否则本行暂缓。
 //   - Agent（发起者、审阅者、修改者、被请审阅者、@ 对象、对话答复者）与任务是**软**引用：
 //     本机不认识时照常落地并原样保留同步标识，推送时不会把账号里的引用擦成空串。
 
@@ -172,7 +172,7 @@ func (reviewAdapter) remove(ctx context.Context, in *inbound) error {
 	return review_repo.Review().Delete(ctx, id)
 }
 
-// children 删审阅时它的动态、对话串、评论与清单标记一并落墓碑（R6）。它们凭**各自的**同步
+// children 删审阅时它的动态、对话串、评论与清单标记一并落墓碑。它们凭**各自的**同步
 // 标识上行，不是随审阅一起被删的隐式子行。
 func (reviewAdapter) children(ctx context.Context, syncID string) ([]relatedRow, error) {
 	id, err := syncstate_repo.SyncState().FindLocalID(ctx, syncwire.KindReview, syncID)
@@ -238,7 +238,7 @@ func reviewChildRows(ctx context.Context, reviewID int64) ([]relatedRow, error) 
 }
 
 // projectReviewRows 取一个项目名下五类审阅行（审阅 + 动态 + 对话串 + 评论 + 清单标记），
-// 删项目时它们一并落墓碑（R6）。五条查询全部按 project_id 的子查询展开，不按审阅逐篇循环。
+// 删项目时它们一并落墓碑。五条查询全部按 project_id 的子查询展开，不按审阅逐篇循环。
 func projectReviewRows(ctx context.Context, projectID int64) ([]relatedRow, error) {
 	reviews, err := review_repo.Review().ListUntombstonedByProject(ctx, projectID)
 	if err != nil {
@@ -563,7 +563,7 @@ func (reviewThreadAdapter) remove(ctx context.Context, in *inbound) error {
 	return review_repo.ReviewThread().Delete(ctx, id)
 }
 
-// children 删对话串（草稿）时它的评论一并落墓碑（R6）。
+// children 删对话串（草稿）时它的评论一并落墓碑。
 func (reviewThreadAdapter) children(ctx context.Context, syncID string) ([]relatedRow, error) {
 	id, err := syncstate_repo.SyncState().FindLocalID(ctx, syncwire.KindReviewThread, syncID)
 	if err != nil || id == 0 {

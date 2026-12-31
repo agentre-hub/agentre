@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// task 14 (R12):「同步」这个设置导航项只在 SyncStatus().enabled 为真时出现,
+// task 14:「同步」这个设置导航项只在 SyncStatus().enabled 为真时出现,
 // 不是灰掉、也不是点进去提示先登录——是整项不存在。这份文件只盯这一条守卫 +
 // 它带出的最小可见内容,详细的状态卡 / 列表行为在 sync/__tests__/sync-panel
 // 里覆盖。
@@ -56,7 +56,7 @@ function SyncDeepLinkNavigator() {
   );
 }
 
-describe("Settings sync nav guard (task 14, R12)", () => {
+describe("Settings sync nav guard (task 14)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     // 当前子页活在 store 里：上一条用例点过「同步」，不重置就会漏到这里，
