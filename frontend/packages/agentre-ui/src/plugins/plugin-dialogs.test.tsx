@@ -183,6 +183,106 @@ describe("AddPluginDialog", () => {
     expect(onAdded).toHaveBeenCalledWith(sampleGithubPlugin);
   });
 
+  describe("When the device list is read again while the dialog is open", () => {
+    const freshDevices = () => sampleDevices.map((device) => ({ ...device }));
+    const offline = (fingerprint: string) =>
+      freshDevices().map((device) =>
+        device.fingerprint === fingerprint
+          ? { ...device, online: false }
+          : device,
+      );
+    const dialog = (
+      port: PluginsPort,
+      devices: typeof sampleDevices,
+      open = true,
+    ) => (
+      <AddPluginDialog
+        open={open}
+        onOpenChange={vi.fn()}
+        devices={devices}
+        port={port}
+        onAdded={vi.fn()}
+      />
+    );
+    const urlInput = () => screen.getByLabelText(/Repository URL/i);
+    const reachReview = async () => {
+      await userEvent.type(urlInput(), "https://github.com/acme/demo");
+      await userEvent.click(screen.getByRole("button", { name: /Next/i }));
+      await screen.findByText(/Demo Git Plugin/);
+    };
+    const installedOn = async (port: PluginsPort) => {
+      await userEvent.click(screen.getByRole("button", { name: /^Install$/i }));
+      await waitFor(() => expect(port.addPlugin).toHaveBeenCalledTimes(1));
+      const [input] = vi.mocked(port.addPlugin).mock.calls[0];
+      return "placement" in input ? input.placement : undefined;
+    };
+
+    it("Then the typed source stays", async () => {
+      const port = createMockPluginsPort();
+      const { rerender } = render(dialog(port, []));
+      await userEvent.type(urlInput(), "https://github.com/acme/demo");
+
+      rerender(dialog(port, freshDevices()));
+
+      expect(urlInput()).toHaveValue("https://github.com/acme/demo");
+    });
+
+    it("Then the confirmation step and the chosen device stay", async () => {
+      const port = createMockPluginsPort();
+      const { rerender } = render(dialog(port, sampleDevices));
+      await reachReview();
+      await userEvent.click(screen.getByRole("combobox"));
+      await userEvent.click(
+        await screen.findByRole("option", { name: /build-server/i }),
+      );
+
+      rerender(dialog(port, freshDevices()));
+
+      expect(screen.getByText(/Demo Git Plugin/)).toBeInTheDocument();
+      expect(await installedOn(port)).toEqual({
+        mode: "device",
+        deviceFingerprint: "dev-build",
+      });
+    });
+
+    it("Then devices that arrive late still give a default one", async () => {
+      const port = createMockPluginsPort();
+      const { rerender } = render(dialog(port, []));
+      await reachReview();
+
+      rerender(dialog(port, freshDevices()));
+
+      expect(await installedOn(port)).toEqual({
+        mode: "device",
+        deviceFingerprint: "dev-mac",
+      });
+    });
+
+    it("Then a chosen device that went offline is replaced by one that is online", async () => {
+      const port = createMockPluginsPort();
+      const { rerender } = render(dialog(port, sampleDevices));
+      await reachReview();
+
+      rerender(dialog(port, offline("dev-mac")));
+
+      expect(await installedOn(port)).toEqual({
+        mode: "device",
+        deviceFingerprint: "dev-build",
+      });
+    });
+
+    it("Then closing and opening again starts from an empty form", async () => {
+      const port = createMockPluginsPort();
+      const { rerender } = render(dialog(port, sampleDevices));
+      await userEvent.type(urlInput(), "https://github.com/acme/demo");
+
+      rerender(dialog(port, sampleDevices, false));
+      rerender(dialog(port, sampleDevices));
+
+      expect(urlInput()).toHaveValue("");
+    });
+  });
+
   it("Given the typed source has moved on to the confirmation step, When the backdrop is clicked, Then the dialog stays open", async () => {
     const onOpenChange = vi.fn();
     render(

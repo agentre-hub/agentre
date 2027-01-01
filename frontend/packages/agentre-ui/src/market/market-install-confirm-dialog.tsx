@@ -59,20 +59,25 @@ export function MarketInstallConfirmDialog({
   onOpenInstalled,
 }: MarketInstallConfirmDialogProps) {
   const { t } = useUiTranslation();
-  const [deviceFingerprint, setDeviceFingerprint] = React.useState("");
+  const [pickedDevice, setPickedDevice] = React.useState("");
   const [jobId, setJobId] = React.useState<string | null>(null);
   const jobs = useInstallJobs();
   const job = jobs.find((entry) => entry.id === jobId) ?? null;
   // 插件失败后回到确认页：清单可能变了，要重新看过再装。
   const failedPlugin = job?.phase === "failed" && job.item.kind === "plugin";
 
-  const onlineDevices = React.useMemo(
-    () => devices.filter((d) => d.online),
-    [devices],
+  const onlineDevices = devices.filter((d) => d.online);
+  const freeDevices = onlineDevices.filter(
+    (d) => !installedOn?.includes(d.fingerprint),
   );
+  // 打开期间设备名单会在后台重读：已选的设备还能装就用它，没选或不能装了才用默认的那台。
+  const deviceFingerprint =
+    (
+      freeDevices.find((d) => d.fingerprint === pickedDevice) ??
+      freeDevices.find((d) => d.isCurrent) ??
+      freeDevices[0]
+    )?.fingerprint ?? "";
   const itemId = item?.id;
-  // 调用方每次渲染都给新数组；按内容比，免得把用户刚选的设备重置掉。
-  const installedKey = installedOn?.join("|") ?? "";
 
   const requiresDevice = React.useMemo(() => {
     if (!item) return false;
@@ -86,6 +91,7 @@ export function MarketInstallConfirmDialog({
 
   React.useEffect(() => {
     if (!open) return;
+    setPickedDevice("");
     // 正在装的时候打开，看到的就是它的进度。
     setJobId(
       installJobs
@@ -94,15 +100,6 @@ export function MarketInstallConfirmDialog({
         ?.id ?? null,
     );
   }, [open, itemId]);
-
-  React.useEffect(() => {
-    if (!open) return;
-    const taken = installedKey.split("|");
-    const free = onlineDevices.filter((d) => !taken.includes(d.fingerprint));
-    setDeviceFingerprint(
-      free.find((d) => d.isCurrent)?.fingerprint ?? free[0]?.fingerprint ?? "",
-    );
-  }, [open, onlineDevices, installedKey]);
 
   if (!item) return null;
 
@@ -188,7 +185,7 @@ export function MarketInstallConfirmDialog({
               ) : (
                 <Select
                   value={deviceFingerprint}
-                  onValueChange={setDeviceFingerprint}
+                  onValueChange={setPickedDevice}
                 >
                   <SelectTrigger
                     size="sm"

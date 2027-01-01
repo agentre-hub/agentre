@@ -117,7 +117,13 @@ export function AddPluginDialog({
     () => devices.filter((d) => d.online),
     [devices],
   );
-  const [pinnedDevice, setPinnedDevice] = React.useState("");
+  const [pickedDevice, setPickedDevice] = React.useState("");
+  // 打开期间设备名单会在后台重读：已选的设备还在线就用它，没选或已离线才用默认的那台。
+  const pinnedDevice = onlineDevices.some((d) => d.fingerprint === pickedDevice)
+    ? pickedDevice
+    : (onlineDevices.find((d) => d.isCurrent)?.fingerprint ??
+      onlineDevices[0]?.fingerprint ??
+      "");
 
   React.useEffect(() => {
     if (!open) return;
@@ -134,12 +140,8 @@ export function AddPluginDialog({
     setGitRef("");
     setGitPath("");
     setDirPath("");
-    setPinnedDevice(
-      onlineDevices.find((d) => d.isCurrent)?.fingerprint ??
-        onlineDevices[0]?.fingerprint ??
-        "",
-    );
-  }, [open, onlineDevices]);
+    setPickedDevice("");
+  }, [open]);
 
   const needsInspect =
     (sourceTab === "git" || sourceTab === "directory") &&
@@ -326,7 +328,7 @@ export function AddPluginDialog({
                     {t("plugins.error.noOnlineDevice")}
                   </p>
                 ) : (
-                  <Select value={pinnedDevice} onValueChange={setPinnedDevice}>
+                  <Select value={pinnedDevice} onValueChange={setPickedDevice}>
                     <SelectTrigger
                       size="sm"
                       className="h-8 w-full text-xs"
