@@ -98,7 +98,7 @@ func TestRestoreLostChange_GivenProviderRecordWithoutKey_ThenItKeepsTheCurrentKe
 	assert.Equal(t, "sk-current", p.APIKey)
 }
 
-// 本次改动之前记下的行可能还带着明文 key:列表交给界面时也不带出去。
+// 库里的行可能带着明文 key:列表交给界面时不带出去。
 func TestListLostChanges_GivenLegacyProviderRecordWithKey_ThenTheViewCarriesNoAPIKey(t *testing.T) {
 	h, _ := llmProviderHarness(t)
 	h.lost.rows = []*syncqueue_entity.LostChange{{

@@ -33,7 +33,7 @@ type memPipe struct {
 	latency time.Duration
 }
 
-// memPipePairWithLatency 造一对管道;latency 为 0 就是原先那对同进程的快管道。
+// memPipePairWithLatency 造一对管道;latency 为 0 就是同进程的快管道。
 //
 // 时延不是为了「慢一点」,而是为了把真链路上那件**决定性**的事补回来:帧是排着队走的,
 // 一条通知要等它前面积压的那些帧都交付完才轮得到。同进程的管道没有这一段,收尾通知

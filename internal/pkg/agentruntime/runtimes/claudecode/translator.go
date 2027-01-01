@@ -25,12 +25,12 @@ import (
 // (ToolCall / ToolResult)有 ParentToolCallID 字段承载这层归属,由下游渲染成派遣卡
 // 里的嵌套块;而 agentruntime.TextDelta / ThinkingDelta 结构上不承载 parent,一旦
 // emit 就与主 agent 自己的文本无法区分,会被 handlers.TextDeltaHandler 累进主会话
-// 正文并推上前端气泡(sess-2667:后台 subagent 在主轮结束后继续吐旁白,英文句子被
+// 正文并推上前端气泡(后台 subagent 在主轮结束后继续吐旁白,英文句子被
 // 贴进已收尾的中文消息末尾,且因 subagentChildBlocks 只收嵌套工具块而不落库,
-// 刷新即消失)。子代理旁白按产品决策丢弃,故在这唯一的生产点就不 emit —— remote
-// 侧 daemon 内跑的是同一个 translator,一并修好,不需要额外的 wire 字段。
+// 刷新即消失)。子代理旁白丢弃,故在这唯一的生产点就不 emit —— remote
+// 侧 daemon 内跑的是同一个 translator,不需要额外的 wire 字段。
 //
-// usage / stopErr 与旧 translator 同步:EventDone 时填 usage;EventError 时填
+// usage / stopErr:EventDone 时填 usage;EventError 时填
 // stopErr。
 func translate(ev claudecode.Event) (events []agentruntime.Event, usage *provider.Usage, stopErr error) {
 	switch ev.Kind {
@@ -88,7 +88,7 @@ func translate(ev claudecode.Event) (events []agentruntime.Event, usage *provide
 			}
 		}
 	case claudecode.EventSubagentModel:
-		// R2:pkg/claudecode 侧(parseAssistantContentWithUsage)是这条不变量
+		// pkg/claudecode 侧(parseAssistantContentWithUsage)是这条不变量
 		// (ParentToolUseID != "" && Model != "")的唯一生产者,已经保证只在两者都
 		// 非空时才产出这个 Kind(见 pkg/claudecode/session_test.go 的覆盖)。
 		// 同进程内不重复判空。
@@ -116,8 +116,7 @@ func translate(ev claudecode.Event) (events []agentruntime.Event, usage *provide
 	case claudecode.EventCompactBoundary:
 		// system.compact_boundary 帧:CLI 内部已完成上下文压缩,LLM 只看得到摘要。
 		// 透传 metadata 给 chat_svc,由它落 system message + 通知前端折叠旧消息。
-		// Compact 帧理论上一定带 CompactEvent(parseSystemTask 会初始化),nil 保护
-		// 兼容老解析路径。
+		// Compact 帧理论上一定带 CompactEvent(parseSystemTask 会初始化),nil 只是保护。
 		var info agentruntime.CompactBoundary
 		if ev.Compact != nil {
 			info.PreTokens = ev.Compact.PreTokens
@@ -143,7 +142,7 @@ func translate(ev claudecode.Event) (events []agentruntime.Event, usage *provide
 		// 主 agent 帧的 per-call usage:turn 内每次 API call 边界都推一条,让
 		// 上层(chat_svc → 前端 Composer 进度条)阶梯式刷新「已用上下文」。
 		// TotalInputTokens 按 Anthropic family 聚合 = prompt + cached + cacheCreation
-		// (spec §A token contract;event.go:109 的 UsageUpdate 文档)。
+		// (见 agentruntime.UsageUpdate 文档)。
 		u := ev.Usage
 		events = append(events, agentruntime.UsageUpdate{
 			Usage:            &u,

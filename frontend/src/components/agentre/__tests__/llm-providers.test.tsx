@@ -35,8 +35,7 @@ const appMocks = vi.hoisted(() => ({
 
 vi.mock("../../../../wailsjs/go/app/App", () => appMocks);
 
-// config:changed / sync:applied 是「本机或另一台设备写完了这五类资源」的两条事件
-// （docs/specs/2026-09-22-agrctl-resource-management.md「Real-time refresh」）；面板
+// config:changed / sync:applied 是「本机或另一台设备写完了这五类资源」的两条事件；面板
 // 要在它们到达时就地重拉，不显示任何提示条或 loading 横幅。
 const runtimeMocks = vi.hoisted(() => {
   const handlers = new Map<string, Set<(payload: unknown) => void>>();
@@ -490,7 +489,7 @@ describe("LlmProvidersPanel", () => {
     expect(texts[7]).toBe("");
   });
 
-  it("Given reference counts are still loading, When a model is selected, Then batch delete is available at once — counts inform, they no longer gate", async () => {
+  it("Given reference counts are still loading, When a model is selected, Then batch delete is available at once — counts inform, they do not gate", async () => {
     const user = userEvent.setup();
     let resolveReferences: ((value: unknown) => void) | undefined;
     installAppMock({
@@ -756,7 +755,7 @@ describe("LlmProvidersPanel", () => {
       }),
     );
 
-    // spec 2026-08-11「Provider management」：改默认模型前先展示动态影响并二次确认。
+    // 改默认模型前先展示动态影响并二次确认。
     await screen.findByRole("heading", {
       name: /Set default model to Opus 4\.1/i,
     });
@@ -1480,7 +1479,7 @@ describe("LlmProvidersPanel", () => {
 
     await waitForModelTable(/Anthropic models/);
 
-    // mockup 注解①：唯一新增入口交给页头 slot 渲染，面板自己不再留一层 strip
+    // 唯一新增入口交给页头 slot 渲染，面板自己不留一层 strip
     expect(
       within(screen.getByTestId("page-header")).getByRole("button", {
         name: "New Provider",
@@ -1491,7 +1490,7 @@ describe("LlmProvidersPanel", () => {
     ).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Add Provider" })).toBeNull();
     expect(screen.queryByText("Configured Providers")).toBeNull();
-    // mockup 注解①：删掉「已配置的供应商 / 共 N 个」重复计数条，不再单独占一层 strip
+    // 没有「已配置的供应商 / 共 N 个」重复计数条
     expect(screen.queryByText("1 total")).toBeNull();
   });
 

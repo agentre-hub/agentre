@@ -13,7 +13,7 @@ import (
 
 // 远程自更新 RPC 复用 update_svc 的解析/替换机器 —— 与 `agentred update` 走的是
 // 同一套判定,这一层只加「谁能触发它、并发时怎么排队」这两件本机独有的事。
-// 应答只回受理结果(spec「远程一键升级」一节):accepted 之前的每一步都在这次调用
+// 应答只回受理结果:accepted 之前的每一步都在这次调用
 // 里跑完 —— 有更新、目标可写、下载校验都过了才叫「受理」,这样 DOWNLOAD_FAILED /
 // NOT_WRITABLE / ALREADY_LATEST 才能作为这次调用的确定性结果、而不是日后才知道的
 // 异步进度。
@@ -42,7 +42,7 @@ const (
 type SelfUpdateParams struct {
 	// Channel 目标通道,空串按 update_svc.NormalizeChannel 的默认值(stable)解读。
 	Channel string
-	// Force 越过活跃轮次闸门,必须由调用方显式声明(决策 8)。
+	// Force 越过活跃轮次闸门,必须由调用方显式声明。
 	Force bool
 }
 
@@ -67,7 +67,7 @@ type SelfUpdateDeps struct {
 	Resolve func(ctx context.Context, opts update_svc.AgentredReleaseOptions) (*update_svc.AgentredRelease, error)
 	// Apply 下载、校验、替换,默认等价于 update_svc.ApplyAgentredUpdate。
 	Apply func(ctx context.Context, release *update_svc.AgentredRelease, opts update_svc.ApplyAgentredUpdateOptions) error
-	// Restart 在替换成功之后调用,让这台 daemon 被监管者重新拉起来(决策 7)。
+	// Restart 在替换成功之后调用,让这台 daemon 被监管者重新拉起来。
 	// 它在一个独立的 goroutine 里异步触发 —— 生产实现最终会终止进程,必须等这次
 	// RPC 的应答先被 protorpc 写出去,调用方才可能读到 accepted=true;调用时机因此
 	// 只保证「受理之后」,不保证具体早晚。测试注入的替身只需要记一次调用,不会真的
@@ -98,7 +98,7 @@ func NewSelfUpdateHandlers(deps SelfUpdateDeps) *SelfUpdateHandlers {
 //  2. 活跃轮次闸门——不越过它,一个字节都不该下载(与命令行同一条纪律)。
 //  3. 解析发布——已经是最新就没有必要再往下走。
 //  4. 下载、校验、替换——这一步本身失败时不可写与其它失败要分得清楚,好让界面按
-//     人话原因分别呈现(spec 决策 22)。
+//     人话原因分别呈现。
 func (h *SelfUpdateHandlers) Update(ctx context.Context, params SelfUpdateParams) (SelfUpdateResult, error) {
 	if !h.mu.TryLock() {
 		return SelfUpdateResult{
@@ -188,8 +188,7 @@ func DefaultSelfUpdateApply(ctx context.Context, release *update_svc.AgentredRel
 // DefaultSelfUpdateRestart 是 SelfUpdateDeps.Restart 的生产实现:等应答有机会被
 // protorpc 写出连接之后,让这个进程退出——有监管者(systemd / launchd / 容器的
 // restart policy)会把它重新拉起来并带着刚换上的新二进制;没有监管者时它就留在
-// 退出状态,这是决策 7 与「远程一键升级」一节写明的已知代价,界面据此按超时失败
-// 呈现,而不是这里再去猜有没有监管者。
+// 退出状态,界面据此按超时失败呈现,而不是这里再去猜有没有监管者。
 //
 // 这里选择直接退出而不是调用 ServiceManager.Restart:那一套只活在 cmd/agentred
 // (裸二进制、短命进程,专门为了从外部重启另一个正在跑的 daemon 而写),daemon 自己
@@ -207,7 +206,7 @@ func DefaultSelfUpdateRestart() {
 // 数:本仓库写给 systemd 的 unit 是 `Restart=on-failure`
 // (cmd/agentred/service_systemd.go),Windows 那份计划任务同样只在任务失败后重试 ——
 // 干净退出(0)在它们眼里是「这个进程自己不想跑了」,于是一次远程一键升级会把机器停在
-// 升级后的第一秒,而 spec 只把「退出之后不会回来」这条代价留给前台裸跑。launchd 的
+// 升级后的第一秒(「退出之后不会回来」只该是前台裸跑的代价)。launchd 的
 // KeepAlive 与容器的 restart policy 对退出码不敏感,非零对它们无害。
 //
 // 取 75(EX_TEMPFAIL,「暂时性失败,请重试」)而不是随手一个 1:这次退出确实不是正常

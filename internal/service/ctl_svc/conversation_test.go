@@ -445,7 +445,7 @@ func TestSend_RunningSession_RefusesOrSteers(t *testing.T) {
 
 // ---- 会话级 token ----
 
-// spec「授权与审批」会话级 token:可以继续任何可见会话,自己所在的会话除外;可以读 / 等;
+// 会话级 token:可以继续任何可见会话,自己所在的会话除外;可以读 / 等;
 // 不能停止。
 func TestSessionToken_ConversationRules(t *testing.T) {
 	convs := newFakeConversations(conv(100, convA, chat_svc.CtlStatusIdle), conv(42, convB, chat_svc.CtlStatusIdle))

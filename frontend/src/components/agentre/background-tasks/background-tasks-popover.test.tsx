@@ -89,7 +89,7 @@ describe("BackgroundTasksPopoverContent processes", () => {
     ).toHaveLength(5);
   });
 
-  // A5:多端口时每个端口各自是一颗按钮,打开的就是那个端口;行尾不再放含糊的图标键。
+  // 多端口时每个端口各自是一颗按钮,打开的就是那个端口;行尾不放含糊的图标键。
   it("Given a process with several ports, When a port button is clicked, Then that port opens and no row-end open button is offered", async () => {
     const onOpen = vi.fn();
     render(
@@ -220,7 +220,7 @@ describe("BackgroundTasksPopoverContent processes", () => {
   );
 });
 
-// A4:结束进程不可恢复,两段式确认;执行中转圈,失败复原。
+// 结束进程不可恢复,两段式确认;执行中转圈,失败复原。
 describe("BackgroundTasksPopoverContent kill process", () => {
   it("Given a process, When kill is clicked once, Then nothing runs and the button turns into a destructive Stop? confirm", async () => {
     const onKill = vi.fn();
@@ -332,7 +332,7 @@ describe("BackgroundTasksPopoverContent process row", () => {
   });
 });
 
-// A4:停止后台任务点下后转圈并禁用,直到状态变化或调用失败。
+// 停止后台任务点下后转圈并禁用,直到状态变化或调用失败。
 describe("BackgroundTasksPopoverContent stop task", () => {
   const runningWithId: BackgroundTask = { ...runningBash, taskId: "b3875slp0" };
 

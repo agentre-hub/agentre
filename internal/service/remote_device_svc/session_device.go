@@ -10,7 +10,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// SessionDeviceState 是一条会话所在设备此刻的状态（spec 2026-11-30「会话所在设备已移除」）。
+// SessionDeviceState 是一条会话所在设备此刻的状态。
 type SessionDeviceState struct {
 	// ID 是本机存活配对行的行号；0 = 本机没有它的存活行（已移除，或从没配对过）。
 	ID int64
@@ -32,7 +32,7 @@ type SessionDeviceState struct {
 //     （见 tombstonedFingerprints）。
 //
 // 读失败、还没读过清单（未登录 / 拉取失败 / 还没拉过）、没有任何记录但账号里有它，一律答
-// 「不知道」，由调用方保持今天的降级（名字留空、按离线处理）。
+// 「不知道」，由调用方降级（名字留空、按离线处理）。
 //
 // 手动 LAN 配对的行不受账号清单影响：它本来就可能不属于任何账号，账号里没有它不说明
 // 它被移除了。空指纹是本机，本机永远不是远端设备。

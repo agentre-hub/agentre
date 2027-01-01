@@ -4,7 +4,7 @@ import { Alert, AlertDescription, Button } from "@agentre-hub/agentre-ui";
 
 import type { ChatPanelNotice } from "./notice";
 
-/** Inline notice (取代 window.alert)。
+/** Inline notice。
  *  error / info 两种态共用一个 slot，最多挂一条；右侧 × 关闭。
  *  info 用 default Alert 样式（中性），error 用 destructive。 */
 function ChatPanelNoticeAlert({

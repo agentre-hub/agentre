@@ -3,8 +3,8 @@
  * `tool_approval` 审批卡。
  *
  * Go 侧的历史投影把落库的 `tool_approval` 块折成 `tool_approval_requested`（外加终态
- * 那一帧 `tool_approval_resolved`）。它此前落 `unrecognized_block`，在这些面上只是一条
- * 印着 JSON 的提示条 —— 控制台看不到审批卡，也答不了。这里从**帧**一路走到渲染：
+ * 那一帧 `tool_approval_resolved`）。落成 `unrecognized_block` 的话只是一条
+ * 印着 JSON 的提示条，控制台看不到审批卡，也答不了。这里从**帧**一路走到渲染：
  * 归约 → 行 → 行视图，证明它落到与桌面端同一张卡上（ctl → 变更清单卡，其余 → 原卡）。
  */
 import { render, screen } from "@testing-library/react";

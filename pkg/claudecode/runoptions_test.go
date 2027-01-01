@@ -7,7 +7,7 @@ import (
 )
 
 // TestRunOptions_SettersFillRunSpec 单元覆盖 Resume / ForkSession 两个 closure setter，
-// 原来 args_test 通过 runSpec 直接构造，这里补 closure path 的契约。
+// args_test 通过 runSpec 直接构造，这里补 closure path 的契约。
 func TestRunOptions_SettersFillRunSpec(t *testing.T) {
 	var s runSpec
 	Resume("sid-x")(&s)

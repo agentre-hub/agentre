@@ -115,8 +115,8 @@ export function useTabsView(): TabView[] {
   const agents = useChatAgentsStore((s) => s.agents);
   const { tree } = useProjectTree();
 
-  // 会话 meta 只有 agentId / agentName / agentColor；图标与上传图片在 agents 列表里
-  // （规格 2026-11-02 决策 17）。按 id 建一张表，避免每个 tab 各扫一遍。
+  // 会话 meta 只有 agentId / agentName / agentColor；图标与上传图片在 agents 列表里。按 id 建一张
+  // 表，避免每个 tab 各扫一遍。
   const agentByID = React.useMemo(() => {
     const m = new Map<number, AgentIdentity>();
     for (const a of agents) {
@@ -164,7 +164,7 @@ export function useTabsView(): TabView[] {
     const meta = sid ? (metas.get(sid) ?? null) : null;
     const pid = meta?.projectId ?? 0;
     // Peer Tab 不落本地 session/meta store：标题与状态都从 tab 自带元数据取，
-    // 项目色 / 来源 / 注意力一律不参与（R22：单端零变化）。
+    // 项目色 / 来源 / 注意力一律不参与（单端零变化）。
     if (tab.meta.kind === "peer") {
       return {
         id: tab.id,

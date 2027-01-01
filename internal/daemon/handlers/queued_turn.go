@@ -118,7 +118,7 @@ func (h *RuntimeHandlers) abandonQueued(ctx context.Context, rt any, conversatio
 	}
 }
 
-// consumedSteers 记下引擎报告读走的几条已经有了下落,并盖上提交方来源(R17)。它们写进对话之后才移出
+// consumedSteers 记下引擎报告读走的几条已经有了下落,并盖上提交方来源。它们写进对话之后才移出
 // 队列,见 turnTranscript.delivered。
 func (h *RuntimeHandlers) consumedSteers(rid int64, sc agentruntime.SteerConsumed) agentruntime.SteerConsumed {
 	h.queue.table.Settle(rid, steerIDs(sc.Steers)...)

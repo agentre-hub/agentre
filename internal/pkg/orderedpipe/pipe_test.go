@@ -32,7 +32,7 @@ func collectWithin[T any](t *testing.T, p *Pipe[T], d time.Duration) []T {
 // Then push 全部立刻返回,随后消费方仍能按原序拿到全部元素、并看到出口 close。
 //
 // 会被本用例拒绝的错误实现:出口是有界 channel、push 直接阻塞发送 —— 生产方在
-// 没有消费方时就卡住了,这正是 sess-3110 死锁的那一半。
+// 没有消费方时就卡住了。
 func TestPipe_PushNeverBlocksAndCloseFlushesInOrder(t *testing.T) {
 	p := New[int]()
 

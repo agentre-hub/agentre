@@ -69,7 +69,7 @@ describe("ToolApprovalCard", () => {
     expect(screen.queryByRole("button", { name: "Expand all" })).toBeNull();
   });
 
-  it("calls the answerToolApproval port with allow:true when approve is clicked", async () => {
+  it("calls the answerToolApproval port with once when approve is clicked", async () => {
     const user = userEvent.setup();
     renderCard(pending());
     await user.click(screen.getByText("Approve"));
@@ -79,11 +79,11 @@ describe("ToolApprovalCard", () => {
     expect(answerToolApproval).toHaveBeenCalledWith({
       sessionId: 42,
       requestId: "org-1",
-      allow: true,
+      decision: "once",
     });
   });
 
-  it("calls the answerToolApproval port with allow:false when reject is clicked", async () => {
+  it("calls the answerToolApproval port with deny when reject is clicked", async () => {
     const user = userEvent.setup();
     renderCard(pending());
     await user.click(screen.getByText("Reject"));
@@ -93,7 +93,7 @@ describe("ToolApprovalCard", () => {
     expect(answerToolApproval).toHaveBeenCalledWith({
       sessionId: 42,
       requestId: "org-1",
-      allow: false,
+      decision: "deny",
     });
   });
 
@@ -142,7 +142,7 @@ describe("ToolApprovalCard", () => {
     expect(screen.queryByText("Approve")).toBeNull();
   });
 
-  // toolKey==="ctl" 的变更清单卡(方案 B,spec 决策 6)细节渲染由
+  // toolKey==="ctl" 的变更清单卡(方案 B)细节渲染由
   // ctl-approval-card.test.tsx 覆盖;这里只锚路由入口本身的两个职责——
   // 认出 ctl 分派给新卡,认不出(其它 toolKey / 畸形 toolInput)时不改行为。
   it("dispatches to the ctl change-list card when toolKey is ctl", () => {

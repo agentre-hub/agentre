@@ -17,7 +17,7 @@ const i18n = {
 
 // 非用户发起的一轮在转录结构上只有一种长相(这条 assistant 前面没有 user 消息),
 // 但成因不止一种。分辨只能靠消息自己带的 turnTrigger —— 行渲染必须把它交给分隔卡,
-// 否则外部唤醒的一轮会被谎报成「后台任务完成」(sess-3797)。
+// 否则外部唤醒的一轮会被谎报成「后台任务完成」。
 function autonomousRow(turnTrigger?: string): TranscriptRow {
   return {
     key: "message:9:notice:0",

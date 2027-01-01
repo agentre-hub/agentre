@@ -19,8 +19,8 @@ var ErrPathRefused = errors.New("workspacefs: path refused")
 //
 // 调用方要拿基线,走 GitBranches 返回的 DefaultBaseline / Branches 两个字段,
 // 而不是直接调本包的 DefaultBaseline / RefExists —— 后两个是 in-process API,
-// 跨不过 daemon 边界,远端会话照着它们写就会本地一套规则、远端另一套(设计
-// 决策 4)。它们仍然导出,是因为本机分支与 GitBranches 自身都要用。
+// 跨不过 daemon 边界,远端会话照着它们写就会本地一套规则、远端另一套。
+// 它们仍然导出,是因为本机分支与 GitBranches 自身都要用。
 var ErrBaselineRequired = errors.New("workspacefs: baseline required for branch scope")
 
 // DefaultMaxEntries 是单层目录列举 / git 变动列举的条目上限,与
@@ -66,8 +66,7 @@ type Change struct {
 	Binary  bool         // 二进制或超过 1MiB 的文件;为 true 时不显示行数角标
 }
 
-// GitChangesScope 选择 GitChanges 计算"未提交档"还是"本分支档"(Git 模式设计
-// 决策 8)。
+// GitChangesScope 选择 GitChanges 计算"未提交档"还是"本分支档"。
 type GitChangesScope string
 
 const (
@@ -96,7 +95,7 @@ type Branch struct {
 // CurrentBranch / DefaultBaseline 随分支清单一起返回,而不是让调用方另调
 // DefaultBaseline():后者是 in-process API,跨不过 daemon 边界,远端会话只能
 // 从这一次 workspacefs.gitBranches RPC 里拿到基线推断结果。两端因此共用同一
-// 套推断规则(设计决策 4),而不是 host 侧照着分支清单再猜一遍。
+// 套推断规则,而不是 host 侧照着分支清单再猜一遍。
 type GitBranchesResult struct {
 	NotARepo bool     // dir 不在任何 git 工作树内;为 true 时其余字段恒为零值
 	Branches []Branch //

@@ -132,8 +132,8 @@ func New() *Runtime {
 // (fake 不真的执行权限模式,只是让这块 UI 有观测对象)。fake 实际消费注入的
 // MCPServers(调各 tool endpoint),但不真正执行 LLM,只回显文本。
 //
-// CapForkSession 让前端在回复上传 onFork,分叉图标才出现在 e2e 里(spec
-// 2026-12-04 决策 5 按能力门控);fake 不真的派生 CLI 会话,Run 只保证
+// CapForkSession 让前端在回复上传 onFork,分叉图标才出现在 e2e 里(按能力门控);
+// fake 不真的派生 CLI 会话,Run 只保证
 // ForkSession 那一轮报出的 provider 会话 id 与源不同(见 Run)。
 func (r *Runtime) Capabilities() capability.Capabilities {
 	return capability.Capabilities{
@@ -407,7 +407,7 @@ func (r *Runtime) blockOnToolPermission(ctx context.Context, out chan<- agentrun
 
 // SubmitToolPermission 实现 agentruntime.ToolPermissionSink:把审批决策投回阻塞中的
 // 那条 e2e-tool-permission 接缝。waiter 已不存在(该轮已结束 / 被 ctx 取消 / 已答过)
-// 时幂等返回 nil —— daemon 的 idempotentSubmitResult 把「waiter gone」折叠成成功(R8)。
+// 时幂等返回 nil —— daemon 的 idempotentSubmitResult 把「waiter gone」折叠成成功。
 func (r *Runtime) SubmitToolPermission(_ context.Context, sessionID int64, _ string, allow, alwaysAllowSession bool, denyReason string) error {
 	r.permMu.Lock()
 	pending := r.permissions[sessionID]

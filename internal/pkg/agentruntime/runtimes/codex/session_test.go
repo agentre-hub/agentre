@@ -10,7 +10,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/codex"
 )
 
-// TestGatewayDeps 锁住 codex 网关门控的唯一口径(spec 2026-08-10 决策 6):是否装配
+// TestGatewayDeps 锁住 codex 网关门控的唯一口径:是否装配
 // gateway CLIDeps 看本轮有没有 effective provider(req.EffectiveProviderKey()),不再
 // 看 backend 是否绑定(req.Backend.LLMProviderKey)——CLI 登录态后端上会话选了 agentre
 // 供应商时(backend 未绑定但 req.Effective 非空)也要装配,否则 shouldSignChatGateway
@@ -155,9 +155,9 @@ func TestBuildLaunchSpec_ProviderModel(t *testing.T) {
 	})
 }
 
-// TestBuildLaunchSpec_BackendDefaultModel 锁住 codex 后端默认模型（spec 2026-10-26 决策 7）：
+// TestBuildLaunchSpec_BackendDefaultModel 锁住 codex 后端默认模型：
 // CLI 登录态下后端设的 defaultModel 就是 thread/start|resume 携带的模型；绑了供应商时它被
-// 忽略（执行侧解析结果说了算）；两者都没有时帧与今天逐字相同（不下发 model）。
+// 忽略（执行侧解析结果说了算）；两者都没有时不下发 model。
 func TestBuildLaunchSpec_BackendDefaultModel(t *testing.T) {
 	Convey("Given CLI 登录态的后端设了 defaultModel", t, func() {
 		backend := &engine_profile_entity.Backend{
@@ -229,8 +229,7 @@ func TestBuildLaunchSpec_EnabledPlugins(t *testing.T) {
 	})
 }
 
-// TestBuildLaunchSpec_ReasoningEffort 锁住 spec 2026-09-01「三后端下发档位的收敛」:
-// max 原样下发,不再被本地兼容折叠成 high;非法值仍不下发。
+// TestBuildLaunchSpec_ReasoningEffort:max 原样下发,不折叠成 high;非法值不下发。
 func TestBuildLaunchSpec_ReasoningEffort(t *testing.T) {
 	Convey("Given 会话有效力度为 max", t, func() {
 		spec := buildLaunchSpec(agentruntime.RunRequest{
@@ -267,7 +266,7 @@ func TestBuildLaunchSpec_ReasoningEffort(t *testing.T) {
 	})
 }
 
-// 决策 21：带 agrctl 会话凭证且有效沙箱是 workspace-write 时，app-server 进程要带
+// 带 agrctl 会话凭证且有效沙箱是 workspace-write 时，app-server 进程要带
 // sandbox_workspace_write.network_access=true，沙箱内的 agrctl 才连得回本机网关。
 func TestBuildLaunchSpec_WorkspaceWriteNetworkForAgrctl(t *testing.T) {
 	const netCfg = "sandbox_workspace_write.network_access=true"

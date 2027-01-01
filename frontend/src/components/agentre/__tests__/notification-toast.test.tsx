@@ -315,7 +315,7 @@ describe("Given Agent 有完整身份, When 通知卡渲染, Then 头像按上�
     expect(glyph).toHaveAccessibleName("设计师");
   });
 
-  it("时间随 createdAt 推移更新,不再写死「刚刚」", () => {
+  it("时间随 createdAt 推移更新,不写死「刚刚」", () => {
     vi.useFakeTimers();
     vi.setSystemTime(1_700_000_000_000);
     render(<NotificationToastViewport />);
@@ -341,7 +341,7 @@ describe("Given Agent 有完整身份, When 通知卡渲染, Then 头像按上�
     ).not.toBeInTheDocument();
   });
 
-  it("视口容器不再用 z-[100]", () => {
+  it("视口容器不用 z-[100]", () => {
     render(<NotificationToastViewport />);
     act(() => {
       useNotificationToastStore.getState().push({

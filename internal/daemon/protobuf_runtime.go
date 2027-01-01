@@ -212,8 +212,8 @@ func (d *Daemon) connSessionPorts(conn *protorpc.Conn, rh *handlers.RuntimeHandl
 		//     实时流还是不通;
 		//   - 这条连接的 RuntimeHandlers 认下这条会话(rh.AdoptForPeer)—— RuntimeHandlers
 		//     是 per-conn 构造的,重连后那张内存会话表是空的,不认下来的话客户端刚补齐完、
-		//     正要回答一条待决策,submitToolPermission 会解不出会话,再被 R8 的幂等折成
-		//     「成功」:waiter 没人回答、客户端以为答过了,叠加 R9 的不设过期 = 会话永久挂死。
+		//     正要回答一条待决策,submitToolPermission 会解不出会话,再被幂等折成
+		//     「成功」:waiter 没人回答、客户端以为答过了,决策又不设过期 = 会话永久挂死。
 		//
 		// 认领放在 handler **之后**(与 claimThen 的「之前认领 + 失败回滚」相反):接管不
 		// 启动任何一轮执行,没有「记晚了首批事件会丢」的问题,而被拒的接管绝不能改变任何

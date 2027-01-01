@@ -74,7 +74,7 @@ type peerSessionPublication struct {
 
 // peerSubscriberQueueDepth 是**每个订阅者**的投递缓冲深度。
 //
-// 从前 pending 没有上限:一个写不动的对端能让它一直涨到内存吃光 —— 中继是网络入口,
+// 没有上限的话,一个写不动的对端能让 pending 一直涨到内存吃光 —— 中继是网络入口,
 // 「对面猛灌就能撑爆本机」不是可以留着的形状。
 //
 // 满了之后丢帧是可恢复的:帧上带 seq,对端的闸门看到跳号会从游标发起一次补齐,
@@ -162,8 +162,7 @@ func (s *Publisher) flushPeerPending(publication *peerSessionPublication) {
 }
 
 // deliverPeerPending 是一个订阅者的投递循环:取走它排着的帧、在**锁外**逐条交付,
-// 交付期间新到的帧继续入队,交付完再看一轮。写失败即认为这个订阅者不行了,摘掉它
-// (与从前同一判据)。
+// 交付期间新到的帧继续入队,交付完再看一轮。写失败即认为这个订阅者不行了,摘掉它。
 func (s *Publisher) deliverPeerPending(publication *peerSessionPublication, key string) {
 	for {
 		publication.mu.Lock()
@@ -339,8 +338,7 @@ func (s *Publisher) attachPeerTranscript(ctx context.Context, sessionID int64, c
 // initializePeerPublication 用落库的转录给这份宇宙装上初始前缀;每个进程里每条会话只装一次。
 //
 // 读整条转录、投影、编号(含一次取号写事务)都在 publication.mu **之外**做:mu 同时是
-// 逐 token 预览帧入队的那把锁,读库多久,同会话的本地 turn 就会在发布上卡多久
-// (spec 2026-09-11 要求 10)。
+// 逐 token 预览帧入队的那把锁,读库多久,同会话的本地 turn 就会在发布上卡多久。
 //
 // 串行化交给 publishMu —— 它本来就串行「取号 → 发布」:初始化期间没有持久帧能插进来
 // 取号,前缀与之后的实时持久帧因此不会交错编号;两个并发的首次 attach 也在这里排队,
@@ -399,12 +397,10 @@ func installPeerPrefixLocked(publication *peerSessionPublication, keyed []transc
 
 // PublishEvent 把一条密封事件当作**预览帧**挂进该会话的对端通知宇宙。
 //
-// 预览帧只为即时呈现:不带 seq、不进日志、不参与游标推进与去重,丢失即丢失
-// (spec「两级帧与补齐」)。逐 token 的生成过程因此照旧实时可见,而**同一段内容的
-// 持久帧**由 PublishMessageFrames 在它落库之后另行发出,并带着落库的编号。
-//
-// 从前这里给每一帧都发一个号:一次重启之后同一份内容会被重新编号,对端的游标随即
-// 指向一个宿主认不回来的号(问题 B)。
+// 预览帧只为即时呈现:不带 seq、不进日志、不参与游标推进与去重,丢失即丢失。
+// **同一段内容的持久帧**由 PublishMessageFrames 在它落库之后另行发出,并带着落库的编号。
+// 给预览帧也发号的话,一次重启之后同一份内容会被重新编号,对端的游标随即
+// 指向一个宿主认不回来的号。
 func (s *Publisher) PublishEvent(sessionID int64, event agentruntime.Event) {
 	if sessionID <= 0 || event == nil {
 		return
@@ -440,7 +436,7 @@ func (s *Publisher) PublishEvent(sessionID int64, event agentruntime.Event) {
 // PublishMessageFrames 把一条**已落库**的消息此刻投影出的持久帧发给对端。
 //
 // 取号与落库不可分:号从台账里取(一次事务),取到了才发布 —— 落库失败就不发,否则
-// 对端会持有一个宿主认不回来的号(spec「帧编号」)。已发布过、内容没变的位置直接跳过;
+// 对端会持有一个宿主认不回来的号。已发布过、内容没变的位置直接跳过;
 // 内容变了(块被原地修补)则取一个新的末尾号,已发布的编号一律不动。
 //
 // final=false 是轮内 checkpoint:结尾那些还会继续长的正文块与消息级派生帧留到收口
@@ -449,11 +445,10 @@ func (s *Publisher) PublishEvent(sessionID int64, event agentruntime.Event) {
 //
 // 返回这一发里取到的**最低号与最高号**,没发出任何帧时都是 0。开轮那一发(用户那一行)
 // 的返回值随 runtime.run 的应答交回发起方:发起方拿最低号比闸门、拿最高号定落点,
-// 游标从此表达「我已经持有的内容」(spec 2026-09-07 决策 1;区间见
-// 2026-09-07-host-transcript-user-input 决策 4)。agentred 侧走的是同一条
+// 游标从此表达「我已经持有的内容」。agentred 侧走的是同一条
 // (turnTranscript.publishDurable)。带附件的一条用户消息占不止一帧,所以必须是区间。
 // 没人 attach 过、因而还没有编号宇宙时交回 0 —— 此时宿主确实一个号都没分配,
-// 发起方据此不推进游标,行为退回本轮之前。
+// 发起方据此不推进游标。
 func (s *Publisher) PublishMessageFrames(
 	ctx context.Context, sessionID int64, msg *chat_entity.Message, final bool,
 ) (int64, int64) {
@@ -498,7 +493,7 @@ func (s *Publisher) PublishMessageFrames(
 }
 
 // allocateFrameSeqs 给 frames 依次取号并落库。取不到(落库失败、数目不符)时交回 false,
-// 调用方据此不发布这批帧 —— 对端不得持有一个宿主认不回来的号(spec「帧编号」)。
+// 调用方据此不发布这批帧 —— 对端不得持有一个宿主认不回来的号。
 func allocateFrameSeqs(ctx context.Context, sessionID, messageID int64, frames []transcript.KeyedFrame) ([]int64, bool) {
 	keys := make([]transcript_repo.FrameKey, 0, len(frames))
 	for _, frame := range frames {

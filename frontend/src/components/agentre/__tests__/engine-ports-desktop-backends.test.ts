@@ -41,7 +41,7 @@ describe("desktop 后端的 hermes 字段", () => {
     expect(rows[0].hermesUrl).toBe("http://127.0.0.1:9119");
   });
 
-  // 与 hermesUrl 同一族的 write-read 回归：登录成功后写进 config_json 的
+  // 与 hermesUrl 同一族的 write-read：登录成功后写进 config_json 的
   // hermesAuthProvider / hermesUserId 必须能被显式映射读回来。
   it("认证 provider 与 userId 要穿过端口映射回到 UI", async () => {
     mocks.listEngineProfiles.mockResolvedValue({

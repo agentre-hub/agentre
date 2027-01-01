@@ -11,8 +11,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/view"
 )
 
-// TestEncodeReasoningEffortSwitch 钉死会话级思考力度 notice 的负载形态（spec
-// 2026-09-01 决策 7）：与 ModelTarget 切换同一条通道的结构化 JSON，靠 kind 判定，
+// TestEncodeReasoningEffortSwitch 钉死会话级思考力度 notice 的负载形态：与 ModelTarget 切换同一条通
+// 道的结构化 JSON，靠 kind 判定，
 // 档位随负载走；空档 = 改回跟随后端配置，字段省略而 kind 仍在。
 func TestEncodeReasoningEffortSwitch(t *testing.T) {
 	assert.Equal(t, `{"kind":"reasoning_effort","reasoningEffort":"max"}`,

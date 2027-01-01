@@ -69,7 +69,7 @@ func TestRemove(t *testing.T) {
 		So(err, ShouldBeNil)
 	})
 
-	// D15：用户在设备面板移除一台「来自账号的直连」设备时，本机的地址、证书与本地直连凭据
+	// 用户在设备面板移除一台「来自账号的直连」设备时，本机的地址、证书与本地直连凭据
 	// 一并删除；软删行（墓碑，按指纹挡住再次收编）照留，但不再带着地址列表与证书。
 	Convey("account-direct row: its addresses and certificate are cleared before the tombstone is left", t, func() {
 		repo, _, kc, w, svc := setupSvc(t)

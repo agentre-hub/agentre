@@ -59,7 +59,7 @@ func (a *App) ServerOffline() bool {
 
 // ServerListDevices returns the user's devices known to the Server.
 //
-// 拿到清单之后顺手收编（决策 1）：账号里已有、本机却没有本地记录的 agentred 补一行
+// 拿到清单之后顺手收编：账号里已有、本机却没有本地记录的 agentred 补一行
 // 「只有中转路径」的记录，否则它选不进「运行设备」，同步下来的后端在本机也跑不起来。
 // 「翻译 → 收编」是 remote_device_svc.AdoptListedDevices 的实现（agrctl 的 --device
 // 解析找不到本地记录时经 EnsureFromAccount 拉一次清单再走同一段，两处共用同一份

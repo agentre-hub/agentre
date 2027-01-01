@@ -84,7 +84,7 @@ func useCheckpointStore(t testing.TB, f *checkpointStoreFake) {
 	t.Cleanup(func() { transcript_repo.RegisterMessage(prev) })
 }
 
-// fullSetBlocksJSON 是改动前 checkpoint 的编码:整份 Snapshot 走 SetBlocks。
+// fullSetBlocksJSON 是整份编码的对照: Snapshot 走 SetBlocks。
 func fullSetBlocksJSON(t testing.TB, acc *turn.Accumulator) string {
 	m := &chat_entity.Message{}
 	if err := m.SetBlocks(acc.Snapshot()); err != nil {
@@ -109,8 +109,8 @@ func (b *countingBlock) MarshalJSON() ([]byte, error) {
 	}{b.Text})
 }
 
-// TestCheckpointAssistant_AppendEncodesOnlyTheNewBlock 钉住轮内 checkpoint 的二次方:
-// 每个 ToolResult 一次的 checkpoint 曾把整条消息的全部块重新编码,一轮 O(N²)。
+// TestCheckpointAssistant_AppendEncodesOnlyTheNewBlock 钉住轮内 checkpoint 不做整份重编码:
+// 每个 ToolResult 一次的 checkpoint 若把整条消息的全部块重新编码,一轮就是 O(N²)。
 // 1000 块之上再追加一块,这次 checkpoint 只能编码常数个块、只把常数个块行交给仓储。
 func TestCheckpointAssistant_AppendEncodesOnlyTheNewBlock(t *testing.T) {
 	Convey("1000 块的消息追加一块后 checkpoint,编码与写入的块数与 N 无关", t, func() {
@@ -139,10 +139,10 @@ func TestCheckpointAssistant_AppendEncodesOnlyTheNewBlock(t *testing.T) {
 	})
 }
 
-// TestCheckpointAssistant_IncrementalMatchesFullPath 是硬不变量的守卫:一段混合脚本
+// TestCheckpointAssistant_IncrementalMatchesFullPath 守住增量与整份等价:一段混合脚本
 // (正文、工具调用、工具结果、就地修补更早的块、思考、更多正文、思考插到在长的正文
 // 前面、审批卡就地改终态、子代理卡改认领)里每一次 checkpoint 之后,
-//   - 交给仓储的写集合 == 改动前整份差分(DiffBlocks)算出的写集合;
+//   - 交给仓储的写集合 == 整份差分(DiffBlocks)算出的写集合;
 //   - 块表 == 整份 SetBlocks 拆出来的块行(逐块一致);
 //   - msg.BlocksJSON 与整份 SetBlocks 逐字节相等(对端帧从它投影)。
 func TestCheckpointAssistant_IncrementalMatchesFullPath(t *testing.T) {

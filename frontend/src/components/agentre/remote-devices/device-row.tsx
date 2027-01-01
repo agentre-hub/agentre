@@ -60,7 +60,7 @@ type Props = {
   actions?: DeviceRowActions;
   /**
    * 桌面端已知的最新 agentred 发布版本(见 useLatestAgentredVersion)。
-   * 不传 / 空串 = 不知道:显示版本但不下判断,绝不借「没有徽标」冒充已是最新(决策 19)。
+   * 不传 / 空串 = 不知道:显示版本但不下判断,绝不借「没有徽标」冒充已是最新。
    */
   latestVersion?: string;
   /** 账号设备顺序里这台设备的标签；不在顺序里的行没有。 */
@@ -104,12 +104,12 @@ function tlsBadgeLabel(mode: string, t: TFunction): string {
 function hasPairingAlert(device: DeviceRowModel): boolean {
   if (device.lan?.lastError === "tofu_mismatch") return true;
   // 协议不匹配不是「暂时不在线」:这台机器可能好好地在跑,只是桌面端已经够不着它,
-  // 灰点会把它说成一次普通的掉线(决策 13 把强提示只留给「已经用不了」)。
+  // 灰点会把它说成一次普通的掉线。
   return isProtocolRefusal(device.lan?.lastError ?? "");
 }
 
-// ── R15 可达路径 chip ───────────────────────────────────────────────────────
-// 路径信息只在设备面板呈现(R16),不进入聊天界面。失效态除样式(划线/淡出)外
+// ── 可达路径 chip ───────────────────────────────────────────────────────────
+// 路径信息只在设备面板呈现,不进入聊天界面。失效态除样式(划线/淡出)外
 // 另有文字表达;在用态高亮并以 aria-label 说明 —— 均不靠颜色单独传达。
 function PathChip({ path, t }: { path: DevicePath; t: TFunction }) {
   const label = t(
@@ -205,14 +205,14 @@ export function DeviceRow({
   // 永远不会被触发,给一个稳定的非法 id 只是为了满足 Hooks 的固定调用顺序。
   const upgrade = useDeviceUpgrade(lan?.id ?? 0, lan?.daemonVersion ?? "");
   // 桌面端自己的构建渠道(来自 AppInfo.channel,App.tsx 写入 update-store —— 单一
-  // 来源,这里不重复取数),决定一键升级这一整项在 Dev 里要不要出现(决策 9)。
+  // 来源,这里不重复取数),决定一键升级这一整项在 Dev 里要不要出现。
   const buildChannel = useUpdateStore((s) => s.channel);
   const upgradeEntry = lan
     ? upgradeMenuItem(versionState, upgrade.phase, upgrade, t, buildChannel)
     : undefined;
-  // 可复制的命令跟着升级项一起进菜单,不按状态二选一(决策 18):一键升级够不着的
+  // 可复制的命令跟着升级项一起进菜单,不按状态二选一:一键升级够不着的
   // 那些时候它是唯一的出口,而入口时有时无会让人怀疑自己记错了位置。Dev 没有一键
-  // 升级这个功能整体(决策 9),两者一起不出现。
+  // 升级这个功能整体,两者一起不出现。
   const upgradeItem = upgradeEntry
     ? {
         ...upgradeEntry,
@@ -267,7 +267,7 @@ export function DeviceRow({
         <>
           <span aria-hidden="true">·</span>
           <span className="truncate">
-            {/* R15:地址位显示 LAN url,或中转路径在用时的「经中转」。账号独有的
+            {/* 地址位显示 LAN url,或中转路径在用时的「经中转」。账号独有的
                 行没有 LAN 地址,中转就是它唯一的地址形态。 */}
             {lan && !device.viaRelay
               ? lan.url

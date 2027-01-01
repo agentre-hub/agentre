@@ -11,10 +11,9 @@ import (
 // 必须与 gate 缺席同样处理：**整族不注册**。
 //
 // 「不注册」就是「不可达」——注册是方法能被调用的唯一途径，所以这条断言与
-// 「一条不问『你是谁』的通路办不到」是同一句话。原先这里补了一个恒放行的默认值，
-// 于是「调用方忘了传闸门」的后果不是办不到，而是**任何能连上这条连接的人都能开转发
-// 流**；同一个函数对 gate 缺席是 fail-closed，对 auth 缺席是 fail-open，两者不对称
-// 才是最该修的地方。
+// 「一条不问『你是谁』的通路办不到」是同一句话。补一个恒放行的默认值不行:
+// 「调用方忘了传闸门」的后果会从办不到变成**任何能连上这条连接的人都能开转发
+// 流**。
 func TestRegisterStreamMethodsRegistersNothingWithoutAuth(t *testing.T) {
 	registry := protorpc.NewRegistry()
 	streams := NewStreams(StreamOptions{Gate: NewHandlers(Options{})})

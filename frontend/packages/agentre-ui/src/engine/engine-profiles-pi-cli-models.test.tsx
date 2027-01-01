@@ -20,7 +20,7 @@ function withCliModels(
   };
 }
 
-// spec 2026-10-26 决策 7：CLI 自带模型段对走 CLI 登录态的后端按 backendType 通用渲染。
+// CLI 自带模型段对走 CLI 登录态的后端按 backendType 通用渲染。
 // pi 的模型值形状是 "provider/id"，列表按 pi 自己声明的供应商分小节。
 function setup(defaultModel = "") {
   const backend = {

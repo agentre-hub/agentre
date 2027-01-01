@@ -225,7 +225,7 @@ func TestHostingSvc_StatusAndCacheRules(t *testing.T) {
 			So(reviewInvalidations.Load(), ShouldBeGreaterThanOrEqualTo, 1)
 		})
 
-		// 规格「停用托管：只停止同步与新审阅使用托管，不删除仓库；删除仓库需要在设置里单独确认」：
+		// 停用托管只停止同步与新审阅使用托管，不删除仓库；删除仓库需要在设置里单独确认：
 		// 停用后的视图仍带着上游配置（重新启用不丢）并标明仓库还在（可单独删除）；从未启用过的没有仓库。
 		Convey("When 托管已停用但仓库还在，Then 视图带上游地址、令牌已设置与仓库存在；从未启用的项目没有仓库", func() {
 			admin.repos = []server_svc.GitRepoInfo{{

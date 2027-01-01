@@ -5,8 +5,7 @@ import { presetForKey } from "@agentre-hub/agentre-ui";
 
 import { AgentGroup } from "../agent-list";
 
-// 规格 2026-11-02 决策 17：Agent 分组的组头此前只画首字母 + 颜色，现在按
-// 上传图片 ▸ 预设 ▸ 图标 ▸ 首字母显示完整身份。
+// Agent 分组的组头按上传图片 ▸ 预设 ▸ 图标 ▸ 首字母显示完整身份。
 describe("Given Agent 有完整身份, When Agent 分组组头渲染, Then 记号按完整身份显示", () => {
   function renderHeaderAvatar(identity: {
     avatarIcon?: string;

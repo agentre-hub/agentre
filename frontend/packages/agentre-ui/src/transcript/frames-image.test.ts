@@ -10,10 +10,9 @@ import { reduceFrames, type TranscriptFrame } from "./frames";
 /**
  * 一张图落到哪 —— 归宿是**用户消息上的图块**,不是助手名下的一段 base64。
  *
- * 此前没有 image 这个 kind:宿主投影一条 role=user 的 image 块时认不出来,走 R8
- * 兜底发 `unrecognized_block`,而那一支的落点是 `openAssistant(...)` 里的一条
- * `notice`,正文是 `JSON.stringify(载荷, null, 2)`。于是一张 3MB 的图在转录里铺开
- * 成四百万字符,还署名成助手说的。
+ * 认不出 image 这个 kind 的话会走兜底发 `unrecognized_block`,而那一支的落点是
+ * `openAssistant(...)` 里的一条 `notice`,正文是 `JSON.stringify(载荷, null, 2)` ——
+ * 一张 3MB 的图在转录里铺开成四百万字符,还署名成助手说的。
  *
  * 这份用例钉住三件事,它们各自都能单独坏掉:
  *
@@ -24,7 +23,7 @@ import { reduceFrames, type TranscriptFrame } from "./frames";
  *  2. **只贴图那一档要起一条新的。** 没有文本就没有 `user_message` 帧,image 帧
  *     是这条消息的首帧;沿用「并进当前那条」会把它挂到上一条提问上。
  *  3. **认不出 image 块时仍是 notice。** 图有自己的判别值,载荷里写着 `image` 却
- *     走 `unrecognized_block` 的帧一律按 R8 落成 notice —— 不猜它的载荷形状。
+ *     走 `unrecognized_block` 的帧一律落成 notice —— 不猜它的载荷形状。
  */
 
 const SID = 7;
@@ -131,7 +130,7 @@ describe("一张图归约到哪", () => {
     expect(messages[2].blocks[0].type).toBe("image");
   });
 
-  it("两格来源都空时不静默跳过:落成 R8 那样的 notice,如实说这是一张取不到的图", () => {
+  it("两格来源都空时不静默跳过:落成 notice,如实说这是一张取不到的图", () => {
     const messages = reduceFrames(
       [frame({ kind: EventImage, mediaType: "image/png", source: {} })],
       SID,
@@ -142,7 +141,7 @@ describe("一张图归约到哪", () => {
     expect(messages[0].blocks).toHaveLength(1);
     // 不留一个没有 dataUrl 的 image 块:ImageBlockView 读不到 dataUrl 就 `return
     // null`,那样的块在屏幕上什么都不是 —— 转录里照样凭空少一块,只是少在渲染这一
-    // 步而不是归约这一步。所以按 R8 的同一条纪律落成 notice,读者看得见这里本来
+    // 步而不是归约这一步。所以落成 notice,读者看得见这里本来
     // 有一张图。归在**用户**名下:取不到的那张仍是用户贴的。
     expect(messages[0].blocks[0].type).toBe("notice");
     expect(messages[0].blocks[0].text).toContain("image");

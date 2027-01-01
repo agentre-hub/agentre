@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { classifyAppError, classifyProjectWriteError } from "../app-error";
 
 /**
- * 管理页错误分类（S5）。码的形状与数值是 `internal/app/coded_error.go` 与
+ * 管理页错误分类。码的形状与数值是 `internal/app/coded_error.go` 与
  * `internal/pkg/code/code.go` 的 wire 契约：`agentre-code:<码> <后端本地化文案>`。
  */
 describe("classifyAppError", () => {
@@ -26,7 +26,7 @@ describe("classifyAppError", () => {
     },
   );
 
-  // B1：组织架构写入的码（13xxx 部门 / 14xxx Agent）。
+  // 组织架构写入的码（13xxx 部门 / 14xxx Agent）。
   it.each([
     ["conflict", 13001, "同级下已存在同名部门"], // DepartmentNameDuplicated
     ["conflict", 13005, "父部门不能指向自身或子部门"], // DepartmentCircularReference
@@ -126,7 +126,7 @@ describe("classifyAppError", () => {
 });
 
 /**
- * B5：新建项目 / 项目设置的写入失败按码落进共享包 `ProjectWriteFailureKind` 那几类。
+ * 新建项目 / 项目设置的写入失败按码落进共享包 `ProjectWriteFailureKind` 那几类。
  * 分得出类时包用自己的那一句；分不出类时带码的业务文案进 `message`，不带码的机器原话
  * 不进 `message`（包会把它当正文贴出来）。
  */

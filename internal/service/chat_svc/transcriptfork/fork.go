@@ -2,7 +2,7 @@
 // 隐藏命名空间里的原行保全与恢复(Lifecycle)、失败回滚、成功收尾,以及各 backend
 // 自家会话该从哪个锚点分叉(pi 的 fork anchor / codex 的 rollback anchor)。
 //
-// 它从 chat_svc 拆出来的判据是无状态:整套流程只读写仓储与传进来的实体,一个
+// 它独立于 chat_svc 的判据是无状态:整套流程只读写仓储与传进来的实体,一个
 // chatSvc 字段都不碰,因此这里全是包级函数,没有需要装配的宿主端口。
 package transcriptfork
 
@@ -353,7 +353,7 @@ func BackendForkAnchor(
 }
 
 // pendingBranchRewindAnchor 是「分支还没派生出自己的 CLI 会话时,重新生成 / 编辑其中一轮」
-// 的锚点(spec 2026-12-04「分叉流程」第 6 步:分支里的回复同样可以重新生成和编辑)。
+// 的锚点(分支里的回复同样可以重新生成和编辑)。
 //
 // 此刻分支的 CLI 上下文就是**源会话**到分叉点为止的那一段,所以派生点按源会话算,分两种:
 //
@@ -599,8 +599,8 @@ func operationFailedWithCause(ctx context.Context, cause error, fields ...zap.Fi
 	return forkErrors.OperationFailedWithCause(ctx, cause, fields...)
 }
 
-// BranchForkPoint 是一条消息作为「分叉点」时的资格与锚点(spec 2026-12-04「分叉入口与
-// 可见性」):chat_svc.Fork 用它决定能不能分叉、首轮从哪儿派生;LoadSession 用它给每条
+// BranchForkPoint 是一条消息作为「分叉点」时的资格与锚点:chat_svc.Fork 用它决定能不能分叉、首轮从哪
+// 儿派生;LoadSession 用它给每条
 // 回复打 Forkable,让分叉图标只在 Fork 会接受的那些回复上出现 —— 两处是同一个答案,
 // 不是两份判据。
 type BranchForkPoint struct {
@@ -746,7 +746,7 @@ func branchForkPointAt(
 		return BranchForkPoint{Code: code.ChatForkNoAnchor}
 	case autoTurnBeforeNextUser:
 		// 分叉点之后、下一条 user 之前还有一轮自主续轮:CLI 会话里没有「刚好到这条回复为止」
-		// 的位置可派生(spec「分叉入口与可见性」:定不下锚点就不给分叉)。
+		// 的位置可派生(定不下锚点就不给分叉)。
 		return BranchForkPoint{Code: code.ChatForkNoAnchor}
 	case usersAfter == 0 && backendType != engine_profile_entity.TypeCodex:
 		// claudecode / piagent 分叉最后一条回复 = 整段派生,不需要位置。codex 不用这个
@@ -770,8 +770,8 @@ func branchForkPointAt(
 	return BranchForkPoint{Forkable: true, Anchor: anchor}
 }
 
-// branchForkSupported 是「这个后端能不能分叉」的唯一一处判据(spec 决策 5:
-// Claude Code、Codex、Pi、内置;ACP / Hermes / OpenClaw 不出现分叉入口)。
+// branchForkSupported 是「这个后端能不能分叉」的唯一一处判据(Claude Code、Codex、Pi、内置;ACP /
+// Hermes / OpenClaw 不出现分叉入口)。
 func branchForkSupported(backendType engine_profile_entity.BackendType) bool {
 	switch backendType {
 	case engine_profile_entity.TypeClaudeCode, engine_profile_entity.TypeCodex,

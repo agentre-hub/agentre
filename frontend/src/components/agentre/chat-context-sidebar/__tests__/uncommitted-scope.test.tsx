@@ -219,7 +219,7 @@ describe("「变更」页 · 未提交的文件", () => {
   });
 
   it("shows no badge on the Changes icon until this scope's data has loaded", async () => {
-    // 加载中不显角标（spec「图标条」：数据未就绪时不显示）。
+    // 加载中不显角标（数据未就绪时不显示）。
     showOnly("outline");
     let resolve: (v: ReturnType<typeof changesView>) => void = () => {};
     gitChangesMock.mockReturnValue(

@@ -61,7 +61,7 @@ func (s *stubAvatarTransport) GetAvatar(_ context.Context, contentHash string) (
 
 const testAvatarDataURL = "data:image/png;base64,QUFBQQ=="
 
-// TestAgentAdapter_LoadEmitsAvatarHashNotContent R16a 的守卫断言：同步载荷里的
+// TestAgentAdapter_LoadEmitsAvatarHashNotContent：同步载荷里的
 // Agent 只带 AvatarDataURL 的内容哈希，不带正文；哈希参与内容比较所以换头像
 // 照常触发同步（这里先验证 load 侧只上行哈希）。
 func TestAgentAdapter_LoadEmitsAvatarHashNotContent(t *testing.T) {
@@ -95,9 +95,9 @@ func TestAgentAdapter_LoadEmitsAvatarHashNotContent(t *testing.T) {
 	assert.Equal(t, "image/png", avatar.putCalls[0].ContentType)
 }
 
-// TestAgentAdapter_LoadTwice_UploadsTheSameContentOnce R16a/决策 28：正文按内容
+// TestAgentAdapter_LoadTwice_UploadsTheSameContentOnce：正文按内容
 // 哈希**单独传一次**，「接收方尚未持有该哈希时才」传。改个名字就把几 MB 的头像
-// 正文重发一遍，正是决策 28 要避免的那个代价。换了头像（哈希变了）当然要再传。
+// 正文重发一遍就是白付这个代价。换了头像（哈希变了）当然要再传。
 func TestAgentAdapter_LoadTwice_UploadsTheSameContentOnce(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
@@ -154,7 +154,7 @@ func TestAgentAdapter_LoadWithoutAvatar_SkipsUpload(t *testing.T) {
 }
 
 // TestAgentAdapter_LoadAvatarUploadFailure_StillReturnsPayload 上传失败不阻塞
-// Agent 本身照常同步（R16a）：load 仍然返回一份合法载荷。
+// Agent 本身照常同步：load 仍然返回一份合法载荷。
 func TestAgentAdapter_LoadAvatarUploadFailure_StillReturnsPayload(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
@@ -219,7 +219,7 @@ func TestAgentAdapter_ApplyFetchesAvatarWhenNotHeld(t *testing.T) {
 }
 
 // TestAgentAdapter_ApplySkipsFetchWhenAlreadyHoldingSameHash 已经持有同一份哈希
-// 内容时不重新取（R16a）。
+// 内容时不重新取。
 func TestAgentAdapter_ApplySkipsFetchWhenAlreadyHoldingSameHash(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	hash := avatarHash(testAvatarDataURL)

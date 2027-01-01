@@ -133,7 +133,7 @@ func TestProviderLookup_FindByKey_StateMiss(t *testing.T) {
 	assert.NotErrorIs(t, err, rpcerror.ErrProviderLeaseUnavailable)
 }
 
-// TestProviderLookup_ResolveModel 钉死决策 11 的 daemon 侧模型解析（task 6 多模型目录）：
+// TestProviderLookup_ResolveModel 钉死 daemon 侧模型解析：
 // fixed-model 精确匹配（缺失/停用拒绝）；provider-default 必须解析出当前启用的默认模型，
 // Provider 存在但无合法启用默认模型（无默认 / 默认缺失 / 默认停用）一律按配置损坏严格阻止，
 // 绝不回落到单模型字段 Model 或空值静默执行。只有 Provider 本身缺失/停用才走 resolveTarget 的
@@ -166,8 +166,8 @@ func TestProviderLookup_ResolveModel(t *testing.T) {
 		assert.Equal(t, "claude-opus-4-5", eff.ModelID)
 	})
 
-	// 模型元数据必须一路带到执行侧配置里:daemon 曾在这里把 ContextWindow / MaxOutput
-	// 丢掉,同一套输入下 daemon 与桌面构造出的 EffectiveLLMConfig 因此不一致。
+	// 模型元数据必须一路带到执行侧配置里:漏掉 ContextWindow / MaxOutput 的话,
+	// 同一套输入下 daemon 与桌面构造出的 EffectiveLLMConfig 会不一致。
 	t.Run("resolved model carries context window and max output", func(t *testing.T) {
 		eff, err := lookup.ResolveModel(ctx, key, "model-opus")
 		require.NoError(t, err)

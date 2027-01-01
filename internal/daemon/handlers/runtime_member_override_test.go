@@ -21,7 +21,7 @@ import (
 )
 
 // 控制台与账号模式 agrctl 开的一轮只点名引擎配置、带着成员的同步标识；agentred 按账号快照
-// 补齐设置时，成员这一层（规格「会话 > 成员 > 引擎配置」）也只能在这里叠上。
+// 补齐设置时，成员这一层也只能在这里叠上。
 
 const memberAgentSyncID = "agent-1"
 
@@ -265,7 +265,7 @@ func TestRuntime_Run_GivenTheMemberOverrideDoesNotReachTheTurn_ThenTheProfileVal
 		assert.Equal(t, "mk-profile", rt.runReqs[0].req.Backend.LLMModelKey)
 	})
 
-	// 规格「不适用的判定」末段：覆盖指向的固定模型被停用或删除时，这一轮回落到跟随 —— 不把
+	// 覆盖指向的固定模型被停用或删除时，这一轮回落到跟随 —— 不把
 	// 失效的 key 交给这一轮去硬失败；力度覆盖与模型无关，照用。
 	t.Run("the member's fixed model is gone from the provider's catalog", func(t *testing.T) {
 		rt := &fullRT{}

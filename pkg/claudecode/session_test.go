@@ -264,9 +264,8 @@ func TestSession_MultiTurn(t *testing.T) {
 }
 
 // TestSession_ManualCompactStatusReachesTurn 钉死:手动 /compact 轮的起步帧
-// status:"compacting" 必须路由进本轮事件流。它是子进程「正在压缩、还活着」的唯一存活
-// 信号 —— 曾被 isNonTurnFrame 当会话级噪音丢弃,导致 runtime 起步看门狗在压缩 >120s 时
-// 把健康子进程误判为卡死硬杀(errStartupTimeout,用户侧表现为 /compact 总是报错)。
+// status:"compacting" 必须路由进本轮事件流,不能当会话级噪音丢弃。它是子进程
+// 「正在压缩、还活着」的唯一存活信号。
 func TestSession_ManualCompactStatusReachesTurn(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -289,7 +288,7 @@ func TestSession_ManualCompactStatusReachesTurn(t *testing.T) {
 			sawBoundary = true
 		}
 	}
-	assert.True(t, sawCompacting, "status:compacting 起步帧应路由进本轮事件流(否则看门狗看不到存活信号)")
+	assert.True(t, sawCompacting, "status:compacting 起步帧应路由进本轮事件流(它是子进程仍存活的唯一信号)")
 	assert.True(t, sawBoundary, "compact_boundary 帧仍应到达本轮")
 
 	require.NoError(t, sess.Close(ctx))
@@ -635,8 +634,8 @@ func TestSession_OpenSessionRejectsResumeMissing(t *testing.T) {
 
 // TestSession_TurnResultFrameSessionNotFound 复刻实机(Claude Code 2.1.332):分支首轮
 // `--resume <gone-id> --fork-session --session-id <new>` 的进程熬过了 OpenSession 的
-// 健康检查窗口,把失败写进一条 is_error 的终态帧(见 e2e/scratch/2026-12-04-chat-fork-branch-r3/
-// logs/claude-missing-fork.out),而不是先退出。
+// 健康检查窗口,把失败写进一条 is_error 的终态帧,
+// 而不是先退出。
 //
 // 终态帧赢了与 exit/stderr 的竞速,所以「这是会话已不存在」必须在解码那一层就成立 ——
 // 否则这一轮交给上层的只是一段原始英文。
@@ -809,19 +808,13 @@ func TestSession_DoneUsesLastAssistantUsage(t *testing.T) {
 	assert.Equal(t, 5, doneEv.Usage.CompletionTokens)
 }
 
-// TestSession_GLMRealFrameShape 回归 Bug 2：复刻 GLM (https://huu.dqy.ink) 实际返回
-// 的 assistant 帧 shape（来自 ~/.claude/projects/.../7470a64f-…jsonl 的实测样本），
+// TestSession_GLMRealFrameShape 复刻 GLM 网关实际返回的 assistant 帧 shape,
 // 多余的 server_tool_use / service_tier / cache_creation 对象 / iterations 数组等
 // 字段不该让 json.Unmarshal 失败；rawUsage 的 4 个 int 字段必须能从中正确抽出。
-//
-// 这个 case 跑过 → 说明 parser 在 JSONL 形态的帧上工作正常；usage = 0 的现象一定
-// 是 STDOUT 流跟 JSONL 落盘的字段路径不一致（多半 --include-partial-messages
-// 让 CLI 把 usage 移到了 stream_event 类帧里，需要 raw dump 进一步定位）。
-// 跑不过 → parser 有隐藏 bug，需要直接修。
 func TestSession_GLMRealFrameShape(t *testing.T) {
 	s := &Session{}
 
-	// 完全照搬 7470a64f-…jsonl:line 实测 assistant 帧 message 段，外层 type
+	// 完全照搬实测 assistant 帧 message 段，外层 type
 	// 是 STDOUT 协议的样子(没 parentUuid / uuid / timestamp 这些 JSONL 元数据)。
 	glmFrame := `{"type":"assistant","message":{"type":"message","id":"02177969507279077fce418cd3a659821a063326c55dce3b59e46","role":"assistant","content":[{"type":"thinking","thinking":"The user wants to see the directory contents.","signature":""}],"model":"glm-5.1","stop_reason":"tool_use","stop_sequence":null,"usage":{"input_tokens":36079,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":61,"server_tool_use":{"web_search_requests":0,"web_fetch_requests":0},"service_tier":"standard","cache_creation":{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":0},"inference_geo":"","iterations":[],"speed":"standard"},"stop_details":null}}`
 
@@ -846,7 +839,7 @@ func TestSession_GLMRealFrameShape(t *testing.T) {
 	assert.Equal(t, "glm-5.1", doneEv.Model, "system.init.model = glm-5.1 必须透到 EventDone.Model")
 }
 
-// TestSession_StreamEventMessageDeltaUsage 回归 Bug 2 真正的根因:
+// TestSession_StreamEventMessageDeltaUsage:
 // --include-partial-messages 模式下,CLI 把 Anthropic SSE delta 包成 type=stream_event
 // 帧推到 STDOUT;每次内部 API call 的最终 usage 在 stream_event.event.type =
 // message_delta 上,**不在**随后那条 merged 'assistant' 帧上 —— 后者的 usage 是
@@ -855,8 +848,6 @@ func TestSession_GLMRealFrameShape(t *testing.T) {
 //
 //	(1) 解 stream_event message_delta 把真 usage 存 lastAssistantUsage;
 //	(2) 不让 merged assistant 帧的 0 usage 把它打回 0(zero-clobber guard)。
-//
-// 数据来自 /tmp/cc-raw.log 实测(GLM via gateway,session_id=a948e6aa-…)。
 func TestSession_StreamEventMessageDeltaUsage(t *testing.T) {
 	s := &Session{}
 
@@ -1026,7 +1017,7 @@ func TestSession_TurnReturnsExitErrWhenProcessDied(t *testing.T) {
 // 关键:真实 CLI 在 result#1 之后、task_notification 之前先吐一帧
 // system{subtype:"task_updated"}(后台任务完成的状态 patch)。它空闲到达、既非
 // 后台 task_notification 也非已知非 turn 帧 —— 若 readLoop 把它当 turn 起始帧卡在
-// <-pendingTurns 上,后面的 task_notification / 续轮就永远读不到(见 sess-429)。
+// <-pendingTurns 上,后面的 task_notification / 续轮就永远读不到。
 func fakeBackgroundTask(stdin io.Reader, stdout io.Writer) {
 	const sid = "sess-bgtask"
 	sc := bufio.NewScanner(stdin)
@@ -1058,7 +1049,7 @@ func fakeBackgroundTask(stdin io.Reader, stdout io.Writer) {
 	}
 }
 
-// TestSession_BackgroundTaskAutonomousTurn 是本案基石回归:
+// TestSession_BackgroundTaskAutonomousTurn :
 //
 //	(a) Turn1 channel 只收到 turn1 文本("started:..."),在 result#1 后 close,
 //	    不串入自主续轮的 "autonomous:listing";
@@ -1105,10 +1096,8 @@ func TestSession_BackgroundTaskAutonomousTurn(t *testing.T) {
 //	result#1 → background_tasks_changed → task_updated → task_notification(后台型)
 //	→ init → assistant → result#2
 //
-// background_tasks_changed 空闲到达时,既非后台型 task_notification、也不在旧
-// isNonTurnFrame 白名单里(2.1.162 尚未有此 subtype),readLoop 会把它当 turn 起始帧
-// 卡死在 <-pendingTurns 上 —— 后面的 task_notification / 自主续轮永远读不到(sess-1535
-// 「后台任务完成续不上对话」复发,与 sess-429 同类,只是新增了一个 subtype)。
+// background_tasks_changed 空闲到达时不是后台型 task_notification。readLoop 若把它当
+// turn 起始帧,会卡死在 <-pendingTurns 上 —— 后面的 task_notification / 自主续轮永远读不到。
 func fakeBackgroundTasksChanged(stdin io.Reader, stdout io.Writer) {
 	const sid = "sess-bgtaskschanged"
 	sc := bufio.NewScanner(stdin)
@@ -1139,9 +1128,9 @@ func fakeBackgroundTasksChanged(stdin io.Reader, stdout io.Writer) {
 	}
 }
 
-// TestSession_BackgroundTasksChangedFrameKeepsReaderAlive 钉死 sess-1535 复发:CLI 2.1.205
+// TestSession_BackgroundTasksChangedFrameKeepsReaderAlive:CLI 2.1.205
 // 在后台任务空闲完成时,于 task_notification 之前先吐一帧 background_tasks_changed。它空闲
-// 到达、既非后台型 task_notification 也不在旧 isNonTurnFrame 白名单 —— 修复前 readLoop 卡死
+// 到达、不是后台型 task_notification;readLoop 若卡死
 // 在 <-pendingTurns,后台完成的自主续轮永远到不了 autoCh,本测试会超时。
 func TestSession_BackgroundTasksChangedFrameKeepsReaderAlive(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -1209,8 +1198,8 @@ func fakeIdleSetModeThenAutonomous(stdin io.Reader, stdout io.Writer) {
 // 后台任务完成的自主续轮再也读不到 stdout。
 //
 // SetPermissionMode 本身仍返 nil(control_response 在 parseLine 阶段已 dispatch 到 ctrl
-// channel,早于 route 阻塞),所以 bug 对调用方不可见;但读循环已冻住。本测试断言自主
-// 续轮仍能在限时内经 AutonomousTurns() 浮现 —— 修复前会超时。
+// channel,早于 route 阻塞),所以对调用方不可见;但读循环可能已冻住。本测试断言自主
+// 续轮仍能在限时内经 AutonomousTurns() 浮现。
 func TestSession_IdleSetPermissionModeKeepsReaderAlive(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -1253,7 +1242,7 @@ func TestParseSystemTask_CarriesTaskType(t *testing.T) {
 
 // 真实 CLI 的 subagent task_notification 同样带 summary:成功时是子代理交回的报告
 // 全文,失败时是中断原因("Agent terminated early due to an API error: ..." ——
-// sess-3504 实测)。此前 SubagentMeta 不收这个字段,派遣卡的结论只能靠 tool_result,
+// 实测)。SubagentMeta 必须收下它:否则派遣卡的结论只能靠 tool_result,
 // 而恢复重开那一段根本没有自己的 tool_result,结论就此丢失。
 func TestParseSystemTask_CarriesSummary(t *testing.T) {
 	f := rawFrame{
@@ -1306,10 +1295,9 @@ func TestBackgroundTaskAutonomousTurn_CarriesCompletedTask(t *testing.T) {
 //	续轮:  init + assistant(主 agent 总结)+ result#2。
 //	turn2: 普通回声。
 //
-// 关键缺陷(Phase 1 修复):空闲态第一帧子 agent 内部活动(parent_tool_use_id 的
-// assistant 帧)既非后台型 task_notification、也不在 isNonTurnFrame 白名单 —— 旧逻辑
-// 在 currentTurn 落到 <-pendingTurns 阻塞,冻住读循环;后续完成通知 / 自主续轮永远读
-// 不到(与后台 bash 的 sess-429 同类,但触发源是后台 subagent 的内部活动)。
+// 关键:空闲态第一帧子 agent 内部活动(parent_tool_use_id 的
+// assistant 帧)不是后台型 task_notification。currentTurn 若对它落到
+// <-pendingTurns 阻塞,读循环就冻住,后续完成通知 / 自主续轮永远读不到。
 const fakeBgSubAgentTU = "toolu_agent" // Agent 工具 tool_use_id == subagent 卡片 key
 
 func fakeBackgroundSubagent(stdin io.Reader, stdout io.Writer) {
@@ -1351,7 +1339,7 @@ func fakeBackgroundSubagent(stdin io.Reader, stdout io.Writer) {
 	}
 }
 
-// TestSession_BackgroundSubagentActivityTurn 锁定 Phase 2:后台 subagent 的空闲内部活动
+// TestSession_BackgroundSubagentActivityTurn 锁定:后台 subagent 的空闲内部活动
 // 经 SubagentActivity() 作为一轮独立事件流吐出(keyed by Agent tool_use_id),其后台完成
 // 仍触发既有自主续轮(AutonomousTurns)。
 func TestSession_BackgroundSubagentActivityTurn(t *testing.T) {
@@ -1413,7 +1401,7 @@ const (
 	fakeBgSubAgentB = "toolu_agent_b"
 )
 
-// fakeConcurrentBackgroundSubagents 复刻 sess-2275 抓到的「一轮里派两个 run_in_background
+// fakeConcurrentBackgroundSubagents 复刻 抓帧所见「一轮里派两个 run_in_background
 // subagent」帧序:两个子 agent 在空闲态**交替**吐自己的内部活动(parent_tool_use_id 一个是
 // A 一个是 B),各自完成时再各发一帧后台型 task_notification。
 func fakeConcurrentBackgroundSubagents(stdin io.Reader, stdout io.Writer) {
@@ -1454,11 +1442,11 @@ func fakeConcurrentBackgroundSubagents(stdin io.Reader, stdout io.Writer) {
 	}
 }
 
-// TestSession_ConcurrentBackgroundSubagentsSplitByOwner 锁定 sess-2275 的第二处缺陷:
+// TestSession_ConcurrentBackgroundSubagentsSplitByOwner:
 // 同一轮派出的两个后台 subagent 在空闲态交替产出内部活动时,活动轮的单槽位(s.active)
-// 被先到的那个 owner 占住,之后**两个** subagent 的帧全被喂进同一轮 —— 消费方
+// 不能被先到的那个 owner 占到底:那样**两个** subagent 的帧全被喂进同一轮,而消费方
 // (chat_svc.driveSubagentActivity)按 act.ToolUseID 过滤子块,另一个 subagent 这段时间的
-// 内部活动在收尾时被整段丢弃,既不落库也进不了它自己那张派遣卡。
+// 内部活动会在收尾时被整段丢弃,既不落库也进不了它自己那张派遣卡。
 //
 // 断言:每一轮活动流里的帧都只属于该轮的 ToolUseID,且两个 owner 都拿到过自己的活动轮。
 func TestSession_ConcurrentBackgroundSubagentsSplitByOwner(t *testing.T) {
@@ -1544,7 +1532,7 @@ func drainTextWithin(t *testing.T, ch <-chan Event, d time.Duration) string {
 	}
 }
 
-// fakeUserTurnDuringSubagentActivity 复刻 sess-2974 抓到的帧序:turn1 派了一个
+// fakeUserTurnDuringSubagentActivity 复刻这样的帧序:turn1 派了一个
 // run_in_background subagent 后即 result 收尾,子 agent 在空闲态实时吐内部活动(此时
 // 活动轮占住 s.active);**活动还开着的时候**用户发了新消息,CLI 为它起主线的
 // init → assistant → result#2,这些帧的 parent_tool_use_id 全是 null。
@@ -1579,14 +1567,12 @@ func fakeUserTurnDuringSubagentActivity(stdin io.Reader, stdout io.Writer) {
 	}
 }
 
-// TestSession_UserTurnDuringSubagentActivityNotSwallowed 锁定 sess-2974:后台 subagent
-// 的活动轮占住 s.active 期间,用户新发一轮 —— currentTurn 的让位规则只认「后台型完成
-// 通知」和「另一个 subagent owner 的帧」,主线帧(parent_tool_use_id 为 null)不让位,
-// 于是用户这一轮的 init / 回答 / result 全被喂进活动轮:
+// TestSession_UserTurnDuringSubagentActivityNotSwallowed 锁定:后台 subagent
+// 的活动轮占住 s.active 期间,用户新发一轮,主线帧(parent_tool_use_id 为 null)也必须
+// 触发让位。不让位的话,用户这一轮的 init / 回答 / result 全被喂进活动轮:
 //   - 回答被消费方按 ParentToolCallID 过滤后整段丢弃(assistant 行永远空);
 //   - result 收尾的是**活动轮**,用户那一轮的 activeTurn 永远留在 pendingTurns、ch 不
-//     close → drainStream 永久阻塞 → 会话卡住,最终被 startup 看门狗误杀成
-//     errStartupTimeout。
+//     close → drainStream 永久阻塞 → 会话卡住。
 //
 // 断言:(a) 用户轮拿到自己的文本并正常收尾;(b) 活动轮不含主线文本;(c) 主线轮之后
 // 子 agent 的后续活动仍能另开一轮活动轮(让位是干净切分,不是丢流)。
@@ -1633,7 +1619,7 @@ func TestSession_UserTurnDuringSubagentActivityNotSwallowed(t *testing.T) {
 
 	ch2, err := sess.Turn(ctx, "beta")
 	require.NoError(t, err)
-	// (a) 修复前:主线帧全进活动轮,ch2 一帧不得、永不 close → 这里超时红。
+	// (a) 主线帧若全进活动轮,ch2 一帧不得、永不 close → 这里超时红。
 	assert.Equal(t, "echo:beta", drainTextWithin(t, ch2, 3*time.Second))
 
 	// (b) 活动轮只该有子 agent 自己的内部文本。
@@ -1655,14 +1641,14 @@ func TestSession_UserTurnDuringSubagentActivityNotSwallowed(t *testing.T) {
 	}
 }
 
-// TestSession_IdleBackgroundSubagentKeepsReaderAlive 锁定 Phase 1 缺陷:后台 subagent
+// TestSession_IdleBackgroundSubagentKeepsReaderAlive 锁定:后台 subagent
 // 的内部活动在空闲态(result#1 之后、无 user turn 在飞)实时流出时,读循环不得卡死。
 //
 //	(a) turn1 干净收尾,只含 "started:alpha",不串入空闲子 agent 帧;
 //	(b) 后台 subagent 完成的自主续轮必须经 AutonomousTurns() 浮现,文本 =
 //	    "autonomous:subagent-summary",CompletedTask 指向 Agent 工具 tool_use_id
 //	    (= subagent 卡片 key,供 FlipSubagentStatus 跨轮翻成 completed)。读循环若卡死
-//	    在第一帧空闲子 agent 内部帧上,这一轮永远到不了 autoCh —— 修复前会超时;
+//	    在第一帧空闲子 agent 内部帧上,这一轮永远到不了 autoCh,用例会超时;
 //	(c) turn2 无错位。
 func TestSession_IdleBackgroundSubagentKeepsReaderAlive(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -1680,7 +1666,7 @@ func TestSession_IdleBackgroundSubagentKeepsReaderAlive(t *testing.T) {
 	assert.Equal(t, "started:alpha", got1)
 	assert.NotContains(t, got1, "subagent", "turn1 不应吞掉空闲子 agent 内部帧")
 
-	// (b) 后台 subagent 完成的自主续轮必须浮现(修复前:读循环卡死在空闲子 agent 内部帧)。
+	// (b) 后台 subagent 完成的自主续轮必须浮现(读循环不得卡死在空闲子 agent 内部帧)。
 	var at *AutoTurn
 	select {
 	case at = <-sess.AutonomousTurns():
@@ -1709,11 +1695,9 @@ func TestSession_IdleBackgroundSubagentKeepsReaderAlive(t *testing.T) {
 //	→ session_state_changed → background_tasks_changed → task_updated
 //	→ task_notification(后台型) → init → assistant → result#2
 //
-// 这几个新 subtype 都不在旧 isNonTurnFrame 白名单里(该白名单每次 CLI 升级都要手工
-// 补名字:2.1.162 补 task_updated、2.1.205 补 background_tasks_changed),空闲到达时
-// 会被当成 turn 起始帧卡死在 <-pendingTurns 上 —— 后面的 task_notification / 自主
-// 续轮永远读不到,且该 session 的 control_request 回执也再无人 dispatch
-// (sess-2014「会话还在跑但发不出去、也收不到新内容」)。
+// 这几个新 subtype 若被当成 turn 起始帧,readLoop 就卡死在 <-pendingTurns 上 —— 后面的
+// task_notification / 自主续轮永远读不到,且该 session 的 control_request 回执也再无人
+// dispatch。
 func fakeIdleSessionLevelSystemFrames(stdin io.Reader, stdout io.Writer) {
 	const sid = "sess-idle-system-frames"
 	sc := bufio.NewScanner(stdin)
@@ -1749,12 +1733,11 @@ func fakeIdleSessionLevelSystemFrames(stdin io.Reader, stdout io.Writer) {
 	}
 }
 
-// TestSession_IdleSessionLevelSystemFramesKeepReaderAlive 钉死 sess-2014:CLI 升级
+// TestSession_IdleSessionLevelSystemFramesKeepReaderAlive:CLI 升级
 // 新增的会话级 system 子类型(post_turn_summary / task_summary / hook_* /
 // session_state_changed)空闲到达时,不得认领排队的 user Turn、不得卡死 readLoop。
 //
-// 这是同一个坑的第三次复发(sess-429 → sess-1535 → sess-2014),所以断言的是**类**
-// 而不是某个具体 subtype:白名单已反转成 canStartUserTurn,任何非「轮内容帧」的
+// 断言的是**类**而不是某个具体 subtype:canStartUserTurn 是白名单,任何非「轮内容帧」的
 // system 子类型(含将来新增的)都必须走丢弃路径。
 func TestSession_IdleSessionLevelSystemFramesKeepReaderAlive(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -1790,7 +1773,7 @@ func TestSession_IdleSessionLevelSystemFramesKeepReaderAlive(t *testing.T) {
 	assert.Equal(t, "echo:beta", drainText(t, ch2))
 }
 
-// fakeIdleInitAfterResult 复刻 sess-2187 现场抓到的帧序(CLI 2.1.220):一轮以 result
+// fakeIdleInitAfterResult 复刻 CLI 2.1.220 的帧序:一轮以 result
 // 收尾、会话转空闲(没有任何排队的 user Turn)之后 15ms,子进程又自发推了一帧
 // system{subtype:"init"} —— 会话 cwd 下的 skill 目录被后台 subagent 改动,CLI 重新
 // 广播了一次会话初始化。随后后台 subagent 陆续完成,推 task_updated / task_notification。
@@ -1811,7 +1794,7 @@ func fakeIdleInitAfterResult(stdin io.Reader, stdout io.Writer) {
 			writeFrame(stdout, `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tu1","content":"Task running in background with ID: bgagent1"}]}}`)
 			writeFrame(stdout, `{"type":"assistant","message":{"id":"a2","content":[{"type":"text","text":"started:%s"}]}}`, reply)
 			writeFrame(stdout, `{"type":"result","subtype":"success","session_id":%q,"usage":{"input_tokens":1,"output_tokens":1}}`, sid)
-			// —— 空闲:result 之后子进程自发重播的会话初始化帧(sess-2187 现场)——
+			// —— 空闲:result 之后子进程自发重播的会话初始化帧——
 			writeFrame(stdout, `{"type":"system","subtype":"init","session_id":%q,"cwd":"/tmp","model":"m","tools":[]}`, sid)
 			// —— 后台 subagent 完成:必须仍能读到并起自主续轮 ——
 			writeFrame(stdout, `{"type":"system","subtype":"task_updated","task_id":"bgagent1","patch":{"status":"completed"},"session_id":%q}`, sid)
@@ -1826,19 +1809,16 @@ func fakeIdleInitAfterResult(stdin io.Reader, stdout io.Writer) {
 	}
 }
 
-// TestSession_IdleInitFrameAfterResultKeepsReaderAlive 钉死 sess-2187:**轮内容帧本身**
+// TestSession_IdleInitFrameAfterResultKeepsReaderAlive 钉死:**轮内容帧本身**
 // 空闲到达也不得认领排队的 user Turn。
 //
-// 前四次复发(sess-429 / 1535 / 2014)全是 CLI 新增的会话级 system 子类型,靠把
-// isNonTurnFrame 反转成 canStartUserTurn 白名单挡住了;这次漏的是白名单**内部**的
-// system{subtype:"init"} —— 它确实是一轮的首帧,但 CLI 也会在空闲态自发重播它。
-// 于是 readLoop 卡死在 <-pendingTurns 上:6 个后台 subagent 里 4 个在之后 10 分钟内
-// 陆续完成,task_updated / task_notification 一帧都没被读出来 —— 前端 subagent 卡在
+// canStartUserTurn 白名单**内部**的 system{subtype:"init"} 确实是一轮的首帧,但 CLI 也会
+// 在空闲态自发重播它。readLoop 若为它卡死在 <-pendingTurns 上,后面后台 subagent 的
+// task_updated / task_notification 一帧都读不出来 —— 前端 subagent 卡在
 // 「运行中」,自主续轮永不浮现,对话框再无任何新内容。
 //
-// 所以断言的是**类**不是某个 subtype:空闲(无 Send 在途)时 system:init 这类「轮起手
-// 帧」只能被丢弃。sess-3797 之后这条不变量收窄了一档 —— 空闲态到达的主线 assistant
-// 帧会开一条外部轮(见 startsExternalTurn),因为它是模型真的在产出的证据;init 不是,
+// 空闲(无 Send 在途)时 system:init 只能被丢弃。空闲态到达的主线 assistant
+// 帧则会开一条外部轮(见 startsExternalTurn),因为它是模型真的在产出的证据;init 不是,
 // 它恰恰是子进程会空手重播的那一帧,本用例钉的就是这一点。
 func TestSession_IdleInitFrameAfterResultKeepsReaderAlive(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -1876,10 +1856,10 @@ func TestSession_IdleInitFrameAfterResultKeepsReaderAlive(t *testing.T) {
 	assert.Equal(t, "echo:beta", drainText(t, ch2))
 }
 
-// fakeExternalTurnAfterResult 复刻 sess-3797 现场(CLI 2.1.216):一轮以 result 收尾、
+// fakeExternalTurnAfterResult 复刻 CLI 2.1.216 的帧序:一轮以 result 收尾、
 // 会话转空闲(没有任何排队的 user Turn)之后,子进程被**别的 Claude 会话经 UDS 发来的
 // 消息**叫醒,自己跑了一整轮主线 —— command_lifecycle → init → 主线 assistant 内容 →
-// result。注入的那条 user 消息不写进 stdout(现场抓帧:两份日志里 cross-session-message
+// result。注入的那条 user 消息不写进 stdout(抓帧里 cross-session-message
 // 在原始帧中 0 命中),所以宿主能看见的第一帧真内容就是那条 assistant。
 func fakeExternalTurnAfterResult(stdin io.Reader, stdout io.Writer) {
 	const sid = "sess-external-turn-after-result"
@@ -1906,16 +1886,15 @@ func fakeExternalTurnAfterResult(stdin io.Reader, stdout io.Writer) {
 	}
 }
 
-// TestSession_IdleMainThreadTurnSurfacesAsExternalAutoTurn 钉死 sess-3797:CLI 自己起的
+// TestSession_IdleMainThreadTurnSurfacesAsExternalAutoTurn 钉死:CLI 自己起的
 // 一轮主线**不是**只有「agentre 写过 stdin」与「后台任务完成」两种来源。第三种是子进程
-// 被外部叫醒(今天已知的成因是别的 Claude 会话经 UDS 的 SendMessage,但判据不依赖成因)。
+// 被外部叫醒(已知的成因是别的 Claude 会话经 UDS 的 SendMessage,但判据不依赖成因)。
 //
-// 现场后果:整轮 init / assistant / result 逐帧落进 currentTurn 的空闲兜底被丢掉 ——
-// 转录里什么都没有、会话停在 idle、20 个子 agent 在跑而用户没有任何停止入口,那一轮
-// 的 result 帧记着 total_cost_usd 112.48。
+// 不起轮的后果:整轮 init / assistant / result 逐帧落进 currentTurn 的空闲兜底被丢掉 ——
+// 转录里什么都没有、会话停在 idle、子 agent 在跑而用户没有任何停止入口。
 //
-// 起轮判据取**第一帧主线 assistant**,不取 init:init 会被子进程在空闲态自发重播
-// (sess-2187),据它起轮就造出一个等不到 result 的空轮。stream_event 同样不取 ——
+// 起轮判据取**第一帧主线 assistant**,不取 init:init 会被子进程在空闲态自发重播,
+// 据它起轮就造出一个等不到 result 的空轮。stream_event 同样不取 ——
 // 上一轮子 agent 活动的尾巴也会在空闲态漏出 stream_event,代价是外部轮首块的逐 token
 // 流失,但那条 assistant 帧带着完整内容,转录不缺。
 func TestSession_IdleMainThreadTurnSurfacesAsExternalAutoTurn(t *testing.T) {
@@ -1939,7 +1918,7 @@ func TestSession_IdleMainThreadTurnSurfacesAsExternalAutoTurn(t *testing.T) {
 	select {
 	case at = <-sess.AutonomousTurns():
 	case <-time.After(2 * time.Second):
-		t.Fatal("空闲态到达的主线 assistant 帧没有起轮:整轮被丢弃(sess-3797)")
+		t.Fatal("空闲态到达的主线 assistant 帧没有起轮:整轮被丢弃")
 	}
 	require.NotNil(t, at)
 	assert.Equal(t, triggerExternal, at.Trigger)
@@ -1952,7 +1931,7 @@ func TestSession_IdleMainThreadTurnSurfacesAsExternalAutoTurn(t *testing.T) {
 	assert.Equal(t, "echo:beta", drainText(t, ch2))
 }
 
-// fakeSelfStartedTurnDuringSubagentActivity 复刻 sess-4629 的帧序(CLI 2.1.2xx):一轮派出
+// fakeSelfStartedTurnDuringSubagentActivity 复刻 CLI 2.1.2xx 的帧序:一轮派出
 // run_in_background 的 Agent 并收尾;另一个后台完成通知落在**上一轮轮内**,所以 CLI 收尾后
 // 立刻自起下一轮主线,首帧只有 init(不以 task_notification 打头,也没有 user Turn 在排队)。
 // init 空闲到达被丢弃,紧接着后台 subagent 的内部帧先开了活动轮;此后主线的正文、
@@ -1989,14 +1968,13 @@ func fakeSelfStartedTurnDuringSubagentActivity(stdin io.Reader, stdout io.Writer
 	}
 }
 
-// TestSession_SelfStartedMainTurnDuringSubagentActivitySurfaces 锁定 sess-4629:没有 user
+// TestSession_SelfStartedMainTurnDuringSubagentActivitySurfaces 锁定:没有 user
 // Turn 在排队时,CLI 自起的主线一轮撞上已经开着的后台 subagent 活动轮,主线帧也必须让位
 // 浮现成一条外部轮,而不是被喂进活动轮。
 //
-// 现场:活动轮只在「有 user Turn 排队」时给主线帧让位(sess-2974),外部轮(sess-3797)只在
-// active 为空时起 —— 两条都不满足,主线正文与 AskUserQuestion 全进了活动轮,被消费方按
-// ParentToolCallID 滤掉:问题卡从未出现,随后又被一条假自主轮把会话翻回 running,CLI 卡在
-// 等回答,会话假死一个半小时直到用户手动停止。
+// 只在「有 user Turn 排队」时让位、或只在 active 为空时起外部轮都不够:两条都不满足时
+// 主线正文与 AskUserQuestion 全进了活动轮,被消费方按
+// ParentToolCallID 滤掉,问题卡不出现,CLI 卡在等回答,会话假死直到用户手动停止。
 func TestSession_SelfStartedMainTurnDuringSubagentActivitySurfaces(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -2033,7 +2011,7 @@ func TestSession_SelfStartedMainTurnDuringSubagentActivitySurfaces(t *testing.T)
 	select {
 	case at = <-sess.AutonomousTurns():
 	case <-time.After(2 * time.Second):
-		t.Fatal("活动轮开着时 CLI 自起的主线一轮没有浮现:主线帧被喂进了活动轮(sess-4629)")
+		t.Fatal("活动轮开着时 CLI 自起的主线一轮没有浮现:主线帧被喂进了活动轮")
 	}
 	require.NotNil(t, at)
 	assert.Equal(t, triggerExternal, at.Trigger)
@@ -2083,7 +2061,7 @@ func fakeBackgroundTaskStarted(stdin io.Reader, stdout io.Writer) {
 // task_started 帧里出现过一次。会话必须记住它。
 //
 // 为什么不能只靠宿主库里的 subagent_state overlay:那份 overlay 会因为一整轮没能落库而
-// 根本不存在(sess-3797),而任务照跑不误 —— 那时 StopBackgroundTask 查不到 overlay 就
+// 根本不存在,而任务照跑不误 —— 那时 StopBackgroundTask 查不到 overlay 就
 // 报「已停止」,实际什么都没停。子进程自己这张表在这种情形下仍然是对的。
 func TestSession_BackgroundTaskIDResolvesFromTaskStarted(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -2127,10 +2105,8 @@ func fakeDiesOnControlRequest(stdin io.Reader, stdout io.Writer) {
 
 // TestSession_ControlRequestUnblocksWhenReaderDies 钉死「等 control_response 的调用方
 // 必须随 readLoop 收尾一起被打醒」:子进程死掉后再没有人 dispatch 回执,若只等
-// ctx / ch,调用链就永久静默挂起 —— 这正是 sess-2014 里 SetPermissionMode 卡住、
-// Send 的 Wails RPC 不返回、前端连报错都弹不出来的那条路径。
-//
-// 修复前:shutdownReader 只收尾 active / pendingTurns,不碰 ctrlPending,本测试超时。
+// ctx / ch,调用链就永久静默挂起 —— SetPermissionMode 卡住、
+// Send 的 Wails RPC 不返回、前端连报错都弹不出来。
 func TestSession_ControlRequestUnblocksWhenReaderDies(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -2204,12 +2180,12 @@ func TestCanStartUserTurn(t *testing.T) {
 	}
 }
 
-// TestSession_APIErrorMessageFrameBecomesEventError 回归 sess-2153:CLI 2.1.216 在
+// TestSession_APIErrorMessageFrameBecomesEventError:CLI 2.1.216 在
 // API 连接中途断开时,吐一个 model:"<synthetic>" 的合成 assistant 帧,顶层带
 // isApiErrorMessage:true + error:"server_error",content 是
 // "API Error: Connection closed mid-response. The response above may be incomplete."。
-// 旧逻辑把它当 EventTextDelta 拼进上一段真实输出的正文 block(前端就混着渲染);
-// 现在必须翻成 EventError,让上层落 error_text / 独立 ErrorCard。
+// 不能当 EventTextDelta 拼进上一段真实输出的正文 block(前端就混着渲染);
+// 必须翻成 EventError,让上层落 error_text / 独立 ErrorCard。
 func TestSession_APIErrorMessageFrameBecomesEventError(t *testing.T) {
 	const line = `{"type":"assistant","message":{"id":"m1","model":"<synthetic>","role":"assistant","stop_reason":"stop_sequence","content":[{"type":"text","text":"API Error: Connection closed mid-response. The response above may be incomplete."}]},"error":"server_error","isApiErrorMessage":true,"session_id":"sess-xyz"}`
 
@@ -2291,7 +2267,7 @@ func TestSession_MainAgentFrameModelDoesNotEmitSubagentModel(t *testing.T) {
 	assert.False(t, isResult)
 }
 
-// TestSession_SubagentFrameMissingModelDoesNotEmit 老 CLI 兼容：subagent 内部帧没有
+// TestSession_SubagentFrameMissingModelDoesNotEmit 老 CLI：subagent 内部帧没有
 // message.model 字段时不产出 EventSubagentModel，正常路径（如 EventTextDelta）不受影响。
 func TestSession_SubagentFrameMissingModelDoesNotEmit(t *testing.T) {
 	const line = `{"type":"assistant","message":{"id":"s2","content":[{"type":"text","text":"legacy subagent text"}]},"parent_tool_use_id":"toolu-parent","session_id":"sess-xyz"}`
@@ -2347,7 +2323,7 @@ func TestSession_SubagentModelEvent_APIErrorFlagGovernsRegardlessOfSentinelStrin
 // fakeBgSubAgentTU2 是第二个并发 run_in_background subagent 的 Agent tool_use_id。
 const fakeBgSubAgentTU2 = "toolu_agent2"
 
-// fakeInterleavedMainThreadAndSubagents 复刻 sess-2980 抓到的帧序。与 sess-2974
+// fakeInterleavedMainThreadAndSubagents 复刻交错的帧序。与
 // (fakeUserTurnDuringSubagentActivity)的决定性差异是**交错**:那一版里用户轮的主线帧
 // 是连成一段的(init → assistant → result),中间没有 subagent 帧插进来;真实现场里
 // turn1 派了多个 run_in_background subagent,它们在用户轮进行**期间**持续吐内部活动,
@@ -2356,7 +2332,7 @@ const fakeBgSubAgentTU2 = "toolu_agent2"
 //	init(主线) → subagent A 帧 → 主线 thinking/tool_use → subagent A 帧 →
 //	主线 tool_use → subagent B 帧 → ... → result(主线)
 //
-// 现场表现:用户那一轮的 assistant 消息落库是空 []，CLI 明明答了 60 多块主线内容。
+// 处理不当时,用户那一轮的 assistant 消息会落库成空 []，CLI 明明答了 60 多块主线内容。
 func fakeInterleavedMainThreadAndSubagents(stdin io.Reader, stdout io.Writer) {
 	const sid = "sess-interleave"
 	sc := bufio.NewScanner(stdin)
@@ -2388,13 +2364,11 @@ func fakeInterleavedMainThreadAndSubagents(stdin io.Reader, stdout io.Writer) {
 	}
 }
 
-// TestSession_MainThreadFramesInterleavedWithSubagentActivity 锁定 sess-2980:后台
+// TestSession_MainThreadFramesInterleavedWithSubagentActivity 锁定:后台
 // subagent 的活动帧与用户轮的主线帧交错到达时,用户轮必须完整拿到自己的主线正文。
 //
-// 现场:s.active 是**单槽位**,currentTurn 靠让位在「活动轮」与「用户轮」之间切换。
-// 主线帧让位认领用户轮之后,紧接着到达的 subagent 帧因为让位前置条件
-// (s.active.subagentToolUseID != "")为假而不让位 —— 它被喂进用户轮,而用户轮这边
-// 按 ParentToolCallID 找不到归属直接丢弃;更要命的是活动轮/用户轮反复切换的过程中
+// 旁路活动轮因此不能与用户轮抢 s.active 这个单槽位:subagent 帧被喂进用户轮会因
+// ParentToolCallID 找不到归属被直接丢弃;活动轮/用户轮反复切换还会让
 // 用户轮被提前收尾,后续主线帧再也回不到它,整轮正文落库成空 []。
 func TestSession_MainThreadFramesInterleavedWithSubagentActivity(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -2419,13 +2393,13 @@ func TestSession_MainThreadFramesInterleavedWithSubagentActivity(t *testing.T) {
 
 	ch2, err := sess.Turn(ctx, "beta")
 	require.NoError(t, err)
-	// 修复前:主线正文被交错的 subagent 帧挤掉,这里拿不到完整文本。
+	// 主线正文若被交错的 subagent 帧挤掉,这里拿不到完整文本。
 	assert.Equal(t, "echo:beta-tail", drainTextWithin(t, ch2, 3*time.Second))
 }
 
 const fakeFgSubAgentTU = "toolu_fg_agent"
 
-// fakeForegroundSubagent 复刻 sess-3090:主线轮里派 run_in_background:false 的 Agent,
+// fakeForegroundSubagent :主线轮里派 run_in_background:false 的 Agent,
 // 子 agent 的内部帧(parent_tool_use_id=Agent tool_use_id)在 Agent 自己的 tool_result
 // 之前就到达。与后台 subagent(先 tool_result「异步启动」,再在空闲/下一轮吐内部活动)
 // 不同 —— 前台子步骤必须留在当前主线轮,否则 chat_svc.driveSubagentActivity 找不到
@@ -2439,7 +2413,7 @@ func fakeForegroundSubagent(stdin io.Reader, stdout io.Writer) {
 		writeFrame(stdout, `{"type":"system","subtype":"init","session_id":%q,"cwd":"/tmp","model":"m","tools":[]}`, sid)
 		writeFrame(stdout, `{"type":"assistant","message":{"id":"a1","content":[{"type":"tool_use","id":%q,"name":"Agent","input":{"subagent_type":"general-purpose","description":"spec-axis","prompt":"verify","run_in_background":false}}]}}`, fakeFgSubAgentTU)
 		writeFrame(stdout, `{"type":"system","subtype":"task_started","task_id":"fg1","tool_use_id":%q,"description":"spec-axis","subagent_type":"general-purpose","task_type":"local_agent"}`, fakeFgSubAgentTU)
-		// 现场第一帧子活动是带 parent 的 user prompt,随后才是内部 Read/Bash。
+		// 第一帧子活动是带 parent 的 user prompt,随后才是内部 Read/Bash。
 		writeFrame(stdout, `{"type":"user","parent_tool_use_id":%q,"message":{"content":[{"type":"text","text":"verify the spec"}]}}`, fakeFgSubAgentTU)
 		writeFrame(stdout, `{"type":"assistant","parent_tool_use_id":%q,"message":{"id":"s1","content":[{"type":"tool_use","id":"sub_read","name":"Read","input":{"file_path":"SPEC.md"}}]}}`, fakeFgSubAgentTU)
 		writeFrame(stdout, `{"type":"user","parent_tool_use_id":%q,"message":{"content":[{"type":"tool_result","tool_use_id":"sub_read","content":"# spec"}]}}`, fakeFgSubAgentTU)
@@ -2451,7 +2425,7 @@ func fakeForegroundSubagent(stdin io.Reader, stdout io.Writer) {
 	}
 }
 
-// TestSession_ForegroundSubagentNestedFramesStayOnMainTurn 锁定 sess-3090:
+// TestSession_ForegroundSubagentNestedFramesStayOnMainTurn 锁定:
 // 前台 Agent 的内部工具帧必须出现在发起它的那条主线轮上,且不得另开 SubagentActivity。
 func TestSession_ForegroundSubagentNestedFramesStayOnMainTurn(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -2498,7 +2472,7 @@ func TestSession_ForegroundSubagentNestedFramesStayOnMainTurn(t *testing.T) {
 
 // TestSession_ApiErrorMessage_SnakeCaseFlag 是 stream_test.go 同名测试在
 // Session.parseLine 这条路径上的镜像：两个 decoder 共用 rawFrame,标志的拼法
-// 也必须一起收（现场帧形见那边的注释）。
+// 也必须一起收（帧形见那边的注释）。
 func TestSession_ApiErrorMessage_SnakeCaseFlag(t *testing.T) {
 	const line = `{"type":"assistant","message":{"id":"m1","model":"<synthetic>","role":"assistant","content":[{"type":"text","text":"Failed to authenticate. API Error: 403"}]},"session_id":"sess-403","error":"authentication_failed","is_api_error_message":true}`
 
@@ -2545,14 +2519,14 @@ func TestSession_ResultIsError_NotRepeatedAfterSyntheticFrame(t *testing.T) {
 
 // TestSession_ResultIsError_ErrorsArrayOnly 钉住第三种错误正文位置:`errors` 数组。
 //
-// 现场(2026-08-31 sess-3509):`--resume … --resume-session-at <uuid> --fork-session`
+// `--resume … --resume-session-at <uuid> --fork-session`
 // 的锚点不在 CLI 加载的那条分支上,CLI 回的终态帧是
 // `{"subtype":"error_during_execution","is_error":true,"result":null,
 //
 //	"errors":["No message found with message.uuid of: …"]}` —— 失败原因只在
 //
-// `errors` 里,`result` 是 null、顶层 `error` 分类码没有。resultErrorEvent 当时只看
-// 这两处,两处都空就**不报错**,于是这一轮以干净的 EventDone 收场:用户看到一个空
+// `errors` 里,`result` 是 null、顶层 `error` 分类码没有。resultErrorEvent 只看
+// 那两处的话就**不报错**,这一轮会以干净的 EventDone 收场:用户看到一个空
 // assistant 气泡,上层拿不到 stopErr,还把 CLI 顺手铸出来的那个空 session id 认领了。
 func TestSession_ResultIsError_ErrorsArrayOnly(t *testing.T) {
 	const line = `{"type":"result","subtype":"error_during_execution","is_error":true,"result":null,` +
@@ -2574,14 +2548,14 @@ func TestSession_ResultIsError_ErrorsArrayOnly(t *testing.T) {
 
 // TestSession_ResultError_SessionNotFound 钉住「终态帧说源会话不存在」这条通道。
 //
-// 现场(Claude Code 2.1.332,分支首轮 --resume <missing> --fork-session):CLI 先用
+// 帧形(Claude Code 2.1.332,分支首轮 --resume <missing> --fork-session):CLI 先用
 // stdout 回一条 is_error 的终态帧,失败原因只写在 errors[] 里:
 //
 //	{"type":"result","subtype":"error_during_execution","is_error":true,
 //	 "result":null,"errors":["No conversation found with session ID: <id>"]}
 //
-// stderr 里是同一句话、exit 1,但终态帧先到,resultErrorEvent 把它翻成裸
-// *APIError —— classifyStderr 认得的「会话已不存在」在 result 帧这条路上丢了,
+// stderr 里是同一句话、exit 1,但终态帧先到。resultErrorEvent 只翻成裸
+// *APIError 的话,classifyStderr 认得的「会话已不存在」在 result 帧这条路上就丢了,
 // 上层只能拿到一段英文原文,派生失败被当成普通错误。两条通道必须共用同一个
 // 匹配器:命中时 Err 既保留原文,也要让 errors.Is(err, ErrSessionNotFound) 命中。
 func TestSession_ResultError_SessionNotFound(t *testing.T) {
@@ -2660,11 +2634,11 @@ func fakeResumeBootstrap(stdin io.Reader, stdout io.Writer) {
 	}
 }
 
-// TestSession_ResumeBootstrapDoesNotEndUserTurn 钉死 sess-3321:被空闲清扫回收过的会话
+// TestSession_ResumeBootstrapDoesNotEndUserTurn 钉死:被空闲清扫回收过的会话
 // 用 --resume 重开,首条 user frame 触发的「恢复前奏」里那对 init/result 不是这一轮的
 // 起点和终点 —— 那条 result 的 num_turns 是 0(一次 API 轮都没跑)。
 //
-// 旧行为:前奏的 init 认领了排队中的 user Turn,紧随其后的空 result 把它收尾 —— 用户看到
+// 前奏的空 result 若把被它唤醒的 user Turn 收尾,用户会看到
 // 一个空气泡,而 CLI 十几秒后才真正开口,那之后的整轮(含工具调用)没有任何轮认领,被逐帧
 // 丢弃;会话状态却是 idle 且不报错。
 func TestSession_ResumeBootstrapDoesNotEndUserTurn(t *testing.T) {
@@ -2687,11 +2661,11 @@ func TestSession_ResumeBootstrapDoesNotEndUserTurn(t *testing.T) {
 	require.NoError(t, sess.Close(ctx))
 }
 
-// TestSession_ResumeBootstrapStoppedTaskReachesTheUserTurn 钉死 sess-4295:恢复前奏里
+// TestSession_ResumeBootstrapStoppedTaskReachesTheUserTurn 钉死:恢复前奏里
 // 「上个进程留下的后台命令没跑完」的 task_notification(status=stopped、output_file 为空)
 // 排在 init 之前、此时还没有活跃轮。它不是后台型完成通知(无 output_file,不起自主续轮),
-// 又不在 canStartUserTurn 的白名单里,旧行为是当会话级帧丢掉 —— 那张派遣卡永远停在
-// 「运行中」(真机一个会话攒了 17 张,挂了几十个小时)。
+// 又不在 canStartUserTurn 的白名单里,但不能当会话级帧丢掉 —— 那样派遣卡会永远停在
+// 「运行中」。
 //
 // 它属于正被这条 user frame 唤醒的这一轮(前奏本来就由这一轮认领),必须连同归一后的
 // 状态一起交给这一轮,后台任务卡才翻得了终态。
@@ -2727,7 +2701,7 @@ func TestSession_ResumeBootstrapStoppedTaskReachesTheUserTurn(t *testing.T) {
 	require.NoError(t, sess.Close(ctx))
 }
 
-// fakeResumeUnfinishedAgents 复刻 CLI 2.1.358 的恢复前奏(sess-5794 / sess-5721):上个进程里没跑完
+// fakeResumeUnfinishedAgents 复刻 CLI 2.1.358 的恢复前奏:上个进程里没跑完
 // 的后台子代理每个补发一条 task_notification —— 带 output_file、不带 tool_use_id,与「后台任务完成」
 // 同形 —— 之后每个再来一对 init / 空 result(origin 为 task-notification),最后才回答用户。
 func fakeResumeUnfinishedAgents(agents int) func(stdin io.Reader, stdout io.Writer) {
@@ -2755,9 +2729,9 @@ func fakeResumeUnfinishedAgents(agents int) func(stdin io.Reader, stdout io.Writ
 	}
 }
 
-// TestSession_ResumeWithUnfinishedAgentsAnswersTheUserTurn 钉死 sess-5794:这些通知曾被当成后台
-// 任务完成而起了自主续轮,把用户那一轮的回答整段收走;用户那一轮等不到任何帧,会话停在运行中、
-// 停止也收不了尾。sess-5721 是同一前奏带多个子代理:每个都有一条空 result,只吞第一条的话,后面的
+// TestSession_ResumeWithUnfinishedAgentsAnswersTheUserTurn 钉死:这些通知不能当成后台
+// 任务完成而起自主续轮:那会把用户那一轮的回答整段收走,用户那一轮等不到任何帧,会话停在运行中、
+// 停止也收不了尾。同一前奏可以带多个子代理:每个都有一条空 result,只吞第一条的话,后面的
 // 会把用户那一轮提前收尾。
 func TestSession_ResumeWithUnfinishedAgentsAnswersTheUserTurn(t *testing.T) {
 	for _, agents := range []int{1, 9} {
@@ -2826,7 +2800,7 @@ func TestSession_ResumedSessionWithoutBootstrapStillEndsOnFirstResult(t *testing
 	require.NoError(t, sess.Close(ctx))
 }
 
-// fakeResumedCompactFirstTurn 复刻 sess-4051 抓到的帧序:被空闲清扫回收过的会话用
+// fakeResumedCompactFirstTurn 复刻这样的帧序:被空闲清扫回收过的会话用
 // --resume 重开,用户发的第一条消息就是 /compact。CLI 没补发恢复前奏(首帧是
 // SessionStart:resume 的 hook,随后直接进压缩),这一轮的收尾 result 是本地命令的收尾 ——
 // 带 local_command:"compact",而因为一次 API 轮都没跑,num_turns / duration_api_ms
@@ -2853,13 +2827,13 @@ func fakeResumedCompactFirstTurn(stdin io.Reader, stdout io.Writer) {
 	}
 }
 
-// TestSession_ResumedCompactTurnEndsOnItsOwnResult 钉死 sess-4051:恢复前奏那个一次性
+// TestSession_ResumedCompactTurnEndsOnItsOwnResult 钉死:恢复前奏那个一次性
 // 窗口不能把 /compact 的收尾 result 当成恢复应答吃掉。
 //
 // 判据「num_turns == 0 && duration_api_ms == 0 && !is_error」对本地命令(/compact 等)
-// 天然成立 —— 它们压根不跑 API 轮。旧行为:这条 result 被吞,轮的事件 channel 永不 close,
+// 天然成立 —— 它们压根不跑 API 轮。这条 result 若被吞,轮的事件 channel 永不 close,
 // runtime 的 drainStream 永久阻塞,会话停在 running,连点停止都翻不回 idle,只有等子进程
-// 退出才收尾(真机实测卡了 75 分钟)。
+// 退出才收尾。
 //
 // 恢复应答不带 local_command,本地命令的收尾一定带 —— 据此区分。
 func TestSession_ResumedCompactTurnEndsOnItsOwnResult(t *testing.T) {
@@ -2886,7 +2860,7 @@ func TestSession_ResumedCompactTurnEndsOnItsOwnResult(t *testing.T) {
 // tool_use_id(区别于 fakeBgSubAgentTU —— 那是主线派 subagent 的 Agent 工具)。
 const fakeSubagentBgBashTU = "toolu_sub_bg_bash"
 
-// fakeSubagentLaunchedBackgroundBash 复刻 sess-3504 抓到的帧序:一个后台 subagent 在
+// fakeSubagentLaunchedBackgroundBash 复刻这样的帧序:一个后台 subagent 在
 // 空闲态自己派了一条 run_in_background Bash,那条命令完成时 CLI 吐出的 task_notification
 // 与**主线**派的后台任务完成通知完全同形(有 output_file、无 subagent_type)——
 // 但它属于子 agent,CLI 自己并不为它起主线一轮(实测:该帧之后没有 system:init,
@@ -2928,7 +2902,7 @@ func fakeSubagentLaunchedBackgroundBash(stdin io.Reader, stdout io.Writer) {
 	}
 }
 
-// TestSession_SubagentLaunchedBackgroundBashDoesNotStartAutonomousTurn 锁定 sess-3504:
+// TestSession_SubagentLaunchedBackgroundBashDoesNotStartAutonomousTurn 锁定:
 //
 //	Given 一个后台 subagent 在空闲态自己派了一条 run_in_background Bash,
 //	When  那条命令完成、CLI 吐出与主线同形的后台型 task_notification(有 output_file、
@@ -2937,8 +2911,8 @@ func fakeSubagentLaunchedBackgroundBash(stdin io.Reader, stdout io.Writer) {
 //	          (CompletedTask.ToolUseID == Agent 工具的 tool_use_id)带来的;
 //	      (b) 它也不得腰斩子 agent 那一路活动流 —— 通知前后的内部文本留在同一路里。
 //
-// 修复前:该帧被 isBackgroundTaskNotification 误判成主线后台任务完成,readLoop 收尾
-// 活动轮、开一轮自主续轮并占住 active 槽,而 CLI 那边根本没起轮 —— 桌面端于是显示一个
+// 该帧若被 isBackgroundTaskNotification 误判成主线后台任务完成,readLoop 就会收尾
+// 活动轮、开一轮自主续轮并占住 active 槽,而 CLI 那边根本没起轮 —— 桌面端会显示一个
 // 「后台任务完成」的空 assistant 气泡、会话长期停在 running 且毫无输出;子 agent 卡片
 // 也随之停更(活动轮永不收尾,chat_svc 串行消费卡在那一路上)。
 func TestSession_SubagentLaunchedBackgroundBashDoesNotStartAutonomousTurn(t *testing.T) {
@@ -3011,8 +2985,8 @@ func fakeBackgroundTasksSnapshot(release <-chan struct{}) fakeCLIFunc {
 // TestSession_HasBackgroundTasksFollowsCLISnapshot 钉死「主线空闲、后台任务还在跑」这个状态
 // 必须能从会话上读出来。
 //
-// sess-4629:自主续轮里起了一条超时 1 小时的后台 Bash,6 分钟后空闲清扫把 CLI 当成闲置的回收
-// 了,测试套件跟着被杀;下次 --resume 时 CLI 报「Background shell command didn't finish
+// 自主续轮里起的长后台 Bash 还在跑时,空闲清扫若把 CLI 当成闲置的回收,那条命令会跟着被杀;
+// 下次 --resume 时 CLI 报「Background shell command didn't finish
 // before the previous session ended」。清扫只能问会话忙不忙,会话得先知道自己挂着后台任务。
 // 权威来源是 CLI 自己的 background_tasks_changed 全集快照 —— 收尾那一帧落在空闲态、不属于任何
 // 一轮,所以必须在轮归属之前就记下。

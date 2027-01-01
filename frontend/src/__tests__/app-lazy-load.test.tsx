@@ -98,14 +98,6 @@ describe("App lazy loading", () => {
     ).toBeInTheDocument();
   });
 
-  it("redirects remembered /hooks in agentre.lastPath to /automations", async () => {
-    window.localStorage.setItem("agentre.lastPath", "/hooks");
-    render(<App />);
-    expect(
-      await screen.findByText("automations-page-stub"),
-    ).toBeInTheDocument();
-  });
-
   it("loads the memory page when /memory is visited", async () => {
     window.localStorage.setItem("agentre.lastPath", "/memory");
     render(<App />);

@@ -1,6 +1,6 @@
 # remote-devices
 
-Desktop host of 设置 › 设备 (spec 2026-11-25「设备页」): this computer, the account's other
+Desktop host of 设置 › 设备: this computer, the account's other
 desktops and agentred in one list (no `cli` devices), in account device order. Each row is the
 shared `DeviceListRow` from `@agentre-hub/agentre-ui` (`src/device/`, which also owns the drag
 sensors in `DeviceSortableList` / `SortableDevice`); this directory supplies the desktop-only
@@ -15,8 +15,8 @@ parts — LAN pairing, row actions, peer sessions and the Wails data sources.
 | `device-list.tsx` | 设备列表：本机优先开关、拖动 / 方向键排序（送显示顺序，本机的账号位置由后端保住）、每行的展开区写入口（刷新：本机与已配对 agentred；标签、CLI 路径：顺序里的设备；项目路径：只有本机） |
 | `use-device-page.ts` | hook：ListDevicePrefs / ReorderDevices / SetDeviceLocalFirst / UpdateDeviceLabels / Get·SetDeviceCLIPath / ListDeviceFacts / RefreshDeviceFacts / ListEngineProfiles（端点名）/ ProjectListTree（项目名）/ ProjectSetLocalPath·ProjectClearLocalPath（本机项目路径）/ ProjectLocationList·ProjectLocationUpsert·ProjectLocationRemove（已配对 agentred 的项目路径，存在本机的项目位置表里） |
 | `device-row.tsx` | 单台 agentred 行：共享行 + TLS 徽标、直连地址、可达路径、版本 / 升级、端口转发与行菜单 |
-| `device-row-version.tsx` | 副行的版本呈现：版本文字（决策 5 开发构建）、可升级/协议不匹配徽标（决策 17）、协议不匹配的强提示与命令卡（决策 18） |
-| `device-row-upgrade.tsx` | 行卡片下方/菜单里的「一键升级」呈现：菜单项文案与可用性（决策 5/20/21）、准备中/升级中/成功/超时的一句话反馈、活跃轮次的二次确认（决策 8/21） |
+| `device-row-version.tsx` | 副行的版本呈现：版本文字（含开发构建）、可升级/协议不匹配徽标、协议不匹配的强提示与命令卡 |
+| `device-row-upgrade.tsx` | 行卡片下方/菜单里的「一键升级」呈现：菜单项文案与可用性、准备中/升级中/成功/超时的一句话反馈、活跃轮次的二次确认 |
 | `removed-devices.tsx` | 从本机移除过、仍在账号里的设备：默认收起，逐台恢复 |
 | `desktop-device-row.tsx` | 桌面端行（本机与其它桌面端）：共享行 + 另一台在跑的桌面端的会话列表 |
 | `device-action-menu.tsx` | 行右侧 `…` 菜单（Refresh / Rename / Edit TLS / Remove） |
@@ -57,7 +57,7 @@ RemoteDevicesPanel
                        └── Remove   → RemoveConfirmDialog → svc.Remove
 ```
 
-## Manual smoke test (M7)
+## Manual smoke test
 
 Requires mac with `agentre` + linux VM (or another machine) running `agentred`.
 
@@ -67,7 +67,7 @@ agentred run --port 7456
 agentred pair    # copy printed code
 
 # On desktop
-agentre   # open 设置 › 引擎 › 设备 → 添加 agentred（没有配对行时引导已展开）
+agentre   # open 设置 › 设备 → 添加 agentred（没有配对行时引导已展开）
 # Step 3: paste URL, paste 6-char code, leave TLS = Default, click Pair
 # → row appears, status dot turns green
 

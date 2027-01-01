@@ -323,7 +323,7 @@ func TestCLIModelDefaultResolutionIsReused(t *testing.T) {
 }
 
 // TestCLIModelChoiceKeepsLaunchIdentity 锁住「CLI 模型不参与启动身份」：选择换了也要复用
-// 同一个 app-server 进程（决策 6），否则每次切换都重启 CLI。
+// 同一个 app-server 进程，否则每次切换都重启 CLI。
 func TestCLIModelChoiceKeepsLaunchIdentity(t *testing.T) {
 	Convey("Given a codex backend with its own default model", t, func() {
 		be := &engine_profile_entity.Backend{

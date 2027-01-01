@@ -25,7 +25,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
 )
 
-// 本文件的假中转服务端说的是决策 10/13/14 的协议:一条连接、信封承载的虚拟
+// 本文件的假中转服务端说的协议是:一条连接、信封承载的虚拟
 // 通道、目标声明为通道的第一帧载荷、失败按通道级错误帧作答。
 
 // wrapRelayEnvelope / unwrapRelayEnvelope 复现 relaytransport 的信封格式(2 字节
@@ -54,7 +54,7 @@ func unwrapRelayEnvelope(t *testing.T, envelope []byte) (string, []byte) {
 // relayClientTarget 是假服务端针对一次「开通道」请求要给出的应答:成功时完成
 // auth.account 握手,失败时按 channel_code 写一帧通道级错误再关掉通道。
 type relayClientTarget struct {
-	// channelCode 非零时,这条通道以该通道级错误码失败(决策 10)。
+	// channelCode 非零时,这条通道以该通道级错误码失败。
 	channelCode int32
 	// protocolVersion 非空时覆盖 auth.account 应答里的版本号,用来构造一个本端不
 	// 接受的对端。空则按本端自己的版本作答。
@@ -62,8 +62,8 @@ type relayClientTarget struct {
 	// stall 为 true 时通道开得起来,但服务端永远不答 auth.account 那一帧 —— 用来
 	// 构造「握手挂着不动」这个状态。
 	stall bool
-	// directURLs / tlsCertPEM / directCredential 非空时,应答里带上 D3 的自动直连
-	// 下发内容(task 9 消费侧的假服务端)。
+	// directURLs / tlsCertPEM / directCredential 非空时,应答里带上自动直连
+	// 下发内容。
 	directURLs       []string
 	tlsCertPEM       string
 	directCredential string
@@ -322,8 +322,8 @@ func TestDialDaemonRelay_LoggedInDialAndHandshake(t *testing.T) {
 		So(ok, ShouldBeTrue)
 		So(runner.HostRunID(), ShouldEqual, "run-1")
 		So(*gotTargets, ShouldContain, "machine:sha256:daemon")
-		// D5 消费侧:假服务端这里没有下发任何内容(默认 relayClientTarget{}),
-		// 这条连接必须如实报告「没有下发内容」——task 9 的另一半判据。
+		// 假服务端这里没有下发任何内容(默认 relayClientTarget{}),
+		// 这条连接必须如实报告「没有下发内容」。
 		deliverer, delivers := c.(accountDirectDeliverer)
 		So(delivers, ShouldBeTrue)
 		_, _, _, delivered := deliverer.AccountDirectDelivery()
@@ -333,14 +333,14 @@ func TestDialDaemonRelay_LoggedInDialAndHandshake(t *testing.T) {
 }
 
 // accountDirectDeliverer 与 client.ProtobufClient.AccountDirectDelivery 是同一个
-// 非导出可选接口的两份实现(task 9):中继虚拟通道上的 relayChannelConn 也必须
+// 非导出可选接口的两份实现:中继虚拟通道上的 relayChannelConn 也必须
 // 能把 auth.account 应答里的自动直连下发内容原样交出来,供连接池落到设备行。
 type accountDirectDeliverer interface {
 	AccountDirectDelivery() (urls []string, certPEM, credential string, ok bool)
 }
 
 func TestDialDaemonRelay_GivenTheResponseCarriesAutomaticDirectDelivery_ThenTheConnectionExposesIt(t *testing.T) {
-	Convey("D3 消费侧:中继通道上的 auth.account 应答带下发内容时,连接把它原样交出来", t, func() {
+	Convey("中继通道上的 auth.account 应答带下发内容时,连接把它原样交出来", t, func() {
 		wantURLs := []string{"wss://10.0.0.5:7456/rpc", "wss://192.168.1.9:7456/rpc"}
 		srv, _ := relayClientEndpointServer(t, "tok-9", func(string) relayClientTarget {
 			return relayClientTarget{
@@ -384,7 +384,7 @@ func TestDialDaemonRelay_GivenTheResponseCarriesAutomaticDirectDelivery_ThenTheC
 // client.ErrPeerProtocolVersionMismatch 拒绝。
 //
 // 直连与 LAN 的三处握手(client.AuthAccount / AuthPair / AuthDirect)一直是这么做的;
-// 中继客户端这一条在决策 13 改成手工发帧之后漏掉了这一步:版本不合的对端会被当成
+// 中继客户端手工发帧,这一步得自己做:漏掉它,版本不合的对端会被当成
 // 握手成功,直到后面某个字段解不出来才炸,报出来的是另一件事的错误。
 func TestDialDaemonRelay_GivenTheTargetAnswersWithAnIncompatibleProtocolVersion_ThenTheHandshakeIsRejected(t *testing.T) {
 	Convey("中继通道上的 auth.account 也要过版本窗口", t, func() {
@@ -417,8 +417,7 @@ func TestDialDaemonRelay_GivenTheTargetAnswersWithAnIncompatibleProtocolVersion_
 // Given 中继把通道开起来了但对端永远不答那一帧 auth.account,When 调用方的 ctx
 // 到期,Then 拨号必须返回,而不是一直阻塞在读上。
 //
-// 旧实现(client.DialRelayProtobuf → protorpc.CallMethod)是带 ctx 的;决策 13 改成
-// 手工读帧之后 ctx 只用在 waitConnected 上,握手本体谁也叫不停:一次
+// 手工读帧必须听 ctx,不能只在 waitConnected 上用它:否则一次
 // ConnPool.Borrow 的 ctx 被取消之后,这条 goroutine 会连同它那条虚拟通道(以及服务端
 // 那一侧的登记)一直挂到物理链路断开为止。
 func TestDialDaemonRelay_GivenTheTargetNeverAnswersTheHandshake_WhenTheCallerGivesUp_ThenTheDialReturns(t *testing.T) {

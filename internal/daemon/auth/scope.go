@@ -20,7 +20,7 @@ const (
 	KindPersonalToken = "personal_token"
 )
 
-// Scope is one permission a personal token can hold (spec 「个人 token 与范围」).
+// Scope is one permission a personal token can hold.
 type Scope string
 
 const (
@@ -32,7 +32,7 @@ const (
 )
 
 // methodScopes is the single table of what a personal token may call on this
-// daemon over relay RPC, and the scope each call needs (design decision 16: the
+// daemon over relay RPC, and the scope each call needs (the
 // server cannot see relay RPC contents, so agentred checks here). A method that
 // is not listed — terminal, filesystem, port forward, LLM upsert, session
 // delete, transcript import … — is refused to every personal token.
@@ -114,7 +114,7 @@ func AuthorizeMethod(state protorpc.AuthState, methodID uint32) (Scope, error) {
 }
 
 // holds reports whether granted satisfies required. chat includes the session
-// reads (spec: chat 「含 read 中对会话的读取」).
+// reads (chat 「含 read 中对会话的读取」).
 func holds(granted []string, required Scope) bool {
 	for _, scope := range granted {
 		if Scope(scope) == required || (required == ScopeRead && Scope(scope) == ScopeChat) {

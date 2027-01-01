@@ -144,7 +144,7 @@ export function useAutoSave<T extends object>(
   );
 
   // flush 以「有没有没落库的编辑」为准，而不是「有没有排着定时器」：值不合法时保存被
-  // 扣住、定时器早被清掉，此时 onBlur 的 flush 曾经是彻底的空操作。
+  // 扣住、定时器早被清掉，按定时器判的话 onBlur 的 flush 会是彻底的空操作。
   const flush = React.useCallback(() => {
     if (!dirtyRef.current) return;
     saveNow();

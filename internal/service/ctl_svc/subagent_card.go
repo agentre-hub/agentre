@@ -11,8 +11,8 @@ import (
 
 // SubagentCards 是 serveSend 对「子代理卡」的窄依赖(ISP,chat_svc 实现):把
 // `agrctl send` 建出的子会话绑到调用方会话当前轮里发出这次 send 的那条 shell 调用上,
-// 原地升级成子代理卡(spec 2026-10-27「Binding」「Card lifecycle」)。带不带 --wait 都绑:
-// 异步 send 的卡片 kind 是 agrctl_async,跟着子轮收尾(spec 2026-12-04 决策 1、2)。
+// 原地升级成子代理卡。带不带 --wait 都绑:
+// 异步 send 的卡片 kind 是 agrctl_async,跟着子轮收尾。
 //
 // 刻意不并进 ChatGateway:那是 subagent_svc 也在用的 chat_svc.HeadlessRunnerGateway
 // 别名,拓宽它会让另一个消费方平白背上这项能力。
@@ -33,15 +33,15 @@ func (s *ctlSvc) RegisterSubagentCards(c SubagentCards) {
 }
 
 // HostBindToolCallHeader / HostBindBackgroundHeader 是 agentred 的 ctl 代理转来 send 时附上的
-// 绑定结果:它在自己的父转录里匹配到的 shell 调用 ID 与是否后台(spec 2026-10-27「agrctl send
-// 子代理卡」Remote sessions 第 1 条)。与 agentred handlers 的同名常量同值;代理转发前去掉
-// 调用方自带的同名头,桌面端也只对在 agentred 上执行的父会话采信它们(chat_svc.bindCtlSend)。
+// 绑定结果:它在自己的父转录里匹配到的 shell 调用 ID 与是否后台。
+// 与 agentred handlers 的同名常量同值;代理转发前去掉调用方自带的同名头,桌面端也只对在
+// agentred 上执行的父会话采信它们(chat_svc.bindCtlSend)。
 const (
 	HostBindToolCallHeader   = "Agentre-Ctl-Bind-Tool-Call"
 	HostBindBackgroundHeader = "Agentre-Ctl-Bind-Background"
 )
 
-// 不绑定的原因(spec「Binding」规则 3),只进 info 日志。
+// 不绑定的原因,只进 info 日志。
 const (
 	notBoundHandshake       = "handshake_token"
 	notBoundExistingSession = "existing_session"
@@ -49,12 +49,11 @@ const (
 )
 
 // watchSubagentCard 判定这次 send 是否该绑卡,该绑就在起轮前登记子会话;否则记一条 info
-// 日志说明原因,交回什么都不做的句柄 —— 调用方的流程因此与今天逐字相同。第二个返回值是
+// 日志说明原因,交回什么都不做的句柄 —— 调用方的流程因此不受影响。第二个返回值是
 // 否挂上了卡片端口(绑定可能还待定),调用方据此决定要不要在响应之后继续跟这一轮。
 //
 // 前提:会话 token(才知道是哪个会话发起的)、新建的子会话(续写既有会话没有「派给哪个
-// agent」可匹配)。带不带 --wait 都绑:异步 send 的子轮就是卡片的锚点(spec 2026-12-04
-// 「Binding」)。
+// agent」可匹配)。带不带 --wait 都绑:异步 send 的子轮就是卡片的锚点。
 func (h *ctlHandler) watchSubagentCard(
 	ctx context.Context, cred credential, req sendRequest, childSessionID int64,
 ) (chat_svc.CtlSendWatch, bool) {

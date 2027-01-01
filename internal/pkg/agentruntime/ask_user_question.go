@@ -104,7 +104,7 @@ func ParseAskUserQuestionInput(raw json.RawMessage) ([]AskQuestion, error) {
 // 期待的 {[questionText]: "csv-of-labels"} map，写进 control_response 的
 // updatedInput.answers。
 //
-// 关键约束（hapi 项目踩过的坑）：
+// 关键约束：
 //   - answers key 必须是 question 字面文本，不是 index
 //   - 多选时 value 用逗号拼接
 //   - __other__ 在 csv 里替换为 OtherText 而非保留魔法 label

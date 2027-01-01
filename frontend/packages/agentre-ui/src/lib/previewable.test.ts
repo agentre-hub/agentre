@@ -10,7 +10,7 @@ describe("previewKind", () => {
   it("classifies markdown files (.md / .markdown) as markdown, not .mdx", () => {
     expect(previewKind("README.md")).toBe("markdown");
     expect(previewKind("docs/guide.markdown")).toBe("markdown");
-    // MDX 含 JSX,GFM 渲染会碎——明确不入档(spec 决策 3)。
+    // MDX 含 JSX,GFM 渲染会碎——明确不入档。
     expect(previewKind("docs/page.mdx")).toBeNull();
   });
 
@@ -107,7 +107,7 @@ describe("resolvePreviewRelPath", () => {
 
   it("rejects relative paths too when there is no cwd", () => {
     // 「变动」模式的行可能来自消息派生,即使会话没有 cwd 也会渲染;没有 cwd 后端
-    // 必回 WorkspaceFsNoCwd,预览按钮随行消失(spec「无 cwd ... 预览按钮随行消失」)。
+    // 必回 WorkspaceFsNoCwd,预览按钮随行消失。
     expect(resolvePreviewRelPath("README.md", "")).toBeNull();
     expect(resolvePreviewRelPath("internal/a.go", "")).toBeNull();
   });

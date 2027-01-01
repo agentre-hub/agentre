@@ -231,7 +231,7 @@ func TestPrepareRun_PreAckBurstReturnsAckBeforeConsumerDrainsAndPreservesOrder(t
 	select {
 	case got = <-started:
 	case <-time.After(time.Second):
-		// Release the historical direct-send deadlock so the failed RED leaves no
+		// Release a direct-send deadlock so a failing run leaves no
 		// parked goroutine or mock expectation behind.
 		rt.mu.RLock()
 		blocked := rt.sessions[int64(164)]
@@ -733,7 +733,7 @@ func TestHandleEvent_UnknownAndMalformedFramesNeverLogPayload(t *testing.T) {
 	const secret = "private-prompt-and-image-payload"
 
 	// 直接构造线上字节:这里要模拟的就是「对端发来一段本地词表以外的载荷」,
-	// 而 EventFrame 现在装的是密封值,用结构体根本拼不出这种帧。
+	// 而 EventFrame 装的是密封值,用结构体根本拼不出这种帧。
 	unknown := json.RawMessage(fmt.Sprintf(
 		`{"sessionId":901,"event":{"kind":%q,"text":%q}}`, secret, secret))
 	_, err := rt.handleEvent(ctx, unknown)
@@ -953,7 +953,7 @@ func TestAutonomousTurnEvent_ClosingRaceMustNotPanic(t *testing.T) {
 // 上的版本:handleAutonomousTurnStarted 往 a.out 投新 turn,而 closeAllAutoSessions()
 // (watchClose goroutine,daemon 断连触发)收尾 a.out。
 //
-// 复现手法与 event 版一起换掉,理由同上。
+// 复现手法与 event 版相同。
 func TestAutonomousTurnStarted_ClosingRaceMustNotPanic(t *testing.T) {
 	_, _, _, rt := setupRemote(t)
 	_ = rt.AutonomousTurns(42)
@@ -1147,7 +1147,7 @@ func TestRuntimeNotificationLogsRedactFramesWhileDeliveryAndStopErrorStayLossles
 	_, err := rt.handleEvent(ctx, &wire.EventFrame{ConversationID: convOf(999), Event: unknownEvent})
 	require.NoError(t, err)
 
-	// 载荷坏掉的那一档现在挡在**转换**这一步,进不了 handler 了(帧装的是密封值)。
+	// 载荷坏掉的那一档挡在**转换**这一步,进不了 handler(帧装的是密封值)。
 	// 转换失败的错误会被补齐循环原样 zap.Error 出去(reconnect.go 的
 	// "replay skipped unknown Protobuf notification"),所以这里守的是那段错误文本:
 	// canonical 解不出来时不得把载荷抄进错误里。
@@ -1215,7 +1215,7 @@ func TestRuntimeNotificationLogsRedactFramesWhileDeliveryAndStopErrorStayLossles
 	require.Len(t, unknownLogs, 1)
 	assert.Equal(t, "agentruntime.ToolCall", unknownLogs[0].ContextMap()["eventType"])
 
-	// 坏载荷现在挡在转换这一步,而补齐循环把转换错误原样 zap.Error 出去 —— 上面
+	// 坏载荷挡在转换这一步,而补齐循环把转换错误原样 zap.Error 出去 —— 上面
 	// 那圈 sentinel 断言覆盖的正是这条:错误文本里不得夹带任何载荷。
 	rejected := logs.FilterMessage("remote runtime: replay skipped unknown Protobuf notification").All()
 	require.Len(t, rejected, 1)
@@ -1526,7 +1526,7 @@ func TestCancelSteer_GivenNoLocalSession_ThenAgentredDecides(t *testing.T) {
 }
 
 // Given 会话在 agentred 上执行, When 桌面端的一轮收尾, Then 桌面端拿不到「取走残留
-// 插话」这一能力:残留由 agentred 自己按原顺序开下一轮送出(spec 2026-11-25 Design 10),
+// 插话」这一能力:残留由 agentred 自己按原顺序开下一轮送出,
 // 桌面端再取一次就是把同一条插话送两遍。chat_svc 只在 runner 实现 SteerDrainer 时补发,
 // 所以「远端不实现它」就是「桌面端不替 agentred 会话补发」的全部。本机会话不受影响。
 func TestRuntime_GivenAgentredReplaysLeftoverSteers_ThenTheRemoteRuntimeIsNotASteerDrainer(t *testing.T) {
@@ -1562,10 +1562,9 @@ func TestAbort_SuccessAndNoSession(t *testing.T) {
 	assert.ErrorIs(t, err, agentruntime.ErrNoActiveTurn)
 }
 
-// TestAbort_PassesTurnTokenAndReturnsInterruptedTurnKind 钉死决策 1 的远端链路:
+// TestAbort_PassesTurnTokenAndReturnsInterruptedTurnKind 钉死远端链路:
 // remote.Runtime.Abort 把调用方的 turnToken 原样透传到 wire.AbortParams,并把 daemon
-// 返回的 wire.AbortResult.TurnKind 带回给调用方(AbortOutcome.TurnKind)—— spec 测试接缝
-// 「remote wire + daemon handler:AbortParams 携带 token,daemon 侧透传并返回轮类型」。
+// 返回的 wire.AbortResult.TurnKind 带回给调用方(AbortOutcome.TurnKind)。
 func TestAbort_PassesTurnTokenAndReturnsInterruptedTurnKind(t *testing.T) {
 	_, cli, _, rt := setupRemote(t)
 	cli.EXPECT().Call(gomock.Any(), wire.MethodRun, gomock.Any(), gomock.Any()).
@@ -1622,7 +1621,7 @@ func TestStopBackgroundTask_SuccessAndNoSession(t *testing.T) {
 	require.NoError(t, rt.StopBackgroundTask(context.Background(), 4, "b0n82mqaj"))
 }
 
-// 规格 2026-12-01「什么时候处理」→ 点「停止」而 agent 已经不在时:桌面端这一轮早已结束(本机
+// 点「停止」而 agent 已经不在时:桌面端这一轮早已结束(本机
 // 不再登记这条会话),停止也要送到 agentred —— 后台任务活过轮次,agent 不在时只有 agentred 能
 // 按 task_id 找到它的卡并收尾。agentred 的回答原样交回。
 func TestStopBackgroundTask_GivenTheDesktopTurnEnded_ThenTheStopStillReachesAgentred(t *testing.T) {
@@ -1782,7 +1781,7 @@ func TestSubmitControls_GivenAlreadyHandledResult_WhenSubmitted_ThenReturnsWaite
 	}
 }
 
-// ── R12 桌面侧:对端 origin 传播 ─────────────────────────────────────────────
+// ── 对端 origin 传播 ─────────────────────────────────────────────────────────
 
 const (
 	peerSid int64 = 77 // 对端 A 发起的会话
@@ -1852,8 +1851,8 @@ func peerFingerprintOf(t *testing.T, method string, params any) devicefp.Initiat
 }
 
 // Given 已登录 daemon 上同账号客户端要操作另一对端发起的会话,When 桌面端提交一条控制
-// 请求,Then 请求把清单里学到的 PeerFingerprint 原样带过去 —— daemon 据此解析到发起对端
-// (R12);本客户端自己的会话(origin 空)则省略该字段。
+// 请求,Then 请求把清单里学到的 PeerFingerprint 原样带过去 —— daemon 据此解析到发起对端;本客户端自己
+// 的会话(origin 空)则省略该字段。
 func TestControlRequests_CarryPeerOrigin(t *testing.T) {
 	conn, rt := peerOriginRig(t)
 
@@ -2086,7 +2085,7 @@ func TestBuildRunParams_ForwardsMCPServers(t *testing.T) {
 	}
 }
 
-// TestBuildRunParams_ForwardsEngineProfile 钉死「开一轮的请求带引擎配置」（spec 2026-11-25）：
+// TestBuildRunParams_ForwardsEngineProfile 钉死「开一轮的请求带引擎配置」：
 // chat_svc 交来的这一轮钉在哪份引擎配置上，必须随 wire 过线 —— 漏传则执行端只看得到旧的
 // backend 那一格。
 func TestBuildRunParams_ForwardsEngineProfile(t *testing.T) {
@@ -2107,9 +2106,9 @@ func TestBuildRunParams_ForwardsEngineProfile(t *testing.T) {
 	}
 }
 
-// TestBuildRunParams_ForwardsFreshSession 钉死挂账修复(2026-08-11)的映射:chat_svc 在
+// TestBuildRunParams_ForwardsFreshSession 钉死映射:chat_svc 在
 // 本地 sess.ProviderSessionID 为空时置 RunRequest.FreshSession=true,必须随 wire 过线到
-// daemon —— 漏传则 daemon 拿落库旧 id 续话,regenerate / provider 会话失效恢复又变回坏路径。
+// daemon —— 漏传则 daemon 拿落库旧 id 续话,regenerate / provider 会话失效恢复都会续上旧会话。
 func TestBuildRunParams_ForwardsFreshSession(t *testing.T) {
 	params, err := New(newFakeConn(), WithConversationIDResolver(convOf)).buildRunParams(agentruntime.RunRequest{
 		Backend:      &engine_profile_entity.Backend{},
@@ -2138,7 +2137,7 @@ func TestBuildRunParams_ForwardsFreshSession(t *testing.T) {
 }
 
 // TestBuildRunParams_ForwardsReasoningEffort 钉死本轮有效思考力度作为**独立 run 参数**
-// 过线(spec 2026-09-01 决策 4):浏览器端派发时 backend 负载只有一个 {type} 空壳,力度
+// 过线:浏览器端派发时 backend 负载只有一个 {type} 空壳,力度
 // 若只塞在负载里,那条路径上恒为空。桌面端这一侧交给 runtime 的 Backend 已是本轮合成过
 // 的副本,所以这里直接取它那一格。
 func TestBuildRunParams_ForwardsReasoningEffort(t *testing.T) {
@@ -2171,7 +2170,7 @@ func TestBuildRunParams_ForwardsReasoningEffort(t *testing.T) {
 }
 
 // TestBuildRunParams_OmitsReasoningEffortWithoutBackendValue 空档是「跟随后端配置」
-// 合成后仍然为空的那一格:线上必须缺席(omitempty),新 agentred 才能按硬不变量 6 回落
+// 合成后仍然为空的那一格:线上必须缺席(omitempty),agentred 才能回落
 // backend 负载,而不是把缺省读成「用户选了默认档」。
 func TestBuildRunParams_OmitsReasoningEffortWithoutBackendValue(t *testing.T) {
 	params, err := New(newFakeConn(), WithConversationIDResolver(convOf)).buildRunParams(agentruntime.RunRequest{
@@ -2191,8 +2190,8 @@ func TestBuildRunParams_OmitsReasoningEffortWithoutBackendValue(t *testing.T) {
 }
 
 // TestBuildRunParams_CarriesDesktopCtlCredentials 钉死远端一轮把桌面端签的会话级
-// agrctl token 与它绑定的桌面会话 id 带上 runtime.run(spec 2026-09-22「桌面端派发到
-// agentred 的会话」):agentred 的 ctl 代理要凭它把调用转回桌面端,且据它判定会话归
+// agrctl token 与它绑定的桌面会话 id 带上 runtime.run:agentred 的 ctl 代理要凭它把调用转回桌面端,且
+// 据它判定会话归
 // 桌面端所有。取值必须来自 RunRequest.CtlCredentials() —— 与本地 CLI 注入同一个来源。
 func TestBuildRunParams_CarriesDesktopCtlCredentials(t *testing.T) {
 	t.Cleanup(func() { agentruntime.RegisterCtlCredentialSource(nil) })
@@ -2265,7 +2264,7 @@ func TestBuildRunParams_ForwardsEnabledPlugins(t *testing.T) {
 	}
 }
 
-// TestBuildRunParams_ForwardsLLMProviderKey 钉死决策 9 的 wire 契约:req.LLMProviderKey
+// TestBuildRunParams_ForwardsLLMProviderKey 钉死 wire 契约:req.LLMProviderKey
 // (会话 provider_key 优先的 effectiveProviderKey)必须随 buildRunParams 透传到
 // wire.RunParams.LLMProviderKey,daemon 才能按它自解。
 func TestBuildRunParams_ForwardsLLMProviderKey(t *testing.T) {
@@ -2294,9 +2293,9 @@ func TestBuildRunParams_ForwardsLLMProviderKey(t *testing.T) {
 	}
 }
 
-// TestRun_SurfacesProviderFallbackKeyFromAck 钉死决策 9 信号回传的 remote 侧:daemon
+// TestRun_SurfacesProviderFallbackKeyFromAck 钉死信号回传的 remote 侧:daemon
 // 在 ack.ProviderFallbackKey 回传被回退的会话 provider_key 时,remote runtime 必须把
-// 它透进 RunResult,让 chat_svc 据此追加一条持久 notice(与本地 Q3 一致)。
+// 它透进 RunResult,让 chat_svc 据此追加一条持久 notice。
 func TestRun_SurfacesProviderFallbackKeyFromAck(t *testing.T) {
 	_, cli, capture, rt := setupRemote(t)
 	cli.EXPECT().Call(gomock.Any(), wire.MethodRun, gomock.Any(), gomock.Any()).
@@ -2457,7 +2456,7 @@ func TestBuildRunParams_ForwardsTheContextWindowTheDesktopResolved(t *testing.T)
 	assert.Equal(t, 600_000, params.ContextWindow)
 }
 
-// TestBuildRunParams_ForwardsLLMModelKey 钉死决策 11 的 wire 契约:RunParams 必须
+// TestBuildRunParams_ForwardsLLMModelKey 钉死 wire 契约:RunParams 必须
 // 携带 LLMModelKey。优先取执行侧解析结果的 ModelKey（chat_svc 对远端只透传目标
 // key），未提供时回落 backend 主绑定固定模型；两者皆空 = provider-default。
 func TestBuildRunParams_ForwardsLLMModelKey(t *testing.T) {
@@ -2505,7 +2504,7 @@ func TestBuildRunParams_ForwardsLLMModelKey(t *testing.T) {
 	})
 
 	t.Run("pinned provider-default beats backend fixed model", func(t *testing.T) {
-		// spec 决策 1：会话钉了 Provider 且选 provider-default（ModelKey 空）时，即使
+		// 会话钉了 Provider 且选 provider-default（ModelKey 空）时，即使
 		// backend 主绑定同家并固定了模型，wire 也必须保持空 model key（provider-default），
 		// 不能被 backend 的固定模型带偏 —— 远端与本地同一解析语义（sessionModelKeyFor）。
 		params, err := New(newFakeConn(), WithConversationIDResolver(convOf)).buildRunParams(agentruntime.RunRequest{
@@ -2527,8 +2526,8 @@ func TestBuildRunParams_ForwardsLLMModelKey(t *testing.T) {
 	})
 }
 
-// TestGoalParams_ForwardsLLMTargetKeys 钉死决策 11 的 Goal 侧 wire 契约:GoalParams
-// 补齐了 LLMProviderKey + LLMModelKey（与 Run 同形），goal 与 turn 共用同一会话池，
+// TestGoalParams_ForwardsLLMTargetKeys 钉死 Goal 侧 wire 契约:GoalParams
+// 带 LLMProviderKey + LLMModelKey（与 Run 同形），goal 与 turn 共用同一会话池，
 // 两边解析必须同源。
 func TestGoalParams_ForwardsLLMTargetKeys(t *testing.T) {
 	_, cli, _, rt := setupRemote(t)
@@ -2584,7 +2583,6 @@ func TestGoalParams_ForwardsLLMTargetKeys(t *testing.T) {
 // 的主键各自从 1 开始 —— 同一个 agentred 上,桌面端 A 的 agent#3 与桌面端 B 的 agent#3
 // 会落进同一个目录,两个毫不相干的 Agent 的文件混在一起,且不报任何错。
 //
-// 这正是 SyncAccountID 记下的那次事故的同一形状(「两套自建部署的第一个用户都是 1」)。
 // 账号级同步标识是跨机唯一的那一个,过线只发它,让对端走 agents/sync-<syncID>/ 分支。
 func TestBuildRunParams_OmitsLocalAgentIDWhenSyncIDPresent(t *testing.T) {
 	params, err := New(newFakeConn(), WithConversationIDResolver(convOf)).buildRunParams(agentruntime.RunRequest{
@@ -2608,7 +2606,7 @@ func TestBuildRunParams_OmitsLocalAgentIDWhenSyncIDPresent(t *testing.T) {
 // 本地主键。
 //
 // sync_id 在 DDL 上是 not null default ”(唯一索引因此是 WHERE sync_id != ” 的部分
-// 索引),空值在老库里是可能的。两个身份都不发会让 ResolveAgentCwd 两头落空直接报错 ——
+// 索引),可能是空值。两个身份都不发会让 ResolveAgentCwd 两头落空直接报错 ——
 // 把一条本来能跑的跨机执行变成失败。没有跨机身份可用时,撞号风险无解,但保持原样至少
 // 不制造新的失败路径。
 func TestBuildRunParams_KeepsLocalAgentIDWithoutSyncID(t *testing.T) {

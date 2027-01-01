@@ -409,7 +409,6 @@ describe("useDesktopTranscriptPorts 的插件与会话端口", () => {
     await result.current.answerToolApproval({
       sessionId: 12,
       requestId: "req-4way",
-      allow: true,
       decision: "always",
     });
 
@@ -417,7 +416,6 @@ describe("useDesktopTranscriptPorts 的插件与会话端口", () => {
       expect.objectContaining({
         sessionId: 12,
         requestId: "req-4way",
-        allow: true,
         decision: "always",
       }),
     );

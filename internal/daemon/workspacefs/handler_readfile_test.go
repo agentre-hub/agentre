@@ -91,7 +91,7 @@ func TestReadFile_MissingParentDir_NotFound(t *testing.T) {
 	assert.True(t, errors.Is(err, wire.ErrNotFound))
 }
 
-// Given 新码不得成为"cwd 外那个文件在不在"的探测器(spec 决策 6 与硬不变量),
+// Given 新码不得成为"cwd 外那个文件在不在"的探测器,
 // When relPath 越界且越界后的目标同样不存在,
 // Then 仍然只回 ErrPathRefused —— 越界判定优先,存在性一个字都不透。
 func TestReadFile_EscapingMissingPath_StillPathRefused(t *testing.T) {

@@ -1,4 +1,4 @@
-// 共享 ModelTargetPicker（spec「UI, accessibility and recent targets」）。
+// 共享 ModelTargetPicker。
 //
 // 三处复用同一主体，只替换顶部特殊项（scenario）：
 //   - backend：顶部特殊项 = CLI 自身登录态（native）；
@@ -172,7 +172,7 @@ export function ModelTargetPicker({
   // CLI 目录与顶部特殊项同在一个 listbox 里（chat / member）：特殊项单起一行 CLI 行。
   const cliInList =
     Boolean(cliState) && (scenario === "chat" || scenario === "member");
-  // 成员覆盖只能在引擎配置那一个模型来源里选（规格 2026-12-10 决策 2）：CLI 来源下没有
+  // 成员覆盖只能在引擎配置那一个模型来源里选：CLI 来源下没有
   // 供应商这一段，「没有兼容供应商」也就无从说起。
   const providerSection = !(cliState && scenario === "member");
 
@@ -267,7 +267,7 @@ export function ModelTargetPicker({
         inputRef={picker.searchRef}
       />
 
-      {/* 330px / 5px = mockup .pop .plistw。 */}
+      {/* 可视高度 330px、内边距 5px。 */}
       <div
         className="max-h-[330px] overflow-y-auto p-[5px]"
         role={cliInList ? "listbox" : undefined}
@@ -402,7 +402,7 @@ export function ModelTargetPicker({
         side="bottom"
         sideOffset={6}
         data-testid="model-target-popover"
-        // 348px / 10px 圆角 = mockup .pop（index.html data-view="picker"）；overflow-hidden
+        // 348px / 10px 圆角；overflow-hidden
         // 让搜索区与 foot 的分隔线贴着圆角收口。min(...) 在极窄视口兜底收缩，
         // 不会把弹层推出屏幕（860×640 最小窗口下恒等于 348px）。
         className="w-[min(348px,calc(100vw-2rem))] overflow-hidden rounded-[10px] p-0"

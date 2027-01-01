@@ -232,7 +232,7 @@ describe("AgentAvatar", () => {
     });
   });
 
-  describe("颜色兜底（spec 决策 5）", () => {
+  describe("颜色兜底", () => {
     it("颜色缺失时退回 agent-1，而不是中性面", () => {
       render(<AgentAvatar name="Agentre" testId="missing" />);
 
@@ -282,13 +282,13 @@ describe("AgentAvatar", () => {
       expect(screen.getByTestId("sized").className).toContain(expected);
     });
 
-    it("缺省是 md —— 与桌面端今天的默认档一致", () => {
+    it("缺省是 md", () => {
       render(<AgentAvatar name="Agentre" testId="default" />);
 
       expect(screen.getByTestId("default").className).toContain("size-8");
     });
 
-    it("className 仍能盖掉尺寸：索引行里那一枚今天就是这么画的", () => {
+    it("className 能盖掉尺寸：索引行里那一枚就是这么画的", () => {
       render(
         <AgentAvatar
           name="Agentre"

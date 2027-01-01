@@ -13,7 +13,7 @@ import (
 func itoa(i int64) string { return strconv.FormatInt(i, 10) }
 
 // toView projects entity → DTO; computes Online via current wall clock and
-// folds in the process-local probe results (R18 的 daemon 版本探测)。
+// folds in the process-local probe results (daemon 版本探测)。
 //
 // 投影只有这一处:Add / List / Get / Refresh 交给前端的都是同一张视图,漏掉哪一条
 // 路径,配对设备面板就会在那条路径上把说明抖掉(比如手动 Refresh 一下,还没探到的

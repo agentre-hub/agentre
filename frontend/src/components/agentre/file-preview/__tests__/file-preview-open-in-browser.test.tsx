@@ -89,7 +89,7 @@ describe("FilePreviewPanel · 用浏览器打开 HTML", () => {
   });
 
   // Given 远端会话（文件通常在另一台机器上）,
-  // Then 桌面端照样给出「用浏览器打开」（spec：宿主有系统打开能力即出现，只有
+  // Then 桌面端照样给出「用浏览器打开」（宿主有系统打开能力即出现，只有
   // 控制台不渲染；与浮窗「系统打开」在远端会话同样出现一致）；本机没有该文件时
   // 说事实，不贴系统原话。
   it("still offers it in a remote session and states the fact when the file is not on this machine", async () => {

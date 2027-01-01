@@ -50,23 +50,11 @@ func (d Decision) Allowed() bool {
 	}
 }
 
-// ParseDecision 把四选字段与旧客户端的 allow 归一化为 DecisionKind：
-// raw 为空时退回 allow（true → once，false → deny）；非空但不在四选词表内时返回错误。
-func ParseDecision(raw string, allow bool) (DecisionKind, error) {
-	switch DecisionKind(strings.TrimSpace(raw)) {
-	case "":
-		if allow {
-			return DecisionOnce, nil
-		}
-		return DecisionDeny, nil
-	case DecisionOnce:
-		return DecisionOnce, nil
-	case DecisionSession:
-		return DecisionSession, nil
-	case DecisionAlways:
-		return DecisionAlways, nil
-	case DecisionDeny:
-		return DecisionDeny, nil
+// ParseDecision 校验并归一化线上的审批决议；不在四选词表内时返回错误。
+func ParseDecision(raw string) (DecisionKind, error) {
+	switch kind := DecisionKind(strings.TrimSpace(raw)); kind {
+	case DecisionOnce, DecisionSession, DecisionAlways, DecisionDeny:
+		return kind, nil
 	default:
 		return "", fmt.Errorf("agenttool: unsupported approval decision %q", raw)
 	}

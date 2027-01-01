@@ -18,7 +18,7 @@ type DeviceFactsSource interface {
 }
 
 // DeviceFactsHandlers 答 device.facts:未登录账号的桌面端经它直接读已配对 agentred 的
-// 情况,用户在设备页点「刷新」时也经它让这台机器立即重探(规格「概念与归属」末段)。
+// 情况,用户在设备页点「刷新」时也经它让这台机器立即重探。
 type DeviceFactsHandlers struct {
 	source DeviceFactsSource
 }

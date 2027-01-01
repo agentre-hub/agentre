@@ -62,8 +62,7 @@ func codeOf(t *testing.T, err error) int {
 	return httpErr.Code
 }
 
-// TestBranchForkAnchor 钉住「按某条回复分叉时,首轮要从 CLI 会话的哪个位置派生」
-// （spec 2026-12-04「分叉入口与可见性」/「分叉流程」第 4 步）。
+// TestBranchForkAnchor 钉住「按某条回复分叉时,首轮要从 CLI 会话的哪个位置派生」。
 func TestBranchForkAnchor(t *testing.T) {
 	ctx := context.Background()
 
@@ -299,7 +298,7 @@ func sourceGone(t *testing.T) {
 }
 
 // TestBackendForkAnchor_PendingBranch 钉住「分支还没发过消息时重新生成 / 编辑」的锚点:按源会话
-// 算到被重写那一轮之前(spec 2026-12-04「分叉流程」第 6 步),重写第一轮时从头开新会话。
+// 算到被重写那一轮之前,重写第一轮时从头开新会话。
 func TestBackendForkAnchor_PendingBranch(t *testing.T) {
 	ctx := context.Background()
 	msgs := []*chat_entity.Message{

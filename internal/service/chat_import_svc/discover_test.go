@@ -13,8 +13,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/transcriptimport"
 )
 
-// TestListCandidates_OneBackendFailureDoesNotSuppressOthers 是发现聚合的主判据
-// (spec「发现、去重与来源」):某个后端的目录读不动 / 不存在 / 这台机器上根本没装
+// TestListCandidates_OneBackendFailureDoesNotSuppressOthers 是发现聚合的主判据:某个后端的目录读不动
+// / 不存在 / 这台机器上根本没装
 // 那个 CLI,都只让它自己那一档报出原因,其余后端照常列出。
 //
 // 顺带钉住另外两条:合并后按最后活动时间倒序(用户看到的是一条跨后端的时间线),
@@ -74,5 +74,5 @@ func TestListCandidates_OneBackendFailureDoesNotSuppressOthers(t *testing.T) {
 	assert.Equal(t, older, broken.scanFilters[0].Since.UTC())
 }
 
-// 远端设备那一维的判据搬去了 remote_test.go:接线之后「答不出」不再是一个笼统的
+// 远端设备那一维的判据在 remote_test.go:「答不出」不是一个笼统的
 // 错误,而是 unavailable 那一档自己说得清是哪台机器、哪个后端。

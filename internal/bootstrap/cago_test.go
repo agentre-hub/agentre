@@ -8,7 +8,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -165,7 +164,7 @@ func TestInitCreatesOnlyCurrentDatabaseSchema(t *testing.T) {
 		"web_apps":       {"name", "icon", "html", "origin_conversation_id", "panel_json", "shareable", "status", "sync_id", "sync_origin_fingerprint"},
 		"device_apps":    {"app_id", "name", "kind", "state", "source", "source_json", "dir", "managed", "autostart", "uses_agents", "visitor_aware", "entry", "config_json", "agent_access_json"},
 		"app_sessions":   {"conversation_id", "subject_kind", "subject_id", "kind", "person", "created_at"},
-		// 工作根认领集合(spec 2026-11-24「识别信号 · 认领」):重启后仍在。
+		// 工作根认领集合:重启后仍在。
 		"session_work_roots": {"session_id", "path", "worktree"},
 		// 附带的插件每台设备只预装一次，记录与插件行分开。
 		"plugin_preinstalls": {"plugin_key", "createtime"},
@@ -197,52 +196,7 @@ func TestInitCreatesOnlyCurrentDatabaseSchema(t *testing.T) {
 		}
 	}
 
-	// 决策 14/16 的改名:机器指纹一律叫 device_fingerprint、同步来源一律叫
-	// sync_origin_fingerprint。旧名不保留兼容列(决策 22),因此旧名在全新库上
-	// 必须一个都不存在——这是编译期抓不到的那一类。
-	for table, columns := range map[string][]string{
-		"llm_providers": {"model", "max_output", "context_window", "sync_origin"},
-		// 正文改存 chat_message_blocks 一块一行,单列形态不再存在。
-		"chat_messages":     {"blocks_json", "device_id"},
-		"agents":            {"sync_origin"},
-		"departments":       {"sync_origin"},
-		"projects":          {"sync_origin"},
-		"project_agents":    {"sync_origin"},
-		"project_locations": {"daemon_fingerprint", "sync_origin"},
-		// 会话钉住的执行目标档随旧执行模型一起删除（spec 2026-11-25），钉住的是引擎配置。
-		"chat_sessions": {"exec_daemon_fingerprint", "exec_agent_backend_id"},
-		// 任务的执行后端换成了引擎配置引用。
-		"issues": {"agent_backend_id"},
-		// 引擎配置不带设备：设备字段与 CLI 路径都不属于它（决策 2 / 13）。
-		"engine_profiles": {"device_fingerprint", "cli_path"},
-		// 审阅 v2 移除的旧列：描述归入轮次动态，审阅者收进 reviewers_json，评论不再挂 activity_id。
-		"reviews":         {"description", "reviewer_kind", "reviewer_agent_id", "reviewer_agent_sync_id", "reviewer_conversation", "reviewer_device_fingerprint"},
-		"review_comments": {"activity_id"},
-		// 会话的本机主键在别的机器上指向别的会话，关联行与派发记录不带它。
-		"session_issue_links": {"session_id"},
-		"session_dispatches":  {"dispatcher_session_id", "dispatched_session_id"},
-	} {
-		present := realColumns(t, gormDB, table)
-		for _, column := range columns {
-			if present[column] {
-				t.Errorf("legacy column %s.%s must not exist in the fresh baseline", table, column)
-			}
-		}
-	}
-
-	// 旧执行模型（按设备的后端、执行目标与它的本端顺序覆盖、按后端 × 设备的 CLI 路径）
-	// 被引擎配置 + 设备取代（spec 2026-11-25），全新库上一张都不该有。旧的脚本 Hook 两张表
-	// 被自动化取代（spec 2026-12-10 决策 18），同样不在全新库里留下。
-	for _, table := range []string{
-		"agent_backends", "agent_backend_cli_overlays", "agent_exec_targets", "agent_exec_target_overrides",
-		"hooks", "hook_events",
-	} {
-		if gormDB.Migrator().HasTable(table) {
-			t.Errorf("legacy table %q must not exist in the fresh baseline", table)
-		}
-	}
-
-	// 块表的三个索引(spec 2026-08-27-schema-overhaul「改动清单一」):
+	// 块表的三个索引:
 	// UNIQUE(message_id, idx) 决定重组顺序并按消息取块、(tool_call_id, type, message_id)
 	// 是块级操作的定位键、(type, message_id) 是派生视图「按类型取块」那一路。索引缺失
 	// 编译期抓不到,也不会让任何用例变红 —— 只是悄悄退回全表串扫,正是本轮要消灭的形态。
@@ -256,7 +210,7 @@ func TestInitCreatesOnlyCurrentDatabaseSchema(t *testing.T) {
 		}
 	}
 
-	// 对话身份那一列上的唯一索引(spec 2026-08-31 决策 12):它既是「一条对话在本机
+	// 对话身份那一列上的唯一索引:它既是「一条对话在本机
 	// 只有一行」的约束,也是 conversation_id → 本地主键那一次查询的走法。索引缺失
 	// 编译期抓不到,只会让反向寻址退回全表串扫、并放任重复行落库。
 	if !gormDB.Migrator().HasIndex("chat_sessions", "ux_chat_sessions_conversation_id") {
@@ -487,14 +441,13 @@ func (lockedKeychain) Get(string) (string, error) { return "", errors.New("locke
 func (lockedKeychain) Set(string, string) error   { return errors.New("locked") }
 func (lockedKeychain) Delete(string) error        { return errors.New("locked") }
 
-// TestSQLiteDSNShape 回归(design decisions 1/2/5, docs/specs/2026-08-07-autonomous-turn-resilience.md
-// 「SQLite 事务与锁定行为」):DSN 必须带 _txlock=immediate,令所有事务以 BEGIN
+// TestSQLiteDSNShape:DSN 必须带 _txlock=immediate,令所有事务以 BEGIN
 // IMMEDIATE 开启 —— 写锁在 BEGIN 时即取,冲突走 busy handler 等锁,而不是像默认的
 // deferred 事务那样在写升级时撞 SQLITE_BUSY 立即失败(实测 0.2ms 内即报错,busy
 // handler 根本不参与)。同时带 _pragma=synchronous(NORMAL)(WAL 下仍崩溃安全),且不
-// 再带 busy_timeout —— glebarez 驱动在每个连接建立时无条件硬编码执行
+// 带 busy_timeout —— glebarez 驱动在每个连接建立时无条件硬编码执行
 // `pragma BUSY_TIMEOUT(5000)`(glebarez/go-sqlite@v1.21.2/sqlite.go:880,早于处理
-// _pragma),该 DSN 参数从未改变过任何行为,保留只会让读代码的人误以为超时是本项目
+// _pragma),该 DSN 参数不改变任何行为,写上只会让读代码的人误以为超时是本项目
 // 配置的、可调的。
 func TestSQLiteDSNShape(t *testing.T) {
 	dsn := sqliteDSN(filepath.Join(t.TempDir(), "x.db"))
@@ -511,8 +464,7 @@ func TestSQLiteDSNShape(t *testing.T) {
 }
 
 // TestSQLiteDSNAppliesPragmas 用真驱动验证 _pragma 参数确实生效,而不只是字符串拼对:
-// synchronous 落到 NORMAL(=1)。busy_timeout 保持驱动硬编码的 5000 不变 —— 证明拿掉
-// DSN 里冗余的 busy_timeout 参数没有回归实际行为(问题 2)。
+// synchronous 落到 NORMAL(=1);busy_timeout 是驱动硬编码的 5000,DSN 里不必带。
 func TestSQLiteDSNAppliesPragmas(t *testing.T) {
 	gormDB, err := gorm.Open(sqlite.Open(sqliteDSN(filepath.Join(t.TempDir(), "x.db"))), &gorm.Config{})
 	if err != nil {
@@ -608,8 +560,8 @@ func TestConfigurePoolReusesConnectionsAcrossBursts(t *testing.T) {
 	}
 }
 
-// TestConvertToWALSucceedsOnFreshDatabase 回归(design decisions 3/4,规范「journal
-// 模式」):启动时对数据库执行一次 WAL 转换,无竞争时必须成功生效。
+// TestConvertToWALSucceedsOnFreshDatabase:启动时对数据库执行一次 WAL 转换,
+// 无竞争时必须成功生效。
 func TestConvertToWALSucceedsOnFreshDatabase(t *testing.T) {
 	gormDB, err := gorm.Open(sqlite.Open(sqliteDSN(filepath.Join(t.TempDir(), "x.db"))), &gorm.Config{})
 	if err != nil {
@@ -632,8 +584,8 @@ func TestConvertToWALSucceedsOnFreshDatabase(t *testing.T) {
 	}
 }
 
-// TestConvertToWALContinuesOnFailure 回归(design decision 4):转换失败(典型是转换
-// 时刻另有连接持有写锁,见规范「journal 模式」)不当作致命错误 —— 这只是一次性能优
+// TestConvertToWALContinuesOnFailure:转换失败(典型是转换
+// 时刻另有连接持有写锁)不当作致命错误 —— 这只是一次性能优
 // 化,应用可用性不能靠它;失败只记警告、不返回错误,数据库继续以当前 journal 模式运
 // 行,下次启动重试。用真驱动:开一条独立连接以 BEGIN IMMEDIATE(DSN _txlock=immediate)
 // 持有写锁不提交,验证 convertToWAL 在冲突下既不 panic 也不改变现有 journal 模式。
@@ -683,14 +635,13 @@ func TestConvertToWALContinuesOnFailure(t *testing.T) {
 	}
 }
 
-// TestInitIgnoresAGENTREDebugEnv 回归：旧的 AGENTRE_DEBUG 环境变量已被砍掉，
-// 改由「设置 → 版本 & 更新 → Debug 日志」开关控制。即使设置该变量，启动也必须
-// 保持默认 info 级别、cfg.Debug=false。
+// TestInitIgnoresAGENTREDebugEnv：日志级别只由「设置 → 版本 & 更新 → Debug 日志」开关
+// 控制。即使设置 AGENTRE_DEBUG 环境变量，启动也必须保持默认 info 级别、cfg.Debug=false。
 func TestInitIgnoresAGENTREDebugEnv(t *testing.T) {
 	dataDir := t.TempDir()
 	t.Setenv("AGENTRE_DATA_DIR", dataDir)
 	t.Setenv("AGENTRE_ENV", "test")
-	t.Setenv("AGENTRE_DEBUG", "true") // legacy var must be ignored
+	t.Setenv("AGENTRE_DEBUG", "true") // env var must be ignored
 
 	runtime, err := Init(context.Background())
 	if err != nil {
@@ -773,11 +724,7 @@ func TestSeedCEOAgent(t *testing.T) {
 		t.Fatalf("departments count = %d, want 0 (no default seed)", deptCount)
 	}
 
-	// 回归 Problem 20 / 决策 26:202612010102 的 CEO agent 种子用
-	// strftime('%s','now')（秒），全仓其余时间戳统一 UnixMilli——那一行的
-	// createtime/updatetime 曾被解释成 1970 年附近。追加的补丁迁移把
-	// < 1e11 的种子时间戳换算成毫秒；在全新库上跑完整条迁移链后，这一行应当
-	// 已经是毫秒量级（> 1e11，即公元 1973 年之后）而不是秒量级。
+	// 全仓时间戳统一 UnixMilli。种子行若写成秒，会被解释成 1970 年附近。
 	const millisecondFloor = 100_000_000_000
 	var ceoCreatetime, ceoUpdatetime int64
 	if err := gdb.Table("agents").Where("system_badge = ?", "DEFAULT").
@@ -785,11 +732,11 @@ func TestSeedCEOAgent(t *testing.T) {
 		t.Fatalf("scan CEO agent timestamps: %v", err)
 	}
 	if ceoCreatetime < millisecondFloor {
-		t.Fatalf("CEO agent createtime = %d, want a millisecond epoch (> %d); seconds-to-milliseconds patch migration did not run",
+		t.Fatalf("CEO agent createtime = %d, want a millisecond epoch (> %d)",
 			ceoCreatetime, millisecondFloor)
 	}
 	if ceoUpdatetime < millisecondFloor {
-		t.Fatalf("CEO agent updatetime = %d, want a millisecond epoch (> %d); seconds-to-milliseconds patch migration did not run",
+		t.Fatalf("CEO agent updatetime = %d, want a millisecond epoch (> %d)",
 			ceoUpdatetime, millisecondFloor)
 	}
 }
@@ -946,102 +893,6 @@ func TestInitLetsADispatchBeRecorded(t *testing.T) {
 	}
 }
 
-// TestSessionDispatchesMadeBeforeSyncStayLocal 已有的派发记录在升级后照常显示,但永远不在要
-// 上传的里面;会话已删的那条不搬。
-func TestSessionDispatchesMadeBeforeSyncStayLocal(t *testing.T) {
-	gormDB := openMigratedSQLite(t, "session-dispatches-upgrade.db")
-	addSession(t, gormDB, 1, "conv-1")
-	addSession(t, gormDB, 2, "conv-2")
-	addSession(t, gormDB, 3, "conv-3")
-	for _, stmt := range []string{
-		`DROP TABLE session_dispatches`,
-		`DELETE FROM migrations WHERE id = '202612250102'`,
-		`CREATE TABLE session_dispatches (
-	id INTEGER PRIMARY KEY AUTOINCREMENT,
-	dispatcher_session_id INTEGER NOT NULL,
-	dispatched_session_id INTEGER NOT NULL,
-	method TEXT NOT NULL,
-	task TEXT NOT NULL DEFAULT '',
-	isolated INTEGER NOT NULL DEFAULT 0,
-	status TEXT NOT NULL DEFAULT 'queued',
-	reply_message_id INTEGER NOT NULL DEFAULT 0,
-	createtime BIGINT NOT NULL DEFAULT 0,
-	finishtime BIGINT NOT NULL DEFAULT 0
-)`,
-		`CREATE INDEX ix_session_dispatches_dispatcher ON session_dispatches(dispatcher_session_id)`,
-		`CREATE INDEX ix_session_dispatches_dispatched ON session_dispatches(dispatched_session_id)`,
-		`INSERT INTO session_dispatches (id, dispatcher_session_id, dispatched_session_id, method, task, isolated, status, reply_message_id, createtime, finishtime)
-VALUES (4, 1, 2, 'agent_call', 'old task', 1, 'running', 8, 100, 0), (6, 2, 1, 'agrctl_send', '', 0, 'completed', 0, 200, 300), (9, 1, 3, 'agrctl_send', '', 0, 'completed', 0, 300, 400)`,
-		`UPDATE chat_sessions SET status = 2 WHERE id = 3`,
-	} {
-		if err := gormDB.Exec(stmt).Error; err != nil {
-			t.Fatalf("%s: %v", stmt, err)
-		}
-	}
-	if err := migrations.RunMigrations(gormDB); err != nil {
-		t.Fatalf("RunMigrations() error = %v", err)
-	}
-
-	ctx := db.WithContextDB(context.Background(), gormDB)
-	repo := session_dispatch_repo.NewSessionDispatch()
-	if n, err := repo.FinishUnfinished(ctx, "canceled", 500); err != nil || n != 1 {
-		t.Fatalf("FinishUnfinished() = %d, %v; want the unfinished old record", n, err)
-	}
-	rows, err := repo.ListByDispatcher(ctx, 1)
-	if err != nil || len(rows) != 1 || rows[0].Task != "old task" || !rows[0].Isolated || rows[0].ReplyMessageID != 8 ||
-		rows[0].Status != "canceled" || rows[0].Createtime != 100 || rows[0].DispatchedSessionID != 2 {
-		t.Fatalf("ListByDispatcher(1) = %+v, %v; want the old record of sessions 1 and 2", rows, err)
-	}
-	if rows, err := repo.ListByDispatched(ctx, 1); err != nil || len(rows) != 1 || rows[0].Finishtime != 300 {
-		t.Fatalf("ListByDispatched(1) = %+v, %v", rows, err)
-	}
-	fresh := &session_dispatch_entity.SessionDispatch{
-		DispatcherConversationID: "conv-1", DispatchedConversationID: "conv-2", Method: "agrctl_send", Status: "queued",
-	}
-	if err := repo.Create(ctx, fresh); err != nil {
-		t.Fatalf("Create() after the upgrade error = %v", err)
-	}
-	pending, err := repo.ListPending(ctx, 7)
-	if err != nil || len(pending) != 1 || pending[0].ID != fresh.ID {
-		t.Fatalf("ListPending(7) = %+v, %v; want only the record made after the upgrade", pending, err)
-	}
-}
-
-// TestWebAppsMadeBeforePanelsKeepTheDefaults 已有的网页应用在升级后按「没有声明」读：默认面板、可以
-// 分享；声明了不能分享的照实存取。
-func TestWebAppsMadeBeforePanelsKeepTheDefaults(t *testing.T) {
-	gormDB := openMigratedSQLite(t, "web-apps-upgrade.db")
-	for _, stmt := range []string{
-		`ALTER TABLE web_apps DROP COLUMN panel_json`,
-		`ALTER TABLE web_apps DROP COLUMN shareable`,
-		`DELETE FROM migrations WHERE id = '202612250103'`,
-		`INSERT INTO web_apps (name, html, sync_id) VALUES ('Calc', '<p/>', 'calc')`,
-	} {
-		if err := gormDB.Exec(stmt).Error; err != nil {
-			t.Fatalf("%s: %v", stmt, err)
-		}
-	}
-	if err := migrations.RunMigrations(gormDB); err != nil {
-		t.Fatalf("RunMigrations() error = %v", err)
-	}
-
-	ctx := db.WithContextDB(context.Background(), gormDB)
-	repo := app_repo.NewWebApp()
-	old, err := repo.FindBySyncID(ctx, "calc")
-	if err != nil || old == nil || !old.Shareable {
-		t.Fatalf("FindBySyncID(calc) = %+v, %v; want a shareable app", old, err)
-	}
-	if panel, err := old.GetPanel(); err != nil || !reflect.DeepEqual(panel, syncwire.DefaultAppPanel()) {
-		t.Fatalf("GetPanel() = %+v, %v; want the default panel", panel, err)
-	}
-	if err := repo.Create(ctx, &app_entity.WebApp{Name: "Desk", SyncMeta: syncmeta_entity.SyncMeta{SyncID: "desk"}}); err != nil {
-		t.Fatalf("Create() error = %v", err)
-	}
-	if desk, err := repo.FindBySyncID(ctx, "desk"); err != nil || desk == nil || desk.Shareable {
-		t.Fatalf("FindBySyncID(desk) = %+v, %v; want an app that cannot be shared", desk, err)
-	}
-}
-
 // TestInitWiresTheClaudecodeHookLocations 钉死桌面端的 hook 位置簿接线:漏了它,本机
 // Claude Code 会话的 PostToolUse hook 照常上报 cwd,却没人把它盖到工具事件上(agentred
 // 那一侧由 internal/daemon 的同名回归盯着)。
@@ -1062,7 +913,7 @@ func TestInitWiresTheClaudecodeHookLocations(t *testing.T) {
 	}
 }
 
-// TestInitPublishesSessionCtlEndpoint 钉死 spec「会话级 token」的接线：bootstrap 拿到
+// TestInitPublishesSessionCtlEndpoint 钉死会话级 token 的接线：bootstrap 拿到
 // gateway 实际 URL 后，CLI 子进程的会话凭证来源就位，按 (agent, session) 签出端点与 token。
 func TestInitPublishesSessionCtlEndpoint(t *testing.T) {
 	dataDir := t.TempDir()
@@ -1212,7 +1063,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, row.id, testConversationID(row.id), 1, row.sta
 // TestResetStaleActiveSessionsLeavesRemoteSessionsAlone 钉死启动期清理的边界:跑在
 // 远端 daemon 上的会话不归它管。
 //
-// 那一轮的执行者是另一台机器上的进程,它不随桌面 App 退出而消亡(R4:断连不终止会话)。
+// 那一轮的执行者是另一台机器上的进程,它不随桌面 App 退出而消亡(断连不终止会话)。
 // 在连上那台 daemon 之前无从知道它是不是还在跑,一律翻成 error 就是报一个假失败;而一条
 // 在桌面端离线期间没产出任何新内容的远端会话不会被补齐重放改写,那条假失败会**永久**
 // 留在界面上 —— 恰好推翻「关掉 App 再打开,看得到这段时间远端跑出来的全部内容」。
@@ -1280,10 +1131,8 @@ func testConversationID(id int64) string {
 // realColumns 交出某个表真实建出来的列名集合。
 //
 // 刻意不用 Migrator().HasColumn：SQLite 那一份实现是拿 `%列名%` 去 LIKE 建表语句的
-// **文本**，于是注释里出现过的列名会被当成真的列。本轮就撞上了——chat_messages 的建表
-// 注释里提了一句 project_locations 的某列，下面「旧列名必须不存在」那条断言就把那个名字
-// 认成了列。断言一列建没建出来，本来就不该被注释左右；正向断言同样因此更严（以前它也可
-// 能被别的表的同名列或一句注释碰巧蒙对）。
+// **文本**，注释里出现过的列名会被当成真的列。断言一列建没建出来，不该被注释或
+// 别的表的同名列左右，正反两个方向都是。
 func realColumns(t *testing.T, gormDB *gorm.DB, table string) map[string]bool {
 	t.Helper()
 	types, err := gormDB.Migrator().ColumnTypes(table)
@@ -1484,50 +1333,6 @@ func TestInitLetsASessionBeLinkedToAnIssue(t *testing.T) {
 	}
 }
 
-// TestSessionIssueLinksMadeBeforeSyncAreKept 已有的关联在升级后照常显示,并各有自己的同步标识、
-// 等着上传;会话已删的那条不搬。
-func TestSessionIssueLinksMadeBeforeSyncAreKept(t *testing.T) {
-	gormDB := openMigratedSQLite(t, "session-links-upgrade.db")
-	addSession(t, gormDB, 1, "conv-1")
-	addSession(t, gormDB, 2, "conv-2")
-	addSession(t, gormDB, 3, "conv-3")
-	for _, stmt := range []string{
-		`DROP TABLE session_issue_links`,
-		`DELETE FROM migrations WHERE id = '202612250101'`,
-		`CREATE TABLE session_issue_links (
-	id INTEGER PRIMARY KEY AUTOINCREMENT,
-	session_id INTEGER NOT NULL,
-	issue_id INTEGER NOT NULL,
-	createtime BIGINT NOT NULL DEFAULT 0
-)`,
-		`CREATE UNIQUE INDEX uk_session_issue_links_pair ON session_issue_links(session_id, issue_id)`,
-		`CREATE INDEX ix_session_issue_links_issue ON session_issue_links(issue_id)`,
-		`INSERT INTO session_issue_links (id, session_id, issue_id, createtime) VALUES (4, 1, 10, 100), (6, 2, 10, 200), (9, 3, 10, 300)`,
-		`UPDATE chat_sessions SET status = 2 WHERE id = 3`,
-	} {
-		if err := gormDB.Exec(stmt).Error; err != nil {
-			t.Fatalf("%s: %v", stmt, err)
-		}
-	}
-	if err := migrations.RunMigrations(gormDB); err != nil {
-		t.Fatalf("RunMigrations() error = %v", err)
-	}
-
-	ctx := db.WithContextDB(context.Background(), gormDB)
-	repo := session_issue_link_repo.NewSessionIssueLink()
-	rows, err := repo.ListByIssues(ctx, []int64{10})
-	if err != nil || len(rows) != 2 || rows[0].SessionID != 1 || rows[1].SessionID != 2 || rows[0].Createtime != 100 {
-		t.Fatalf("ListByIssues(10) = %+v, %v; want the links of sessions 1 and 2", rows, err)
-	}
-	pending, err := repo.ListUnclaimed(ctx, 7)
-	if err != nil || len(pending) != 2 || pending[0].SyncID == "" || pending[0].SyncID == pending[1].SyncID {
-		t.Fatalf("ListUnclaimed(7) = %+v, %v; want both links with their own sync ids", pending, err)
-	}
-	if _, err := repo.Link(ctx, "conv-1", 11); err != nil {
-		t.Fatalf("Link() after the upgrade error = %v", err)
-	}
-}
-
 // TestInitLetsAnEngineProfileBeTheAccountDefault 证明全新库上引擎配置真能落库，且账号默认
 // 能在两份配置之间移动：「先清后写」与部分唯一索引（至多一份活的账号默认）只有真 SQLite
 // 才判得了——sqlmock 那边只验 SQL 拼写。
@@ -1577,21 +1382,6 @@ func TestInitLetsAnEngineProfileBeTheAccountDefault(t *testing.T) {
 	}
 }
 
-// baselineMigrationIDs 是首发基线的七份迁移编号（spec 2026-11-30「迁移基线」）：
-// 引擎、组织、设备、项目与看板、会话、账号与同步、应用。
-//
-// 编号全部是新取的：gormigrate 只按编号跳过已执行过的迁移，任何沿用旧链编号的基线
-// 都会在旧库上被静默跳过，于是「旧库在第一条语句失败」这条边界根本不会被触发。
-var baselineMigrationIDs = []string{
-	"202612010101",
-	"202612010102",
-	"202612010103",
-	"202612010104",
-	"202612010105",
-	"202612010106",
-	"202612010107",
-}
-
 // baselineFreshRowCounts 是全新库跑完基线后**唯一**允许有数据的表及其行数：
 // CEO 助手、五个内置标签、两条代理设置、server_state 单行。
 var baselineFreshRowCounts = map[string]int64{
@@ -1599,27 +1389,6 @@ var baselineFreshRowCounts = map[string]int64{
 	"labels":       5,
 	"app_settings": 2,
 	"server_state": 1,
-}
-
-// assertLedgerStartsWithBaseline 只固定开头七条：基线之后照常在末尾追加迁移。
-func assertLedgerStartsWithBaseline(t *testing.T, ids []string) {
-	t.Helper()
-	n := len(baselineMigrationIDs)
-	if len(ids) < n || strings.Join(ids[:n], ",") != strings.Join(baselineMigrationIDs, ",") {
-		t.Fatalf("migrations ledger = %v, want it to start with %v", ids, baselineMigrationIDs)
-	}
-}
-
-// TestBaselineMigrationsAreSevenFixedIDs 钉死首发基线的编号清单：全新库的迁移记录
-// 必须以这七条开头，少一条、换了编号或中间插一条都会失败。
-func TestBaselineMigrationsAreSevenFixedIDs(t *testing.T) {
-	gormDB := openMigratedSQLite(t, "baseline-ids.db")
-
-	var ids []string
-	if err := gormDB.Raw("SELECT id FROM migrations ORDER BY id").Scan(&ids).Error; err != nil {
-		t.Fatalf("read migrations ledger: %v", err)
-	}
-	assertLedgerStartsWithBaseline(t, ids)
 }
 
 // TestBaselineMigrationsSecondRunChangesNothing 钉死「重复启动不再执行」：第二次跑
@@ -1914,41 +1683,6 @@ func TestInitDoesNotWriteADevicePrefSelfRow(t *testing.T) {
 	}
 }
 
-// TestInitRefusesADatabaseWithAnExistingSchema 钉死旧库的边界：库里已经有
-// llm_providers（带一行数据）和一条旧迁移记录时，启动在第一条建表语句失败；失败后
-// 表结构、数据和迁移记录一格都不变（整轮迁移连同迁移记录一起回滚）。
-func TestInitRefusesADatabaseWithAnExistingSchema(t *testing.T) {
-	dataDir := t.TempDir()
-	kcDir := filepath.Join(t.TempDir(), "kc")
-	if err := os.MkdirAll(kcDir, 0o700); err != nil {
-		t.Fatalf("create keychain dir: %v", err)
-	}
-	prevKC := keychain.Default()
-	t.Cleanup(func() { keychain.SetDefault(prevKC) })
-	t.Setenv("AGENTRE_DATA_DIR", dataDir)
-	t.Setenv("AGENTRE_ENV", "test")
-	t.Setenv(KeychainDirEnv, kcDir)
-	t.Setenv("AGENTRE_PROXY_PORT", "0")
-
-	dbPath := filepath.Join(dataDir, "agentre.db")
-	seedExistingDesktopDatabase(t, dbPath)
-	before := snapshotSQLiteFile(t, dbPath)
-
-	runtime, err := Init(context.Background())
-	if err == nil {
-		runtime.Close()
-		t.Fatal("Init() succeeded on a database that already has llm_providers, want failure on the first baseline statement")
-	}
-	if !strings.Contains(err.Error(), "llm_providers") {
-		t.Fatalf("Init() error = %q, want it to name the first baseline table llm_providers", err)
-	}
-
-	after := snapshotSQLiteFile(t, dbPath)
-	for _, line := range sqlitesnap.Diff(before, after) {
-		t.Errorf("failed startup changed the existing database: %s", line)
-	}
-}
-
 // TestInitSecondStartAddsNoRecordsOrRows 钉死真实启动路径上的幂等：同一份数据目录起
 // 两次，迁移记录不变，任何一张表的任何一行都没变。
 func TestInitSecondStartAddsNoRecordsOrRows(t *testing.T) {
@@ -1978,11 +1712,6 @@ func TestInitSecondStartAddsNoRecordsOrRows(t *testing.T) {
 	t.Cleanup(second.Close)
 	after := sqlitesnap.Take(t, db.Default())
 
-	var ids []string
-	if err := db.Default().Raw("SELECT id FROM migrations ORDER BY id").Scan(&ids).Error; err != nil {
-		t.Fatalf("read migrations ledger: %v", err)
-	}
-	assertLedgerStartsWithBaseline(t, ids)
 	for _, line := range sqlitesnap.Diff(before, after) {
 		t.Errorf("second start changed the database: %s", line)
 	}
@@ -2022,64 +1751,6 @@ func TestBaselineFailureRollsBackTheWholeChain(t *testing.T) {
 	for _, line := range sqlitesnap.Diff(before, after) {
 		t.Errorf("a failed migration left changes behind: %s", line)
 	}
-}
-
-// seedExistingDesktopDatabase 造一份「旧库」：已经有 llm_providers（含一行数据）和一条
-// 旧迁移记录，另有一张与本表无关的表。基线第一条语句就撞上它。
-func seedExistingDesktopDatabase(t *testing.T, path string) {
-	t.Helper()
-	gormDB, err := gorm.Open(sqlite.Open(path), &gorm.Config{})
-	if err != nil {
-		t.Fatalf("open sqlite %s: %v", path, err)
-	}
-	sqlDB, err := gormDB.DB()
-	if err != nil {
-		t.Fatalf("DB() on %s: %v", path, err)
-	}
-	defer func() {
-		if err := sqlDB.Close(); err != nil {
-			t.Fatalf("close sqlite %s: %v", path, err)
-		}
-	}()
-
-	for _, stmt := range []string{
-		`CREATE TABLE migrations (id TEXT, PRIMARY KEY (id))`,
-		`INSERT INTO migrations (id) VALUES ('202609040101')`,
-		`CREATE TABLE llm_providers (
-	id INTEGER PRIMARY KEY AUTOINCREMENT,
-	type TEXT NOT NULL,
-	name TEXT NOT NULL,
-	api_key TEXT NOT NULL DEFAULT '',
-	base_url TEXT NOT NULL DEFAULT '',
-	provider_key TEXT NOT NULL DEFAULT '',
-	enabled INTEGER NOT NULL DEFAULT 1,
-	default_model_key TEXT NOT NULL DEFAULT '',
-	status INTEGER NOT NULL DEFAULT 1,
-	createtime INTEGER NOT NULL DEFAULT 0,
-	updatetime INTEGER NOT NULL DEFAULT 0
-)`,
-		`INSERT INTO llm_providers (type, name, api_key, provider_key)
-VALUES ('anthropic', 'kept', 'old-plaintext', 'pk-kept')`,
-		`CREATE TABLE agents (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL)`,
-	} {
-		if err := gormDB.Exec(stmt).Error; err != nil {
-			t.Fatalf("seed existing database: %v\n%s", err, stmt)
-		}
-	}
-}
-
-func snapshotSQLiteFile(t *testing.T, path string) sqlitesnap.Snapshot {
-	t.Helper()
-	gormDB, err := gorm.Open(sqlite.Open(path), &gorm.Config{})
-	if err != nil {
-		t.Fatalf("open sqlite %s: %v", path, err)
-	}
-	sqlDB, err := gormDB.DB()
-	if err != nil {
-		t.Fatalf("DB() on %s: %v", path, err)
-	}
-	defer func() { _ = sqlDB.Close() }()
-	return sqlitesnap.Take(t, gormDB)
 }
 
 // Given 一次启动 When 装配完成 Then 自动化服务已经就位并接上了设备身份与脚本执行器：未登录时

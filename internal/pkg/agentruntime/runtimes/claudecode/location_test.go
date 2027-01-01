@@ -12,7 +12,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/claudecode"
 )
 
-// AI 当前位置在执行侧产生(spec 决策 17):init 帧目录、EnterWorktree / ExitWorktree
+// AI 当前位置在执行侧产生:init 帧目录、EnterWorktree / ExitWorktree
 // 结果、PostToolUse hook 的 cwd 都被盖到工具事件的 Cwd 上 —— 本机进程与 agentred 跑的是
 // 同一段 drainStream,远端会话因此随事件把同样的位置带到桌面。
 

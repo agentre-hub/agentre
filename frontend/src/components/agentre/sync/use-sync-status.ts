@@ -17,12 +17,12 @@ export type LostChangeView = sync_svc.LostChangeView;
 export type RestoreOutcome = sync_svc.RestoreOutcome;
 
 /**
- * 设置 → 同步页的数据源:一次拉回状态卡 + 「没能同步的改动」列表,并把 R5 / R5a
- * 的三个动作(恢复 / 按内容新建 / 丢弃)包成会自动 reload 的函数。
+ * 设置 → 同步页的数据源:一次拉回状态卡 + 「没能同步的改动」列表,并把
+ * 三个动作(恢复 / 按内容新建 / 丢弃)包成会自动 reload 的函数。
  *
  * `status` 为 `null` 时(初次加载中,或未登录 —— `Status()` 返回
  * `{enabled:false}` 而不是抛错)由调用方据 `status?.enabled` 判断整个「同步」
- * 入口存不存在(R12);这里不单独维护一个 loggedIn 布尔,避免两处判断登录态
+ * 入口存不存在;这里不单独维护一个 loggedIn 布尔,避免两处判断登录态
  * 各自为政。
  */
 export function useSyncStatus() {

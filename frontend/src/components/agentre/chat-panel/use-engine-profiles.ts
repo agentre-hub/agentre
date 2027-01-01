@@ -8,7 +8,7 @@ import { useRefreshSignal } from "../use-refresh-signal";
 export type ChatEngineProfile = engine_profile_svc.EngineProfileItem;
 
 /**
- * 会话入口要的引擎配置清单（规格 2026-11-25「会话」）：模型胶囊「引擎配置」一节的选项、
+ * 会话入口要的引擎配置清单：模型胶囊「引擎配置」一节的选项、
  * 首发时引擎配置的账号级同步身份（派到另一台桌面端用）、新会话跟随的模型与权限预设。
  * 只列活的；读失败时为空 —— 那一节不画，发送照常（后端按成员生效的那份派发）。
  *

@@ -90,7 +90,7 @@ func TestGivenSocketTakenOverByASecondListenerWhenTheFirstOneClosesThenTheLiveSo
 // ENOENT 失败(它建完还要 stat 一次),或者它的 socket 建成之后凭空消失,此后本机
 // IPC 全部失联而两个 daemon 都毫无察觉。
 //
-// 这条用例靠重复逼近那个窗口,是概率性的:修复前本机 3000 轮内必现。
+// 这条用例靠重复逼近那个窗口,是概率性的。
 func TestGivenAStaleListenerClosingWhileTheNextOneStartsWhenTheyRaceThenTheLiveSocketSurvives(t *testing.T) {
 	const rounds = 3000
 	for round := range rounds {

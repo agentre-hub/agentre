@@ -1,11 +1,10 @@
 // frontend/src/components/agentre/session-index/use-index-groups.ts
 //
-// 把「当前轴」变成一串待渲染的组。这是单一会话索引的装配层
-// （规格 2026-08-16）。
+// 把「当前轴」变成一串待渲染的组。这是单一会话索引的装配层。
 //
 // 三个轴的组**来源不同**，这是有意的 —— 每个轴各自有一条能给出完整答案的查询：
 //   - 项目：组顺序 = 项目树摊平；每组的会话 = ListChatIndexSessions(scope=project)
-//           末尾常驻「随手对话」组 = scope=free（决策 12，空态也在）
+//           末尾常驻「随手对话」组 = scope=free（空态也在）
 //   - Agent：组顺序 = 置顶优先 + 最近活动；每组的会话 = ListChatAgents 的
 //           前 5 条 + attention（其余走「查看全部 N」翻页）
 //   - 时间：无分组，单个平铺组 = scope=recent
@@ -16,8 +15,7 @@
 // 组骨架摆好之后，**哪些组存在与组内的分配、排序都交给共享投影**
 // （`@agentre-hub/agentre-ui` 的 buildAxisGroups，经 index-projection.ts 适配）——
 // 桌面端与 agentre-server 的「组怎么分、行怎么排」只该有一份实现，已知空机器 /
-// 空 Agent / 常驻「随手对话」也一样（规格 2026-08-18「共享包承载什么」，
-// 规格 2026-09-16 决策 10-12）。宿主留下的只有自己那几维：项目树递归、逐轴取数、
+// 空 Agent / 常驻「随手对话」也一样。宿主留下的只有自己那几维：项目树递归、逐轴取数、
 // agent 轴的置顶/活动排序与机器 roster。
 import * as React from "react";
 
@@ -92,7 +90,6 @@ export function scopesForAxis(
 
 /**
  * agent 行的顺序：置顶优先，同段内按「名下会话的最近活动」倒序，从没活动过的沉底。
- * 与合并前对话页的 agentRowByActivity 同一口径。
  */
 function orderAgents(
   agents: readonly { id: number; pinned?: boolean; sessionIds?: number[] }[],
@@ -143,7 +140,7 @@ export function useIndexGroups(
   tree: app.ProjectTreeNode[],
   /** 机器轴的机器名单（本机 + 配对的 daemon）。别的轴用不到，缺省空。 */
   machines: readonly MachineRosterEntry[] = [],
-  /** 搜索词（已 debounce、已归一）。空串 = 没在搜，取数与渲染都与从前一致。 */
+  /** 搜索词（已 debounce、已归一）。空串 = 没在搜。 */
   keyword = "",
 ): IndexGroup[] {
   const agents = useChatAgentsStore((s) => s.agents);
@@ -208,7 +205,7 @@ export function useIndexGroups(
   return React.useMemo(() => {
     // 先摆这一轴的**取数骨架**：每组已取到哪一页。这一段留在宿主，因为它就是
     // 「每轴一条查询」本身 —— 已知空组（空机器 / 空 Agent / 「随手对话」）不再
-    // 由宿主补，而是由共享投影按已知名单成组（决策 10-12）。
+    // 由宿主补，而是由共享投影按已知名单成组。
     const buildSlots = (): IndexGroup[] => {
       if (axis === "time") {
         const page = pages.get(scopeKey(recentScope(keyword)));
@@ -226,7 +223,7 @@ export function useIndexGroups(
 
       if (axis === "machine") {
         // 宿主只交出**已经取回来的那些页**：名单里的机器即使一页都没有也由共享
-        // 投影从 roster 成组（决策 10），不再由宿主按名单补空组骨架；顺序也由
+        // 投影从 roster 成组，不再由宿主按名单补空组骨架；顺序也由
         // 投影回来后再按 roster 的本机优先名次排（见 index-projection.ts）。
         return machines.flatMap((m) => {
           const page = pages.get(scopeKey(machineScope(m.deviceId, keyword)));
@@ -294,7 +291,7 @@ export function useIndexGroups(
           total: page?.total ?? 0,
         };
       });
-      // 「随手对话」常驻（决策 12）：宿主这里只负责它的取数页；组本身即使一条自由
+      // 「随手对话」常驻：宿主这里只负责它的取数页；组本身即使一条自由
       // 会话都没有也由共享投影常驻成组。它排在全部项目之后。
       const free = pages.get(scopeKey(freeScope(keyword)));
       groups.push({
@@ -309,7 +306,7 @@ export function useIndexGroups(
     };
 
     // 组内的分配、补齐与排序过共享投影，桌面端不再自己排一遍。已知机器与 Agent
-    // 名单一起递进去：名单里的空组由投影成组（决策 10 / 11），宿主只把机器组按
+    // 名单一起递进去：名单里的空组由投影成组，宿主只把机器组按
     // roster 的本机优先名次排回来。
     return projectIndexGroups(axis, buildSlots(), metas, {
       machines,

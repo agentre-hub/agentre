@@ -28,7 +28,7 @@ type Place = "agent" | "project" | "device";
 
 /**
  * 手机「新建对话」的页头：写明由谁、在哪个项目、哪台设备上做，点开从底部弹出一张面板，
- * 三个页签直接是各自的列表（规格 2026-12-31-new-chat-options）。
+ * 三个页签直接是各自的列表。
  */
 export function NewConversationPlaceButton({
   agent,

@@ -28,7 +28,7 @@ func TestProjectLocation_Check(t *testing.T) {
 			p := &ProjectLocation{ProjectID: 1, DeviceID: "7", DeviceFingerprint: "fp-1", Path: "foo/bar"}
 			So(p.Check(ctx), ShouldNotBeNil)
 		})
-		Convey("empty device_fingerprint → error（本表不存空指纹的行，决策 26）", func() {
+		Convey("empty device_fingerprint → error（本表不存空指纹的行）", func() {
 			p := &ProjectLocation{ProjectID: 1, DeviceID: "7", DeviceFingerprint: "", Path: "/home/me/foo"}
 			So(p.Check(ctx), ShouldNotBeNil)
 		})
@@ -36,7 +36,7 @@ func TestProjectLocation_Check(t *testing.T) {
 			p := &ProjectLocation{ProjectID: 1, DeviceID: "7", DeviceFingerprint: "fp-1", Path: "/home/me/foo"}
 			So(p.Check(ctx), ShouldBeNil)
 		})
-		Convey("valid but unresolved（device_id 缓存为空、指纹仍在）→ ok（R2b：未配对不是校验失败）", func() {
+		Convey("valid but unresolved（device_id 缓存为空、指纹仍在）→ ok（未配对不是校验失败）", func() {
 			p := &ProjectLocation{ProjectID: 1, DeviceID: "", DeviceFingerprint: "fp-1", Path: "/home/me/foo"}
 			So(p.Check(ctx), ShouldBeNil)
 		})

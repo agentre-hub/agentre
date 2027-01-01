@@ -15,7 +15,7 @@ type Terminable interface {
 }
 
 // TerminateGracefully 让 h 对应的 CLI 进程有机会自己收尾:先发优雅信号(Unix 上是
-// SIGTERM,Windows 没有对应物,沿用原来的 os.Interrupt,投不出去也无妨),等 exited
+// SIGTERM,Windows 没有对应物,用 os.Interrupt,投不出去也无妨),等 exited
 // 关闭;limit 到了还没退出就强杀整棵进程树。
 //
 // exited 由调用方在 Wait 返回后关闭。进程已经退出时不再发任何信号,提前退出立刻返回,

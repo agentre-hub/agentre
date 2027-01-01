@@ -1,7 +1,7 @@
 // frontend/src/components/agentre/remote-devices/desktop-device-row.tsx
 //
-// 设备页里的桌面端行（这台电脑与账号里的其它桌面端，R19，决策 13）：行本身是共享包的
-// DeviceListRow；未运行时按 R2 说明「Agentre 没开」（与 agentred 的「离线」区分）。展开
+// 设备页里的桌面端行（这台电脑与账号里的其它桌面端）：行本身是共享包的
+// DeviceListRow；未运行时说明「Agentre 没开」（与 agentred 的「离线」区分）。展开
 // 一行看它上报的情况；另一台正在运行的桌面端还在下面列出它的会话列表，点击一条会话 →
 // 切到聊天页并打开 Peer Tab。
 
@@ -247,9 +247,8 @@ function SessionStateBadge({
   bgRunning: boolean;
 }) {
   const { t } = useTranslation();
-  // 「这一档要不要紧」由共享包判（`lifecycleToAgentStatus`），本行只负责画。此前
-  // 这里是一份自己的 switch，控制台那边另有一份 —— 2026-09-04 它们真的分了叉：
-  // 那一份把 interrupted 也算成出错，于是 agentred 一重启，控制台整列永久红着。
+  // 「这一档要不要紧」由共享包判（`lifecycleToAgentStatus`），本行只负责画，不另写一份
+  // switch：把 interrupted 也算成出错的话，agentred 一重启整列就永久红着。
   const status = lifecycleToAgentStatus({
     lifecycleState: lifecycle,
     waiting,

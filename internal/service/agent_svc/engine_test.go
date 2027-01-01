@@ -198,7 +198,7 @@ func TestMemberEngineSettings(t *testing.T) {
 	})
 }
 
-// 成员只要它（或继承到的）引擎配置存在即可保存（spec 2026-11-25「成员与部门」）。
+// 成员只要它（或继承到的）引擎配置存在即可保存。
 func TestUpdateAgent_RequiresEffectiveEngine(t *testing.T) {
 	convey.Convey("保存成员要求有生效的引擎配置", t, func() {
 		ctx, agentMock, deptMock, profiles, svc := setupEngineSvc(t)

@@ -26,7 +26,7 @@ type State struct {
 	Credential        AccountCredential           `json:"credential,omitempty"`
 	// DirectCredentials are the local direct credentials this daemon issued,
 	// keyed by the desktop fingerprint the account server named at issuance.
-	// Account-bound: Logout drops them with the claim (D11).
+	// Account-bound: Logout drops them with the claim.
 	DirectCredentials map[string]DirectCredential `json:"directCredentials,omitempty"`
 	// BackendCredentials are the device-local secrets of the network agent
 	// backends bound to this daemon (OpenClaw Gateway tokens keyed by sync_id,
@@ -91,7 +91,7 @@ type PairedPeer struct {
 	LastSeenAt  int64  `json:"lastSeenAt"`
 }
 
-// LLMModelMeta 是 daemon 侧保存的 Provider 名下一条模型的非敏感元数据（task 6 多模型）。
+// LLMModelMeta 是 daemon 侧保存的 Provider 名下一条模型的非敏感元数据。
 // ModelKey 稳定不可变（跨实体引用），ModelID 是执行时发给上游的实际模型 id。
 // Enabled=false 表示该模型不可用于执行。
 type LLMModelMeta struct {
@@ -106,16 +106,16 @@ type LLMModelMeta struct {
 }
 
 // LLMProviderMeta 是一个供应商的非敏感元数据。它**没有** key 字段 —— 结构上就写不进
-// state.json(规格「agentred：按需租用」)。
+// state.json。
 type LLMProviderMeta struct {
 	Name        string            `json:"name"`
 	Type        string            `json:"type"`
 	BaseURL     string            `json:"baseURL"`
 	Model       string            `json:"model"`
 	ModelRoutes map[string]string `json:"modelRoutes"`
-	// DefaultModelKey 是该 Provider 当前默认模型的稳定 key（task 6 多模型）。
+	// DefaultModelKey 是该 Provider 当前默认模型的稳定 key。
 	// 空 = 无默认模型。provider-default 解析要求默认模型存在且启用，否则按配置损坏
-	// 严格阻止（见 ProviderLookup.ResolveModel），不回落旧单模型字段。
+	// 严格阻止（见 ProviderLookup.ResolveModel）。
 	DefaultModelKey string         `json:"defaultModelKey,omitempty"`
 	Models          []LLMModelMeta `json:"models,omitempty"`
 	UpdatedAt       int64          `json:"updatedAt"`

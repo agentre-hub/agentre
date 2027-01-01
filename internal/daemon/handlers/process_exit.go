@@ -11,8 +11,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/taskowner"
 )
 
-// agentred 上本机 agent 进程退出时的收尾(规格 2026-12-01「什么时候处理」→ agentred 的 agent
-// 退出时)。与桌面端 chat_svc/process_exit.go 同一条路:
+// agentred 上本机 agent 进程退出时的收尾。与桌面端 chat_svc/process_exit.go 同一条路:
 //
 // 正常关闭、崩溃和被强杀都一样:进程退出、它交给 agentred 的用户轮与自主续轮流都交完
 // (ProcessExitSource.Done),而且 agentred 对这个进程的每一份消费(一轮 fanout 的收尾、自主续轮

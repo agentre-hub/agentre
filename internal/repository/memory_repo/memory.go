@@ -30,7 +30,7 @@ type MemoryRepo interface {
 	Create(ctx context.Context, m *memory_entity.Memory) error
 	Update(ctx context.Context, m *memory_entity.Memory) error
 	Find(ctx context.Context, id int64) (*memory_entity.Memory, error)
-	// FindNormalBySummary 同一层里摘要完全相同的正常条目（决策 18 的去重）。
+	// FindNormalBySummary 同一层里摘要完全相同的正常条目（去重）。
 	FindNormalBySummary(ctx context.Context, owner memory_entity.Owner, summary string) (*memory_entity.Memory, error)
 	// ListByOwner 某一层的全部条目（含已归档），按预算序。
 	ListByOwner(ctx context.Context, owner memory_entity.Owner) ([]*memory_entity.Memory, error)

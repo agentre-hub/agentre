@@ -112,7 +112,7 @@ func TestNotificationMethodNamesEveryDurableKind(t *testing.T) {
 	require.Empty(t, NotificationMethod(nil))
 }
 
-// Given 帧分两级(spec 决策 4),预览帧与持久帧必须在 protobuf 这一侧也分得开;
+// Given 帧分两级,预览帧与持久帧必须在 protobuf 这一侧也分得开;
 // When  一条预览帧与一条持久帧各走一遍 wire → proto → wire;
 // Then  preview 这一格原样往返 —— 协议是二进制的,消费方分不出 seq 的 0 是"没给"
 // 还是"给了 0",所以判别只能是这一格。

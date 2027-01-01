@@ -130,7 +130,7 @@ func (s *automationSvc) scriptFailed(ctx context.Context, out *SourceResult, rea
 }
 
 // eventItems 是没有数据源时的条目推导：每个合并进来的事件成为一条条目（标题与去重键
-// 按 spec「数据源脚本」），没有事件就没有条目。条目的来源看事件自己，不看这次运行的
+// 同数据源脚本），没有事件就没有条目。条目的来源看事件自己，不看这次运行的
 // 整体触发：排队的手动运行会吸收 Webhook / 远程事件，按整体触发判定会把它们丢掉或标错。
 func (s *automationSvc) eventItems(ctx context.Context, a *automation_entity.Automation, events []TriggerEvent) (*SourceResult, error) {
 	out := &SourceResult{State: orEmptyObject(a.StateJSON)}

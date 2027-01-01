@@ -15,7 +15,7 @@ import (
 //
 // 切换 notice 是独立落库的一条消息(session_provider.go 的 appendProviderSwitchNotice):
 // role 是 assistant、块只有一个 NoticeBlock,但它不是一轮对话 —— 用户可以在轮中切换
-// 供应商(决策 8),NextSeq 就把它排在**在跑的那条 assistant 之后**。所以凡是「末条
+// 供应商,NextSeq 就把它排在**在跑的那条 assistant 之后**。所以凡是「末条
 // assistant = 在跑的那一轮」的推导都必须跳过它。
 //
 // 判据是 kind == switch,而不是「块全是 notice」:回退 notice 由 turnRun.finalize
@@ -80,15 +80,15 @@ func LastTurnAssistantIndex(msgs []*chat_entity.Message) int {
 // 没有 kind 的结构化负载与纯文本的 NoticeBlock 都走 Text 原样渲染兜底。
 //
 // 两种 kind:
-//   - ""（不写 kind）= 供应商回退提示(2026-08-09 决策 8):会话所选
+//   - ""（不写 kind）= 供应商回退提示:会话所选
 //     供应商缺失/停用/不兼容,本轮回退 agent 绑定,ProviderKey 是被回退掉的那个 key;
-//   - "switch" = 用户在会话里切换了 ModelTarget(2026-08-10 决策 9 / 2026-08-11 决策 1):
+//   - "switch" = 用户在会话里切换了 ModelTarget:
 //     ProviderKey 是切换后的会话级 key,**空串表示改回跟随 agent 绑定 / CLI 登录态** ——
 //     所以这一种不能靠 "ProviderKey 非空" 判定负载有效,kind 字段本身才是判据。
 //
-// ProviderName / ModelName 是展示名(2026-08-10 显示缺陷修复决策 1/2):后端按当前解析到
-// 的实体填入,查不到(供应商已删)时留空 —— 前端优先渲染它,为空则回退到 key。名字只有
-// 产出 notice 的后端手里有,不能让前端按 key 反查(供应商列表可能未拉/已缺项)。
+// ProviderName / ModelName 是展示名:后端按当前解析到的实体填入,查不到(供应商已删)时留空 —— 前
+// 端优先渲染它,为空则回退到 key。名字只有产出 notice 的后端手里有,不能让前端按 key 反查(供应
+// 商列表可能未拉/已缺项)。
 type ProviderNotice struct {
 	ProviderKey  string `json:"providerKey,omitempty"`
 	ProviderName string `json:"providerName,omitempty"`
@@ -96,7 +96,7 @@ type ProviderNotice struct {
 	ModelName    string `json:"modelName,omitempty"`
 	Kind         string `json:"kind,omitempty"`
 	// ReasoningEffort 只在 kind=reasoning_effort 时有意义:切换后的档位,空串表示
-	// 改回跟随后端配置(spec 2026-09-01 决策 7)。档位是自明的序数,没有展示名要带
+	// 改回跟随后端配置。档位是自明的序数,没有展示名要带
 	// —— 前端按它选 t() 文案。
 	ReasoningEffort string `json:"reasoningEffort,omitempty"`
 	CLIModelMode    string `json:"cliModelMode,omitempty"`
@@ -110,7 +110,7 @@ type ProviderNotice struct {
 // NoticeKindSwitch 见 ProviderNotice 的 kind 说明。回退提示不写 kind。
 const NoticeKindSwitch = "switch"
 
-// NoticeKindReasoningEffort 是会话级思考力度切换的 notice(spec 2026-09-01 决策 7):
+// NoticeKindReasoningEffort 是会话级思考力度切换的 notice:
 // 与 ModelTarget 切换同一条通道、同一份负载结构,只是换一个 kind + 带 reasoningEffort。
 // **空的 reasoningEffort 表示改回跟随后端配置**,所以这一种同样只能靠 kind 判定负载
 // 有效,不能看字段是否非空。
@@ -137,8 +137,8 @@ func EncodeProviderFallback(providerKey, providerName string) string {
 	return string(b)
 }
 
-// EncodeProviderSwitch 编码「本会话自此改用某 ModelTarget」的持久 notice(2026-08-10
-// 决策 9 / 2026-08-11 决策 1)。providerKey 为空 = 改回跟随 agent 绑定,此时 providerName
+// EncodeProviderSwitch 编码「本会话自此改用某 ModelTarget」的持久 notice。providerKey 为空 = 改回跟
+// 随 agent 绑定,此时 providerName
 // 恒为空；modelKey 为空 = provider-default,modelName 恒为空。仍用 kind=switch,仅扩展
 // 负载。
 func EncodeProviderSwitch(providerKey, modelKey, providerName, modelName string) string {
@@ -150,8 +150,8 @@ func EncodeProviderSwitch(providerKey, modelKey, providerName, modelName string)
 	return string(b)
 }
 
-// EncodeReasoningEffortSwitch 编码「本会话自此改用某思考力度」的持久 notice(spec
-// 2026-09-01 决策 7)。effort 为空 = 改回跟随后端配置 —— 负载里那个字段随之省略,
+// EncodeReasoningEffortSwitch 编码「本会话自此改用某思考力度」的持久 notice。effort 为空 = 改回跟随
+// 后端配置 —— 负载里那个字段随之省略,
 // kind 才是判据。
 func EncodeReasoningEffortSwitch(effort string) string {
 	b, _ := json.Marshal(ProviderNotice{
@@ -168,8 +168,8 @@ func EncodeCLIModelSwitch(mode, value string) string {
 }
 
 // DecodeProviderNotice 把 NoticeBlock.Text 还原成结构化负载。
-// ok=false 表示文本不是本功能产出的结构化负载(其它来源的 notice 或纯文本),调用方
-// 应原样渲染 Text。
+// ok=false 表示文本不是 ProviderNotice 的结构化负载(其它来源的 notice 或纯文本),
+// 调用方应原样渲染 Text。
 func DecodeProviderNotice(text string) (payload ProviderNotice, ok bool) {
 	var p ProviderNotice
 	if err := json.Unmarshal([]byte(text), &p); err != nil {

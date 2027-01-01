@@ -87,8 +87,8 @@ describe("ScopeList", () => {
 
   /*
    * 「随手对话」（不属于任何项目的对话）在项目档里排最后，与桌面左栏的项目轴一致
-   * （决策 12：它是一条正当的去处，不是分类失败的残留）。手机上的范围弹层此前没有
-   * 这一档：一条随手对话只能在「全部」里翻（2026-11-19 用户反馈）。
+   * （它是一条正当的去处，不是分类失败的残留）。手机上的范围弹层也要有
+   * 这一档，否则一条随手对话只能在「全部」里翻。
    */
   it("Given the host offers quick chats, When on the projects tab, Then they come last and select the unassigned scope", async () => {
     const { onSelect, user } = setup({

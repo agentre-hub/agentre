@@ -33,8 +33,8 @@
      之间、和两边都分得开（chrome 1.09，sheet 1.08）。 */
   --sheet-header: #f6f6f7;
   /* 非活动 Tab 悬停时那块和活动 Tab 同轮廓的底。浅色外框与顶带只差 1.09，夹在中间的色和
-     两边都分不开（此前直接取顶带本身，悬停看着像又选中了一个），所以落到外框之下：离外框
-     1.05、离活动 Tab 1.14。再深，弱化文字（4.5）与空闲点（3.0）落在上面就不达标。 */
+     两边都分不开，直接取顶带本身又像选中了第二个，所以落到外框之下：离外框 1.05、离活动
+     Tab 1.14。再深，弱化文字（4.5）与空闲点（3.0）落在上面就不达标。 */
   --tab-hover: #e7e7ea;
   /* 内容页的投影：一圈 0.5px 的极淡环 + 1–3px 软影，把白纸从浅灰外框上托起来。
      深色不要（见 .dark）。 */
@@ -58,16 +58,13 @@
      由 src/tokens.test.ts 的 TEXT_SURFACES 表逐面把关。 */
   --muted-foreground: #65656d;
   /* 纯装饰字形——分隔点、行号、aria-hidden 的伴随图标。**它永远不该承载信息**。
-     它此前两个主题都够不到 3:1（对 card 2.56 / 2.48），违反 WCAG 2.2 §1.4.11；
-     现在取与 --control-border 同一档（最坏表面是 --secondary #f4f4f5，3.12），
-     仍进不了正文表——正文要的是 4.5。它此前的名字读起来像「更弱的正文色」，
-     于是 97 处元信息标签顺手用了它（2026-08-19 审计）。改名就是为了让下一个写
-     时间戳的人停一下。 */
+     取与 --control-border 同一档（最坏表面是 --secondary #f4f4f5，3.12），满足
+     WCAG 2.2 §1.4.11 的 3:1，但进不了正文表——正文要的是 4.5，所以时间戳这类
+     元信息不能用它。 */
   --decorative-foreground: #8a8a91;
   /* Interaction feedback (hover / selected fills) on the content surfaces —
-     deliberately NOT equal to any resting surface. It used to be #f4f4f5, i.e.
-     the same byte as --secondary, --muted and --sidebar, so all 86
-     `hover:bg-accent` call sites rendered at 1.00:1 on those surfaces.
+     deliberately NOT equal to any resting surface: at #f4f4f5 (--secondary,
+     --muted, --sidebar) `hover:bg-accent` would be 1.00:1 on those surfaces.
      1.32 on --card/--popover, 1.26 on --background, 1.20 on --secondary.
      Hover on the window chrome bands uses --rail-accent instead: --rail is
      #e4e4e7, far darker than any content surface, and one value cannot serve
@@ -100,11 +97,10 @@
   /* Border / Input */
   --border: #e4e4e7;
   --border-strong: #d4d4d8;
-  /* Since the borderless redesign (docs/specs/2026-10-15-borderless-ui.md) the
-     shared outline button and fields draw no edge — they use the relative fills
-     (--color-button-fill / --color-field-fill). --input and --field-border stay
-     for the unchecked switch track and for agentre-server call sites that have
-     not adopted the fills yet; the notes below describe the old edge tiers.
+  /* The shared outline button and fields draw no edge — they use the relative
+     fills (--color-button-fill / --color-field-fill). --input and --field-border
+     serve the unchecked switch track and the agentre-server call sites that do
+     draw one; the notes below describe those edge tiers.
      The second edge tier: the outline of a clickable control that already
      carries a label — the outline button. Clearly stronger than --border
      (1.62 on --card against 1.27), deliberately lighter than --control-border:
@@ -112,8 +108,8 @@
      Field edges (input / textarea / select) are NOT this tier — a field can be
      empty, so its boundary is the firmer --field-border.
      Also feeds the soft dark-mode field fill (`dark:bg-input/30`) and the
-     unchecked switch track. Kept under its old name because the shadcn-derived
-     call sites spell it that way. Guarded by src/ui/button.test.tsx. */
+     unchecked switch track. The name is the one shadcn-derived call sites
+     spell. Guarded by src/ui/button.test.tsx. */
   --input: #cbcbd0;
   --input-bg: #ffffff;
   /* Field edge — the resting boundary of input / textarea / select / search
@@ -169,7 +165,7 @@
      #109066 on its own pill is 3.83, #b07513 is 3.72 — both still far under 4.5.
      The fill role is itself guarded as a non-text graphic: it must clear 3:1 on
      --card and --secondary in every theme (WCAG 2.2 §1.4.11), which is why light
-     running / waiting are darker than the old #14b580 / #e69a1a. src/tokens.test.ts. */
+       running / waiting are this dark. src/tokens.test.ts. */
   --status-running: #109066;
   --status-running-foreground: #04140c;
   --status-running-bg: #ecfdf5;
@@ -187,8 +183,8 @@
   --status-waiting-bg: #fdfaed;
   --status-waiting-text: #aa5413;
   /* 状态记号（圆点 / 状态图标）。最坏表面是外框 --chrome #ececee——会话列表
-     就坐在外框上：#84848b 在那里 3.15（此前的 #8c8c93 只有 2.83），--secondary
-     上 3.38，白色上 3.71。仍亮于 --muted-foreground #65656d，不破坏中性阶梯。 */
+     就坐在外框上：#84848b 在那里 3.15，--secondary 上 3.38，白色上 3.71。
+     仍亮于 --muted-foreground #65656d，不破坏中性阶梯。 */
   --status-idle: #84848b;
   --status-error: #dc2626;
 
@@ -217,12 +213,10 @@
   --overlay-shadow: 0 24px 64px -12px rgba(0, 0, 0, 0.18);
   --overlay-scrim: rgba(15, 23, 42, 0.4);
   /* 设置对话框的遮罩：设置几乎铺满窗口，底下那一页只需要退后、不需要被抹掉，所以
-     比表单弹窗的 --overlay-scrim 轻，且是中性黑。见 docs/specs/2026-10-15-borderless-ui.md
-     「设置对话框 · 外观」。 */
+     比表单弹窗的 --overlay-scrim 轻，且是中性黑。 */
   --settings-scrim: rgba(0, 0, 0, 0.32);
   /* 图片查看器：浅色主题下也是深色遮罩（看图工具的通行做法，截图边缘在深底上才
-     看得清），所以只在这里声明一次，.dark 不覆盖。前景是遮罩上的文件名、按钮与提示。
-     见 docs/specs/2026-11-06-image-viewer-and-copy.md 决策 2。 */
+     看得清），所以只在这里声明一次，.dark 不覆盖。前景是遮罩上的文件名、按钮与提示。 */
   --media-scrim: rgba(0, 0, 0, 0.88);
   --media-foreground: #ffffff;
 
@@ -261,10 +255,10 @@
      primary / status / secondary; these two exist only to keep ten labels
      apart. They are NOT the --agent-1…16 identity palette: that one is built for
      `bg-agent-N` + white glyph, and half of it misses 4.5 as text on a card —
-     `text-agent-1` on a 10% tint was 4.49 light. Soft fill + text role, like
-     every sibling tone. The fills reproduce what agent-1/2 at 10% used to render
-     on a card, so the chips look unchanged but no longer shift with the surface
-     under them. Token ownership is guarded by src/board/__tests__/tones.test.ts. */
+     `text-agent-1` on a 10% tint is 4.49 light. Soft fill + text role, like
+     every sibling tone. The fills equal agent-1/2 at 10% on a card, but do not
+     shift with the surface under them. Token ownership is guarded by
+     src/board/__tests__/tones.test.ts. */
   --tone-blue-bg: #e9effd;
   --tone-blue-text: #1d4ed8;
   --tone-violet-bg: #f2ebfd;
@@ -322,8 +316,7 @@
 
 .dark {
   /* Surfaces — neutral cool gray, 5-level elevation: rail < sidebar < bg < card < popover.
-     2026-09-17：色度（HSL S）从 9.8–13% 降到 3–6%，对齐浅色的中性家族（0–5.9%）；
-     明度（HSL L）一格未动，所以下面这条层级关系不变。
+     色度（HSL S）取 3–6%，对齐浅色的中性家族（0–5.9%）。
      对齐范围是整个深色中性家族：表面、边框、填充、以及落在表面上的文字色。
      有意带色的不在内（tone-* / heat-* / file-* / 选中态蓝底 sidebar-selected-bg /
      品牌色 sidebar-icon-active、primary、ring）。 */
@@ -411,10 +404,8 @@
   --sidebar-selected-muted: #abaeb4;
   --sidebar-border: #2d2e31;
   --sidebar-icon: #8a8d94;
-  /* 选中态的 rail 图标落在 --primary-soft (#1a2738) 上。原来跟 --primary 同值 #5b8dbf，
-     4.32 在 3:1 之上（图标不过 4.5 那条线），但和仓里「落在 --primary-soft 上就用
-     text 角色的主色」的写法（icon-grid-panel / mode-chip / filter-panel 等十余处都是
-     --primary-text）不一致。改用深色的 primary-text 量级：--primary-soft 上 7.10、
+  /* 选中态的 rail 图标落在 --primary-soft (#1a2738) 上，和仓里别处一样，落在
+     --primary-soft 上就用 text 角色的主色（--primary-text）：--primary-soft 上 7.10、
      --sidebar-accent 上 6.84、rail 上 9.25。--sidebar-ring 是焦点环，角色不同，保持不动。 */
   --sidebar-icon-active: #8eb6dc;
   --sidebar-ring: #5b8dbf;
@@ -478,7 +469,7 @@
   /* See :root: --agent-foreground stays white; the neutral fill pairs with it. */
   --agent-neutral: #737373;
 
-  /* Label tones — see :root. Fills mirror the old agent-N/10 tint over --card. */
+  /* Label tones — see :root. Fills equal an agent-N/10 tint over --card. */
   --tone-blue-bg: #242d3a;
   --tone-blue-text: #60a5fa;
   --tone-violet-bg: #2b2b3a;
@@ -550,7 +541,7 @@
      后落在 0.125rem 网格上。 */
   --text-3xs: var(--ui-text-3xs);
   --text-3xs--line-height: 0.875rem;
-  /* 对话流排版阶梯 —— 4 级,替代此前散落的 9/10/11/12/13/14/15/16 八级。
+  /* 对话流排版阶梯 —— 4 级。
      命名避开 secondary / muted 等已被 --color-* 占用的词:否则 text-secondary
      会同时是字号和文字颜色,产生歧义。 */
   --text-prose: 0.9375rem;
@@ -559,10 +550,9 @@
   --text-aux--line-height: 1.65;
   --text-meta: 0.75rem;
   --text-meta--line-height: 1.25rem;
-  /* 对话流正文栏宽的上限,现在是「不封顶」:正文、工具卡与输入框一律吃满面板
-     可用宽度,宽窗口里不再留一条与内容无关的右侧空带。此前是 45rem,任何常见
-     窗口都顶得到,读起来就是写死的 720px。
-     token 留着不删:所有 max-w-measure 因此仍共用同一个开关,要把栏宽重新封顶
+  /* 对话流正文栏宽的上限,是「不封顶」:正文、工具卡与输入框一律吃满面板
+     可用宽度,宽窗口里不留一条与内容无关的右侧空带。
+     所有 max-w-measure 共用同一个开关,要把栏宽重新封顶
      (或按端分档)只改这一行。
      --container-* 是 Tailwind v4 的 max-w/w 命名空间 → 工具类 max-w-measure。 */
   --container-measure: none;
@@ -828,19 +818,19 @@
      focus-visible:focus-outline   按钮、行、标签、开关、复选框，以及无边的字段
                                    （输入框、文本域、下拉——聚焦时底色回到 bg-sheet）
      focus-within:focus-outline    包着输入的外壳 —— 搜索框、对话输入框
-     focus-halo                    旧的「边变实色 + 光晕」；无边字段已不用它，留给
-                                   还没换成填充字段的 agentre-server 调用点
+     focus-halo                    「边变实色 + 光晕」，只给 agentre-server 里仍画边的
+                                   字段用；无边字段不用它
 
-   按钮类是 2px 实色环 + 2px 间隙。实色是为了让对比度不随底色漂移：此前各处
-   自己拼的 ring-ring/50 合成后只有约 2.1:1、/40 约 1.8:1。间隙是为了让实心
+   按钮类是 2px 实色环 + 2px 间隙。实色是为了让对比度不随底色漂移：
+   ring-ring/50 合成后只有约 2.1:1、/40 约 1.8:1。间隙是为了让实心
    主按钮（底色就是 --primary ≈ --ring）的环不和按钮本身粘成一块。画成 outline
    而不是 box-shadow，间隙才是透明的，不用知道脚下是哪个表面。
    base.css 把这同一组声明设成 button / a / summary / [role="button"] /
    [role="tab"] 的默认键盘焦点（没挂任何焦点类的原生按钮也有环）；两处要一起改，
    src/styles/host-stylesheets.test.ts 守着它们逐条相同。
 
-   focus-halo 是有边字段时代的画法：边变成实色 --ring，外面再加一圈光晕。
-   ts / tsx 里不许再手拼 ring-ring，见 frontend/eslint-rules/design-tokens.js。 */
+   focus-halo 是有边字段的画法：边变成实色 --ring，外面再加一圈光晕。
+   ts / tsx 里不许手拼 ring-ring，见 frontend/eslint-rules/design-tokens.js。 */
 @utility focus-outline {
   outline: 2px solid var(--ring);
   outline-offset: 2px;

@@ -296,10 +296,8 @@ retired 是「这条通道已经关了」的记号，它挡住两件事：一条
 通道（dispatch），以及 Open() 把同一个 id 再发出去。两件事需要的都只是一个**很短
 的时间窗** —— 覆盖通道关掉那一刻还在网上飞的帧，也就是一个 RTT，秒级。
 
-可它此前只增不减，只有整条中继断开才清空。而浏览器每点一次技能面板 / 引擎设置 /
-目录选择就是一条新通道，一条稳定跑几周的 agentred 上，这个 map 只会一直长。
-channels 是删的，retired 不是 —— 同一个问题服务端的路由缓存早就解过
-（clientRouteSweepThreshold + 到期删除），daemon 这边漏了。
+所以它必须到期清理，不能只等整条中继断开才清空：浏览器每点一次技能面板 / 引擎设置 /
+目录选择就是一条新通道，一条稳定跑几周的 agentred 上，这个 map 会一直长。
 */
 func TestMultiplexer_RetiredChannelsExpireInsteadOfAccumulating(t *testing.T) {
 	hub := newMultiplexerHubStub()
@@ -354,9 +352,8 @@ func TestMultiplexer_DisconnectStillClearsRetired(t *testing.T) {
 // Given 本端自己关掉一条虚拟通道，Then 对端收到一帧空载荷（「这条通道关了」，与
 // 服务端关通道时用的是同一个约定）。
 //
-// 目标从连接级降到通道级、且两端各自收拢成一条常驻物理连接之后，通道的关闭再也
-// 没有别的信号可依：从前一条通道就是一条物理 WebSocket，Close 掉它对端立刻知道。
-// 现在不发这一帧，account server 那侧的通道登记（clientChannels.open、帧总线附着、
+// 两端各自收拢成一条常驻物理连接，通道的关闭没有别的信号可依。
+// 不发这一帧，account server 那侧的通道登记（clientChannels.open、帧总线附着、
 // 在线登记与它那条每 5 秒续期的 goroutine）要等整条常驻连接断掉才回收——而它按设计
 // 与登录态等长。每借还一台机器就漏一份。
 func TestMultiplexer_GivenALocallyClosedChannel_ThenThePeerIsToldWithAnEmptyEnvelope(t *testing.T) {

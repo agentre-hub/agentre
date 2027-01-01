@@ -42,7 +42,7 @@ type ListEngineProfileCLIModelsRequest struct {
 	Refresh         bool             `json:"refresh"`
 }
 
-// ListEngineProfileCLIModels 查一份引擎配置的 CLI 模型目录（决策 10）：配置没有设备，
+// ListEngineProfileCLIModels 查一份引擎配置的 CLI 模型目录：配置没有设备，
 // 目录按「配置摊成的视图 × 执行它的设备上这种运行时的
 // CLI 路径（device_cli_paths）」查，设备在远端时走远端查询。会话钉住的配置可能已被软删，
 // 仍按它最后的设置作答。

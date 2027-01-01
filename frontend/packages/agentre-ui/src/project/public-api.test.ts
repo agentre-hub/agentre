@@ -7,7 +7,7 @@ import * as pkg from "../index";
  * `dist/index.js`，没从 barrel 里放出去的东西，消费方（agentre-server 经 git 依赖、
  * 桌面端经 workspace）根本看不见 —— 而那个失败要等到对面 import 时才炸。
  *
- * 项目这一面是跨仓契约（规格 2026-08-22：项目设置 / 新建 / 删除确认 / 组头菜单 /
+ * 项目这一面是跨仓契约（项目设置 / 新建 / 删除确认 / 组头菜单 /
  * 目录选择器各只保留一份实现，且那份实现住在这里），所以钉在这里。
  *
  * 0.1.0 收窄：`DirectoryPicker` / `joinPath` / `breadcrumbOf` 与
@@ -61,7 +61,7 @@ describe("项目这一面的对外契约", () => {
       "ProjectFieldValues",
       "ProjectWriteOutcome",
       "ProjectWriteFailure",
-      // 「Agentre 托管」那一节（规格 2026-12-10）：两端的适配器都得说得出这三样
+      // 「Agentre 托管」那一节：两端的适配器都得说得出这三样
       "ProjectHostingPort",
       "ProjectHostingView",
       "ProjectHostingAction",

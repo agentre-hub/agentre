@@ -285,9 +285,9 @@ func (a *App) startServices(ctx context.Context) {
 	bootstrap.ModelCatalogBoot(context.Background())
 	bootstrap.ServerBoot(context.Background())
 	a.startInboundPeer(context.Background())
-	// 出站对端客户端（R18/R19）：接线后前端才能把对话派到另一台桌面端 / 接入其会话。
+	// 出站对端客户端：接线后前端才能把对话派到另一台桌面端 / 接入其会话。
 	a.registerPeerService()
-	// 工作区多端同步的下行轮询（R3：30 秒一轮）。未登录时每一轮都是空操作（R12）。
+	// 工作区多端同步的下行轮询（30 秒一轮）。未登录时每一轮都是空操作。
 	//
 	// 落地什么要喊出来：项目树没有任何推送通道，另一台设备同步过来的项目只能靠这里通知
 	// 界面，否则就要干等下一次别的交互。emitter 必须在 SyncBoot 之前绑好，否则第一轮
@@ -327,8 +327,7 @@ func (a *App) startServices(ctx context.Context) {
 	// 本机写入五类资源（provider/model、backend、project、department、agent）成功后
 	// 就喊一声 config:changed，组织页 / 提供方设置 / 后端设置 / 侧边栏据此就地重拉。
 	// 与上面的 sync_svc.SetEmitter 不同，这条不看登录态——Wails、orgtool、ctl 三条
-	// 写入路径都从域服务里直接调用它（docs/specs/2026-09-22-agrctl-resource-management.md
-	// 「Real-time refresh」、design decision 11）。
+	// 写入路径都从域服务里直接调用它。
 	sync_svc.SetConfigChangeEmitter(func(kinds []string) {
 		wailsruntime.EventsEmit(a.ctx, sync_svc.ConfigChangedEvent, kinds)
 	})
@@ -455,7 +454,7 @@ func (a *App) runStartupRecovery(ctx context.Context, registerChat func()) {
 			logger.Ctx(ctx).Warn("app.Startup: settle orphaned agrctl cards", zap.Error(err))
 		}
 	}()
-	// 上一个进程留下的、没有结果的原生任务卡(子代理、命令、旧状态 stopped)同样再没人收尾。
+	// 上一个进程留下的、没有结果的原生任务卡(子代理、命令)同样再没人收尾。
 	// 只在主实例上做:第二个实例的任务归属表是空的,它会把主实例正在跑的卡当成遗留改掉。
 	// 跑在后台,不挡聊天功能;单张卡失败只记日志,下次启动再试。
 	go func() {
@@ -502,7 +501,7 @@ func (a *App) Shutdown(ctx context.Context) {
 		remote_device_svc.SetDevicesChangedEmitter(nil)
 		a.beginShutdown()
 		// 先停自动化的调度与跟随，再结束 agent：跟随器看到调度上下文已取消就不写终态，运行记录
-		// 留在「运行中 / 等你处理」，交给下次启动按会话的实际状态恢复（spec「桌面端重启」）。
+		// 留在「运行中 / 等你处理」，交给下次启动按会话的实际状态恢复。
 		a.stopAutomationScheduler()
 		a.stopAgents(context.WithoutCancel(ctx))
 		// 端口转发的专属监听同步收掉。两个理由:关一条监听只是一次系统调用,不会
@@ -622,7 +621,7 @@ func (a *App) stopAutomationScheduler() {
 func (a *App) cleanupResources(ctx context.Context) {
 	a.stopInboundPeer(ctx)
 	bootstrap.ModelCatalogShutdown()
-	// 关闭全部出站对端中继连接（R19：本端退出即结束接入，对端会话不受影响）。
+	// 关闭全部出站对端中继连接（本端退出即结束接入，对端会话不受影响）。
 	if err := a.peerClose(); err != nil {
 		logger.Ctx(ctx).Warn("app.Shutdown: close outbound peer relay", zap.Error(err))
 	}
@@ -798,7 +797,7 @@ func (a *App) registerChatService() {
 	// subagent_svc 同样需 chat_svc.Chat() 非 nil(起子 agent 轮),故也在 RegisterChat 之后接线。
 	// agent_repo.Agent() 直接满足 AgentGateway(Find/FindByName/List)。
 	subagent_svc.Default().RegisterDeps(agent_repo.Agent(), subagent_svc.ChatSvcGateway())
-	// 派发关系登记(spec 2026-11-24 决策 21):agent 派发与 agrctl send 共用 chat_svc 的登记服务。
+	// 派发关系登记:agent 派发与 agrctl send 共用 chat_svc 的登记服务。
 	subagent_svc.Default().RegisterDispatchRecorder(chat_svc.Dispatch())
 
 	// ctl_svc 控制 API 的 chat 依赖也必须在 RegisterChat 之后:ctl_svc 直接持有

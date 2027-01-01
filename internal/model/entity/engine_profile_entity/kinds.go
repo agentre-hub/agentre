@@ -26,7 +26,7 @@ type BackendKind interface {
 	ProviderTypeMatch(t llm_provider_entity.ProviderType) bool
 
 	// RequiresProviderModel 是否要求绑定的 LLMProvider.Model 非空。
-	// piagent 绑定时必须能通过 --model agentre-<key>/<model> 命中模型（spec 决策 #3），
+	// piagent 绑定时必须能通过 --model agentre-<key>/<model> 命中模型，
 	// 其它 kind（builtin / claudecode / codex）不要求，Model 空时走 CLI 自身解析。
 	RequiresProviderModel() bool
 
@@ -162,7 +162,7 @@ func (codexKind) ValidateExtra(ctx context.Context, b *Backend) error {
 		return err
 	}
 	// default_permission_mode 是 claudecode 专属；default_model 在 CLI 登录态下三种
-	// CLI 都可保存（spec 2026-10-26 决策 7），codex 用它作为 thread/start|resume 的模型。
+	// CLI 都可保存，codex 用它作为 thread/start|resume 的模型。
 	if strings.TrimSpace(b.DefaultPermissionMode) != "" {
 		return i18n.NewError(ctx, code.InvalidParameter)
 	}
@@ -185,8 +185,8 @@ func (piAgentKind) RequiresProviderModel() bool { return true }
 func (piAgentKind) AllowsCLIPath() bool         { return true }
 
 func (piAgentKind) ValidateExtra(ctx context.Context, b *Backend) error {
-	// LLMProviderKey 非空 → 放行（本功能核心：piagent 可绑定自定义供应商）。
-	// DefaultModel 在 CLI 登录态下可保存（spec 2026-10-26 决策 7），绑供应商时被忽略。
+	// LLMProviderKey 非空 → 放行（piagent 可绑定自定义供应商）。
+	// DefaultModel 在 CLI 登录态下可保存，绑供应商时被忽略。
 	if !isEmptyJSONObject(b.ModelRoutes) ||
 		strings.TrimSpace(b.Sandbox) != "" ||
 		strings.TrimSpace(b.Approval) != "" ||
@@ -375,7 +375,7 @@ func isEmptyJSONObject(s string) bool {
 	return t == "" || t == "{}"
 }
 
-// ModelRouteTarget 是 Claude Tier 路由的结构化目标（spec 决策 14）。
+// ModelRouteTarget 是 Claude Tier 路由的结构化目标。
 // 同一 TEXT 列存 JSON `{"OPUS":{"providerKey":"..","modelKey":".."}}`；
 // alias 缺失表示 inherit-main（不写进 JSON）。ModelKey 空 = provider-default。
 // 生产 parser 只接受这个对象形状：别的形状（例如一个纯字符串）一律解析失败。

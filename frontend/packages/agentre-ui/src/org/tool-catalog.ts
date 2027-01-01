@@ -12,7 +12,7 @@ export type OrgAgentTool = {
 
 // OrgToolListItem 是工具清单的一行：图标由呈现件按 key 取，这里只给文案与两个状态位。
 // approval 刻意不等于「这个工具属于 ORG_APPROVAL_TOOLS」——它是「这一行现在要不要标
-// 需审批」：未授权的工具还没有任何写操作可言，先标出来只是噪音（规格：需审批只在
+// 需审批」：未授权的工具还没有任何写操作可言，先标出来只是噪音（需审批只在
 // 已授权时出现）。
 export type OrgToolListItem = {
   key: string;

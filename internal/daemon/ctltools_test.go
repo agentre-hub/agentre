@@ -13,7 +13,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agrctlinstall"
 )
 
-// 规格「Executors / agentred」:agentred 启动时把随包的 agrctl 与 ctlskill 装到该主机用户
+// agentred 启动时把随包的 agrctl 与 ctlskill 装到该主机用户
 // 目录下,与桌面端的安装位置相同(<AppDataDir>/bin/agrctl + ~/.agents/skills/agrctl …)。
 
 func TestInstallCtlTools_GivenBundledAgrctl_ThenBinaryAndSkillLandWhereTheDesktopPutsThem(t *testing.T) {

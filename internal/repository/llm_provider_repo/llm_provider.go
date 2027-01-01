@@ -58,7 +58,7 @@ type LLMProviderRepo interface {
 	FindByKey(ctx context.Context, key string) (*llm_provider_entity.LLMProvider, error)
 	BatchFindByKey(ctx context.Context, keys []string) (map[string]*llm_provider_entity.LLMProvider, error)
 	// ListByKeysAnyStatus 是 FindByKey 的批量形态，同样**不过滤 status**：软删的 provider
-	// 仍按 provider_key 返回，供展示侧保留名字、判定侧给出 ProviderInactive（spec 决策 7）。
+	// 仍按 provider_key 返回，供展示侧保留名字、判定侧给出 ProviderInactive。
 	// 与只取 ACTIVE 的 BatchFindByKey 刻意不同口径。空 keys 不发 SQL。
 	ListByKeysAnyStatus(ctx context.Context, keys []string) (map[string]*llm_provider_entity.LLMProvider, error)
 	FindByName(ctx context.Context, name string) (*llm_provider_entity.LLMProvider, error)
@@ -66,8 +66,8 @@ type LLMProviderRepo interface {
 	// ListNames 只列 ACTIVE 供应商的主键、provider_key 与名字，不读钥匙串：钥匙串锁着也读得出，
 	// 也没有逐家取 key 的耗时。只要显示名字、又会频繁重读的地方用它。
 	ListNames(ctx context.Context) ([]ProviderName, error)
-	// DeleteWithModels 在同一事务内软删除一个 Provider 及其全部 Models（spec 决策 17：
-	// 无引用 Provider 的删除事务同时移除其 Models，任一步失败整体回滚，不留半批）。
+	// DeleteWithModels 在同一事务内软删除一个 Provider 及其全部 Models（无引用 Provider 的删除事务
+	// 同时移除其 Models，任一步失败整体回滚，不留半批）。
 	DeleteWithModels(ctx context.Context, id int64) error
 	// UpsertFromSync replaces one provider's account payload, its validated reach
 	// and nested model catalog atomically. provider_key is its sync identity;
@@ -308,7 +308,7 @@ func (r *llmProviderRepo) ListNames(ctx context.Context) ([]ProviderName, error)
 	return rows, err
 }
 
-// DeleteWithModels 在同一事务内软删除 Provider 及其全部 Models（spec 决策 17）。
+// DeleteWithModels 在同一事务内软删除 Provider 及其全部 Models。
 func (r *llmProviderRepo) DeleteWithModels(ctx context.Context, id int64) error {
 	var keys []string
 	if err := db.Ctx(ctx).Model(&llm_provider_entity.LLMProvider{}).Where("id = ?", id).Pluck("provider_key", &keys).Error; err != nil {
@@ -377,7 +377,7 @@ func (r *llmProviderRepo) CreateWithModels(ctx context.Context, p *llm_provider_
 // an existing row keeps its createtime and sync metadata (including sync_version,
 // which the lost-change restore path relies on as the next upload's base
 // version) and only gets a fresh updatetime; a brand-new row gets both stamps
-// set to this landing time and starts with zero sync metadata (Problem 4).
+// set to this landing time and starts with zero sync metadata.
 func (r *llmProviderRepo) UpsertFromSync(ctx context.Context, p *llm_provider_entity.LLMProvider, models []*llm_provider_model_entity.LLMProviderModel, reachMode, reachDevicesJSON string) error {
 	p.SyncID = p.ProviderKey
 	p.ReachMode, p.ReachDevicesJSON = reachMode, reachDevicesJSON

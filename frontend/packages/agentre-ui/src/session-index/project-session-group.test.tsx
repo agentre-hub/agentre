@@ -50,7 +50,7 @@ describe("ProjectSessionGroup", () => {
 
     expect(screen.queryByRole("button", { name: /s-1/ })).toBeNull();
     expect(screen.getByTestId("sub-projects")).toBeInTheDocument();
-    // 子分组的折叠态挂在父组键下，与桌面端此前的 `project:<id>:sessions` 同一个键。
+    // 子分组的折叠态挂在父组键下，键形是 `project:<id>:sessions`。
     expect(
       window.localStorage.getItem("agentre.agentExpanded.project:1:sessions"),
     ).toBe("0");

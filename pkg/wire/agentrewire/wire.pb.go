@@ -466,12 +466,12 @@ const (
 	CtlKind_CTL_KIND_DEPARTMENT  CtlKind = 2
 	CtlKind_CTL_KIND_PROJECT     CtlKind = 3
 	CtlKind_CTL_KIND_PROVIDER    CtlKind = 4
-	// 模型是提供方下的子资源（spec 决策 9）。
+	// 模型是提供方下的子资源。
 	CtlKind_CTL_KIND_MODEL CtlKind = 5
-	// 记忆（spec 2026-11-11「Agent 读写记忆」）：只对会话级 token 开放；读只见本会话可见的
+	// 记忆：只对会话级 token 开放；读只见本会话可见的
 	// 正常条目，写入不出审批卡、以该会话的 agent 身份进行，delete 是归档。
 	CtlKind_CTL_KIND_MEMORY CtlKind = 6
-	// 引擎配置（spec 2026-11-25 决策 15）：没有设备字段与按设备的 CLI 路径。
+	// 引擎配置：没有设备字段与按设备的 CLI 路径。
 	CtlKind_CTL_KIND_ENGINE CtlKind = 7
 	// 程序应用：供会话内的 agent 登记、列举或删除本机应用（写操作走会话审批）。
 	CtlKind_CTL_KIND_APP CtlKind = 8
@@ -1914,30 +1914,26 @@ type AuthAccountResponse struct {
 	// The daemon's currently reachable wss:// addresses — the same address set
 	// AdvertiseURLs computes for the LAN listener, filtered to routable
 	// interfaces, and only ever wss (never ws): auto direct is TLS-pinned or
-	// nothing (spec 2026-09-11-opaque-credentials-auto-direct D3/D5). Empty
-	// means the daemon found no address another machine could reach (e.g. it
+	// nothing. Empty means the daemon found no address another machine could reach (e.g. it
 	// only listens on loopback) — the caller then keeps relaying and must not
 	// request or expect direct_credential.
 	//
 	// Present only when the caller authenticated as an account device of kind
 	// "desktop"; a browser relay ticket, a server-issued credential, or any
-	// other device kind never receives it, per D3.
+	// other device kind never receives it.
 	DirectUrls []string `protobuf:"bytes,7,rep,name=direct_urls,json=directUrls,proto3" json:"direct_urls,omitempty"`
 	// The PEM-encoded certificate the daemon's LAN listener presents on the
 	// addresses above. The caller pins against this exact value during the TLS
-	// handshake before it ever sends direct_credential (D7) — it is the
-	// "already-verified account connection" delivery path D13 in the spec's
-	// safety section relies on instead of the daemon ever publishing this
-	// through server storage or an API.
+	// handshake before it ever sends direct_credential — it arrives
+	// over the already verified account connection, and the daemon never
+	// publishes it through server storage or an API.
 	TlsCertPem string `protobuf:"bytes,8,opt,name=tls_cert_pem,json=tlsCertPem,proto3" json:"tls_cert_pem,omitempty"`
 	// The local direct credential the daemon issued (or, on a repeat handshake
-	// from the same desktop, already holds — D4 never reissues one while the
+	// from the same desktop, already holds — one is never reissued while the
 	// existing one is still on file) for this caller. The caller presents it
 	// verbatim in AuthDirectRequest.credential once TLS pinning against
 	// tls_cert_pem has passed; the daemon never asks the account server about
-	// it (D8). Opaque to the caller — it carries no parseable claims, matching
-	// the opaque-token posture the rest of this round applies to every
-	// credential.
+	// it. Opaque to the caller — it carries no parseable claims.
 	DirectCredential string `protobuf:"bytes,9,opt,name=direct_credential,json=directCredential,proto3" json:"direct_credential,omitempty"`
 	// host_run_id names the responder's running process: it changes every time the
 	// process starts. Same value as MessageQueueNotification.host_run_id. Message
@@ -2423,8 +2419,7 @@ func (x *AuthRevokeResponse) GetOk() bool {
 	return false
 }
 
-// AuthDirectRequest is the auto-direct handshake (spec
-// 2026-09-11-opaque-credentials-auto-direct D8): presented only after the
+// AuthDirectRequest is the auto-direct handshake: presented only after the
 // caller has already TLS-pinned the daemon's certificate (delivered on a
 // prior AuthAccountResponse), on a connection that has not yet completed
 // AuthAccount or AuthConnect. The daemon verifies credential entirely
@@ -2488,7 +2483,7 @@ func (x *AuthDirectRequest) GetProtocolVersion() string {
 
 // AuthDirectResponse mirrors the identity fields of AuthAccountResponse: a
 // successful direct handshake must hand the caller the same account identity
-// and peer fingerprint a relayed AuthAccount would have (D8), so the caller's
+// and peer fingerprint a relayed AuthAccount would have, so the caller's
 // connection is indistinguishable from a relayed one for every downstream
 // purpose (session fan-out, account-level operations). Fields that describe
 // the *delivery* of auto-direct itself (direct_urls / tls_cert_pem /
@@ -4487,24 +4482,13 @@ type ClaudeCodeRateLimits struct {
 	WeeklyPercent      float64                `protobuf:"fixed64,2,opt,name=weekly_percent,json=weeklyPercent,proto3" json:"weekly_percent,omitempty"`
 	FiveHourResetsAtMs *int64                 `protobuf:"varint,3,opt,name=five_hour_resets_at_ms,json=fiveHourResetsAtMs,proto3,oneof" json:"five_hour_resets_at_ms,omitempty"`
 	WeeklyResetsAtMs   *int64                 `protobuf:"varint,4,opt,name=weekly_resets_at_ms,json=weeklyResetsAtMs,proto3,oneof" json:"weekly_resets_at_ms,omitempty"`
-	// Deprecated: superseded by model_weekly and no longer set.
-	//
-	// Deprecated: Marked as deprecated in agentre/wire/wire.proto.
-	SonnetWeeklyPercent *float64 `protobuf:"fixed64,5,opt,name=sonnet_weekly_percent,json=sonnetWeeklyPercent,proto3,oneof" json:"sonnet_weekly_percent,omitempty"`
-	// Deprecated: Marked as deprecated in agentre/wire/wire.proto.
-	SonnetWeeklyResetsAtMs *int64 `protobuf:"varint,6,opt,name=sonnet_weekly_resets_at_ms,json=sonnetWeeklyResetsAtMs,proto3,oneof" json:"sonnet_weekly_resets_at_ms,omitempty"`
-	// Deprecated: Marked as deprecated in agentre/wire/wire.proto.
-	OpusWeeklyPercent *float64 `protobuf:"fixed64,7,opt,name=opus_weekly_percent,json=opusWeeklyPercent,proto3,oneof" json:"opus_weekly_percent,omitempty"`
-	// Deprecated: Marked as deprecated in agentre/wire/wire.proto.
-	OpusWeeklyResetsAtMs *int64 `protobuf:"varint,8,opt,name=opus_weekly_resets_at_ms,json=opusWeeklyResetsAtMs,proto3,oneof" json:"opus_weekly_resets_at_ms,omitempty"`
 	// Weekly quotas that count only one model (Fable, Opus, Sonnet, ...), in the
 	// order Anthropic lists them. Empty when the account has none.
-	ModelWeekly []*ClaudeCodeModelWeeklyLimit `protobuf:"bytes,9,rep,name=model_weekly,json=modelWeekly,proto3" json:"model_weekly,omitempty"`
+	ModelWeekly []*ClaudeCodeModelWeeklyLimit `protobuf:"bytes,5,rep,name=model_weekly,json=modelWeekly,proto3" json:"model_weekly,omitempty"`
 	// Set when Anthropic reported no 5-hour window for the account; five_hour_percent
 	// and five_hour_resets_at_ms then carry nothing. five_hour_percent cannot gain
 	// explicit presence (that would change its cardinality), so absence travels here.
-	// Daemons that predate this field never set it, which keeps their 5-hour value.
-	FiveHourAbsent bool `protobuf:"varint,10,opt,name=five_hour_absent,json=fiveHourAbsent,proto3" json:"five_hour_absent,omitempty"`
+	FiveHourAbsent bool `protobuf:"varint,6,opt,name=five_hour_absent,json=fiveHourAbsent,proto3" json:"five_hour_absent,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -4563,38 +4547,6 @@ func (x *ClaudeCodeRateLimits) GetFiveHourResetsAtMs() int64 {
 func (x *ClaudeCodeRateLimits) GetWeeklyResetsAtMs() int64 {
 	if x != nil && x.WeeklyResetsAtMs != nil {
 		return *x.WeeklyResetsAtMs
-	}
-	return 0
-}
-
-// Deprecated: Marked as deprecated in agentre/wire/wire.proto.
-func (x *ClaudeCodeRateLimits) GetSonnetWeeklyPercent() float64 {
-	if x != nil && x.SonnetWeeklyPercent != nil {
-		return *x.SonnetWeeklyPercent
-	}
-	return 0
-}
-
-// Deprecated: Marked as deprecated in agentre/wire/wire.proto.
-func (x *ClaudeCodeRateLimits) GetSonnetWeeklyResetsAtMs() int64 {
-	if x != nil && x.SonnetWeeklyResetsAtMs != nil {
-		return *x.SonnetWeeklyResetsAtMs
-	}
-	return 0
-}
-
-// Deprecated: Marked as deprecated in agentre/wire/wire.proto.
-func (x *ClaudeCodeRateLimits) GetOpusWeeklyPercent() float64 {
-	if x != nil && x.OpusWeeklyPercent != nil {
-		return *x.OpusWeeklyPercent
-	}
-	return 0
-}
-
-// Deprecated: Marked as deprecated in agentre/wire/wire.proto.
-func (x *ClaudeCodeRateLimits) GetOpusWeeklyResetsAtMs() int64 {
-	if x != nil && x.OpusWeeklyResetsAtMs != nil {
-		return *x.OpusWeeklyResetsAtMs
 	}
 	return 0
 }
@@ -7953,8 +7905,8 @@ func (x *RuntimeSteerRequest) GetOrigin() *TurnOrigin {
 // 自己认的那个号(agentred 回显调用方传来的;桌面端回 chat_svc 入队时造的那个),
 // 其余几格是引擎对这一条的回执,改送达方式时交回的是它的新回执。
 //
-// 调用方据此管理自己那份排队清单:此前这个应答是 Empty,浏览器只能拿自己造的号去
-// 对 SteerConsumed.queued_id —— 桌面端托管的会话上那两个号根本不是同一个。
+// 调用方据此管理自己那份排队清单。不能拿自己造的号去对 SteerConsumed.queued_id ——
+// 桌面端托管的会话上那两个号不是同一个。
 // queued_id 为空 = 应答里没有这个号,不按版本号猜。
 type RuntimeSteerResponse struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
@@ -9277,17 +9229,15 @@ func (x *PeerSessionControlResponse) GetAlreadyHandled() bool {
 // ToolApprovalAnswerRequest 答一张挂起的 tool_approval 卡（内置写工具与插件工具共用）。
 // 会话按 conversation_id 指代，卡按 request_id 指代；会话不在这台机器上、
 // 或这张卡已经不再挂起（答过、超时、那一轮结束），都是明确的错误，不是空成功。
-// decision 取 "once" | "session" | "always" | "deny"；旧客户端留空时退回 allow
-// （true 视作 "once"，false 视作 "deny"）。
+// decision 取 "once" | "session" | "always" | "deny"，其余值（含留空）一律拒绝。
 // answered_by 供插件代答另一台设备上的审批卡时填写回答者展示名（如「<插件> · <人>」）；
 // 人类从桌面端或控制台作答留空，接收方按对端设备名兜底。仅作展示文案，不参与鉴权。
 type ToolApprovalAnswerRequest struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	ConversationId string                 `protobuf:"bytes,1,opt,name=conversation_id,json=conversationId,proto3" json:"conversation_id,omitempty"`
 	RequestId      string                 `protobuf:"bytes,2,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
-	Allow          bool                   `protobuf:"varint,3,opt,name=allow,proto3" json:"allow,omitempty"`
-	Decision       string                 `protobuf:"bytes,4,opt,name=decision,proto3" json:"decision,omitempty"`
-	AnsweredBy     string                 `protobuf:"bytes,5,opt,name=answered_by,json=answeredBy,proto3" json:"answered_by,omitempty"`
+	Decision       string                 `protobuf:"bytes,3,opt,name=decision,proto3" json:"decision,omitempty"`
+	AnsweredBy     string                 `protobuf:"bytes,4,opt,name=answered_by,json=answeredBy,proto3" json:"answered_by,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -9334,13 +9284,6 @@ func (x *ToolApprovalAnswerRequest) GetRequestId() string {
 		return x.RequestId
 	}
 	return ""
-}
-
-func (x *ToolApprovalAnswerRequest) GetAllow() bool {
-	if x != nil {
-		return x.Allow
-	}
-	return false
 }
 
 func (x *ToolApprovalAnswerRequest) GetDecision() string {
@@ -9734,7 +9677,7 @@ func (x *MCPServer) GetTools() []string {
 // the running turn with runtime.steer instead. Steers the turn did not deliver
 // before it ended are replayed by the executing daemon itself, in order, as the
 // next turn (announced with autonomousTurn.started, trigger "steer"); callers
-// no longer drain and resend them.
+// do not resend them.
 type RuntimeRunRequest struct {
 	state             protoimpl.MessageState `protogen:"open.v1"`
 	AgentId           int64                  `protobuf:"varint,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
@@ -10425,15 +10368,14 @@ type RuntimeRunResponse struct {
 	LaunchPermissionMode string                 `protobuf:"bytes,3,opt,name=launch_permission_mode,json=launchPermissionMode,proto3" json:"launch_permission_mode,omitempty"`
 	ProviderFallbackKey  string                 `protobuf:"bytes,4,opt,name=provider_fallback_key,json=providerFallbackKey,proto3" json:"provider_fallback_key,omitempty"`
 	// 本轮用户消息的**最高持久帧号**。发起方据它把游标推进到「我已经持有的内容」,
-	// 补齐于是不会再把这条它自己写下的用户消息交回来(spec 2026-09-07 决策 1)。
+	// 补齐于是不会再把这条它自己写下的用户消息交回来。
 	// 一条用户消息可能不止一个块,所以约定是最高的那个号,不是第一个。
 	// 0 = 宿主没给(拒绝该轮、落库前失败)——
 	// 发起方此时不推进游标。
 	UserMessageSeq int64 `protobuf:"varint,5,opt,name=user_message_seq,json=userMessageSeq,proto3" json:"user_message_seq,omitempty"`
 	// 本轮用户消息的**最低持久帧号**。带附件的一条用户消息占不止一帧,只有最高号
 	// 时游标闸门(「号正好接在游标之后才推进」)再也不成立 —— 带附件的那一轮于是退回
-	// 补齐重放自己提问的老毛病。发起方拿这一格比闸门、拿 user_message_seq 定落点
-	// (spec 2026-09-07-host-transcript-user-input 决策 4)。
+	// 补齐重放自己提问的老毛病。发起方拿这一格比闸门、拿 user_message_seq 定落点。
 	//
 	// 0 = 宿主没给,与 user_message_seq 同一条处置:不推进游标。只占一帧时它等于
 	// user_message_seq。
@@ -16712,7 +16654,7 @@ func (x *RuntimeStatus) GetStatus() string {
 // UnsupportedRequestNotice carries only the closed purpose vocabulary
 // (agentruntime.UnsupportedRequestPurpose) for a backend reverse request
 // Agentre answered immediately with no card — never the protocol method name
-// or raw params (spec 2026-09-17 "Unsupported Hermes requests").
+// or raw params.
 type UnsupportedRequestNotice struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Purpose       string                 `protobuf:"bytes,1,opt,name=purpose,proto3" json:"purpose,omitempty"`
@@ -21029,7 +20971,7 @@ func (x *PortForwardClosedNotification) GetMessage() string {
 // 它与 PortForwardClosedNotification 是两件事,不能合成一条:closed 说的是**某一条
 // 流**没了(它按 stream_id 认人,且只发给正开着流的那一方),而这一条说的是**这条
 // 声明**没了,连一条流都没开着的宿主同样要听见 —— 桌面端那条专属监听多半正闲着,
-// 而规格「断开与失败」要它一并关掉。
+// 它也要一并关掉。
 //
 // 它按**映射 id** 认人:open 按 id 定位,设备侧的撤销面与宿主那条监听认的也都是
 // id。端口不再是一条映射的身份(两条映射可以指向不同主机的同一个端口),按端口认
@@ -22099,7 +22041,7 @@ type CtlAgent struct {
 	EngineId int64 `protobuf:"varint,10,opt,name=engine_id,json=engineId,proto3" json:"engine_id,omitempty"`
 	// 只读：true = engine_id 是继承来的（部门链或账号默认），成员自己没有指定。
 	EngineFollows bool `protobuf:"varint,11,opt,name=engine_follows,json=engineFollows,proto3" json:"engine_follows,omitempty"`
-	// 成员的模型覆盖（spec 2026-12-10）；缺席 = 跟随引擎配置。只能在生效引擎配置的同一个
+	// 成员的模型覆盖；缺席 = 跟随引擎配置。只能在生效引擎配置的同一个
 	// 模型来源里选；写入时缺席即清除。
 	ModelOverride *CtlModelOverride `protobuf:"bytes,12,opt,name=model_override,json=modelOverride,proto3" json:"model_override,omitempty"`
 	// 成员的思考力度覆盖：low | medium | high | xhigh | max；空 = 跟随引擎配置。
@@ -32123,25 +32065,16 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\amessage\x18\x03 \x01(\tR\amessage\x12!\n" +
 	"\factive_turns\x18\x04 \x01(\x05R\vactiveTurns\x12%\n" +
 	"\x0etarget_version\x18\x05 \x01(\tR\rtargetVersion\"\x18\n" +
-	"\x16ClaudeCodeUsageRequest\"\xea\x05\n" +
+	"\x16ClaudeCodeUsageRequest\"\x80\x03\n" +
 	"\x14ClaudeCodeRateLimits\x12*\n" +
 	"\x11five_hour_percent\x18\x01 \x01(\x01R\x0ffiveHourPercent\x12%\n" +
 	"\x0eweekly_percent\x18\x02 \x01(\x01R\rweeklyPercent\x127\n" +
 	"\x16five_hour_resets_at_ms\x18\x03 \x01(\x03H\x00R\x12fiveHourResetsAtMs\x88\x01\x01\x122\n" +
-	"\x13weekly_resets_at_ms\x18\x04 \x01(\x03H\x01R\x10weeklyResetsAtMs\x88\x01\x01\x12;\n" +
-	"\x15sonnet_weekly_percent\x18\x05 \x01(\x01B\x02\x18\x01H\x02R\x13sonnetWeeklyPercent\x88\x01\x01\x12C\n" +
-	"\x1asonnet_weekly_resets_at_ms\x18\x06 \x01(\x03B\x02\x18\x01H\x03R\x16sonnetWeeklyResetsAtMs\x88\x01\x01\x127\n" +
-	"\x13opus_weekly_percent\x18\a \x01(\x01B\x02\x18\x01H\x04R\x11opusWeeklyPercent\x88\x01\x01\x12?\n" +
-	"\x18opus_weekly_resets_at_ms\x18\b \x01(\x03B\x02\x18\x01H\x05R\x14opusWeeklyResetsAtMs\x88\x01\x01\x12K\n" +
-	"\fmodel_weekly\x18\t \x03(\v2(.agentre.wire.ClaudeCodeModelWeeklyLimitR\vmodelWeekly\x12(\n" +
-	"\x10five_hour_absent\x18\n" +
-	" \x01(\bR\x0efiveHourAbsentB\x19\n" +
+	"\x13weekly_resets_at_ms\x18\x04 \x01(\x03H\x01R\x10weeklyResetsAtMs\x88\x01\x01\x12K\n" +
+	"\fmodel_weekly\x18\x05 \x03(\v2(.agentre.wire.ClaudeCodeModelWeeklyLimitR\vmodelWeekly\x12(\n" +
+	"\x10five_hour_absent\x18\x06 \x01(\bR\x0efiveHourAbsentB\x19\n" +
 	"\x17_five_hour_resets_at_msB\x16\n" +
-	"\x14_weekly_resets_at_msB\x18\n" +
-	"\x16_sonnet_weekly_percentB\x1d\n" +
-	"\x1b_sonnet_weekly_resets_at_msB\x16\n" +
-	"\x14_opus_weekly_percentB\x1b\n" +
-	"\x19_opus_weekly_resets_at_ms\"\x84\x01\n" +
+	"\x14_weekly_resets_at_ms\"\x84\x01\n" +
 	"\x1aClaudeCodeModelWeeklyLimit\x12\x14\n" +
 	"\x05model\x18\x01 \x01(\tR\x05model\x12\x18\n" +
 	"\apercent\x18\x02 \x01(\x01R\apercent\x12%\n" +
@@ -32487,14 +32420,13 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\vdeny_reason\x18\x06 \x01(\tR\n" +
 	"denyReason\"E\n" +
 	"\x1aPeerSessionControlResponse\x12'\n" +
-	"\x0falready_handled\x18\x01 \x01(\bR\x0ealreadyHandled\"\xb6\x01\n" +
+	"\x0falready_handled\x18\x01 \x01(\bR\x0ealreadyHandled\"\xa0\x01\n" +
 	"\x19ToolApprovalAnswerRequest\x12'\n" +
 	"\x0fconversation_id\x18\x01 \x01(\tR\x0econversationId\x12\x1d\n" +
 	"\n" +
-	"request_id\x18\x02 \x01(\tR\trequestId\x12\x14\n" +
-	"\x05allow\x18\x03 \x01(\bR\x05allow\x12\x1a\n" +
-	"\bdecision\x18\x04 \x01(\tR\bdecision\x12\x1f\n" +
-	"\vanswered_by\x18\x05 \x01(\tR\n" +
+	"request_id\x18\x02 \x01(\tR\trequestId\x12\x1a\n" +
+	"\bdecision\x18\x03 \x01(\tR\bdecision\x12\x1f\n" +
+	"\vanswered_by\x18\x04 \x01(\tR\n" +
 	"answeredBy\"\x1c\n" +
 	"\x1aToolApprovalAnswerResponse\"\xe6\x03\n" +
 	"\rEngineProfile\x12\x0e\n" +
@@ -34532,7 +34464,7 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\x10CTL_CALLER_HUMAN\x10\x03:>\n" +
 	"\n" +
 	"event_kind\x12\x1d.google.protobuf.FieldOptions\x18\xe1\xd4\x03 \x01(\tR\teventKind:I\n" +
-	"\x10protocol_version\x12\x1c.google.protobuf.FileOptions\x18\xe2\xd4\x03 \x01(\tR\x0fprotocolVersionBK\x92\xa6\x1d\x060.15.0Z?github.com/agentre-hub/agentre/pkg/wire/agentrewire;agentrewireb\x06proto3"
+	"\x10protocol_version\x12\x1c.google.protobuf.FileOptions\x18\xe2\xd4\x03 \x01(\tR\x0fprotocolVersionBJ\x92\xa6\x1d\x050.1.0Z?github.com/agentre-hub/agentre/pkg/wire/agentrewire;agentrewireb\x06proto3"
 
 var (
 	file_agentre_wire_wire_proto_rawDescOnce sync.Once

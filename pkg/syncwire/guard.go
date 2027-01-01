@@ -18,7 +18,7 @@ var ErrPayloadCredential = errors.New("sync payload carries a credential or a pr
 // ErrPayloadNotObject 表示载荷不是一个 JSON 对象。
 var ErrPayloadNotObject = errors.New("sync payload must be a json object")
 
-// ErrPayloadAvatarContent 表示载荷里出现了头像正文而不是内容哈希（R16a）。
+// ErrPayloadAvatarContent 表示载荷里出现了头像正文而不是内容哈希。
 var ErrPayloadAvatarContent = errors.New("sync payload carries avatar content instead of a content hash")
 
 // ErrPayloadMissingField 表示载荷少了该 kind 的必填字段。字段是否在场只看原始 JSON:
@@ -116,13 +116,13 @@ var onlyPayloadFields = map[string][]string{
 // 拒绝入库），但用户自己往里放的任何别的密钥都会原样过机。
 //
 // 这条守卫不是凭据扫描器，别把它当成一个——要挡住 env_json 就得整个字段不上行，
-// 那是规格决定，不是守卫能顺手做掉的事。
+// 那不是守卫能顺手做掉的事。
 //
 // **两个宿主跑的是这一份实现,不是两份对齐的抄本。** 桌面端在上行前调用它,让坏载荷
 // 根本发不出去;服务端在落库前调用它,保护账号里的其它设备。守卫零外部依赖,这个
 // module 正是为「服务端也能 import」而存在的。
 //
-// 规则一旦分叉,后果是单条被拒(server 回 rejected,本端出队并进 R5 列表),不会堵住
+// 规则一旦分叉,后果是单条被拒(server 回 rejected,本端出队并进失败列表),不会堵住
 // 整条队列 —— 所以分叉不会自己暴露,只能靠同一份实现防住。
 //
 // 空载荷合法：墓碑不带正文。
@@ -232,7 +232,7 @@ func checkPayloadKey(kind, key string, value any, inPluginConfig bool) error {
 	if norm == "clipath" && kind == KindEngineProfile {
 		return ErrPayloadCredential
 	}
-	// 头像正文只按内容哈希单独传（R16a）；这个键名一旦出现在载荷里，不论值是
+	// 头像正文只按内容哈希单独传；这个键名一旦出现在载荷里，不论值是
 	// 什么，都说明有代码路径想把正文塞进同步载荷——直接挡住，不看值的内容。
 	if norm == "avatardataurl" {
 		return ErrPayloadAvatarContent

@@ -39,16 +39,15 @@ func (c *capturingLLMProviderRepo) UpsertFromSync(
 }
 
 // TestRestoreLostChange_GivenExistingProvider_UploadsWithPreRestoreVersionAsBase
-// 覆盖 Problem 4 的第二半：「同步失败的改动 → 恢复」这条路径不像正常下行的 land()
+// 覆盖：「同步失败的改动 → 恢复」这条路径不像正常下行的 land()
 // 那样在落地后调用 saveInboundMeta 补写 sync_* 元数据（见 lostchange.go 的
-// applyLocally 与 downlink.go 的 land 对比）。这原本是安全的——只要 apply 落地时不
-// 触碰本已存在的 sync_version，本机上一次拿到的账号级版本号就原样留在行上，恢复后
-// 的上行自然拿它当基版本。但改动前的 llmProviderAdapter.apply → UpsertFromSync 用
-// tx.Save 整行覆盖，把这一列连同 createtime 一起写成 0，恢复后的上行因此永远以 0
-// 为基版本——server 收到一个「看起来像新建」的请求，R5 的「被覆盖」判定也就失了真。
+// applyLocally 与 downlink.go 的 land 对比）。所以 apply 落地时不能触碰本已存在的
+// sync_version：本机上一次拿到的账号级版本号要原样留在行上，恢复后
+// 的上行才拿它当基版本。整行覆盖把这一列写成 0 的话，恢复后的上行就永远以 0
+// 为基版本——server 收到一个「看起来像新建」的请求，「被覆盖」判定也就失了真。
 //
 // 断言的是 RestoreLostChange 真实会执行的那两步：applyLocally 落地，然后
-// FindVersion 读回「这一行现在的版本」——它就是 lostchange.go:134 之后交给
+// FindVersion 读回「这一行现在的版本」——它就是 lostchange.go 随后交给
 // NotifyLocalChange 当 BaseVersion 上行的那个值。
 func TestRestoreLostChange_GivenExistingProvider_UploadsWithPreRestoreVersionAsBase(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
@@ -122,7 +121,7 @@ func TestRestoreLostChange_GivenExistingProvider_UploadsWithPreRestoreVersionAsB
 	require.NoError(t, err)
 	require.True(t, found)
 	assert.Equal(t, preVersion, baseVersion,
-		"恢复后随之而来的上行以这一行恢复前的版本为基线（Problem 4）")
+		"恢复后随之而来的上行以这一行恢复前的版本为基线")
 
 	assert.NoError(t, mock.ExpectationsWereMet())
 }

@@ -69,7 +69,7 @@ func TestDeviceFacts_GivenPairedDesktop_WhenReadingFacts_ThenTheDaemonAnswersAnd
 	require.Equal(t, int32(2), probes.Load())
 }
 
-// 规格「设备页」:控制台展开一台 agentred 点「刷新」,浏览器经账号中继(relay_client 凭据,
+// 控制台展开一台 agentred 点「刷新」,浏览器经账号中继(relay_client 凭据,
 // 握手后与账号同等信任)调 device.facts 要求重探 —— agentred 照答、重新探测。
 func TestDeviceFacts_GivenConsoleRelayCaller_WhenRefreshing_ThenTheDaemonReprobes(t *testing.T) {
 	var probes atomic.Int32

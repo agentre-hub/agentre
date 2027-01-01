@@ -11,8 +11,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/skill_svc"
 )
 
-// skill_svc 的三个窄口接到成员引擎解析、派发服务与设备偏好上(spec 2026-11-25 决策 9:
-// 授权挂在成员上按运行时校验,目录从能跑它的在线设备读,缺包按能跑的设备报)。
+// skill_svc 的三个窄口接到成员引擎解析、派发服务与设备偏好上(授权挂在成员上按运行时校验,目录从能跑
+// 它的在线设备读,缺包按能跑的设备报)。
 
 type skillEngine struct{}
 

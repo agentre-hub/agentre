@@ -1,4 +1,4 @@
-// Package queuetest 是「排队消息以执行端为准」的公共行为测试(规格 2026-12-24-shared-message-queue):
+// Package queuetest 是「排队消息以执行端为准」的公共行为测试:
 // 每个持有 turnhandover.Table 的执行端用自己的引擎替身各跑一遍,guard_test.go 保证没有漏跑的。
 package queuetest
 

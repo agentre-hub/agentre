@@ -26,9 +26,9 @@ const (
 	RouteOpenAIChat      = "/v1/chat/completions"
 	// RouteGemini 是 Gemini 原生直通前缀：POST /v1beta/models/{model}:{method}
 	// （ServeMux 通配符只能占整段，故挂前缀，由 handler 拆 model:method）。
-	RouteGemini    = "/v1beta/models/"
-	RouteMCPPrefix = "/mcp/"
-	RouteHookInbox = "/hook/v1/inbox"
+	RouteGemini       = "/v1beta/models/"
+	RouteMCPPrefix    = "/mcp/"
+	RouteHookLocation = "/hook/v1/location"
 	// RouteCtlPrefix 本地控制 API 前缀（/ctl/*），由 RegisterControl 注册的 handler
 	// 统一接管，供 `agrctl ctl` 外部 CLI 驱动（新建会话/派发任务等）。
 	RouteCtlPrefix = "/ctl/"
@@ -36,7 +36,7 @@ const (
 
 // DefaultRoutes 在 Status() State=running 时回显给前端。
 func DefaultRoutes() []string {
-	return []string{RouteAnthropic, RouteOpenAIResponses, RouteOpenAIChat, RouteGemini + "*", RouteHookInbox, RouteMCPPrefix + "*"}
+	return []string{RouteAnthropic, RouteOpenAIResponses, RouteOpenAIChat, RouteGemini + "*", RouteHookLocation, RouteMCPPrefix + "*"}
 }
 
 // TokenIssuer 给 Prober 和 backend 自测发临时 token、撤销 token、读 URL。
@@ -49,12 +49,12 @@ type TokenIssuer interface {
 }
 
 // TokenRouter 是 chat flow 用的网关口：在 TokenIssuer 之上多出「按会话有效 ModelTarget 路由」
-// 的两件能力（决策 3/9）——
+// 的两件能力——
 //   - IssueTokenFor：按本轮的 effective ProviderKey+ModelKey（会话 > agent 绑定）签发；
 //   - SetTokenTarget：**不换 token 字符串**地改既有 token 的路由目标。
 //
 // 之所以是会话切换的唯一手段：token 是会话级常驻、首轮就烤进 CLI 子进程 env 的，重签会
-// 让在跑的子进程立刻 401（被修过的事故）。*Gateway 自然满足本接口。
+// 让在跑的子进程立刻 401。*Gateway 自然满足本接口。
 type TokenRouter interface {
 	TokenIssuer
 	IssueTokenFor(

@@ -33,15 +33,15 @@ func isBoardKind(kind string) bool {
 	return ok
 }
 
-// markBoardJoinNotice 在看板真的被并进账号（认领到第一批看板行，R12a）时记下
+// markBoardJoinNotice 在看板真的被并进账号（认领到第一批看板行）时记下
 // 「还有一次说明没给」。
 //
 // 为什么非说不可：两台机器各自积累的历史任务，首次同步后会**合并**出现在同一个
 // 账号下，而且不可逆——撤销只能靠逐条删除。这是「任务随账号走」的应有之义，不是
-// 缺陷，但它必须说在前面，而不是静默合并（规格「首次上行的后果要说在前面」）。
+// 缺陷，但它必须说在前面，而不是静默合并。
 //
 // 只写第一次：已经排上队（pending）或已经说过（done）都原样不动，说明因此至多
-// 出现一次。写失败不回传——同步不因一条提示而中断（R8 的同一口径）。
+// 出现一次。写失败不回传——同步不因一条提示而中断。
 func (s *service) markBoardJoinNotice(ctx context.Context) {
 	row, err := app_setting_repo.AppSetting().Get(ctx, boardJoinNoticeKey)
 	if err == nil && (row == nil || row.Value == "") {

@@ -62,7 +62,7 @@ function readSpawn(toolBlock: TranscriptBlock): AgentSpawnDTO | undefined {
     ),
     summary: meta.summary || base.summary,
     resumes: meta.resumes ?? base.resumes,
-    // 子代理首帧的实际模型覆盖派遣瞬间的入参别名(R2);两者都缺时 model 仍是 undefined。
+    // 子代理首帧的实际模型覆盖派遣瞬间的入参别名;两者都缺时 model 仍是 undefined。
     model: meta.model || base.model,
   };
 }
@@ -98,7 +98,7 @@ function mergeSpawnRuns(
     .sort((a, b) => a.index - b.index);
 }
 
-// shortenModelName 归一化模型短名供头部徽标显示(R7):只剥 "claude-" 前缀与结尾
+// shortenModelName 归一化模型短名供头部徽标显示:只剥 "claude-" 前缀与结尾
 // 8 位日期段,其余字符原样保留。第三方模型名(网关接入的任意串,如 glm-4.6)不含
 // 这两种模式,原样返回——裁剪规则不做进一步"美化",避免把不认识的名字改坏。
 // 展开区 meta 行使用未经裁剪的原值,不调用这个函数。
@@ -168,8 +168,8 @@ function formatDuration(ms: number): string {
   return `${m}m${rem.toString().padStart(2, "0")}s`;
 }
 
-// formatTokenCount 是纯数字形式(无 "tok" 单位),供头部极简进度(R9)使用;
-// formatTokens 在其后拼接单位,供展开区 meta 行(R8)使用。
+// formatTokenCount 是纯数字形式(无 "tok" 单位),供头部极简进度使用;
+// formatTokens 在其后拼接单位,供展开区 meta 行使用。
 function formatTokenCount(n: number): string {
   if (n < 1000) return `${n}`;
   if (n < 1_000_000) return `${(n / 1000).toFixed(1)}K`;
@@ -180,7 +180,7 @@ function formatTokens(n: number): string {
   return `${formatTokenCount(n)} tok`;
 }
 
-// buildProgressTick 拼出头部极简进度(R9):纯数字、无「个工具」「tok」字样,
+// buildProgressTick 拼出头部极简进度:纯数字、无「个工具」「tok」字样,
 // 用 " · " 连接;任一侧为零则只留另一侧;两侧都为零时返回空串(不渲染)。
 function buildProgressTick(toolUses: number, totalTokens: number): string {
   const parts: string[] = [];
@@ -189,11 +189,11 @@ function buildProgressTick(toolUses: number, totalTokens: number): string {
   return parts.join(" · ");
 }
 
-// buildProgressAriaLabel 给极简进度(R9)补一个无障碍标签:可见文案仍是
-// 无单位的 "3 · 14.5K"(不把「个工具」「tok」文案加回可见位置,否则推翻 R9),
+// buildProgressAriaLabel 给极简进度补一个无障碍标签:可见文案仍是
+// 无单位的 "3 · 14.5K"(「个工具」「tok」文案不放可见位置),
 // 但 aria-label 让折叠态下的读屏用户也能知道这两个数字分别是什么,不必强制
 // 展开卡片才能获得语义。只用 aria-label,不用 title——title 会在鼠标悬停时
-// 可见地弹出同样的文案,等于把 R9 刚去掉的文案又从后门带回来。与
+// 可见地弹出同样的文案,等于把它又从后门带回来。与
 // buildProgressTick 同样的"任一侧为零则只留另一侧"规则。
 function buildProgressAriaLabel(
   t: TFunction,
@@ -220,7 +220,7 @@ function buildProgressAriaLabel(
 }
 
 // buildOutcomeSummary 拼出成功态卡头的次级信息「N 步 · <token> · <耗时>」。
-// 成功不再挂状态胶囊(spec 决策 10:没有标记 = 成功),腾出来的位置放实义信息;
+// 成功不再挂状态胶囊(没有标记 = 成功),腾出来的位置放实义信息;
 // 缺失的项整项不出现,三项都缺就返回空串(不渲染)。
 function buildOutcomeSummary(
   t: TFunction,
@@ -237,7 +237,7 @@ function buildOutcomeSummary(
   return parts.join(" · ");
 }
 
-// 子代理内部的活动块阈值(spec 决策 9,2026-08-17 增补运行态)。运行中与转录
+// 子代理内部的活动块阈值。运行中与转录
 // 同一规则:自动展开、超过 RUNNING_ELIDE_OVER 步只留最后几行 —— 否则卡片在
 // 子代理跑着时被打开,流到第 21 步的瞬间这个「≤20」的活 fallback 翻 false,
 // 步骤区当场自己收起。落定后退回子代理自己的阈值 —— 用户已经主动展开过卡片
@@ -245,7 +245,7 @@ function buildOutcomeSummary(
 // 墙,所以超过阈值仍然只留组头。
 const STEPS_DEFAULT_EXPANDED_MAX = 20;
 
-// AgentSpawnSteps —— 子代理的步骤区就是转录里的那一个活动块(spec 子代理 §1):
+// AgentSpawnSteps —— 子代理的步骤区就是转录里的那一个活动块:
 // 同一个组头、同一套活动行、同一套展开体。StepRow 只是换形状成 ActivityStep,
 // 汇总走 transcript-rows 导出的 summarizeActivity —— 子代理组头与转录组头因此
 // 不可能分叉(自建一份子代理专用汇总迟早跟着两边各改一次)。
@@ -324,11 +324,11 @@ function isGroupedSpawn(spawn: AgentSpawnDTO): boolean {
   );
 }
 
-// StopSubagentButton —— 卡头的停止键(不加确认,设计决策 3)。onStop 不带参数:后台卡
+// StopSubagentButton —— 卡头的停止键(不加确认)。onStop 不带参数:后台卡
 // 停的是 CLI 任务(tool_use_id),异步 agrctl 卡停的是子会话,由调用方闭包进来。
 // 回调返回 Promise 时点下即进入进行态:禁用 + spinner,直到卡片状态变化(按 statusKey
 // 判定)或调用失败(Promise reject)才复原;成功 resolve 后继续转,等状态落定把它换掉。
-// 回调不返回 Promise 的宿主拿不到失败信号,保持旧行为(不进入进行态),免得 spinner
+// 回调不返回 Promise 的宿主拿不到失败信号,不进入进行态,免得 spinner
 // 永远卡住。
 function StopSubagentButton({
   statusKey,
@@ -490,7 +490,7 @@ export const AgentSpawnCard: React.FC<CanonicalCardProps> = ({
     singleSpawn.toolUses ?? normalizedRun?.toolUses ?? steps.length;
   const totalTokens = singleSpawn.totalTokens ?? 0;
   const durationMs = singleSpawn.durationMs ?? 0;
-  // R9:极简进度只在运行态渲染,完成/取消/出错都不再显示。
+  // 极简进度只在运行态渲染,完成/取消/出错都不再显示。
   const isRunningState = status === "running" || status === "waiting";
   const progressTick = isRunningState
     ? buildProgressTick(toolUses, totalTokens)
@@ -498,7 +498,7 @@ export const AgentSpawnCard: React.FC<CanonicalCardProps> = ({
   const progressAriaLabel = isRunningState
     ? buildProgressAriaLabel(t, toolUses, totalTokens)
     : "";
-  // R8:展开区 meta 行独立于运行状态存在,只要有值就列出;模型用未裁剪原值。
+  // 展开区 meta 行独立于运行状态存在,只要有值就列出;模型用未裁剪原值。
   const openSessionTarget =
     openSession && agrctl && !toolBlock.subagent?.isolated
       ? toolBlock.subagent?.childSessionId
@@ -525,7 +525,7 @@ export const AgentSpawnCard: React.FC<CanonicalCardProps> = ({
     durationMs > 0 ||
     !!openSessionTarget;
   // 成功 = 落定且没有取消 / 跳过 / 未知 / 部分失败这些非成功语义(它们同样走
-  // idle 通道)。只有成功态摘掉状态胶囊,其余标记一律不动(spec 决策 10)。
+  // idle 通道)。只有成功态摘掉状态胶囊,其余标记一律不动。
   const isSuccess =
     status === "idle" &&
     (singleSpawn.status === undefined || singleSpawn.status === "completed");
@@ -559,7 +559,7 @@ export const AgentSpawnCard: React.FC<CanonicalCardProps> = ({
         />
         <Users
           // 名字与图标不再占用品牌色:primary 的语义是「可交互」,归还给真正
-          // 可点的元素(spec 决策 10 / docs/design.md §2.3)。
+          // 可点的元素(docs/design.md §2.3)。
           className="size-3.5 shrink-0 text-muted-foreground"
           aria-hidden="true"
         />
@@ -574,7 +574,7 @@ export const AgentSpawnCard: React.FC<CanonicalCardProps> = ({
             <span className="text-muted-foreground">·</span>
             <span
               data-copyable-control-text="true"
-              // R11:让位次序第一名——flex-shrink 权重远大于极简进度(见下方
+              // 让位次序第一名——flex-shrink 权重远大于极简进度(见下方
               // agent-spawn-progress 的注释),这样无论两者各自的内容宽度比例
               // 如何,横向空间不足时都是描述先被压缩到裁切,而非按同一收缩
               // 因子与进度同时按比例挤压。
@@ -606,8 +606,8 @@ export const AgentSpawnCard: React.FC<CanonicalCardProps> = ({
           <span
             data-testid="agent-spawn-model-badge"
             data-copyable-control-text="true"
-            // R7(修订)/R11:不再用与宽度无关的固定 max-w 裁剪——横向空间充足
-            // 时徽标必须完整显示裁剪后的全文。空间不足时改为参与 R11 的
+            // 不用与宽度无关的固定 max-w 裁剪——横向空间充足
+            // 时徽标必须完整显示裁剪后的全文。空间不足时参与
             // flex-shrink 让位次序:排在描述(shrink-[20])与极简进度(默认
             // shrink=1)都让位之后,shrink-[0.2] 是比两者都小的正因子,
             // min-w-0 允许它在挤压下真正收缩到 0 而不是撑破容器。truncate
@@ -623,7 +623,7 @@ export const AgentSpawnCard: React.FC<CanonicalCardProps> = ({
         ) : null}
         <span className="min-w-0 flex-1" />
         {progressTick ? (
-          // R9/R11:纯数字极简进度,次级前景色、无文案。让位次序第二名——
+          // 纯数字极简进度,次级前景色、无文案。让位次序第二名——
           // 保留默认 flex-shrink:1(通过 `shrink`),远小于描述的 `shrink-[20]`,
           // 所以横向空间不足时几乎全部收缩量先记到描述头上,直到描述被压到
           // min-w-0 的下限,余量才轮到这里继续收缩/裁切;状态胶囊(shrink-0)
@@ -818,7 +818,7 @@ function isTerminalRunStatus(status: AgentSpawnStatus): boolean {
 }
 
 // isLiveRunStatus —— run 还在跑或还在排队:步骤区交由活动块的运行态接管
-// (自动展开 + 超阈值省略尾部,与转录同一套);落定后退回决策 9 的 ≤20 阈值。
+// (自动展开 + 超阈值省略尾部,与转录同一套);落定后退回 ≤20 阈值。
 function isLiveRunStatus(status: AgentSpawnStatus): boolean {
   return status === "running" || status === "waiting";
 }
@@ -1233,7 +1233,7 @@ function RunBadge({
   );
 }
 
-// AgentSpawnMetaItem 渲染展开区 meta 行的单个「标签 值」项(R8)。value 只放在
+// AgentSpawnMetaItem 渲染展开区 meta 行的单个「标签 值」项。value 只放在
 // 独立的 testId 节点上,不与标签共用一个 textContent——下沉数字与调用方(测试/
 // 未来其它读者)需要精确取到裸值,不掺文案。
 function AgentSpawnMetaItem({

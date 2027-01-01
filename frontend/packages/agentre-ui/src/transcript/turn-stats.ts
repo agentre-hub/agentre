@@ -61,8 +61,8 @@ export function computeLiveTurnStats(
     firstTokenMs,
     tokensPerSec,
     // 这个函数只在一轮还活着时被调用(终态消息走的是终态帧上的定值),所以这里
-    // 恒为 true:计数与 tok/s 都还会再涨,不是终值。曾经按「此刻有没有未统计的
-    // 可见文字」判断,结果 `~` 会在工具执行的空档里闪掉,把中间值说成了终值。
+    // 恒为 true:计数与 tok/s 都还会再涨,不是终值。不能按「此刻有没有未统计的
+    // 可见文字」判断:`~` 会在工具执行的空档里闪掉,把中间值说成终值。
     completionApprox: true,
     waitingFirstToken,
   };

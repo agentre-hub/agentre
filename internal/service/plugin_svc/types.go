@@ -620,7 +620,3 @@ func RegisterPlugin(impl PluginSvc) {
 	defaultPlugin = impl
 	defaultMu.Unlock()
 }
-
-// Default 与 SetDefault 为 bootstrap 提供同口径别名。
-func Default() PluginSvc        { return Plugin() }
-func SetDefault(impl PluginSvc) { RegisterPlugin(impl) }

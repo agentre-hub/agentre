@@ -3,7 +3,7 @@ import { describe, expect, expectTypeOf, it } from "vitest";
 import type { TranscriptBlock } from "./dto";
 
 /**
- * 工具卡上的「AI 当时所在目录」（spec 2026-11-24-chat-right-toolwindows 决策 17）：
+ * 工具卡上的「AI 当时所在目录」：
  * 后端 `chat_svc.ChatBlock.Cwd`（json `cwd`）的手写镜像。没有记录的不带这一格，
  * 消费方据此回落到会话工作目录，所以它是可选的字符串。
  *

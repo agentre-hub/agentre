@@ -32,7 +32,7 @@ func TestTranslate_TextThinkingDelta(t *testing.T) {
 	})
 
 	// content_block_start 是「一句话不吐、直接甩工具调用」那一跳唯一能证明模型
-	// 已经开口的信号,上层拿它记首 token(sess-3241)。
+	// 已经开口的信号,上层拿它记首 token。
 	Convey("EventContentBlockStart → OutputActivity", t, func() {
 		out, _, _ := translate(claudecode.Event{Kind: claudecode.EventContentBlockStart})
 		So(len(out), ShouldEqual, 1)
@@ -44,18 +44,18 @@ func TestTranslate_TextThinkingDelta(t *testing.T) {
 // TestTranslate_SubagentTextNotEmitted 回归:子代理内部帧的文本 / 思考不得进入主
 // 会话正文流。
 //
-// 现场(sess-2667):后台 subagent 在主轮 turn done 之后继续跑,CLI 吐出
+// 后台 subagent 在主轮 turn done 之后继续跑,CLI 吐出
 //
 //	{"type":"assistant","parent_tool_use_id":"toolu_01RCP…",
 //	 "message":{"content":[{"type":"text","text":"Now let's run this test to confirm RED."}]}}
 //
-// pkg/claudecode 已如实带上 ParentToolUseID,但本 translator 只取 Text 就丢了 parent,
+// pkg/claudecode 已如实带上 ParentToolUseID,但本 translator 若只取 Text 就丢了 parent,
 // 下游 handlers.TextDeltaHandler 无从分辨 → acc.AddText + emit{kind:"chunk"},
 // 子代理旁白被贴进发起消息的气泡正文(且不落库,刷新即消失)。
 //
 // agentruntime.TextDelta / ThinkingDelta 结构上不承载 parent(与 ToolCall /
-// ToolResult 不同),而产品决策是「子代理旁白直接丢弃」—— 因此在 translator 这个
-// 唯一的生产点就不 emit,remote 侧(daemon 内跑同一 translator)自动一并修好。
+// ToolResult 不同),而子代理旁白直接丢弃—— 因此在 translator 这个
+// 唯一的生产点就不 emit,remote 侧(daemon 内跑同一 translator)同样成立。
 func TestTranslate_SubagentTextNotEmitted(t *testing.T) {
 	Convey("子代理内部帧(ParentToolUseID 非空)的文本不入主流", t, func() {
 		out, _, _ := translate(claudecode.Event{
@@ -88,7 +88,6 @@ func TestTranslate_SubagentTextNotEmitted(t *testing.T) {
 
 // TestTranslate_AskUserQuestionFiltered AskUserQuestion 的 PreToolUse / PostToolUse
 // 都过滤,wire 上仅经过 control_request 路径 emit UserAskRequest/Resolved。
-// Part 0 §1.1 把这一规则归到 spec;Plan A 在新 subpackage 仍守住。
 func TestTranslate_AskUserQuestionFiltered(t *testing.T) {
 	Convey("PreToolUse + AskUserQuestion 不入流", t, func() {
 		out, _, _ := translate(claudecode.Event{
@@ -240,7 +239,7 @@ func TestRecognizeCanonical_MultiEdit(t *testing.T) {
 
 // TestRecognizeCanonical_TodoWrite TodoWrite → canonical.PlanUpdate,Status 文案
 // 透传(claudecode 用 "in_progress",canonical enum 是 "inProgress" —— bridge
-// 不做归一化,Plan B translator 负责)。
+// 不做归一化)。
 func TestRecognizeCanonical_TodoWrite(t *testing.T) {
 	Convey("TodoWrite todos[] → canonical.PlanUpdate.Steps", t, func() {
 		raw := json.RawMessage(`{"todos":[` +
@@ -268,8 +267,8 @@ func TestRecognizeCanonical_TodoWrite(t *testing.T) {
 // TestRecognizeCanonical_MatchesCanonicalFromToolUse 同一个 tool_use 经 live emit
 // 路径(recognizeCanonical,本文件)与 replay 路径(canonical.FromToolUse,
 // chat_svc LoadSession 重放持久化的 tool_use 实体时调)必须产出同一张卡片 ——
-// 这正是 :198 注释「避免两边各搞一套漂移」要保住的不变量。覆盖 Problem 7 点名的
-// 三个识别器(Write/Edit/MultiEdit)加上迁入 canonical 的 TodoWrite。
+// 这正是 :198 注释「避免两边各搞一套漂移」要保住的不变量。覆盖
+// 三个识别器(Write/Edit/MultiEdit)加上 TodoWrite。
 func TestRecognizeCanonical_MatchesCanonicalFromToolUse(t *testing.T) {
 	cases := []struct {
 		name     string
@@ -530,7 +529,7 @@ func TestTranslate_CompactBoundary(t *testing.T) {
 	})
 }
 
-// TestTranslate_SubagentModel EventSubagentModel → agentruntime.SubagentModel（R2）。
+// TestTranslate_SubagentModel EventSubagentModel → agentruntime.SubagentModel。
 // pkg/claudecode 侧 parseAssistantContentWithUsage 是 ParentToolUseID/Model 都非空
 // 这条不变量的唯一生产者(pkg/claudecode/session_test.go 已钉住该契约);translate 本身
 // 不重复判空。
@@ -607,7 +606,7 @@ func TestSubagentInfoFromMeta_CarriesKind(t *testing.T) {
 }
 
 // task_notification.summary 是该 task 的结论(成功=报告全文,失败=中断原因),
-// 派遣卡的摘要段与「中断证据」都靠它;此前 translator 把它丢在 SubagentMeta 里没往上带。
+// 派遣卡的摘要段与「中断证据」都靠它,translator 必须往上带。
 func TestSubagentInfoFromMeta_CarriesSummary(t *testing.T) {
 	info := subagentInfoFromMeta(&claudecode.SubagentMeta{
 		TaskType: "local_agent",
@@ -620,7 +619,7 @@ func TestSubagentInfoFromMeta_CarriesSummary(t *testing.T) {
 // TestTranslate_PostToolUse_AsyncLaunchReceiptNotEmitted 回归:异步子代理的「启动
 // 回执」不是这次工具调用的结果,不得进入转录。
 //
-// 现场(sess-3333):CLI 派发异步 subagent 时,Agent 工具**立刻**回一条 tool_result:
+// CLI 派发异步 subagent 时,Agent 工具**立刻**回一条 tool_result:
 //
 //	"Async agent launched successfully. (This tool result is internal metadata —
 //	 never quote or paste any part of it, including the agentId below, into a

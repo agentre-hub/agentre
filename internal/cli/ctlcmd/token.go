@@ -15,9 +15,9 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/ctlclient"
 )
 
-// 个人 token 管理（spec「个人 token 与范围」）：create / rotate / list / delete token。只有
-// 已登录且由人在终端里操作才行——个人 token 不能创建 token，登录态加外部程序也被客户端护栏拒绝
-// （决策 17）。token 明文只在创建 / 轮换那一次打印，list 从不显示 token 字符。
+// 个人 token 管理：create / rotate / list / delete token。只有
+// 已登录且由人在终端里操作才行——个人 token 不能创建 token，登录态加外部程序也被客户端护栏拒绝。
+// token 明文只在创建 / 轮换那一次打印，list 从不显示 token 字符。
 
 const (
 	//nolint:gosec // G101: usage text, not a credential.

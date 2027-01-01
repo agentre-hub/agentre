@@ -1,7 +1,7 @@
 // Package port_forward_svc 是端口转发**声明族**在桌面端这一侧的入口:列举 /
 // 新增 / 启停 / 删除某台设备上的端口映射。
 //
-// 映射存在被访问的那台设备上,不存在这一侧(规格决策 1)。因此这一层没有仓储、
+// 映射存在被访问的那台设备上,不存在这一侧。因此这一层没有仓储、
 // 不碰 DB —— 每个方法都只是一次出站往返:经 remote_device_svc 的连接池借一条
 // 租约,发一次 portforward.* RPC,把设备答复的那几行翻成视图。直连与经中转两条
 // 路已经在连接池里收敛成同一个 protorpc.Conn,本层不区分。
@@ -41,7 +41,7 @@ type PortForwardSvc interface {
 	// Create 在这台设备上新增一条声明,交回设备落库之后的那一行(默认启用)。
 	// target 接受三种写法(纯端口 / host:port / http(s)://host[:port]),insecure
 	// 是 https 目标「忽略证书错误」那一位。目标写法不合法 / 目标已被声明各有各的
-	// 码,新增表单据此给不同的提示——判定完全在设备侧(规格决策 8),本层只转码。
+	// 码,新增表单据此给不同的提示——判定完全在设备侧,本层只转码。
 	Create(ctx context.Context, deviceID, target, name string, insecure bool) (*MappingView, error)
 	// SetEnabled 启停一条声明,交回改完之后的那一行。停用保留声明本身。
 	SetEnabled(ctx context.Context, deviceID, mappingID string, enabled bool) (*MappingView, error)
@@ -59,7 +59,7 @@ type PortForwardSvc interface {
 // `PortForwardMappingView` 同形,前端零转换喂进去。
 //
 // Address 不由本层产出:桌面端那条 `127.0.0.1:<端口>` 地址要等本机监听绑上之后
-// 才有(规格「两端的入口」),本层只管声明本身。留在这里是为了让视图类型与共享
+// 才有,本层只管声明本身。留在这里是为了让视图类型与共享
 // 包保持同一个形状,由上层补齐。
 type MappingView struct {
 	ID      string `json:"id"`
@@ -117,8 +117,8 @@ func (s *portForwardImpl) Create(
 	if err != nil {
 		return nil, err
 	}
-	// target 原样递过去,不在本层再判一遍:「这个写法合不合法」的判定恒在设备侧
-	// (规格决策 8),本层多判一遍既拦不住什么,又会让同一件事有两个判定处、两句
+	// target 原样递过去,不在本层再判一遍:「这个写法合不合法」的判定恒在设备侧,
+	// 本层多判一遍既拦不住什么,又会让同一件事有两个判定处、两句
 	// 可能对不上的话。写法不合法的后果是设备回 -32076,由下面的 mapCallErr 转码。
 	resp, err := call(ctx, s, dID, wirecall.PortForwardCreate, &agentrewire.PortForwardCreateRequest{
 		Target: target, Name: name, Insecure: insecure,

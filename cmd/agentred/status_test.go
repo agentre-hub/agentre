@@ -9,8 +9,8 @@ import (
 
 // TestPrintStatus_ShowsDatabasePathAndSize 验证 CLI 的可观察契约：远端盒子上的
 // transcript 是永久落盘的档案，库文件的**位置与体量**必须在 daemon 状态
-// 查询里看得见,用户才能自行判断何时该清理。/local/status 早就交出了 dbPath / dbSizeBytes,
-// 但 `agentred status` 一个字都不印 —— 对用户而言那等于不可见。
+// 查询里看得见,用户才能自行判断何时该清理。/local/status 交出了 dbPath / dbSizeBytes
+// 而 `agentred status` 不印的话,对用户而言等于不可见。
 func TestPrintStatus_ShowsDatabasePathAndSize(t *testing.T) {
 	var buf bytes.Buffer
 	printStatus(&buf, map[string]any{
@@ -43,7 +43,7 @@ func TestGivenStatusWithVersionWhenPrintingThenShowsDaemonBuildIdentity(t *testi
 }
 
 // TestGivenStatusWithoutVersionWhenPrintingThenStillRenders 钉住缺值那一档：应答是一张
-// map，取不出某一项时那一行整行不印，其余照常印。证书就是今天真会缺席的一项——只用 ws
+// map，取不出某一项时那一行整行不印，其余照常印。证书就是真会缺席的一项——只用 ws
 // 的 LAN 端口不报它。
 func TestGivenStatusWithoutVersionWhenPrintingThenStillRenders(t *testing.T) {
 	var buf bytes.Buffer

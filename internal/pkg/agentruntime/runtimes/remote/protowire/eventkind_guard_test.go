@@ -13,7 +13,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/eventkind"
 )
 
-// 判别值(text_delta / tool_use_start / usage …)现在写在 .proto 的
+// 判别值(text_delta / tool_use_start / usage …)写在 .proto 的
 // (agentre.wire.event_kind) 字段选项上,消费方从 descriptor 读它。本仓不消费那一格
 // —— 桌面端走的是 agentruntime 自己的 JSON —— 但本仓是**标注它的人**,所以标错了得
 // 在这里红,而不是等 agentre-server 上线后在页面上表现为「那一类卡片整块不渲染」。

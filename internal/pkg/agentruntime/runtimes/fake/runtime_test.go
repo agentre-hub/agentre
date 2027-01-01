@@ -517,7 +517,7 @@ func TestRun_ToolPermissionBlockingRoundTrip(t *testing.T) {
 	assert.Equal(t, "e2e-tp-42", request.RequestID)
 	assert.Equal(t, "bash", request.ToolName)
 
-	// 阻塞期间 pendingWaiters 必须报得出这条 waiter(R10 的「正在等待输入」)。
+	// 阻塞期间 pendingWaiters 必须报得出这条 waiter。
 	snap := r.PendingWaiters(ctx, 42)
 	require.Len(t, snap.ToolPermissions, 1)
 	assert.Equal(t, "e2e-tp-42", snap.ToolPermissions[0].RequestID)
@@ -548,7 +548,7 @@ func TestRun_ToolPermissionBlockingRoundTrip(t *testing.T) {
 }
 
 // 同一 requestID 重复提交(daemon 的 idempotentSubmitResult 语义)与「waiter 已消失」
-// 都必须幂等成功,不能把一轮已经收尾的会话报成错误(R8)。
+// 都必须幂等成功,不能把一轮已经收尾的会话报成错误。
 func TestRun_SubmitToolPermission_IdempotentWhenWaiterGone(t *testing.T) {
 	ctx := context.Background()
 	r := New()

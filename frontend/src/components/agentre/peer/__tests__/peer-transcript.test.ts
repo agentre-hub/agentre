@@ -45,7 +45,7 @@ const frame = (
   }) satisfies PeerEventFrame;
 
 describe("peer-transcript", () => {
-  it("user_message opens a user row with source identity (R21)", () => {
+  it("user_message opens a user row with source identity", () => {
     let s = createPeerTranscript();
     s = reducePeerEvent(
       s,
@@ -167,23 +167,20 @@ describe("peer-transcript", () => {
     });
   });
 
-  it("unknown kinds fall back to a notice block instead of being dropped (R8)", () => {
+  it("unknown kinds fall back to a notice block instead of being dropped", () => {
     let s = createPeerTranscript();
-    // 真·词表外:比本仓新的对端发来的判别值。从前这里用的是 subagent_started ——
-    // 那是词表**内**的 kind,只是当时没写 case,于是这条用例其实在给「遥测帧被
-    // JSON 铺进正文」背书。现在遥测有自己的归宿,R8 得拿真的未知值来钉。
+    // 真·词表外:比本仓新的对端发来的判别值。不能拿 subagent_started 这种词表**内**的
+    // kind 顶替,遥测有自己的归宿。
     //
-    // 块类型从自造的 `raw` 换成共享包的 `notice`,是这次改用共享归约器的直接后果,
-    // 而且是**修好一个 bug**:`raw` 不在包的行模型里,它走 default 分支渲染成一行
-    // `(debug) unimplemented block type: raw`,压根不读载荷 —— 「不识别的如实呈现」
-    // 从前只做到了归约器,渲染层把它藏了。`notice` 原样把 text 画出来。
+    // 块类型是共享包的 `notice`,它原样把 text 画出来;`raw` 不在包的行模型里,会走
+    // default 分支渲染成一行 `(debug) unimplemented block type: raw`,压根不读载荷。
     s = reducePeerEvent(
       s,
       frame(1, "future_kind_from_a_newer_peer" as EventKind),
     );
     const last = s.messages.at(-1)!;
     expect(last.blocks[0]).toMatchObject({ type: "notice" });
-    // 「如实」是 R8 的另一半:落成空块也算丢了内容。
+    // 落成空块也算丢了内容。
     expect((last.blocks[0] as { text: string }).text).toContain(
       "future_kind_from_a_newer_peer",
     );
@@ -217,9 +214,8 @@ describe("peer-transcript", () => {
 // Given 一轮里夹着遥测帧（usage 每次 API call 一条、上下文窗口、运行状态）；
 // When 归约；Then 它们不进正文 —— 一条都不该变成 raw 块铺在回答里。
 //
-// 从前这里全部落 default 分支 JSON.stringify 成 raw：28 个 kind 里有 16 个没写
-// case，Peer Tab 的远端转录因此被遥测刷满。服务端那份归约器早就把这一档划成
-// 「记而不显」，桌面端这一份没跟上。
+// 落 default 分支 JSON.stringify 的话，Peer Tab 的远端转录会被遥测刷满；服务端那份归约器
+// 同样把这一档划成「记而不显」。
 describe("peer-transcript 遥测帧", () => {
   const noise: EventKind[] = [
     EventUsage,
@@ -252,7 +248,7 @@ describe("peer-transcript 遥测帧", () => {
     ]);
   });
 
-  // Given 对端送来一条它自己也读不懂的转录块；When 归约；Then 仍如实落 raw（R8）
+  // Given 对端送来一条它自己也读不懂的转录块；When 归约；Then 仍如实落 raw
   // —— 「不进正文」说的是遥测，不是「凡是没写 case 的都吞掉」。
   it("认不出的块仍如实呈现", () => {
     let s = createPeerTranscript();
@@ -277,13 +273,12 @@ describe("peer-transcript 遥测帧", () => {
   });
 });
 
-// Given 从前一律落 raw(渲染成一行 debug 文字、载荷不可见)的那几种块;When 改用共享
-// 归约器;Then Peer Tab 开始产出包认得的块类型。这是本次改动的可观察结果。
+// Given 带内容的那几种块;When 归约;Then Peer Tab 产出包认得的块类型。
 //
 // 「包认得」不等于每一种都画一张卡:不带 canonical.actions 的 plan 块按 transcript-rows
-// 的既有规则只喂 TaskProgressBar、不进转录行(与 agentre-server 同一行为)。真的渲染出来
+// 的规则只喂 TaskProgressBar、不进转录行(与 agentre-server 同一行为)。真的渲染出来
 // 那一段由 peer-panel.test.tsx 钉(compact 分隔线 + notice 载荷)。
-describe("peer-transcript 改用共享归约器后新出现的块", () => {
+describe("peer-transcript 共享归约器产出的块", () => {
   const landings: [EventKind, Record<string, unknown>, string][] = [
     [
       EventPlanUpdated,
@@ -333,8 +328,8 @@ describe("peer-transcript 改用共享归约器后新出现的块", () => {
     });
   });
 
-  it("error 落消息级 errorText,不再往正文里塞一个块", () => {
-    // 从前这里追加一个 raw 块 + errorText 两处各记一遍。包在末行渲染 ErrorCard。
+  it("error 落消息级 errorText,不往正文里塞一个块", () => {
+    // 不另外追加 raw 块（会两处各记一遍）。包在末行渲染 ErrorCard。
     let s = createPeerTranscript();
     s = reducePeerEvent(s, frame(1, EventTextDelta, { text: "好的。" }));
     s = reducePeerEvent(s, frame(2, "error", { message: "connection reset" }));
@@ -397,10 +392,9 @@ describe("peer-transcript 交互卡留在转录里", () => {
 /**
  * 一轮的 meta（模型 · 耗时 · 首字 · 速率）。
  *
- * Peer Tab 的转录与 agentre-server 的控制台走同一个共享投影器，所以这一侧一行
- * 归约代码都不用写 —— 缺的一直是**数据**：对端桌面端从前发的是一个空的 `Done{}`，
- * 而那四个数就在它刚落库的那条 assistant 消息上（`chat_svc` 的 `publishPeerTurnDone`
- * 与历史回放用的 `transcript.ProjectMessages` 现在都填）。这条用例守的是「送到了就画得出来」。
+ * Peer Tab 的转录与 agentre-server 的控制台走同一个共享投影器，那四个数由对端随 Done 帧
+ * 送来（`chat_svc` 的 `publishPeerTurnDone` 与历史回放用的 `transcript.ProjectMessages`）。
+ * 这条用例守的是「送到了就画得出来」。
  */
 describe("peer-transcript 的一轮 meta", () => {
   it("done 带着本轮统计时落到这一轮的助手消息上", () => {

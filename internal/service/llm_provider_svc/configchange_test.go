@@ -17,8 +17,7 @@ import (
 )
 
 // registerConfigChangeSpy 装配 config:changed 的替身 emitter，用来断言「这五类资源经
-// Wails、orgtool、ctl 任一路径写入成功后发出带资源类型的 config:changed（失败不发）」
-// （docs/specs/2026-09-22-agrctl-resource-management.md「Real-time refresh」）。
+// Wails、orgtool、ctl 任一路径写入成功后发出带资源类型的 config:changed（失败不发）」。
 func registerConfigChangeSpy(t *testing.T) *[][]string {
 	t.Helper()
 	got := &[][]string{}
@@ -90,10 +89,9 @@ func TestDeleteProvider_EmitsConfigChanged(t *testing.T) {
 // configChangeCase drives one write method twice against fresh mocks: once where
 // the terminal repo write succeeds (must emit exactly [KindLLMProvider]) and once
 // where it fails (must not emit at all). This is the "every exported write method"
-// enumeration the spec's Real-time refresh section requires — SetProviderEnabled
-// and every model-level method (ImportModels/UpdateModel/SetModelDefault/
-// SetModelEnabled/DeleteModel) are provider sub-resources (design decision 9), so
-// they all report KindLLMProvider, same as Create/Update/Delete above.
+// enumeration — SetProviderEnabled and every model-level method
+// (ImportModels/UpdateModel/SetModelDefault/ SetModelEnabled/DeleteModel) are provider
+// sub-resources, so they all report KindLLMProvider, same as Create/Update/Delete above.
 type configChangeCase struct {
 	name          string
 	arrangeOK     func(m *mock_llm_provider_repo.MockLLMProviderRepo)

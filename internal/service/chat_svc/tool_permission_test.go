@@ -35,7 +35,7 @@ type fakePermRunner struct {
 }
 
 // Capabilities 返与生产 claudecode runtime 一致的 PermissionModeMeta;
-// chat_svc 重构后 SetPermissionMode / persistPermissionMode 都读 meta 决定
+// SetPermissionMode / persistPermissionMode 都读 meta 决定
 // "是否支持 + 是否运行时可切",fake 必须给出对应值才能命中目标分支。
 func (f *fakePermRunner) Capabilities() capability.Capabilities {
 	return capability.Capabilities{

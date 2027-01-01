@@ -16,12 +16,8 @@ import {
 } from "./icon-registry";
 
 /**
- * 判据取自搬迁前**桌面端 `components/agentre/icon-registry.ts` 的实测输出**
- * （同一台机器上把旧表 dump 下来），不是照着这里的新实现写的。顺序与 key 逐条
+ * 判据是逐条写死的词表，不是照着实现写的。顺序与 key 逐条
  * 对齐 agentre-server 的 `ORG_ICONS` —— 两边存的是同一个 `avatar_icon` 值。
- *
- * 唯一一处**故意不一致**：`bug` 的中文。旧桌面表把它写死成字面量 "Bug"（那一格
- * 从来没进过语言包），server 那份有 `缺陷`。合并取 i18n 的那一份。
  */
 const BASELINE_KEY_ORDER = [
   "hammer",
@@ -172,19 +168,19 @@ function translator(language: "zh-CN" | "en") {
 }
 
 describe("图标词表", () => {
-  it("Given 搬迁前的 key 顺序, When 读词表, Then 逐条一致（这串 key 是持久化值）", () => {
+  it("Given 写死的 key 顺序, When 读词表, Then 逐条一致（这串 key 是持久化值）", () => {
     expect(ICON_VOCABULARY.map((entry) => entry.key)).toEqual(
       BASELINE_KEY_ORDER,
     );
   });
 
-  it("Given 每个 key, When 读分类, Then 与搬迁前一致", () => {
+  it("Given 每个 key, When 读分类, Then 与基准表一致", () => {
     expect(ICON_VOCABULARY.map((entry) => [entry.key, entry.category])).toEqual(
       BASELINE_CATEGORY,
     );
   });
 
-  it('Given 中文, When 取标签, Then 与搬迁前一致，且 bug 从写死的 "Bug" 改为语言包里的中文', () => {
+  it('Given 中文, When 取标签, Then 与基准表一致，只有 bug 取语言包里的中文而不是 "Bug"', () => {
     expect(
       iconList(translator("zh-CN")).map((meta) => [meta.key, meta.label]),
     ).toEqual(
@@ -196,7 +192,7 @@ describe("图标词表", () => {
     expect(BASELINE_ZH_LABEL.find(([key]) => key === "bug")?.[1]).toBe("Bug");
   });
 
-  it("Given 英文, When 取标签, Then 与搬迁前逐条一致", () => {
+  it("Given 英文, When 取标签, Then 与基准表逐条一致", () => {
     expect(
       iconList(translator("en")).map((meta) => [meta.key, meta.label]),
     ).toEqual(BASELINE_EN_LABEL);
@@ -210,7 +206,7 @@ describe("图标词表", () => {
     expect(after).toBe(agentreUiResources["zh-CN"].iconRegistry.icons.hammer);
   });
 
-  it("Given 分类表, When 按分类分组, Then 顺序、标签与每组条数与搬迁前一致", () => {
+  it("Given 分类表, When 按分类分组, Then 顺序、标签与每组条数逐项对得上", () => {
     expect(
       iconsByCategory(translator("zh-CN")).map((group) => [
         group.category,
@@ -227,7 +223,7 @@ describe("图标词表", () => {
     ]);
   });
 
-  it("Given 搜索词, When 匹配 key / 标签 / 别名, Then 与搬迁前一致", () => {
+  it("Given 搜索词, When 匹配 key / 标签 / 别名, Then 命中写死的那几个", () => {
     const t = translator("en");
 
     expect(searchIcons("hammer", t).map((meta) => meta.key)).toEqual([
@@ -284,9 +280,8 @@ describe("图标词表", () => {
 });
 
 /**
- * `iconNode` 是「key → 画好的节点」这一步的**唯一**实现。此前它只在桌面端有
- * （`primitives.tsx` 的 `agentIconNode`），词表却早已搬进这个包 —— 于是浏览器宿主
- * 拿得到词表、画不出图标，项目字形与 Agent 头像一律退回首字。
+ * `iconNode` 是「key → 画好的节点」这一步的**唯一**实现，与词表同住本包 ——
+ * 只有词表的话，浏览器宿主画不出图标，项目字形与 Agent 头像一律退回首字。
  */
 describe("iconNode", () => {
   it("Given 词表里的 key, When 取节点, Then 画出对应的那枚 lucide 图标", () => {
@@ -294,7 +289,7 @@ describe("iconNode", () => {
 
     const svg = container.querySelector("svg");
     expect(svg?.getAttribute("class")).toContain("lucide-rocket");
-    // 字形方块里占六成宽高——两端此前各自写死的也是这一档。
+    // 字形方块里占六成宽高，两端同一档。
     expect(svg?.getAttribute("class")).toContain("size-[60%]");
     // 旁边一定有名字（项目名 / Agent 名），图标只是装饰。
     expect(svg?.getAttribute("aria-hidden")).toBe("true");

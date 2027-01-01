@@ -27,7 +27,7 @@ type GitStateResult struct {
 	HasUpstream bool
 	// CommonDir 是 `git rev-parse --git-common-dir` 解析出的绝对路径。同一主
 	// 仓库的所有 worktree(主 checkout 与每个 attached worktree)共享同一个
-	// CommonDir——下游任务(工作根认领,spec 任务 2)据此判定"指回同一主仓库",
+	// CommonDir——工作根认领据此判定"指回同一主仓库",
 	// 而不是去比较各 worktree 互不相同的自身路径。
 	CommonDir string
 }
@@ -37,9 +37,8 @@ type GitStateResult struct {
 // 一致)。除该判定外,其余单条 git 子命令失败只让对应字段留零值,不影响别的
 // 字段(同一容错约定)。
 //
-// 这段逻辑原是 chat_svc 私有且只认本机会话的 cwd;下沉到这个 host 与 daemon
-// 共用的叶子包,是为了让远端 agentred 会话也能拿到与本机同形的快照(daemon
-// 侧 handler 调的是同一份实现,spec 硬不变量 5:本地与远端会话行为一致)。
+// 它住在 host 与 daemon 共用的叶子包里,远端 agentred 会话因此拿得到与本机同形的快照
+// (daemon 侧 handler 调的是同一份实现)。
 func GitState(ctx context.Context, dir string) GitStateResult {
 	if dir == "" || !isInsideWorkTree(ctx, dir) {
 		return GitStateResult{NotARepo: true}

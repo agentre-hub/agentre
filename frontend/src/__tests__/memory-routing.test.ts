@@ -1,15 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  getInitialPath,
   isKnownPath,
-  lastPathStorageKey,
   memoryOwnerPath,
   memoryRecentPath,
   navItems,
   pageBreadcrumbKeys,
   parseMemorySelection,
-  readStoredLastPath,
 } from "@/lib/app-routing";
 
 describe("memory page routing", () => {
@@ -24,16 +21,6 @@ describe("memory page routing", () => {
     expect(pageBreadcrumbKeys["/memory"]).toBe(
       navItems.find((item) => item.path === "/memory")?.labelKey,
     );
-  });
-
-  it("Given /hooks is stored in agentre.lastPath, Then readStoredLastPath and getInitialPath redirect it to /automations", () => {
-    window.localStorage.setItem(lastPathStorageKey, "/hooks");
-    try {
-      expect(readStoredLastPath()).toBe("/automations");
-      expect(getInitialPath()).toBe("/automations");
-    } finally {
-      window.localStorage.removeItem(lastPathStorageKey);
-    }
   });
 
   it("Given an owner, Then memoryOwnerPath builds the deep link that selects it", () => {

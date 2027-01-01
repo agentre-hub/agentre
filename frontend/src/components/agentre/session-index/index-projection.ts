@@ -1,7 +1,7 @@
 // frontend/src/components/agentre/session-index/index-projection.ts
 //
 // 桌面端的组骨架 ⇄ 共享轴投影（`@agentre-hub/agentre-ui` 的 `buildAxisGroups`）之间
-// 的适配层（规格 2026-08-18「共享包承载什么」）。
+// 的适配层。
 //
 // 两边说的不是一套话，这一层就是唯一的翻译处：
 //   - **组的词汇**：桌面端是 project / agent / free / flat，共享包是 project /
@@ -14,8 +14,8 @@
 //     它经 `AxisInput.totals`（组键 → 总数）进去，再从 `IndexGroup.total` 回来。
 //
 // **组的存亡归共享投影，宿主只摆骨架与排序**：`AxisInput.machines` / `agents` 是
-// 共享投影的**已知组名单**（决策 10 / 11），名单里的机器 / Agent 即使没有行也成组，
-// 「随手对话」更是常驻（决策 12）。宿主交来的 `slots` 只承载「每轴一条查询」取到的
+// 共享投影的**已知组名单**，名单里的机器 / Agent 即使没有行也成组，
+// 「随手对话」更是常驻。宿主交来的 `slots` 只承载「每轴一条查询」取到的
 // 页与只属于宿主的维度（项目树的缩进、agent 轴的 recentIDs）；名单里还没有页的机器
 // 由投影自己成组。机器轴的排序是唯一的例外：投影按「在线优先、名字、设备号」排，
 // 桌面端再按 roster 的「本机第一、其余在线优先」名次排回去（machine-roster.ts 的
@@ -48,7 +48,7 @@ export type IndexGroup = {
   /**
    * 常规列表专用 id（agent 轴 = ListChatAgents 的「前 5 条」；其余轴缺省 = sessionIDs）。
    * 气泡候选池始终是 sessionIDs —— agent 轴的 attention 池（running/waiting/error）只该
-   * 喂气泡，不能把已读的 error 一起摊进常规列表（规格「每组的会话 = 前 5 条 + attention」）。
+   * 喂气泡，不能把已读的 error 一起摊进常规列表。
    *
    * 它是**组骨架的一部分**（哪几条属于常规列表，只有取数的宿主分得清），所以和 key /
    * kind 一样由投影原样带过，不参与组内的重排。
@@ -240,7 +240,7 @@ export function projectIndexGroups(
     seen.add(resolved.key);
   }
 
-  // 2. 投影给出的、宿主骨架里没有的组由投影自己补（决策 10 / 11 / 12）：名单里还没
+  // 2. 投影给出的、宿主骨架里没有的组由投影自己补：名单里还没
   //    取到页的机器、还没有会话的已知 Agent、常驻的「随手对话」。
   for (const group of projected) {
     const desk = desktopGroupFrom(group);

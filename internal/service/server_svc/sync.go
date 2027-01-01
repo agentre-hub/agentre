@@ -29,10 +29,10 @@ type syncPushResp struct {
 	Results []syncwire.PushResult `json:"results"`
 }
 
-// SyncPush 把一批本地改动上行。未登录时不发任何网络请求（R12）。
+// SyncPush 把一批本地改动上行。未登录时不发任何网络请求。
 //
 // server 判「设备距上次成功同步已超过墓碑保留窗口」时返回 CodeResyncRequired，
-// 这里翻成 localsync.ErrResyncRequired——调用方据此先拉一份全量快照（R6a）。
+// 这里翻成 localsync.ErrResyncRequired——调用方据此先拉一份全量快照。
 func (s *service) SyncPush(ctx context.Context, items []syncwire.PushItem) ([]syncwire.PushResult, error) {
 	if len(items) == 0 {
 		return nil, nil
@@ -65,7 +65,7 @@ func (s *service) SyncPush(ctx context.Context, items []syncwire.PushItem) ([]sy
 	return out, nil
 }
 
-// SyncPull 按版本游标增量下行；cursor = 0 拉全量（R6a 的重同步用它）。
+// SyncPull 按版本游标增量下行；cursor = 0 拉全量（超窗口后的重同步用它）。
 //
 // server 判「这个游标超出本账号版本序列的头」时返回 CodeCursorUnknown，这里翻成
 // localsync.ErrCursorUnknown——调用方据此重建整份历史并把 server 不认识的本地行重新
@@ -113,8 +113,8 @@ type reportLocalPathsReq struct {
 	Items []syncwire.LocalPathItem `json:"items"`
 }
 
-// ReportLocalPaths 把本机路径整份快照上报给 server（R16）；未登录不发任何请求
-// （R12）。路径本身不进日志，出错时只把 server 的错误原样透出，调用方据此重试。
+// ReportLocalPaths 把本机路径整份快照上报给 server；未登录不发任何请求。路径本身不进日志，出错时只
+// 把 server 的错误原样透出，调用方据此重试。
 func (s *service) ReportLocalPaths(ctx context.Context, items []syncwire.LocalPathItem) error {
 	if err := s.requireLogin(ctx); err != nil {
 		return err
@@ -144,7 +144,7 @@ type DeviceFactsReporter interface {
 	ReportDeviceFacts(ctx context.Context, report *syncwire.DeviceFactsReport) error
 }
 
-// ReportDeviceFacts 把这台桌面端的设备情况整份上报给 server(规格「设备情况上报」);
+// ReportDeviceFacts 把这台桌面端的设备情况整份上报给 server;
 // 未登录不发任何请求。server 还没有这个端点时就是一个 404 错误,调用方下次触发时重试。
 // 情况里有本机路径,不进日志。
 func (s *service) ReportDeviceFacts(ctx context.Context, report *syncwire.DeviceFactsReport) error {
@@ -202,7 +202,7 @@ type putAvatarReq struct {
 	Content     string `json:"content"`
 }
 
-// PutAvatar 把本机持有的头像正文按内容哈希推给对端（R16a）；server 端按哈希幂等
+// PutAvatar 把本机持有的头像正文按内容哈希推给对端；server 端按哈希幂等
 // 落库，重复上传同一份内容不产生额外开销。
 func (s *service) PutAvatar(ctx context.Context, contentHash, contentType, content string) error {
 	if err := s.requireLogin(ctx); err != nil {
@@ -228,7 +228,7 @@ type getAvatarResp struct {
 	Content     string `json:"content"`
 }
 
-// GetAvatar 取一份尚未持有的头像正文（R16a）；取不到时把 server 的错误原样透出，
+// GetAvatar 取一份尚未持有的头像正文；取不到时把 server 的错误原样透出，
 // 调用方（agentAdapter）据此降级为占位字母头像，不重试到无限。
 func (s *service) GetAvatar(ctx context.Context, contentHash string) (string, string, error) {
 	if err := s.requireLogin(ctx); err != nil {
@@ -255,7 +255,7 @@ func (s *service) GetAvatar(ctx context.Context, contentHash string) (string, st
 	return content, contentType, nil
 }
 
-// requireLogin 未登录时挡在网络请求之前（R12：未登录不产生任何同步网络请求）。
+// requireLogin 未登录时挡在网络请求之前（未登录不产生任何同步网络请求）。
 func (s *service) requireLogin(ctx context.Context) error {
 	row, err := server_state_repo.ServerState().Get(ctx)
 	if err != nil {

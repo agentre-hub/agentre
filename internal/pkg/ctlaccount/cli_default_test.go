@@ -18,7 +18,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 )
 
-// V33（spec 2026-12-10 :116）：成员跟随 CLI 的默认模型时，get agent 写出 CLI 默认实际是哪个
+// V33（116）：成员跟随 CLI 的默认模型时，get agent 写出 CLI 默认实际是哪个
 // 型号。账号模式与控制台的成员执行设置同一个来源：派发计划里第一台能跑它的设备，经 relay 查
 // 它的 CLI 模型目录。解析不出时留一句简短原因，不猜。
 

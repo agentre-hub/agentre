@@ -862,7 +862,7 @@ describe("ChatComposer · dropping files", () => {
    * `resolveDroppedPaths` 只卡张数(`remainingImageSlots`),而宿主拒的是字节总量 ——
    * 拖进来的四张各 4 MB 单张都合法、张数也合法,于是全都贴上了;按下发送时
    * `chat_svc.blocksFromSendImages` 那道闸把**整轮**拒掉,回的是一个笼统的
-   * InvalidParameter。用户写的那句话连同图一起没了,而屏幕上此前没有一个字说过
+   * InvalidParameter。用户写的那句话连同图一起没了,而屏幕上得有一句话说清
    * 这些图超了。
    *
    * 处置与贴/粘那条路逐字相同:这一批不贴上,并说清是总量的缘故。
@@ -905,7 +905,7 @@ describe("ChatComposer · dropping files", () => {
     expect(screen.getByAltText("first.png")).toBeTruthy();
   });
 
-  it("拖入在预算之内时照常贴上,与从前一样", async () => {
+  it("拖入在预算之内时照常贴上", async () => {
     const readImages = vi.fn(
       async (paths: string[]): Promise<DroppedImageItem[]> =>
         paths.map((path) => ({
@@ -1014,7 +1014,7 @@ describe("ChatComposer · bottom bar", () => {
   it("Given the host passes no hint, When the bar is read, Then no standing shortcut hint is shown", () => {
     const { container } = render(<ChatComposer onSubmit={vi.fn()} />);
 
-    // 发送与换行是人人都会的操作，常驻教学文案只占底栏（C7）。
+    // 发送与换行是人人都会的操作，常驻教学文案只占底栏。
     expect(container.querySelector("[data-slot='composer-shortcuts']")).toBe(
       null,
     );
@@ -1065,10 +1065,10 @@ describe("ChatComposer · top slot", () => {
   });
 
   /**
-   * 总量上限(规格 2026-09-07-attachment-render-and-send-budget)。
+   * 总量上限。
    *
-   * 此前只卡单张:MAX_IMAGE_COUNT=4 与 MAX_IMAGE_BYTES=5MB,没有任何一处卡总量。
-   * 而 runtime.run 把一条消息的所有图装在同一个请求里,4 × 5MB base64 之后是 26MB,
+   * 不能只卡单张与张数(MAX_IMAGE_COUNT=4、MAX_IMAGE_BYTES=5MB):
+   * runtime.run 把一条消息的所有图装在同一个请求里,4 × 5MB base64 之后是 26MB,
    * 而中继单帧上限是 10MB —— 超限不是「这一次发送失败了」,是 gorilla 回 1009、
    * 整条物理连接被拆掉,那台机器上每一条会话一起重连。
    */
@@ -1085,7 +1085,7 @@ describe("ChatComposer · top slot", () => {
       target: { files: [pngOfBytes("second.png", 4 * 1024 * 1024)] },
     });
 
-    // 规格要的是「说的是总量」,而它的可观察形态是:这句话与既有那两条不同 ——
+    // 要说的是「总量」,而它的可观察形态是:这句话与既有那两条不同 ——
     // 三件事的处置不同(张数超了删一张就行,格式不支持换个文件,总量超了要换小图),
     // 复用措辞会把用户指向错的动作。断在「不是那两句」上,而不是钉某个英文词。
     const alert = await screen.findByRole("alert");
@@ -1097,7 +1097,7 @@ describe("ChatComposer · top slot", () => {
     expect(screen.queryByAltText("second.png")).toBeNull();
   });
 
-  it("总量在预算内时照常贴上,与从前一样", async () => {
+  it("总量在预算内时照常贴上", async () => {
     render(<ChatComposer onSubmit={() => {}} />);
 
     await attachPng("a.png");
@@ -1116,9 +1116,9 @@ describe("ChatComposer · top slot", () => {
  */
 describe("ChatComposer · touch input mode", () => {
   /*
-   * 缩略图上的移除键此前是 `opacity-0 group-hover:opacity-100`：Tailwind v4 的 hover
+   * 缩略图上的移除键不能只用 `opacity-0 group-hover:opacity-100`：Tailwind v4 的 hover
    * 只在设备支持悬停时生效，手机上它永远不出现；点缩略图打开的是查看器，那里也没有
-   * 移除——贴错一张图只能整条草稿清掉重来（2026-11-19 手机形态排查）。
+   * 移除——贴错一张图只能整条草稿清掉重来。
    */
   it("Given touch mode and an attached image, When rendered, Then its remove button is always visible with a 44px hit area", async () => {
     const handle = createRef<ChatComposerHandle>();

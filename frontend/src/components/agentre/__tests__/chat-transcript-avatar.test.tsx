@@ -13,11 +13,8 @@ import { useSessionMetaStore } from "@/stores/session-meta-store";
 import { useTranscriptRowView } from "../chat/transcript/use-transcript-row-view";
 import { AgentAvatar } from "../primitives";
 
-// 头像归属从 MessageRow 挪到了调用方：MessageRow 搬进 @agentre-hub/agentre-ui 后
-// 不再内置任何头像（那里不认识桌面端的 16 色 agent 调色板 / icon-registry），
-// 尺寸一致性因此改由 ChatMessage 保证。原先锁在 message-row.test.tsx 上的
-// 「彩色头像用规范尺寸 size-7」断言跟着被守卫的代码一起搬到这里 ——
-// 否则搬迁会顺手把这条一致性护栏丢掉。
+// MessageRow 在 @agentre-hub/agentre-ui 里，不内置任何头像（那里不认识桌面端的 16 色
+// agent 调色板 / icon-registry），彩色头像用规范尺寸 size-7 由 ChatMessage 保证。
 describe("ChatMessage 头像列", () => {
   it("assistant 消息的彩色头像用规范尺寸 size-7(锁住一致性)", () => {
     render(
@@ -46,9 +43,8 @@ describe("ChatMessage 头像列", () => {
   });
 });
 
-// 规格 2026-11-02 决策 17：转录消息头像此前只画首字母 + 颜色，现在按
-// 上传图片 ▸ 预设 ▸ 图标 ▸ 首字母显示完整身份。会话 meta 没有图标 / 上传图片，
-// 所以 useTranscriptRowView 按 sessionId 找回 agentId 再去 chat-agents-store 取。
+// 转录消息头像按上传图片 ▸ 预设 ▸ 图标 ▸ 首字母显示完整身份。会话 meta 没有图标 /
+// 上传图片，所以 useTranscriptRowView 按 sessionId 找回 agentId 再去 chat-agents-store 取。
 describe("转录消息头像按完整身份显示", () => {
   const sessionId = 42;
   const agentId = 7;

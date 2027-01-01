@@ -18,7 +18,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
 
-// 用量记账(spec 2026-12-22-token-usage「记录规则」)。谁执行谁记:后端在这台机器上报出的每一笔
+// 用量记账。谁执行谁记:后端在这台机器上报出的每一笔
 // 先进 agentred 自己的账本(UsagePort),再以带序号的 UsageRecorded 帧转给发起会话的桌面端,
 // 断线时随补齐取回。事件循环在入口就把 agentruntime.UsageReported 取走,它不进转录、不当预览帧。
 

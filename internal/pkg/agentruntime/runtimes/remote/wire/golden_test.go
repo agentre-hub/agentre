@@ -88,7 +88,7 @@ func buildGoldenFrames(t *testing.T) []goldenFrame {
 		provSess  = "sess_abc123"
 	)
 
-	// 一条带 R7 + 决策 8 全字段的会话(浏览器看到的「新」会话)。
+	// 一条带全字段的会话。
 	newSummary := SessionSummary{
 		ConversationID:    sid,
 		AgentID:           agentID,
@@ -157,7 +157,7 @@ func buildGoldenFrames(t *testing.T) []goldenFrame {
 				Backend:        json.RawMessage(`{"backendType":"claudecode"}`),
 				AgentID:        agentID,
 				ConversationID: sid,
-				// 别的对端发起的那条会话上开新一轮(R9):origin 原样带回。
+				// 别的对端发起的那条会话上开新一轮:origin 原样带回。
 				PeerFingerprint:   "fp-desktop",
 				Cwd:               "/home/agent/proj",
 				Title:             title,
@@ -182,13 +182,13 @@ func buildGoldenFrames(t *testing.T) []goldenFrame {
 				},
 				EnabledPlugins: map[string]bool{"auto-continue": true, "dangerous": false},
 				LLMProviderKey: "11111111-2222-3333-4444-555555555555",
-				// 本轮有效力度单列过线(spec 2026-09-01 决策 4),不在 backend 负载里。
+				// 本轮有效力度单列过线,不在 backend 负载里。
 				ReasoningEffort:  "xhigh",
 				SourceDevice:     "fp-web-1",
 				SourceDeviceName: "Chrome · macOS",
 			},
 		},
-		// 挂账修复(2026-08-11)的 freshSession 场景:regenerate 无锚点 / provider 会话失效
+		// freshSession 场景:regenerate 无锚点 / provider 会话失效
 		// 恢复 —— 空 providerSessionId + FreshSession=true,daemon 据此起全新会话而不是拿
 		// 落库旧 id 续话。
 		{
@@ -296,7 +296,7 @@ func buildGoldenFrames(t *testing.T) []goldenFrame {
 			body: SkillCatalogResult{Packs: []SkillPackSummary{}, Discovery: SkillDiscoveryUnavailable},
 		},
 		{name: "event-frame", body: EventFrame{ConversationID: sid, Event: textDelta, Seq: 11}},
-		// 两级帧的另一级:预览帧不带 seq、带 preview(spec 2026-09-05 决策 4)。
+		// 两级帧的另一级:预览帧不带 seq、带 preview。
 		// 浏览器侧据此判别,不能从 seq 是不是 0 去猜 —— 所以两级各留一条样本。
 		{name: "event-frame-preview", body: EventFrame{ConversationID: sid, Event: textDelta, Preview: true}},
 		{name: "run-result-done-frame", body: runResultDone},

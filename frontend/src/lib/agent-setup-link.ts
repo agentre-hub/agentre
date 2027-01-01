@@ -1,6 +1,6 @@
 // 「Agent 缺配置」去哪修：一律落到组织架构，并带上落点意图（路由 state）。
 //
-// 各入口共用这一处（规格 2026-11-05 S2）：不能对话引导弹窗、新会话无处可跑时的
+// 各入口共用这一处：不能对话引导弹窗、新会话无处可跑时的
 // 「改在哪跑」、新建对话页的 Agent 列表。组织页读意图走 readOrgLinkState，契约因此只写在这里。
 import type { NavigateFunction } from "react-router-dom";
 

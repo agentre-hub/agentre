@@ -21,12 +21,11 @@ import (
 var ctlSendResumePollInterval = time.Second
 
 // SettleOrphanedAgrctlCards 桌面启动清理的一步:本机父会话里仍是 running / waiting 的
-// `--wait` agrctl 卡收成已取消;异步卡跟着子会话的真实状态处理(spec 2026-12-04 决策 7、
-// 「重启与重载」)。
+// `--wait` agrctl 卡收成已取消;异步卡跟着子会话的真实状态处理。
 //
 // 承载 `--wait` 的进程(shell 里的 `agrctl send --wait`)与它背后的子会话都随上一个桌面
 // 进程死掉,进程内没有任何东西能再给这些卡写终态;不收,卡永远 running,后台面板只读
-// 持久状态,会一直列着它(spec「卡片状态不说谎」「取消」)。
+// 持久状态,会一直列着它。
 //
 // 异步卡没有这样的进程:子会话可能在 agentred 上还跑着。子会话已删除 → 收成已取消;
 // 那一轮已结束 → 按子会话行收尾(idle = 完成 + 最终文本,error = 失败 + 最后错误);

@@ -14,8 +14,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/subagent_svc/mock_subagent_svc"
 )
 
-// dispatch_test.go 钉住 callAgent 与派发关系登记(chat_svc.DispatchRecorder)的契约
-// (spec 2026-11-24 决策 21):agent 派发在起轮之前登记 method=agent_call、隔离的一行,起轮成功
+// dispatch_test.go 钉住 callAgent 与派发关系登记(chat_svc.DispatchRecorder)的契约:agent 派发在起轮
+// 之前登记 method=agent_call、隔离的一行,起轮成功
 // 转运行中,子 agent 那一轮收尾(完成 / 失败 / 中止 / 调用方取消)时落终态。
 
 type dispatchRig struct {
@@ -150,7 +150,7 @@ func TestCallAgent_DispatchFailedWhenSendFails(t *testing.T) {
 	}
 }
 
-// 没装登记端口时 agent 派发与今天相同。
+// 没装登记端口时 agent 派发照常。
 func TestCallAgent_WithoutRecorderBehavesAsBefore(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	agents := mock_subagent_svc.NewMockAgentGateway(ctrl)

@@ -70,8 +70,8 @@ function walkSourceFiles(dir: string, out: string[] = []): string[] {
 
 function walkProductionSourceFiles(): string[] {
   // 共享包 packages/agentre-ui 是本 app 的一部分生产代码(桌面端经 vite alias 直接
-  // 吃它的源码),中文硬编码这条红线在包里同样成立。组件正在从 src/ 搬进包,
-  // 若这里只扫 src/,搬一个文件就等于让它悄悄脱离守卫。
+  // 吃它的源码),中文硬编码这条红线在包里同样成立,只扫 src/ 会让包里的组件
+  // 悄悄脱离守卫。
   return [
     ...walkSourceFiles(path.resolve(process.cwd(), "src")),
     ...walkSourceFiles(path.resolve(process.cwd(), "packages/agentre-ui/src")),
@@ -471,7 +471,7 @@ describe("i18n resources", () => {
 
   it("Given the shared agentre-ui package ships its own locales, When the host instance is initialized, Then they are merged under their own namespace and the host common namespace is untouched", () => {
     for (const language of ["zh-CN", "en"] as const) {
-      // 包的 key 进得来 —— CodeBlock 已随组件搬进包,这两条文案现在只有包有。
+      // 包的 key 进得来 —— CodeBlock 住在包里,这两条文案只有包有。
       expect(
         i18n.getResource(language, AGENTRE_UI_NAMESPACE, "codeBlock.copyDone"),
       ).toBe(agentreUiResources[language].codeBlock.copyDone);

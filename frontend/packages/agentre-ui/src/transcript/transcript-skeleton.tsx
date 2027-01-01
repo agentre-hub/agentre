@@ -4,19 +4,16 @@ import { cn } from "../lib/utils";
 import { Skeleton } from "../ui/skeleton";
 
 /**
- * 等转录时的骨架（规格 2026-08-21 决策 2、2026-08-23 决策 9）。
+ * 等转录时的骨架。
  *
- * 它取代的是一行「正在加载转录…」灰字。那行字与当时头上那条红色的「连接中…」
- * 横幅说的是同一件事，一红一灰摆在一起；而且它不占位置——内容落地时整块版面
- * 往下一跳。骨架两样都解决：既是「在动」的记号，又把行的位置先占住。
+ * 它既是「在动」的记号，又把行的位置先占住 —— 一行灰字不占位置，内容落地时
+ * 整块版面会往下一跳。
  *
  * 对读屏隐藏：连接状态由头部芯片播报（role=status），「下面还会变」由滚动带上的
  * `aria-busy` 说，这里再念一遍几条灰条只是噪音。
  *
- * 实现以 `agentre-server` 的 `components/session/TranscriptSkeleton` 为准迁入。
- * 桌面端此前是四条静止的 `bg-muted`：**没有** `animate-pulse`、**没有**
- * `motion-reduce`，浅色下压在 `--background` 上几乎不显影，静止的灰块读起来像
- * 渲染坏了。
+ * 必须带 `animate-pulse` 与 `motion-reduce`：静止的灰块浅色下压在 `--background` 上
+ * 几乎不显影，读起来像渲染坏了。
  */
 const ROWS = [
   { self: false, w: "w-[66%]", h: "h-11" },

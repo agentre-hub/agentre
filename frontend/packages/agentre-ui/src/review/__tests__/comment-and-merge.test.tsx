@@ -35,7 +35,7 @@ function open(
 
 describe("「评论」把行评论草稿一起发出去", () => {
   const drafted = makeDetail({
-    // 自己发起的审阅没有修改人：以前必须先选一位才能把行评论发出去。
+    // 自己发起的审阅没有修改人：不必先选一位也能把行评论发出去。
     origin: { kind: "me" },
     threads: [makeThread({ id: "d1", draft: true })],
   });

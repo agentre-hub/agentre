@@ -3,7 +3,7 @@
 // 不碰宿主的 Wails / store / 路由;宿主只递 tabKey / active / messages 进来,把返回的
 // ref、onScroll 与药丸状态接到自己的转录区上。
 //
-// 这是仓库里踩坑最密的一块,下面几处多段注释各自记着一次真实回归(跟随意图 vs 位置式
+// 这是最容易改坏的一块,下面几处多段注释各自记着一条约束(跟随意图 vs 位置式
 // 贴底、折叠恢复的收尾唯一出口、rAF 饿死时的期限、销账条件),搬动/重构时原样保留。
 
 import * as React from "react";
@@ -292,9 +292,9 @@ export function useTranscriptScroll(
     [cancelCollapsedRestoreTimer, restoreCollapsedScrollPosition],
   );
 
-  // 守卫只保护存档位置,从不碰转录区的可见性。这里以前会把「塌陷」的转录区设成
-  // visibility:hidden 等高度恢复,而切回时高度变矮多半是真的变矮、不会再长回来
-  // (隐藏期间放大了窗口、收起了底部工具窗、压缩折叠了旧消息),于是整整白屏
+  // 守卫只保护存档位置,从不碰转录区的可见性。不能把「塌陷」的转录区设成
+  // visibility:hidden 等高度恢复:切回时高度变矮多半是真的变矮、不会再长回来
+  // (隐藏期间放大了窗口、收起了底部工具窗、压缩折叠了旧消息),会整整白屏
   // COLLAPSED_RESTORE_GUARD_MS。位置跳一帧远好过白屏三秒。
   const armCollapsedScrollRestore = React.useCallback(
     (saved: TranscriptScrollState) => {
@@ -345,7 +345,7 @@ export function useTranscriptScroll(
     //
     // 判据是**跟随意图**(autoFollow)加上「上一次存档说我们在底部」,而不是
     // 「scrollTop 还落在存档 ±32 内」:虚拟器的 anchorTo:"end" 会在逐行复测里主动
-    // 把 scrollTop 往前推(真机 sess-3710 实测 +61px),位置式判据一旦被推出容差,
+    // 把 scrollTop 往前推(真机实测 +61px),位置式判据一旦被推出容差,
     // 就把内容增长误读成用户上滚 —— 打开长会话时转录区停在离底几百像素处、药丸
     // 浮出,正是这条路。意图对增长免疫、只被用户上滚解除(见 nextAutoFollow),
     // 所以上面那次 nextAutoFollow 必须先算:同一窗口里用户真上滚时它已翻 false,

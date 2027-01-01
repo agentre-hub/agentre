@@ -83,7 +83,7 @@ describe("TranscriptCard", () => {
     expect(screen.getByTestId("b").className).not.toContain("border");
   });
 
-  it("pill 用 text-meta,不再是 9px", () => {
+  it("pill 用 text-meta,不是 9px", () => {
     render(<TranscriptPill data-testid="p">完成</TranscriptPill>);
     const el = screen.getByTestId("p");
     expect(el.className).toContain("text-meta");
@@ -133,10 +133,10 @@ describe("脱离 MessageRow 渲染的块也守 measure", () => {
   });
 });
 
-// ─── R13:断连期间的活信号 ────────────────────────────────────────────────────
+// ─── 断连期间的活信号 ────────────────────────────────────────────────────────
 //
 // 断连指示器是 TypingIndicator / CompactingIndicator 的第三个兄弟:同一组点、
-// 同一 typing-dot 曲线、周期慢一倍 + 断线图形 + 一行内联短标签。它换掉打字指示器,
+// 同一 typing-dot 曲线、周期慢一倍 + 断线图形 + 一行内联短标签。它取代打字指示器,
 // 出现在转录流里同一个位置,恢复连接立刻换回。测试语言是 en(setup.ts 固定)。
 const TYPING_ARIA = "Generating";
 const DISCONNECTED_ARIA = "Connection lost, reconnecting";
@@ -184,7 +184,7 @@ function renderIndicatorHost(opts: {
   );
 }
 
-describe("断连期间的活信号 (R13)", () => {
+describe("断连期间的活信号", () => {
   it("重连态渲染断连形态而非打字形态", () => {
     renderIndicatorHost({ reconnecting: true });
     expect(screen.queryByLabelText(TYPING_ARIA)).toBeNull();
@@ -235,7 +235,7 @@ describe("断连期间的活信号 (R13)", () => {
 
   it("三点的相位延迟随周期一同翻倍,三点间的相位差才是同一条曲线", () => {
     // 相位延迟是曲线的一部分:周期翻倍而延迟不动,三点会挤成几乎同相地一起呼吸,
-    // 那是另一条曲线,不是「同一曲线放慢一倍」(R13)。
+    // 那是另一条曲线,不是「同一曲线放慢一倍」。
     const delaysOf = (dots: HTMLElement[]): number[] =>
       dots.map((dot) => {
         const m = /\[animation-delay:([\d.]+)s\]/.exec(dot.className);

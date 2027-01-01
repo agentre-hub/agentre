@@ -16,11 +16,11 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
 )
 
-// TestProtobufNotifierWritesTheGivenNotificationUnchanged 钉死推送端口这一层**不再
+// TestProtobufNotifierWritesTheGivenNotificationUnchanged 钉死推送端口这一层**不
 // 转换**:发送侧(handlers 的会话出口)转换一次并落库,交到这里的就是那条消息本身,
 // 端口只负责把它写上连接 —— 逐字段原样,包括发送侧盖上的 seq。
 //
-// 会退化成什么:这一层若自己再从 wire 帧转一次(它曾经就是那样),每个流式 token 都要
+// 会退化成什么:这一层若自己再从 wire 帧转一次,每个流式 token 都要
 // 多付一次密封事件的 JSON 解码加一整棵消息树的构造,而输出字节一模一样 —— 没有任何
 // 别的用例会因此变红。
 func TestProtobufNotifierWritesTheGivenNotificationUnchanged(t *testing.T) {

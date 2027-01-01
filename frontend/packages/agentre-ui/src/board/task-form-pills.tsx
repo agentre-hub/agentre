@@ -20,7 +20,7 @@ import type { LabelUsageView, ScopeProjectNode } from "./query-types";
 
 /**
  * 属性行上那一颗 pill 的形状 —— 执行段那三颗**用的是同一串**（经端口递给宿主），
- * 三颗三个样子摆在一排是此前被否掉的做法。
+ * 三颗三个样子摆在一排不行。
  */
 export const TASK_PILL_CLASS = cn(
   "inline-flex h-7 max-w-[12rem] cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-2xs text-foreground transition-colors",

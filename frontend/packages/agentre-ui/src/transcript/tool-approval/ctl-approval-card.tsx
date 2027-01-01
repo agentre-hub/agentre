@@ -9,14 +9,14 @@ import type { TranscriptBlockToolApproval } from "../dto";
 import { useTranscriptPorts } from "../ports-context";
 import { TranscriptCard, TranscriptCardBody } from "../transcript-card";
 
-// CtlApprovalCard 渲染 toolKey="ctl" 的「变更清单卡」(spec 2026-09-22 决策 6,
-// mockup CtlApprovalCard/ChangeRow)。agrctl 一次写命令对应一张卡:完整命令行
+// CtlApprovalCard 渲染 toolKey="ctl" 的「变更清单卡」。agrctl 一
+// 次写命令对应一张卡:完整命令行
 // + 每条变更的操作/类型/名字/字段前后值,密钥字段只写「已更新（值不显示）」,
 // 带 --cascade 的删除写明连带删除的子部门/Agent 数。
 //
 // 与 ToolApprovalCard(旧 JSON 卡)不同:命令行 + 变更清单在任何 status 下都
 // 渲染(方便已批准/已拒绝之后回看批的是什么),批准/拒绝按钮或结果文本另外
-// 追加在下方——这与 mockup 的布局一致。
+// 追加在下方。
 //
 // ToolInput 的形状对应 Go 端 internal/pkg/transcript/blocks.CtlApprovalInput:
 // { command, changes: [{ op, kind, id?, name, fields?: [{field,before?,after?,
@@ -290,7 +290,7 @@ function FieldValue({
 
 // ChangeRow 渲染一条变更:操作徽标 + 类型 + 名字,展开的字段前后值,以及
 // 级联删除的连带数量。密钥字段(secret===true)永远不渲染 before/after,
-// 无论后端是否误把值带进来——前端多一层防线,不只信 Hard invariant 1。
+// 无论后端是否误把值带进来——前端多一层防线。
 function ChangeRow({ change }: { change: CtlApprovalChange }) {
   const { t } = useUiTranslation();
   const { kindLabel, fieldLabel } = useCtlApprovalLabels();
@@ -392,17 +392,17 @@ export function CtlApprovalCard({
   const isApproved = approval.status === "approved";
   const isAutomationRun = isCtlAutomationRun(input.changes);
 
-  const answer = async (allow: boolean) => {
+  const answer = async (decision: "once" | "deny") => {
     if (!approval.requestId || submitting) return;
     setError(null);
     setSubmitting(true);
     try {
-      // 同一个端口,和旧 JSON 卡走的是同一套唤醒机制,按 requestId 路由;
+      // 同一个端口,和其他审批卡走的是同一套唤醒机制,按 requestId 路由;
       // 接到哪个后端(桌面端 chat_svc / server 端 relay)由宿主决定。
       await ports.answerToolApproval({
         sessionId,
         requestId: approval.requestId,
-        allow,
+        decision,
       });
     } catch {
       setError(t("toolApproval.submitFailed"));
@@ -457,7 +457,11 @@ export function CtlApprovalCard({
 
       {isPending ? (
         <TranscriptCardBody className="flex flex-wrap items-center gap-2">
-          <Button size="sm" disabled={submitting} onClick={() => answer(true)}>
+          <Button
+            size="sm"
+            disabled={submitting}
+            onClick={() => answer("once")}
+          >
             <Check className="mr-1 h-3.5 w-3.5" />
             {t("toolApproval.approve")}
           </Button>
@@ -465,7 +469,7 @@ export function CtlApprovalCard({
             size="sm"
             variant="outline"
             disabled={submitting}
-            onClick={() => answer(false)}
+            onClick={() => answer("deny")}
           >
             <X className="mr-1 h-3.5 w-3.5" />
             {t("toolApproval.deny")}

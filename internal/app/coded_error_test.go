@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// 业务码要过得了 wails 那座桥（规格 2026-08-22 D 段）。
+// 业务码要过得了 wails 那座桥。
 //
 // wails 把 error 序列化成 err.Error()，而 cago 的 httputils.Error.Error() 只返回
 // Msg —— 码在过桥时被丢掉了。前端因此只剩一句本地化文本，分不出「不让看」与

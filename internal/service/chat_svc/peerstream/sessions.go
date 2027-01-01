@@ -31,17 +31,17 @@ var (
 	// authorized remote peer that has merely not attached it yet.
 	ErrPeerSessionNotFound = errors.New("desktop peer session not found")
 	// ErrPeerSessionMetadata means a corrupt local row cannot safely be exposed
-	// as a round-A-style unnamed fallback.
+	// as an unnamed fallback.
 	ErrPeerSessionMetadata = errors.New("desktop peer session is missing required metadata")
-	// ErrPeerSessionInvalidID 线上给来的不是一条合法的 conversation_id(空、旧的裸
+	// ErrPeerSessionInvalidID 线上给来的不是一条合法的 conversation_id(空、裸
 	// 数字会话号、畸形 uuid)。与"这条对话不在本机"分开:前者是调用方参数错了,
 	// 在 RPC 边界上要给出一个能分辨的错误码。
 	ErrPeerSessionInvalidID = errors.New("invalid conversation id")
 )
 
 // PeerSessionSubscriber is the remote-notification sink registered by an
-// attached account peer. Task 3 only owns its lifecycle; task 4 publishes the
-// canonical session events to these subscribers.
+// attached account peer. The publisher sends canonical session events to these
+// subscribers.
 type PeerSessionSubscriber interface {
 	Notify(method string, params any) error
 	Done() <-chan struct{}
@@ -151,7 +151,7 @@ func (s *Publisher) ListPeerSessions(ctx context.Context, params wire.SessionLis
 		}
 		summary, err := peerSessionSummary(ctx, session, agent, fingerprint, projectSyncIDs, self, dirs, origins[session.ConversationID])
 		if err != nil {
-			// 一行缺元数据只影响这一行（R5 仍然成立：跳过它，绝不补一个编出来的
+			// 一行缺元数据只影响这一行（跳过它，绝不补一个编出来的
 			// 摘要）。整份清单不能跟着完蛋——它是 web 控制台进入这台机器的唯一入口，
 			// 这里报错，浏览器就只剩一个不会结束的「加载中」。
 			if errors.Is(err, ErrPeerSessionMetadata) {
@@ -274,8 +274,8 @@ func peerSessionSummary(
 		return wire.SessionSummary{}, fmt.Errorf("%w: session %d", ErrPeerSessionMetadata, sessionID(session))
 	}
 	// 没有对话身份的行寻址不到:对端拿它去 attach / pull 只会得到「这条对话不在
-	// 本机」。列一条点不开的会话比不列它更糟,按缺元数据跳过(与 R5 同一条口径)。
-	// 迁移之后这不该发生 —— 每一行建档时就有身份。
+	// 本机」。列一条点不开的会话比不列它更糟,按缺元数据跳过。
+	// 正常情况下这不该发生 —— 每一行建档时就有身份。
 	if session.ConversationID == "" {
 		return wire.SessionSummary{}, fmt.Errorf("%w: session %d has no conversation id", ErrPeerSessionMetadata, session.ID)
 	}
@@ -308,12 +308,12 @@ func peerSessionSummary(
 		WaitingForInput: waiting,
 		LatestSeq:       0,
 		LastMessageAt:   session.LastMessageAt,
-		// 会话级 ModelTarget 原样交出:这两列本来就是桌面端在写的(决策 2/3 与
+		// 会话级 ModelTarget 原样交出:这两列本来就是桌面端在写的(见
 		// SetChatSessionModelTarget),浏览器要读得到。空是有含义的值
 		// (跟随 Agent 绑定),不补默认、不猜。
 		ProviderKey: session.ProviderKey,
 		ModelKey:    session.ModelKey,
-		// 会话级思考力度同一形态的显示镜像（spec 2026-09-01 决策 1）：空表示跟随该
+		// 会话级思考力度同一形态的显示镜像：空表示跟随该
 		// 会话那一档 backend 的配置，同样不补默认、不猜。
 		ReasoningEffort:    session.ReasoningEffort,
 		CLIModelMode:       session.CLIModelMode,
@@ -382,11 +382,11 @@ func (s *Publisher) SubscriberCount(sessionID int64) int {
 
 // ── 对话身份 ↔ 本地会话主键 ─────────────────────────────────────────────────
 //
-// 线上寻址的是 conversation_id;本机的主键仍是 chat_sessions.id(决策 12:两件事,
+// 线上寻址的是 conversation_id;本机的主键仍是 chat_sessions.id(两件事,
 // 不合并)。桌面端因此永久存在一层翻译,这里是它的**唯一**一处。
 //
 // 反向(conversation_id → 本地主键)是 chat_sessions.conversation_id 唯一索引上的
-// 一次查询,只在 RPC 边界上做一次;正向不再需要现场翻译 —— 对端通知宇宙
+// 一次查询,只在 RPC 边界上做一次;正向不需要现场翻译 —— 对端通知宇宙
 // (peerSessionPublication)建立时就把这条对话的身份钉在自己身上,每一帧直接盖它。
 //
 // 线上身份一律以库里 conversation_id 那一列为准,不按 (本机指纹, 本地会话 id) 现场派生:
@@ -394,7 +394,7 @@ func (s *Publisher) SubscriberCount(sessionID int64) int {
 
 // ResolvePeerConversation 把线上的 conversation_id 翻回本机 chat_sessions.id。
 //
-// 非法取值(空、旧的裸数字会话号、畸形 uuid)在碰库之前就被挡下并给出明确错误 ——
+// 非法取值(空、裸数字会话号、畸形 uuid)在碰库之前就被挡下并给出明确错误 ——
 // 它是 RPC 边界上「这不是一条对话身份」与「这条对话不在本机」的分界。
 func ResolvePeerConversation(ctx context.Context, conversationID string) (int64, error) {
 	if err := conversationid.Validate(conversationID); err != nil {
@@ -411,7 +411,7 @@ func ResolvePeerConversation(ctx context.Context, conversationID string) (int64,
 }
 
 // desktopPeerFingerprint 取本机设备指纹 —— 会话摘要上盖的来源标注,也是这台桌面端
-// 向对端出示的那个值(R5 决策 8:账号侧不得另生成指纹)。
+// 向对端出示的那个值(账号侧不得另生成指纹)。
 func desktopPeerFingerprint() (devicefp.Initiator, error) {
 	device := remote_device_svc.Default()
 	if device == nil {

@@ -28,8 +28,8 @@ type writePlan struct {
 	cascade *blocks.CtlApprovalCascade
 }
 
-// serveWrite 先对照当前数据算出变更清单，再按调用方决定审批方式（spec「Routing and
-// approval」）：人工直接执行；会话在该会话里出审批卡；外部调用挂到桌面端待审批队列。
+// serveWrite 先对照当前数据算出变更清单，再按调用方决定审批方式：人工直接执行；会话在该会话里出审批
+// 卡；外部调用挂到桌面端待审批队列。
 func (h *ctlHandler) serveWrite(w http.ResponseWriter, r *http.Request, cred credential, req *agentrewire.CtlWriteRequest) {
 	caller := cred.caller(req.GetCaller())
 	plan, err := h.planWrite(r.Context(), req)

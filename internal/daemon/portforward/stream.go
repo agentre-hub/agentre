@@ -36,7 +36,7 @@ import (
 //     一行 [--- output throttled ---])。终端上少几行还看得懂,HTTP 响应体丢一块就是
 //     文件损坏、页面白屏。这里没有任何一条丢弃分支。
 //  2. **背压不许靠阻塞。** protorpc 的写锁全连接互斥、通知在读循环里同步派发,一条流
-//     把 Notify 顶住,顶死的是同一条连接上所有别的会话(硬不变量 2)。所以生产者停的
+//     把 Notify 顶住,顶死的是同一条连接上所有别的会话。所以生产者停的
 //     是「从本机 socket 读」这一件事:未确认量顶到窗口就不再读,内核的 TCP 窗口把压力
 //     原路还给被转发的那个服务。发通知在流自己的 goroutine 里,期间不握任何
 //     open / close / ack 要用的锁。上行同理:读循环只把字节排进流自己的队列,写本机
@@ -96,8 +96,8 @@ func NewStreams(options StreamOptions) *Streams {
 	}
 	if options.Gate != nil {
 		// 订阅在构造这一步就完成,而不是交给宿主多写一行:一条能开流却收不到「这条
-		// 映射没了」的流表,与规格「映射被删除或停用 → 正在进行的流立即关闭」直接
-		// 冲突,而漏写它编译绿、测试绿,只有用户那条还在跑的转发看得出来。
+		// 映射没了」的流表,映射被删除或停用时关不掉正在进行的流,
+		// 而漏写它编译绿、测试绿,只有用户那条还在跑的转发看得出来。
 		streams.unwatch = options.Gate.watchRevocations(streams)
 	}
 	return streams
@@ -120,7 +120,7 @@ var (
 const maxStreamIDLength = 128
 
 // targetDialTimeout 覆盖**拨号**这一步:解析主机名、建 TCP 连接,https 再加上 TLS
-// 握手。目标现在可以是设备所在网络里的另一台机器,比环回慢是常态;但连不上就是连不上,
+// 握手。目标可以是设备所在网络里的另一台机器,比环回慢是常态;但连不上就是连不上,
 // 拖长了只会让「目标连不上」这条答复来得更晚。
 const targetDialTimeout = 10 * time.Second
 
@@ -130,8 +130,7 @@ const targetDialTimeout = 10 * time.Second
 // 取 2 分钟:窗口是 4 MiB、宿主每消费 1 MiB 回一次累计 ack,这个数因此等价于「消费者
 // 得把速率维持在约 8.5 KiB/s 以上」。比这更慢的消费者会被判成已经走掉——而它正是这条
 // 上限要收掉的东西:宿主放手之后不会再发 ack,没有上限的话 pump 会一直停在窗口上,
-// 连它的流表项、goroutine 与到本机服务的 loopback 连接一起挂着(规格「每一种断开都要
-// 有确定的收尾,不留悬挂的流」)。
+// 连它的流表项、goroutine 与到本机服务的 loopback 连接一起挂着。
 const defaultCreditIdleTimeout = 2 * time.Minute
 
 // DialTarget 是生产上那一条拨号:拨到声明里存着的目标。主机名在这台设备上解析。
@@ -141,7 +140,7 @@ const defaultCreditIdleTimeout = 2 * time.Minute
 //
 // https 目标在这里就把 TLS 握手做完,而不是交给第一次读写:握手失败(尤其是证书不
 // 受信任)要落在 open 的应答上,用户才看得到「去勾忽略证书错误」这一句。证书按
-// 这条映射自己的设置决定校不校验(规格决策 9)。
+// 这条映射自己的设置决定校不校验。
 func DialTarget(ctx context.Context, target Target) (net.Conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, targetDialTimeout)
 	defer cancel()
@@ -234,7 +233,7 @@ func (plan *openPlan) head(target Target) []byte {
 	return head.Bytes()
 }
 
-// hostHeader 是目标的 host[:port]:端口等于协议默认值时省略(规格「上游改写」)。
+// hostHeader 是目标的 host[:port]:端口等于协议默认值时省略。
 func hostHeader(target Target) string {
 	if target.Port == defaultPortFor(target.Scheme) {
 		if strings.Contains(target.Host, ":") {
@@ -322,7 +321,7 @@ func parsePortForScheme(portText, scheme string) (int, bool) {
 	return port, true
 }
 
-// rewriteResponseHeaders 是设备对上游应答头的两处改写(规格决策 11,只作用在被转发
+// rewriteResponseHeaders 是设备对上游应答头的两处改写(只作用在被转发
 // 这一跳):指向目标自己 origin 的 Location 变成相对地址,每条 Set-Cookie 去掉 Domain。
 // 响应体一个字节都不改。
 //
@@ -387,7 +386,7 @@ func relativeIfSameOrigin(location string, target Target) string {
 // withoutCookieDomain 去掉一条 Set-Cookie 里的 Domain 属性,其余属性原样保留。
 //
 // 按字面拆而不是交给 net/http 解析再写回:解析再序列化会顺手改掉它不认识或写法不同的
-// 属性(大小写、Expires 的格式、扩展属性),而规格要的是「其余原样」。
+// 属性(大小写、Expires 的格式、扩展属性),而这里要的是其余原样。
 func withoutCookieDomain(cookie string) string {
 	parts := strings.Split(cookie, ";")
 	kept := parts[:1]
@@ -1050,9 +1049,9 @@ func (s *Streams) revokeMapping(mappingID int64, reason flowstream.Outcome) {
 
 // announceRevoked 告诉这条连接的对端:这条映射此刻起不再允许转发。
 //
-// **它与上面那几条 closed 是两件事,少了它规格不成立。** closed 只到达此刻正开着流的
+// **它与上面那几条 closed 是两件事,缺一不可。** closed 只到达此刻正开着流的
 // 那一方;而桌面端为一条映射绑的那条专属监听多半正闲着(用户开了标签页晾在那儿),
-// 一条流都没有,却正是规格「断开与失败」里要「一并关掉」的东西。所以撤销要在声明这
+// 一条流都没有,却也必须一并关掉。所以撤销要在声明这
 // 一层也说一句 —— 发给每一条连接,不论它有没有流。
 //
 // **在自己的 goroutine 里发。** 调用方是声明族那一次 RPC,而它多半来自**另一条**连

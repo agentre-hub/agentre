@@ -39,8 +39,7 @@ function declaredColorUtilities(): Set<string> {
 
 describe("8 档色调", () => {
   it("Given the tone table, When it is enumerated, Then it is exactly the eight names the wire and the entity use", () => {
-    // 逐字钉死：五档旧值经迁移 1:1 变成 red / red_solid / gray / green / steel
-    // （规格「数据与迁移」），换掉其中任何一个名字都会让 issue_entity 的
+    // 逐字钉死：换掉其中任何一个名字都会让 issue_entity 的
     // allowedTones 与这里对不上，而那种失配只在运行时才看得见。
     expect([...ISSUE_TONES]).toEqual([
       "gray",
@@ -55,7 +54,7 @@ describe("8 档色调", () => {
     expect(Object.keys(toneClassNames).sort()).toEqual([...ISSUE_TONES].sort());
   });
 
-  it("Given each tone, When its classes are read, Then they are the token pair the spec assigns", () => {
+  it("Given each tone, When its classes are read, Then they are the assigned token pair", () => {
     expect(toneClassNames).toEqual({
       gray: "bg-button-fill text-muted-foreground",
       red: "bg-destructive-soft text-destructive-text",
@@ -70,7 +69,7 @@ describe("8 档色调", () => {
   });
 
   it("Given the tone table, When every colour class is checked against tokens.css, Then none names a token that does not exist", () => {
-    // 「本轮不新增任何颜色 token」的机械化：写一个 --tone-red-bg 这类没定义的名字，
+    // 色调只用既有颜色 token：写一个 --tone-red-bg 这类没定义的名字，
     // Tailwind 只是解不出类，标签在真实窗口里悄悄变成没有底色。
     const declared = declaredColorUtilities();
     const missing = Object.entries(toneClassNames).flatMap(([tone, classes]) =>

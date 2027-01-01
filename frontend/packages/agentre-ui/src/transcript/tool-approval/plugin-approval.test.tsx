@@ -75,12 +75,12 @@ describe("Plugin 4-way ToolApprovalCard", () => {
   });
 
   it.each([
-    ["Allow", { allow: true, decision: "once" }],
-    ["Always Allow This Session", { allow: true, decision: "session" }],
-    ["Always Allow", { allow: true, decision: "always" }],
-    ["Reject", { allow: false, decision: "deny" }],
+    ["Allow", { decision: "once" }],
+    ["Always Allow This Session", { decision: "session" }],
+    ["Always Allow", { decision: "always" }],
+    ["Reject", { decision: "deny" }],
   ] as const)(
-    "Given a 4-way approval, When %s is clicked, Then answerToolApproval receives decision and allow",
+    "Given a 4-way approval, When %s is clicked, Then answerToolApproval receives that decision",
     async (label, expected) => {
       const user = userEvent.setup();
       renderCard(pluginPending());
@@ -118,8 +118,8 @@ describe("Plugin 4-way ToolApprovalCard", () => {
   });
 
   it.each([
-    ["Enter", { allow: true, decision: "once" }],
-    ["Escape", { allow: false, decision: "deny" }],
+    ["Enter", { decision: "once" }],
+    ["Escape", { decision: "deny" }],
   ])(
     "Given focus inside the card, When %s is pressed, Then it answers like the matching button",
     async (key, expected) => {
@@ -170,7 +170,7 @@ describe("Plugin 4-way ToolApprovalCard", () => {
       expect(answerToolApproval).toHaveBeenCalledWith({
         sessionId: 7,
         requestId: "req-gh-1",
-        allow: true,
+        decision: "once",
       });
     });
   });

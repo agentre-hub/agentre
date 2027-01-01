@@ -225,7 +225,7 @@ func TestMemoryAdapter_ApplyOverExistingRowClearsTheLocalChangeSession(t *testin
 	assert.Equal(t, int64(0), updated.ChangeSessionID)
 }
 
-// 归属在本机还不存在：落地暂缓（R2a），不写悬空引用、也不崩。
+// 归属在本机还不存在：落地暂缓，不写悬空引用、也不崩。
 func TestMemoryAdapter_ApplyWithDanglingOwnerDefersInsteadOfWriting(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	memory_repo.RegisterMemory(mock_memory_repo.NewMockMemoryRepo(ctrl)) // 任何调用都是失败

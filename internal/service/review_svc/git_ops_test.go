@@ -830,7 +830,7 @@ func TestLocalRepo_EndToEnd_LifecycleAndRefusals(t *testing.T) {
 	})
 }
 
-// 规格「发起审阅」：项目、机器、目录、源分支从会话推断；启用托管时先推源分支。
+// 项目、机器、目录、源分支从会话推断；启用托管时先推源分支。
 // 托管裸仓库的 HEAD 是默认分支，不能当成会话当前分支；会话本地的分支要能被选为源分支。
 func TestBranches_HostedFromSession_UsesSessionCheckout(t *testing.T) {
 	Convey("Given 启用托管的项目从会话列分支", t, func() {

@@ -65,9 +65,9 @@ const navButton =
   "absolute top-1/2 inline-flex size-10 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-media-foreground/10 text-media-foreground transition-colors hover:bg-media-foreground/20 focus-visible:focus-outline";
 
 /**
- * 全窗口图片查看器（spec 2026-11-06-image-viewer-and-copy「查看器」一节）。
+ * 全窗口图片查看器。
  *
- * 遮罩两个主题都是深色（`bg-media-scrim`，决策 2）。默认适应窗口、不放大超过原始
+ * 遮罩两个主题都是深色（`bg-media-scrim`）。默认适应窗口、不放大超过原始
  * 尺寸；点图片或顶栏按钮切到原始大小（1:1，超出部分滚动），换张时回到适应窗口。
  */
 export function ImageViewer({

@@ -170,7 +170,7 @@ func TestRun_ModelResolution(t *testing.T) {
 			So(result.Model, ShouldBeEmpty)
 		})
 
-		// 后端默认模型（spec 2026-10-26 决策 7）：CLI 登录态下后端设了 defaultModel，
+		// 后端默认模型：CLI 登录态下后端设了 defaultModel，
 		// 那一轮就是用它的模型；app-server 没在 thread 结果里回报 model 时不能写 gpt-5.5
 		// 兜底——用户看到的是「实际会跑的模型」，而这个值就是本轮下发并生效的模型。
 		Convey("Given a codex backend default model, when app-server does not report model, then that default is reported instead of the hardcoded fallback", func() {
@@ -283,7 +283,7 @@ func TestRun_ModelResolution(t *testing.T) {
 // TestRun_ModelChangeEvictsAndRespawns 锁住 codex 的模型 evict 语义:app-server 进程会
 // 被 CLISessionPool 跨轮复用,而 WithModel 绑定在 Client 创建时 —— 解析出的 ModelID 变了
 // (会话选供应商换绑定、Provider 默认模型变化等)必须 evict + 重 spawn,否则下一轮复用池里
-// 旧模型进程,模型不生效 (RunResult.Model 仍旧模型)。#26 会话级 override 已移除,
+// 旧模型进程,模型不生效 (RunResult.Model 仍旧模型)。
 // 模型变化只看解析出的 ModelID。
 func TestRun_ModelChangeEvictsAndRespawns(t *testing.T) {
 	Convey("Given 同一 codex 会话两轮解析出的 ModelID 不同", t, func() {
@@ -338,8 +338,8 @@ func TestRun_ModelChangeEvictsAndRespawns(t *testing.T) {
 	})
 }
 
-// TestRun_ProviderChangeEvictsAndRespawns 锁住 codex 的 evict 比对键扩展(spec
-// 2026-08-10 决策 4):model_provider/base_url 同是启动期 -c 覆盖项(WithModel 绑定在
+// TestRun_ProviderChangeEvictsAndRespawns 锁住 codex 的 evict 比对键扩展:model_provider/base_url 同
+// 是启动期 -c 覆盖项(WithModel 绑定在
 // Client 创建时),两个不同供应商可以配同一个 model id,只比解析出的 ModelID 会漏掉换
 // 供应商 —— 必须把 effectiveProviderKey 也纳入比对,否则会话切换供应商后复用池里的旧
 // app-server 进程,请求仍打旧供应商。
@@ -385,7 +385,7 @@ func TestRun_ProviderChangeEvictsAndRespawns(t *testing.T) {
 	})
 }
 
-// TestRun_SandboxNetworkChangeEvictsAndRespawns：决策 21 的 sandbox_workspace_write.network_access
+// TestRun_SandboxNetworkChangeEvictsAndRespawns：sandbox_workspace_write.network_access
 // 是 app-server 启动期的 -c 覆盖项，池跨轮复用进程。带 agrctl 凭证的会话把后端沙箱从 read-only
 // 改成 workspace-write（agrctl 的报错正是这么教的）后，下一轮必须换一个带网络的进程；反过来收紧到
 // read-only 也不能接着用那个开了网的进程。
@@ -1535,11 +1535,11 @@ func (s *recordingUserInputStream) SubmitUserInput(context.Context, string, map[
 	return nil
 }
 
-// TestCodexPendingWaiters 覆盖 R7 的 codex 一半:codex 的 Capabilities 里
+// TestCodexPendingWaiters 覆盖 codex 一半:codex 的 Capabilities 里
 // CapToolPermission=true(app-server requestApproval 协议),drainStream 会为
 // ToolPermissionRequest / UserAskRequest 登记 waiter,所以断连期间产生的待决策
-// 必须能被重连的客户端枚举出来并重建卡片,而不是回落成空列表 —— 后者叠加 R9
-// (不设过期)就是会话永久卡在等待输入。
+// 必须能被重连的客户端枚举出来并重建卡片,而不是回落成空列表 —— 决策不设过期,
+// 后者就是会话永久卡在等待输入。
 func TestCodexPendingWaiters(t *testing.T) {
 	Convey("Given 一个审批和一个提问都在阻塞, When PendingWaiters, Then 快照带够重建卡片的载荷", t, func() {
 		r := NewWithPool(nil)
@@ -1586,9 +1586,9 @@ func TestCodexPendingWaiters(t *testing.T) {
 	})
 }
 
-// TestRun_WebInitiatedFreeSessionResolvesCwdFromSyncID 与 claudecode / piagent 那两条同源
-// (2026-08-22 的 AgentCwd(0) 报错):web 发起的对话在这里同样是 AgentID=0 + Cwd 空,
-// 兜底目录改由账号级 AgentSyncID 定。
+// TestRun_WebInitiatedFreeSessionResolvesCwdFromSyncID 与 claudecode / piagent 那两条同源:
+// web 发起的对话在这里同样是 AgentID=0 + Cwd 空,
+// 兜底目录由账号级 AgentSyncID 定。
 func TestRun_WebInitiatedFreeSessionResolvesCwdFromSyncID(t *testing.T) {
 	Convey("Given 一条 web 发起的自由会话:AgentID=0、Cwd 空、只带账号级 AgentSyncID", t, func() {
 		dataDir := t.TempDir()
@@ -1625,7 +1625,7 @@ func TestRun_WebInitiatedFreeSessionResolvesCwdFromSyncID(t *testing.T) {
 }
 
 // Given 池里那条 app-server 会话没有记录过启动身份, When 这条会话又来一轮, Then 按
-// 「已变」处理:驱逐并重新 spawn(spec 2026-08-26 决策 4)。
+// 「已变」处理:驱逐并重新 spawn。
 func TestRun_UnrecordedLaunchIdentityEvictsAndRespawns(t *testing.T) {
 	Convey("Given 池里有一条没记录过启动身份的 codex 会话", t, func() {
 		pool := agentruntime.NewCLISessionPool(8)
@@ -1670,7 +1670,7 @@ func TestRun_UnrecordedLaunchIdentityEvictsAndRespawns(t *testing.T) {
 // Given 池里留着一条按某个思考力度起过一轮的 codex app-server, When 下一轮只改了力度
 // (模型/供应商都不变), Then 旧进程被驱逐、重新 spawn —— 力度是 spawn 时经
 // -c model_reasoning_effort= 烤进 app-server 的启动参数,复用旧进程就是拿旧档位跑新
-// 一轮(spec 2026-09-01「三后端下发档位的收敛」)。
+// 一轮。
 func TestRun_GivenReasoningEffortOnlyChanges_WhenRunningAgain_ThenTheOldSessionIsEvicted(t *testing.T) {
 	Convey("Given 一条 codex 会话已经用某个思考力度跑过一轮", t, func() {
 		pool := agentruntime.NewCLISessionPool(8)
@@ -1724,13 +1724,12 @@ func TestRun_GivenReasoningEffortOnlyChanges_WhenRunningAgain_ThenTheOldSessionI
 // TestSetGoal_WebInitiatedFreeSessionResolvesCwdFromSyncID 是
 // TestRun_WebInitiatedFreeSessionResolvesCwdFromSyncID 在 goal 路径上的同款。
 //
-// 2026-08-22 那次修复只落在 run 路径上:各 runtime 的 Run 在 Cwd 为空时改走
-// ResolveAgentCwd,AgentID=0 就用账号级同步标识兜底。goal 路径漏了 —— goalSession
-// 至今调的是 AgentCwd(req.AgentID),没有 sync 分支,于是 web 发起的自由会话
+// Cwd 为空时必须走 ResolveAgentCwd,AgentID=0 就用账号级同步标识兜底。goalSession 若只调
+// AgentCwd(req.AgentID),没有 sync 分支,web 发起的自由会话
 // (AgentID=0 + Cwd 空)一设目标就撞上「AgentCwd needs agentID > 0」直接报错。
 //
 // 同一处还决定跨机执行的目录名:agent_id 是发起端库里的自增主键,两台桌面端各自
-// 从 1 开始,同一个 agentred 上同号即共用目录(见 6425ba59 在 run 路径上的修复)。
+// 从 1 开始,同一个 agentred 上同号即共用目录。
 func TestSetGoal_WebInitiatedFreeSessionResolvesCwdFromSyncID(t *testing.T) {
 	Convey("Given 一条 web 发起的自由会话:AgentID=0、Cwd 空、只带账号级 AgentSyncID", t, func() {
 		dataDir := t.TempDir()

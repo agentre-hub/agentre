@@ -19,9 +19,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// installCLIPathRepo 注册按（运行时类型, 设备指纹）存的 CLI 路径覆盖仓储 mock（spec
-// 2026-11-25 决策 13）。旧的按「后端 × 设备」覆盖表不再是这一轮的读路径：这里不注册它，
-// 一旦实现还去读它就直接空指针失败。
+// installCLIPathRepo 注册按（运行时类型, 设备指纹）存的 CLI 路径覆盖仓储 mock。
 func installCLIPathRepo(t *testing.T, ctrl *gomock.Controller) *mock_device_pref_repo.MockCLIPathRepo {
 	t.Helper()
 	repo := mock_device_pref_repo.NewMockCLIPathRepo(ctrl)

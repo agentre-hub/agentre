@@ -136,7 +136,7 @@ func TestCoalescingEmitter_MergesConsecutiveDeltasOnTheSameStream(t *testing.T) 
 	})
 }
 
-// TestCoalescingEmitter_FlushesBeforeAnyNonTextEvent 是这一改动最关键的不变式:
+// TestCoalescingEmitter_FlushesBeforeAnyNonTextEvent 是合帧最关键的不变式:
 // 攒着的文本必须在任何**别的**事件之前发出去,否则前端会先看到 tool_use 卡片、
 // 再看到本该在它前面的正文,转录顺序就错了。
 func TestCoalescingEmitter_FlushesBeforeAnyNonTextEvent(t *testing.T) {

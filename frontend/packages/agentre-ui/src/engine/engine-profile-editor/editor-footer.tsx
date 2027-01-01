@@ -16,7 +16,7 @@ export function EngineProfileEditorFooter({
   submitting,
   piAgentModelMissing,
   // 绑定设备未选择/离线/不在账号内时，测试连接（Hermes / OpenClaw 的凭据操作
-  // 之一）同样不可用，且不发请求（spec「Editor behaviour on both hosts」）。
+  // 之一）同样不可用，且不发请求。
   credentialGateBlocked = false,
   // 整页档：取消与保存在页头（✕ · 标题 · 保存），底栏只剩结果条与一颗满宽、
   // 触屏尺寸的测试连接。不传时与弹窗档一致。

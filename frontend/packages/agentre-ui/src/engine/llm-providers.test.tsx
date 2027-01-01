@@ -290,7 +290,7 @@ describe("W9 供应商清单读失败", () => {
   });
 });
 
-describe("F10 / F22 触屏档（供应商）", () => {
+describe("触屏档（供应商）", () => {
   it("触屏：供应商与模型开关各有 44px 点按区；桌面没有", async () => {
     const { unmount } = renderWithTranslations(
       <LlmProvidersPanel
@@ -328,7 +328,7 @@ describe("F10 / F22 触屏档（供应商）", () => {
     }
   });
 
-  it("触屏：供应商组头不再是等宽大写的「ANTHROPIC」；桌面保持", async () => {
+  it("触屏：供应商组头不是等宽大写的「ANTHROPIC」；桌面保持", async () => {
     const { unmount } = renderWithTranslations(
       <LlmProvidersPanel
         ports={createPorts()}

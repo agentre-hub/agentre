@@ -17,7 +17,7 @@ import {
 const GROUPS: PresetGroup[] = ["agent", "brand", "project", "team"];
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-/** spec「预设清单」里的顺序：key 的后半段。 */
+/** 预设清单的顺序：key 的后半段。 */
 const SPEC: Record<PresetGroup, string[]> = {
   agent: [
     "assistant",
@@ -111,7 +111,7 @@ const dict = (lang: "en" | "zh-CN") => {
 };
 
 describe("preset registry", () => {
-  it("Given the four groups, When listed, Then each has 16 keys in spec order", () => {
+  it("Given the four groups, When listed, Then each has 16 keys in order", () => {
     for (const group of GROUPS) {
       expect(presetsByGroup(group).map((p) => p.key)).toEqual(
         SPEC[group].map((name) => `preset:${group}-${name}`),

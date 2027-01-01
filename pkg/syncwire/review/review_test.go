@@ -358,7 +358,7 @@ func TestReady_DeliverablesAndChecklistIDReuse(t *testing.T) {
 		require.ErrorIs(t, err, review.ErrNothingNew)
 	})
 
-	// 规格「没有代码的审阅没有「已合并」，「已通过」就是终点（仍可改为需修改）」：不能再请求重审
+	// 没有代码的审阅没有「已合并」，「已通过」就是终点（仍可改为需修改），不能再请求重审
 	t.Run("approved no-code review is terminal and refuses ready", func(t *testing.T) {
 		approved, _, err := review.Submit(snap.Review, userActor(), review.SubmitInput{
 			Verdict: review.VerdictApprove, ViewedRound: 1,
@@ -815,30 +815,15 @@ func TestHelpers_TextAnchorableAndAttachmentID(t *testing.T) {
 		assert.False(t, review.IsTextAnchorable("text/plain", []byte{0xff, 0xfe, 0xfd}))
 		assert.False(t, review.IsTextAnchorable("image/png", []byte("not really binary bytes")))
 		assert.False(t, review.IsTextAnchorable("application/pdf", []byte("%PDF-1.7")))
-		// 规格「打开安全」：HTML、SVG 等一律只能下载，不按纯文本行评论。
+		// HTML、SVG 等一律只能下载，不按纯文本行评论。
 		assert.False(t, review.IsTextAnchorable("text/html; charset=utf-8", []byte("<p>hi</p>")))
 		assert.False(t, review.IsTextAnchorable("application/xhtml+xml", []byte("<html/>")))
 		assert.False(t, review.IsTextAnchorable("image/svg+xml", []byte("<svg/>")))
 	})
 
-	t.Run("AttachmentID and ResolveAttachmentID", func(t *testing.T) {
+	t.Run("AttachmentID", func(t *testing.T) {
 		a1 := review.Attachment{SHA256: "abcdef0123456789" + strings.Repeat("0", 48), Name: "a.txt"}
-		a2 := review.Attachment{SHA256: "abcdef0199999999" + strings.Repeat("0", 48), Name: "b.txt"}
 		assert.Equal(t, "abcdef012345", review.AttachmentID(strings.ToUpper(a1.SHA256)))
-
-		got, err := review.ResolveAttachmentID([]review.Attachment{a1, a2}, "ABCDEF012345")
-		require.NoError(t, err)
-		assert.Equal(t, a1.Name, got.Name)
-
-		_, err = review.ResolveAttachmentID([]review.Attachment{a1, a2}, "abcdef01")
-		require.ErrorIs(t, err, review.ErrAmbiguousID)
-
-		_, err = review.ResolveAttachmentID([]review.Attachment{a1, a2}, "abcdef0")
-		require.ErrorIs(t, err, review.ErrNotFound)
-
-		got, err = review.ResolveAttachmentID([]review.Attachment{a1, a2}, a2.SHA256)
-		require.NoError(t, err)
-		assert.Equal(t, a2.Name, got.Name)
 	})
 }
 

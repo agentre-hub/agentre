@@ -125,7 +125,7 @@ type outcome struct {
 	Steered        bool            `json:"steered,omitempty"`
 }
 
-// printOutcome 按 spec「等待」输出结果并换算退出码:空闲 0(stdout 最终文本)、失败 1、
+// printOutcome 输出等待的结果并换算退出码:空闲 0(stdout 最终文本)、失败 1、
 // 等待输入 4(stdout 待处理项 JSON)、超时 5。
 func printOutcome(s *sys, o outcome, asJSON bool) error {
 	if asJSON {

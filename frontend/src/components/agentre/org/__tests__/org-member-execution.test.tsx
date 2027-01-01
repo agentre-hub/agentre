@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// 成员详情「执行」栏（规格 2026-11-25「成员详情『执行』栏」）：自上而下 引擎 / 技能 / 在哪跑 /
+// 成员详情「执行」栏：自上而下 引擎 / 技能 / 在哪跑 /
 // 现在能跑在 四块。读走 Wails（本文件就地替身），写走宿主经 useOrgData.mutate 递进来的口子。
 
 const app = vi.hoisted(() => ({
@@ -469,12 +469,12 @@ describe("成员详情「执行」栏", () => {
     await waitFor(() => expect(onUpdate).toHaveBeenCalled());
     const request = onUpdate.mock.calls.at(-1)![0];
     expect(request).toMatchObject({ id: 7, name: "Eve" });
-    // 执行目标已删除：引擎、在哪跑与技能各走自己的窄写口，整行保存不再带它们。
+    // 没有执行目标：引擎、在哪跑与技能各走自己的窄写口，整行保存不带它们。
     expect(request).not.toHaveProperty("execTargets");
     expect(request).not.toHaveProperty("orderOverride");
   });
 
-  // 三态规则沿用既有技能授权（从旧执行目标技能块迁过来的两条）。
+  // 三态规则沿用技能授权。
   it("Given a globally enabled pack the member does not override, When the skills block renders, Then it is an inherited chip that cannot be removed", async () => {
     app.GetMemberEngine.mockResolvedValue(memberEngine({ skillGrants: [] }));
     app.GetMemberSkillCatalog.mockResolvedValue({
@@ -533,7 +533,7 @@ describe("成员详情「执行」栏", () => {
   });
 });
 
-// 规格 2026-12-10「成员详情『执行』栏」：引擎卡下沿「模型」「力度」两行。读走 GetMemberEngine
+// 引擎卡下沿「模型」「力度」两行。读走 GetMemberEngine
 // 的覆盖 / 适用 / 生效字段与生效配置的目录，写经宿主递进来的两个窄写口（走自动保存状态）。
 describe("成员详情「执行」栏 · 模型与力度", () => {
   const standard = {

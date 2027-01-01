@@ -32,11 +32,10 @@ func TestReplay_AskUserQuestionBlockSetsCanonicalUserAsk(t *testing.T) {
 	})
 }
 
-// TestReplay_AskUserQuestionBlock_PreservesAnswered 回归 "重新进入会话后
-// UserAskCard 又显示 WAITING" 的根因 #3: replay 路径同样在 canonical.UserAsk
-// 字面量里漏了 Answered 字段(跟 dispatcher_emitter 同形态),即使 DB 落的是
+// TestReplay_AskUserQuestionBlock_PreservesAnswered：replay 路径投影 canonical.UserAsk
+// 时必须带上 Answered(与 dispatcher_emitter 同形态)。漏了它,即使 DB 落的是
 // Answered=true,LoadChatSession → toChatMessage 投影出来的 canonical.userAsk.answered
-// 永远是零值 false → 前端 StatusPill 永远翻回 "WAITING · 等待回复"。
+// 也永远是零值 false → 重进会话后前端 StatusPill 翻回 "WAITING · 等待回复"。
 func TestReplay_AskUserQuestionBlock_PreservesAnswered(t *testing.T) {
 	Convey("已答状态在 replay 路径必须保留", t, func() {
 		cb := askUserQuestionBlockToChatBlock(blocks.UserAskBlock{
@@ -75,7 +74,7 @@ func TestReplay_ToolPermissionExitPlanModeSetsCanonicalPlanApprove(t *testing.T)
 		So(cb.Canonical.PlanApprove.PlanText, ShouldContainSubstring, "## Plan")
 	})
 
-	// sess-5405:重开会话后未决的计划卡没有按钮,用户无从审批。回放要与实时路径给出
+	// 重开会话后未决的计划卡必须有按钮,否则用户无从审批。回放要与实时路径给出
 	// 同一组按钮,按块里记下的启动权限模式装配。
 	Convey("未决 ExitPlanMode 回放带按钮组;启动模式缺省(旧数据)时首项是 accept_edits", t, func() {
 		cb := toolPermissionBlockToChatBlock(blocks.ToolPermissionBlock{

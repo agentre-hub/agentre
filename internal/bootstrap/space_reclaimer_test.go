@@ -112,7 +112,7 @@ func TestSpaceReclaimerTriggerCoalescesAndStopJoins(t *testing.T) {
 
 // Given 定时回收到点,但应用此刻不空闲(Busy 报有轮次在跑)
 // When  定时器触发
-// Then  这一次跳过,不回收;空闲后下一次定时照常回收(spec 2026-11-05 决策 15「空闲时」)。
+// Then  这一次跳过,不回收;空闲后下一次定时照常回收。
 func TestSpaceReclaimerTimerRunsOnlyWhenIdle(t *testing.T) {
 	g := newVacuumTestDB(t, "2")
 	before := freelist(t, g)

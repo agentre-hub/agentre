@@ -194,10 +194,13 @@ func TestAuthDirect_GivenPeerSpeaksAnotherProtocolVersion_WhenAuthenticating_The
 	assert.Contains(t, err.Error(), "0.0.9")
 }
 
-// Given an agentred on 0.14.0, whose auth.direct is method 67 and which answers
-// any other method "unauthorized" before authentication, When this desktop
-// presents its local direct credential, Then it reads a version mismatch.
-func TestAuthDirect_GivenAnAgentredOnTheLastReleasedVersion_WhenAuthenticating_ThenFailsWithVersionMismatch(t *testing.T) {
+// auth.direct keeps its method number across versions: a peer answers any other
+// method "unauthorized" before authentication, so a renumbered auth.direct would
+// hide a version mismatch behind that answer.
+//
+// Given an agentred on another version, When this desktop presents its local
+// direct credential, Then it reads a version mismatch.
+func TestAuthDirect_GivenAnAgentredOnAnotherVersion_WhenAuthenticating_ThenFailsWithVersionMismatch(t *testing.T) {
 	const authDirectMethod = 67
 	registry := protorpc.NewRegistry()
 	refuse := func(code int32, message string) func(context.Context, *agentrewire.AuthDirectRequest) (*agentrewire.AuthDirectResponse, error) {
@@ -211,7 +214,7 @@ func TestAuthDirect_GivenAnAgentredOnTheLastReleasedVersion_WhenAuthenticating_T
 		}
 		answer := refuse(int32(rpcerror.CodeUnauthorized), "unauthorized")
 		if number == authDirectMethod {
-			answer = refuse(int32(rpcerror.CodeProtocolVersion), wireversion.Rejection(wireversion.Protocol, "0.14.0"))
+			answer = refuse(int32(rpcerror.CodeProtocolVersion), wireversion.Rejection(wireversion.Protocol, "0.2.0"))
 		}
 		protorpc.RegisterMethod(registry, uint32(number),
 			func() *agentrewire.AuthDirectRequest { return &agentrewire.AuthDirectRequest{} }, answer)
@@ -233,7 +236,7 @@ func TestAuthDirect_GivenAnAgentredOnTheLastReleasedVersion_WhenAuthenticating_T
 	_, err = c.AuthDirect(t.Context(), &agentrewire.AuthDirectRequest{Credential: "direct-cred"})
 	var mismatch *ProtocolVersionMismatchError
 	require.ErrorAs(t, err, &mismatch)
-	assert.Equal(t, "0.14.0", mismatch.Peer)
+	assert.Equal(t, "0.2.0", mismatch.Peer)
 	assert.Equal(t, wireversion.Protocol, mismatch.Self)
 }
 
@@ -296,7 +299,7 @@ func TestAuth_GivenAnAgentredOnAnotherProtocolVersion_WhenTheDesktopHandshakes_T
 // Then  错误里对端的版本是 agentred 的,Self 是桌面端的,文字也按桌面端这一侧说 —— 照搬
 // 对方的原话会把两端说反。
 func TestClassifyHandshakeError_GivenAgentredRefusesUs_ThenTheVersionsAreNamedFromOurSide(t *testing.T) {
-	const agentred = "0.1.0"
+	const agentred = "0.2.0"
 	err := ClassifyHandshakeError(&rpcerror.Error{
 		Code: rpcerror.CodeProtocolVersion, Message: wireversion.Rejection(wireversion.Protocol, agentred),
 	})
@@ -313,7 +316,7 @@ func TestClassifyHandshakeError_GivenAgentredRefusesUs_ThenTheVersionsAreNamedFr
 // When  我们拒绝它,
 // Then  同一个错误类型带着两端的版本;没报版本时 Peer 为空。
 func TestPeerProtocolVersionError_GivenAnotherVersion_ThenItCarriesBothVersions(t *testing.T) {
-	for _, peer := range []string{"0.1.0", ""} {
+	for _, peer := range []string{"0.2.0", ""} {
 		err := PeerProtocolVersionError(peer)
 		assert.ErrorIs(t, err, ErrPeerProtocolVersionMismatch)
 		var mismatch *ProtocolVersionMismatchError

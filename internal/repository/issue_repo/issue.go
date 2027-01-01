@@ -52,8 +52,8 @@ type IssueRepo interface {
 	Update(ctx context.Context, i *issue_entity.Issue) error
 	Find(ctx context.Context, id int64) (*issue_entity.Issue, error)
 	List(ctx context.Context, filter ListFilter) ([]*issue_entity.Issue, error)
-	// ReassignProject 把 project_id 从 fromProjectID 整批改挂到 toProjectID（R11a
-	// 的项目合并）。刻意**不带 status 过滤**：软删的 issue 在 List 里看不见，逐行
+	// ReassignProject 把 project_id 从 fromProjectID 整批改挂到 toProjectID（
+	// 项目合并）。刻意**不带 status 过滤**：软删的 issue 在 List 里看不见，逐行
 	// 改挂会把它们留在原地指向一个已消失的项目。
 	ReassignProject(ctx context.Context, fromProjectID, toProjectID int64) error
 	StageCounts(ctx context.Context, filter ListFilter) (map[string]int64, error)
@@ -81,14 +81,14 @@ func (r *issueRepo) Create(ctx context.Context, i *issue_entity.Issue) error {
 		i.Createtime = now
 	}
 	i.Updatetime = now
-	// 同步标识在行创建时就地生成，未登录期间也照常写入（R1/R12a）。
+	// 同步标识在行创建时就地生成，未登录期间也照常写入。
 	i.EnsureSyncID()
 	return db.Ctx(ctx).Create(i).Error
 }
 
 func (r *issueRepo) Update(ctx context.Context, i *issue_entity.Issue) error {
 	i.Updatetime = time.Now().UnixMilli()
-	// 还没有标识的行在下一次落库时补齐（JIT），已有标识的行原样保留（R1）。
+	// 还没有标识的行在下一次落库时补齐（JIT），已有标识的行原样保留。
 	i.EnsureSyncID()
 	return db.Ctx(ctx).Model(&issue_entity.Issue{}).
 		Where("id = ? AND status = ?", i.ID, consts.ACTIVE).

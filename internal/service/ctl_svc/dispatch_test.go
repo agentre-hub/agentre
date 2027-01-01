@@ -16,8 +16,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/mock_session_dispatch"
 )
 
-// dispatch_test.go 钉住 serveSend 与派发关系登记(chat_svc.DispatchRecorder)的契约
-// (spec 2026-11-24 决策 21):会话 token 发出的每次 send(带不带 --wait、隔离与否)都在起轮
+// dispatch_test.go 钉住 serveSend 与派发关系登记(chat_svc.DispatchRecorder)的契约:会话 token 发出的
+// 每次 send(带不带 --wait、隔离与否)都在起轮
 // 之前登记一行,起轮成功转运行中,被派发方那一轮收尾时落终态;握手 token 没有派发方,不登记。
 
 const dispatchID = int64(77)
@@ -164,7 +164,7 @@ func TestServeSend_WaitDisconnectFinishesDispatchCanceled(t *testing.T) {
 	assert.Equal(t, http.StatusRequestTimeout, resp.Code)
 }
 
-// 起轮失败:行不能停在「等待」,收成失败;响应仍是今天的 500。
+// 起轮失败:行不能停在「等待」,收成失败;响应仍是 500。
 func TestServeSend_StartTurnFailureFinishesDispatchFailed(t *testing.T) {
 	rig, rec := newDispatchSendRig(t)
 	rig.chat.sendErr = errors.New("no backend")
@@ -203,7 +203,7 @@ func TestServeSend_HandshakeTokenIsNotRecorded(t *testing.T) {
 	assert.Equal(t, http.StatusOK, resp.Code)
 }
 
-// 没装登记端口时 send 与今天逐字相同(不 panic、不登记)。
+// 没装登记端口时 send 照常(不 panic、不登记)。
 func TestServeSend_WithoutRecorderBehavesAsBefore(t *testing.T) {
 	rig := newSendRig()
 

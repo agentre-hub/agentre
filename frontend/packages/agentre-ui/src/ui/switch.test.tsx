@@ -26,7 +26,7 @@ describe("Switch", () => {
   });
 
   it("亮色下滑块是纯白并带投影，从浅灰轨道上托出来", () => {
-    // 亮色轨道是 --input #cbcbd0，滑块此前是 --background #fafafa 且没有投影：
+    // 亮色轨道是 --input #cbcbd0，滑块若取 --background #fafafa 又没有投影，
     // 两者只差 1.55，关着的开关看上去是一整块浅灰。轨道刻意不加深（那一档是给
     // 「轮廓即控件」的），所以靠滑块自己站出来。
     render(<Switch aria-label="启用通知" />);

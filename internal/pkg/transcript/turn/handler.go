@@ -11,7 +11,7 @@ import (
 // Handler 处理一种 agentruntime.Event 类型。
 //
 // 参数:
-//   - ctx:turn 的 context;handler 决定何时用 context.WithoutCancel 持久化(spec §1.4)
+//   - ctx:turn 的 context;handler 决定何时用 context.WithoutCancel 持久化
 //   - ev:具体 Event 实例,handler 内做类型断言
 //   - acc:累积器(text/thinking/blocks + mutateIndex)
 //   - emit:Wails event 推送适配器

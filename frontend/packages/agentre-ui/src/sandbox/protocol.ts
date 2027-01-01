@@ -1,7 +1,7 @@
 /**
  * 隔离框与宿主之间的 JSON-RPC 2.0 协议校验与消息构造。
  *
- * 消息命名遵循 MCP Apps (2026-01-26)：
+ * 消息命名遵循 MCP Apps：
  * - 帧 → 宿主：`ui/initialize`、`ui/notifications/size-changed`、`ui/message`、
  *   `ui/open-link`、`tools/call`、`agentre/error`、`agentre/ready`、`panel/release-focus`；
  * - 宿主 → 帧：`ui/notifications/host-context-changed`、`ui/notifications/tool-input`、

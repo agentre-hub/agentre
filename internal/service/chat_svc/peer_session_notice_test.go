@@ -22,9 +22,9 @@ import (
 // Then  notice 作为**持久帧**立即发给对端,取到的号落在下一轮的用户消息之前 —— 补齐时
 // 它就停在切换发生的地方。
 //
-// 从前 appendSessionNotice 只落库不发布:对端当场看不到 notice,而它的帧一直没号,
+// appendSessionNotice 只落库不发布的话,对端当场看不到 notice,而它的帧一直没号,
 // 直到下一次建编号宇宙(宿主重启后的首次 attach)才由 NumberFrames 惰性补号 —— 补到的
-// 是末尾号,于是那条 notice 被排到了之后那一整轮的回答后面。
+// 是末尾号,那条 notice 就被排到之后那一整轮的回答后面。
 //
 // 三种切换共用 appendSessionNotice 这一个落库骨架,这里驱动其中两条公开入口;CLI 模型
 // 那一条要起 runner,走的是同一个骨架。轮末偏离提示是那一轮自己 assistant 消息里的块,
@@ -121,7 +121,7 @@ func TestSessionSettingNotice_GivenAttachedPeer_ThenPublishedInPlaceBeforeTheNex
 			assert.Less(t, notice.Seq, userSeq, "notice 的号要排在它之后那一轮的用户消息之前")
 
 			// 宿主重启:编号台账活下来,编号宇宙从落库的转录重建。补齐按号排序,notice 仍在
-			// 下一轮之前 —— 从前它在这里才惰性补到末尾号。
+			// 下一轮之前。
 			deps.svc = NewChat(NoopEmitter{}).(*chatSvc)
 			rejoined := newRecordingPeerSubscriber()
 			_, err = deps.svc.AttachPeerSession(ctx, wire.SessionAttachParams{ConversationID: convID(41)}, rejoined)

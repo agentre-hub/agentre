@@ -11,7 +11,7 @@ import type {
   EngineSettingsPorts,
 } from "../ports";
 
-// 规格 2026-12-18「手动扫描 CLI」「自动添加」在面板上的样子。
+// 「手动扫描 CLI」「自动添加」在面板上的样子。
 
 const thisMac: CLIScanDeviceView = {
   name: "mac",

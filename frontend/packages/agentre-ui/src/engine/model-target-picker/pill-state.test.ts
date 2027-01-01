@@ -213,7 +213,7 @@ describe("resolveProviderPillState 失效", () => {
   });
 });
 
-// 决策 8 的回落链：模型标识 → 供应商标识 → 后端标识 → 人形。收成纯函数是因为
+// 品牌标识的回落链：模型标识 → 供应商标识 → 后端标识 → 人形。收成纯函数是因为
 // 两端画的是同一颗 pill，脸上一格图标的优先级也只能有一份。
 describe("resolveProviderPillLogoTier 品牌标识回落链", () => {
   it("模型 ID 认得出品牌：第一格", () => {
@@ -248,7 +248,7 @@ describe("resolveProviderPillLogoTier 品牌标识回落链", () => {
     ).toBe("backend");
   });
 
-  // 三格全落空才回到人形 —— 宁可和今天一样，也不许空出一格。
+  // 三格全落空才回到人形 —— 不许空出一格。
   it("三格全落空：人形", () => {
     expect(
       resolveProviderPillLogoTier({

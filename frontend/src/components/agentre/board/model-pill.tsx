@@ -40,8 +40,8 @@ export type BoardModelPillProps = {
  * 「脸上写实际会跑哪个模型」的推导也是包里那一份 —— 这里只做宿主那一段：把本机的
  * 供应商目录拉回来，按后端兼容判据过一遍。
  *
- * 与 composer 的 `useProviderPill` **不同**的是这一颗不落库、不做远端门控：本轮没有
- * 任何路径读这三个值（规格决策 9），任务只是把「打算怎么跑」记下来。
+ * 与 composer 的 `useProviderPill` **不同**的是这一颗不落库、不做远端门控：
+ * 任务只是把「打算怎么跑」记下来。
  */
 export function BoardModelPill({
   className,

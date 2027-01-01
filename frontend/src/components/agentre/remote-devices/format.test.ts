@@ -17,8 +17,8 @@ import {
 
 const t = ((key: string, params?: Record<string, unknown>) => {
   const values: Record<string, string> = {
-    // 相对时间的文案已搬进共享包的 agentreUi bundle，key 因此带 namespace 前缀，
-    // 插值变量也统一成 i18next 的 count。
+    // 相对时间的文案在共享包的 agentreUi bundle，key 因此带 namespace 前缀，
+    // 插值变量是 i18next 的 count。
     "agentreUi:relativeTime.never": "从未",
     "agentreUi:relativeTime.justNow": "刚刚",
     "agentreUi:relativeTime.minutesAgo": `${params?.count} 分钟前`,

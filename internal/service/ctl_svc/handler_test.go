@@ -109,10 +109,10 @@ func defaultConversations() *fakeConversations {
 	return newFakeConversations(c)
 }
 
-// 回归：bootstrap 起 gateway 时就挂 handler，deps 却要等 app.Startup(registerChatService
+// bootstrap 起 gateway 时就挂 handler，deps 却要等 app.Startup(registerChatService
 // → RegisterChat 之后)才 RegisterDeps。挂上去的 handler 必须看到后接线的 deps ——
-// 构造时若拷贝快照，/ctl/v1/* 恒 503，agrctl ctl 与 agrctl acp 全废；而既有单测都直接
-// newCtlHandler 传 deps，抓不到这个先后。
+// 构造时若拷贝快照，/ctl/v1/* 恒 503，agrctl ctl 与 agrctl acp 全废；直接给
+// newCtlHandler 传 deps 的单测抓不到这个先后。
 func TestControlHandler_SeesDepsRegisteredAfterMount(t *testing.T) {
 	svc := newCtlSvc()
 	svc.token = testToken

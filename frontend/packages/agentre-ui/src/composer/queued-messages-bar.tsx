@@ -40,7 +40,7 @@ type Props = {
   onCancel: (id: string) => void;
   /**
    * 用户点单条 chip 上的「撤回到输入框」。宿主负责撤回、对端确认移除之后把原文追加进
-   * 输入框。可选：不接的宿主只有删除那一颗，与从前一样。
+   * 输入框。可选：不接的宿主只有删除那一颗。
    */
   onWithdraw?: (id: string) => void;
   /**

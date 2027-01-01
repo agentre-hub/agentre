@@ -86,7 +86,7 @@ function renderFileIcon(path: string, slot: "tab" | "overflow" | "header") {
  *   3. 装载 Monaco（装载器用 Vite 的 `?worker`，进不了纯 tsc 构建的包）并注进去；
  *   4. **给它一个容器**：桌面端是编辑区分屏的文件一侧（editor-split，宽度与
  *      比例由分屏决定），关掉最后一个标签时先播 200ms 出场动画再收起。
- *      「开在哪、多宽、能不能拖」是宿主的布局问题（spec 决策 3），控制台那侧的
+ *      「开在哪、多宽、能不能拖」是宿主的布局问题，控制台那侧的
  *      容器是详情列里一条定宽 420、不可拖的分栏。
  *
  * 每个标签绑定自己的工作根（`tab.root`，空串 = 会话主根，后端把空串解释成会话
@@ -214,7 +214,7 @@ export function FilePreviewPanel({ sessionId, cwd = "", actions }: Props) {
   }, []);
 
   // 与侧栏行菜单「用系统默认应用打开」同一份路径解析与失败提示。远端会话同样
-  // 给：文件不在本机时由 OpenPath 判出「本机没有」，提示说事实（spec 决策 10）。
+  // 给：文件不在本机时由 OpenPath 判出「本机没有」，提示说事实。
   const openFile = useOpenFile(root);
   const canOpenLocally = root !== "";
 
@@ -233,7 +233,7 @@ export function FilePreviewPanel({ sessionId, cwd = "", actions }: Props) {
         // 里那套失败标记，面板才分得出「文件不存在」（终态、不给动作）与「对端
         // 离线」（可重试）。翻不过来的失败照旧原样 reject，落包里的未归类兜底。
         if (view.unavailable) {
-          // 只认服务层今天真的会给的那两个取值,认不出来的就**不贴标记**——照
+          // 只认服务层真的会给的那两个取值,认不出来的就**不贴标记**——照
           // 直 reject 落包里的未归类兜底,而不是默认当成「离线」贴上重试按钮
           // (同 cwdUnavailableReason 的读法:逐个已知取值判等,其余走兜底)。
           const kind: FilePreviewFailureKind | undefined =

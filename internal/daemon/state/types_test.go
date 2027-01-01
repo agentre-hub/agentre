@@ -91,7 +91,7 @@ func TestState_AccountLoginRoundTripStoresOnlyOpaqueAccountData(t *testing.T) {
 	assert.Equal(t, in.Credential, out.Credential)
 }
 
-// TestState_LLMModelCatalogRoundTrip 钉死 task 6 多模型目录的持久化：Provider 名下
+// TestState_LLMModelCatalogRoundTrip 钉死多模型目录的持久化：Provider 名下
 // 保存 DefaultModelKey + Models（稳定 key + 实际 model id + 启用态），不带任何 key。
 func TestState_LLMModelCatalogRoundTrip(t *testing.T) {
 	in := &State{

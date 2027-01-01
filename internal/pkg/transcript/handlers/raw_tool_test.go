@@ -128,7 +128,7 @@ func TestToolCallHandler_CapturesPlanWrite(t *testing.T) {
 }
 
 func TestToolResultHandler_OrphanDropped(t *testing.T) {
-	Convey("孤儿外层 ToolResult 丢弃 (spec §1.2)", t, func() {
+	Convey("孤儿外层 ToolResult 丢弃", t, func() {
 		acc := turn.New()
 		err := ToolResultHandler{}.Apply(
 			context.Background(),

@@ -17,7 +17,7 @@ function dimensions(): string[] {
 }
 
 describe("RowSecondaryLine", () => {
-  it("时间轴没有组头也没有行首，三维全落第二行（决策 8）", () => {
+  it("时间轴没有组头也没有行首，三维全落第二行", () => {
     render(
       <RowSecondaryLine
         axis="time"
@@ -102,7 +102,7 @@ describe("RowSecondaryLine", () => {
     expect(screen.queryByRole("img", { name: "Offline" })).toBeNull();
   });
 
-  it("自由会话如实写宿主给的那句话并把字形置灰，不留半行空白（决策 7）", () => {
+  it("自由会话如实写宿主给的那句话并把字形置灰，不留半行空白", () => {
     render(
       <RowSecondaryLine
         axis="time"
@@ -149,7 +149,7 @@ describe("RowSecondaryLine", () => {
     ).toContain("lucide-rocket");
   });
 
-  describe("Agent 的完整身份（决策 17）", () => {
+  describe("Agent 的完整身份", () => {
     const withIdentity = (identity: {
       avatarIcon?: string;
       avatarDataUrl?: string;

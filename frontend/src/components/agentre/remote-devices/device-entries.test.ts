@@ -9,7 +9,7 @@ import type {
 import { composeDeviceEntries } from "./device-entries";
 import type { DeviceRowModel, DeviceView } from "./use-remote-devices";
 
-// spec 2026-11-25「设备页」：这台电脑、其它桌面端、agentred 同列（不含 cli）；列表顺序即
+// 这台电脑、其它桌面端、agentred 同列（不含 cli）；列表顺序即
 // 账号设备顺序（本机优先开着时本机第一）；未登录账号时只有这台电脑与已配对的 agentred。
 
 const SELF = "sha256:self";

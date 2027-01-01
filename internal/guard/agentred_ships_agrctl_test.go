@@ -10,8 +10,7 @@ import (
 
 // agentred 启动时从「自己旁边」装 agrctl(agrctlinstall.BundledSourcePath:可执行文件同目录
 // 的 agrctl),所以每一种把 agentred 交出去的形态都得把同平台的 agrctl 放在它旁边 ——
-// 少了它编译、单测全绿,只有装到机器上才发现会话里没有 agrctl(规格 2026-09-22
-// agrctl-resource-management「Executors / agentred」)。
+// 少了它编译、单测全绿,只有装到机器上才发现会话里没有 agrctl。
 
 func TestGivenTheAgentredReleaseArchiveWhenPackagedThenItShipsAgrctlForTheSamePlatform(t *testing.T) {
 	t.Parallel()

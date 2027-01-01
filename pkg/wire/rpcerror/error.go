@@ -23,8 +23,7 @@ const (
 	// that sees -32001 refreshes its own credential and retries, which is
 	// pointless when the credential was never actually rejected — the
 	// account server was simply unreachable. Callers must treat this code as
-	// retryable, not as "this device will never work" (spec
-	// 2026-09-11-opaque-credentials-auto-direct H3).
+	// retryable, not as "this device will never work".
 	CodeAccountServerUnreachable int32 = -32007
 	// CodeScopeDenied refuses a call the caller is authenticated for but not
 	// permitted to make: a personal token without the scope the method needs,

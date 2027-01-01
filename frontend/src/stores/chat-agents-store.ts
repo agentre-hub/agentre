@@ -4,10 +4,9 @@
 // (ChatPage / 命令面板 / App / 顶层 indicator) 共享同一份 state, 任何一处触发
 // reload 都让其他订阅者立刻看到最新数据。
 //
-// 这个 store 取代了原先 hook 内的 useState —— hook 之间各自维护一份会造成
-// 「sidebar 拉过、命令面板没拉」的不一致, 且 ChatPanelHost 这种「不直接调
-// hook 的组件」根本没办法触发刷新 (这是新建会话不进左栏的根因)。改成 store
-// 之后 ChatPanelHost 直接 useChatAgentsStore.getState().reload() 即可。
+// hook 内各自 useState 会造成「sidebar 拉过、命令面板没拉」的不一致, 而且
+// ChatPanelHost 这种「不直接调 hook 的组件」根本没办法触发刷新 (新建会话就不进左栏)。
+// 走 store 的话 ChatPanelHost 直接 useChatAgentsStore.getState().reload() 即可。
 //
 // reload 串行化: 同一时刻只跑一个 ListChatAgents。在飞的那一轮读的是「发起这一刻」
 // 的数据, 所以期间再来的 reload() 不能只把在飞的 promise 还回去 —— 刚写完配置的页面
@@ -155,10 +154,8 @@ export const useChatAgentsStore = create<State & Actions>((set) => {
 
         // 把 sessions 的静态字段分发到 session-meta-store。
         //
-        // projectId 现在由 ChatSessionLite 直接带上（0 = 未挂项目）。此前它只有
-        // ChatSessionDetail 才有 —— 也就是「这条会话被打开过」之后才知道自己属于哪个
-        // 项目，侧栏因此永远拿不到；单一会话索引按项目分组、以及按 Agent 分组时行首
-        // 那个项目色字形（决策 4）都要它。
+        // projectId 由 ChatSessionLite 直接带上（0 = 未挂项目）：单一会话索引按项目分组、
+        // 以及按 Agent 分组时行首那个项目色字形都要它。
         //
         // 载荷**没提到** projectId 时（旧快照 / 半截数据）不写这个键，而不是补一个 0：
         // 0 是「随手对话」这个有意义的取值，凭空写进去会把一条挂着项目的会话搬到别的组。

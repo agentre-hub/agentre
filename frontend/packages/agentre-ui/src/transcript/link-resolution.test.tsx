@@ -20,9 +20,8 @@ import {
 import { buildTranscriptRows, type TranscriptRow } from "./transcript-rows";
 
 /*
- * spec 2026-11-24-chat-right-toolwindows「文件与 localhost 链接」：链接按「AI 当时所在
- * 目录」解析，绝对路径归最深的已认领工作根。问题 8（链接按会话工作目录解析）与问题 9
- * （兄弟 worktree 的绝对路径只能交给系统打开）的复现在最前面。
+ * 链接按「AI 当时所在
+ * 目录」解析，绝对路径归最深的已认领工作根。
  */
 
 const SESSION = 42;
@@ -205,7 +204,7 @@ function clickLink(name: RegExp | string = /link|a\.ts/) {
   fireEvent.click(screen.getByRole("link", { name }));
 }
 
-describe("问题 8：AI 在 worktree 里说的相对路径", () => {
+describe("AI 在 worktree 里说的相对路径", () => {
   it("Given a turn whose tool ran in a worktree, When the text after it links src/a.ts, Then the link resolves in that worktree, not the session cwd", () => {
     const all = rows([
       message(1, [
@@ -225,7 +224,7 @@ describe("问题 8：AI 在 worktree 里说的相对路径", () => {
   });
 });
 
-describe("问题 9：兄弟 worktree 的绝对路径", () => {
+describe("兄弟 worktree 的绝对路径", () => {
   it("Given an absolute path inside a claimed sibling worktree, When clicked, Then it is previewed in that root instead of going to system open", () => {
     renderLink(`${WT2}/src/b.ts`);
 
@@ -374,7 +373,7 @@ describe("绝对路径归属", () => {
   });
 });
 
-describe("问题 5：嵌在主根里、尚未认领的 worktree", () => {
+describe("嵌在主根里、尚未认领的 worktree", () => {
   const nested = `${PRIMARY}/.worktrees/v22`;
 
   it("Given an unclaimed worktree nested inside the primary root, When a file inside it is clicked, Then it is claimed and previewed under the new root", async () => {
@@ -449,7 +448,7 @@ describe("问题 5：嵌在主根里、尚未认领的 worktree", () => {
     expect(claimPath).not.toHaveBeenCalled();
   });
 
-  // spec「识别信号 · 认领」:落在已认领根之内但属于另一个工作树的路径也认领为新根 ——
+  // 落在已认领根之内但属于另一个工作树的路径也认领为新根 ——
   // 已认领的 worktree 里再建的 worktree 同样是「同一仓库尚未认领的 worktree」。
   it("Given an unclaimed worktree nested inside an already claimed worktree, When a file inside it is clicked, Then it is claimed and previewed under the nested root", async () => {
     const inner = `${WT}/.claude/worktrees/inner`;
@@ -664,7 +663,7 @@ describe("宿主不提供工作根时（agentre-server）行为不变", () => {
   });
 });
 
-describe("子目录 cd 后的相对路径探测消歧（sess-5515 回归）", () => {
+describe("子目录 cd 后的相对路径探测消歧", () => {
   it("Given AI cd'd into a subdirectory and wrote a repo-root-relative directory, When clicked, Then itemCwd candidate is checked first and owningRoot fallback opens the real directory", async () => {
     statWorkspacePath.mockResolvedValue({
       exists: true,

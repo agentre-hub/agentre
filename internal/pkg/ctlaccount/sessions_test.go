@@ -14,7 +14,7 @@ import (
 )
 
 // 一条没钉模型（跟随）的会话，get session 的 model 是它那位成员这一层之后实际跑的模型
-// （spec 2026-12-10：会话 > 成员 > 引擎配置）：成员的覆盖适用时就是成员设定的那个，否则是
+// （会话 > 成员 > 引擎配置）：成员的覆盖适用时就是成员设定的那个，否则是
 // 引擎配置的固定模型。提供方默认 / CLI 默认时不知道是哪个，交回空串 —— 不猜。
 func TestSessionModel_GivenAFollowingSession_ThenTheAgentsEffectiveModelRunsOverTheEngines(t *testing.T) {
 	agentDoc := func(a *agentrewire.CtlAgent) *agentrewire.CtlResource {
@@ -142,7 +142,7 @@ func TestAnswer_GivenAnsweredBy_ThenForwardsOnWireAndEmptyLeavesEmpty(t *testing
 
 	require.Len(t, gotReqs, 2)
 	assert.Equal(t, "Telegram · Alice", gotReqs[0].GetAnsweredBy())
-	assert.True(t, gotReqs[0].GetAllow())
+	assert.True(t, (gotReqs[0].GetDecision() == "once"))
 	assert.Empty(t, gotReqs[1].GetAnsweredBy())
-	assert.False(t, gotReqs[1].GetAllow())
+	assert.False(t, (gotReqs[1].GetDecision() == "once"))
 }

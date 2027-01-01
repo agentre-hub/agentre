@@ -6,7 +6,7 @@
 import { create } from "zustand";
 import type { SessionFilterValue } from "@agentre-hub/agentre-ui";
 
-/** 筛选 chips：单选。null = 全部（决策 8）。 */
+/** 筛选 chips：单选。null = 全部。 */
 export type StatusFilter = Exclude<SessionFilterValue, "all"> | null;
 
 type Updater<T> = T | ((prev: T) => T);

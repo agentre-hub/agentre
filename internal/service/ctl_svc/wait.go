@@ -23,7 +23,7 @@ func (h *ctlHandler) poll() time.Duration {
 	return defaultPollInterval
 }
 
-// outcomeDTO 是一次等待的结果(spec「等待」):idle 带最后一轮的最终文本,failed 带错误
+// outcomeDTO 是一次等待的结果:idle 带最后一轮的最终文本,failed 带错误
 // 摘要,waiting 带待处理项,running 表示等到超时会话仍在跑。
 type outcomeDTO struct {
 	Status  string           `json:"status"`

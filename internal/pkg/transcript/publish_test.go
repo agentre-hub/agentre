@@ -78,7 +78,7 @@ func TestFramePublisher_CommitOnlyAfterTheFramesReallyWentOut(t *testing.T) {
 // 未定稿尾巴,它之前那些已经收口的消息一格不动。
 //
 // 砍掉的那一段是「取号会取错」的那一段:半截正文占掉一个号之后,收口时同一个位置的
-// 内容变了只能再取一个末尾号,对端于是收到同一段话两遍(硬不变量 1 的「重」)。
+// 内容变了只能再取一个末尾号,对端于是收到同一段话两遍。
 func TestWithoutUnsettledTail_TrimsOnlyTheInflightMessage(t *testing.T) {
 	frames := []transcript.KeyedFrame{
 		keyed(6, 0, "text", "prev-text"),

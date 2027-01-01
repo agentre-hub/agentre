@@ -3,7 +3,7 @@ import { create } from "zustand";
 import { GetAppSetting, UpdateAppSettings } from "../../wailsjs/go/app/App";
 import type { app_settings_svc } from "../../wailsjs/go/models";
 
-/** 单击一个文件时的去向。allowlist 外的文件不参与这个选择（spec 决策 2）。 */
+/** 单击一个文件时的去向。allowlist 外的文件不参与这个选择。 */
 export type FileOpenAction = "preview" | "external";
 
 export type FileSettings = {
@@ -29,7 +29,7 @@ async function readRaw(key: string): Promise<string | null> {
 }
 
 // 只认得 "external" 这一个非默认取值：键没被设置过、或存进去的是别的东西时都按
-// 默认的内置预览处理（spec 决策 3）。
+// 默认的内置预览处理。
 function parseOpenAction(raw: string | null): FileOpenAction {
   return raw === "external" ? "external" : DEFAULT_FILE_SETTINGS.openAction;
 }

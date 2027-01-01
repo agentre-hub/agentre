@@ -54,7 +54,7 @@ func collect(evs []Event, into *collected) {
 // TestSession_StreamsPartialTextDeltas —— stream_event 的 content_block_delta 必须
 // 逐帧翻成 EventTextDelta / EventThinkingDelta(否则上层只能在整段生成完、merged
 // assistant 帧到达那一刻才第一次看到文字:首 token 时延 ≈ 整轮时长,tok/s 分母塌成
-// 几十毫秒 —— sess-3226 的 75331 tok/s 就是这么来的);merged assistant 帧随后不得
+// 几十毫秒);merged assistant 帧随后不得
 // 把同一段正文再吐一遍(否则转录里文字翻倍)。
 func TestSession_StreamsPartialTextDeltas(t *testing.T) {
 	s := &Session{}
@@ -162,8 +162,8 @@ func TestSession_MergedFrameUsageStillEmittedWithoutPartials(t *testing.T) {
 	assert.Equal(t, 20, usages[0].Usage.CompletionTokens)
 }
 
-// toolOnlyTurnFrames —— 一跳「一句话不吐、直接甩工具调用」的真实帧序(sess-3241 的
-// 形态,实测自 raw frame 日志):message_start → content_block_start(tool_use) →
+// toolOnlyTurnFrames —— 一跳「一句话不吐、直接甩工具调用」的真实帧序
+// (实测自 raw frame 日志):message_start → content_block_start(tool_use) →
 // input_json_delta… → merged assistant 帧(只有 tool_use 块)。全程没有 text /
 // thinking 增量。
 func toolOnlyTurnFrames() []string {
@@ -178,8 +178,7 @@ func toolOnlyTurnFrames() []string {
 
 // TestSession_ToolOnlyHopReportsOutputStart —— 一跳只产出工具调用时,首 token 的唯一
 // 线索是 content_block_start:上层(chat_svc turn/timing.go)拿它记 TTFT。没有它,
-// 「首 token」要等到模型终于开口说正文那一刻才被记下 —— sess-3241 里 190s 的一轮
-// 报了 166s 的首 token,就是 23 跳工具全程无人记表的结果。
+// 「首 token」要等到模型终于开口说正文那一刻才被记下(前面的工具跳全程无人记表)。
 //
 // content_block_start 对 text / thinking 块同样产出:它比第一条 text_delta 更早,
 // 是同一口径下更准的开表点,text_delta 那条 NoteVisibleToken 退化成老 CLI(未开

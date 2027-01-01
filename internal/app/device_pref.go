@@ -8,8 +8,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// 设备偏好与设备相关配置（spec 2026-11-25「设备页」可编辑项、「项目」默认设备、「LLM 供应商」
-// 谁能连到）。账号设备顺序里的设备与派发同一组：本机、账号里的其它桌面端与 agentred、
+// 设备偏好与设备相关配置（设备页可编辑项、项目默认设备、LLM 供应商
 // 已配对的 agentred（未登录账号时只有本机与已配对的 agentred）。
 
 // UpdateDeviceLabelsRequest 整体替换一台设备的标签。

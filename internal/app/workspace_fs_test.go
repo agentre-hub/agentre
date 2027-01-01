@@ -84,8 +84,7 @@ func TestWorkspaceFsClaimPath_ClaimErrorSurfaces(t *testing.T) {
 	assert.Equal(t, []string{"Claim"}, stub.calls, "认领失败时不再取集合")
 }
 
-// 界面取工作根(挂载 / 轮次结束)走重验的那条:进程里被删掉的 worktree 由此出集合
-// (spec「worktree 被移除」)。
+// 界面取工作根(挂载 / 轮次结束)走重验的那条:进程里被删掉的 worktree 由此出集合。
 func TestWorkspaceFsWorkRoots_ReverifiesClaimedRoots(t *testing.T) {
 	roots := []workspace_fs_svc.WorkRootView{{Path: "/repo", Name: "repo", IsPrimary: true}}
 	stub := &stubWorkspaceFs{roots: roots}
@@ -122,8 +121,7 @@ func TestWorkspaceFsStat_DelegatesToService(t *testing.T) {
 }
 
 // 界面取工作根时同时拿到从集合中消失的根(带 removed 标记,排在集合之后):
-// 会话没开着时被移除的根,前端只能从这里知道它曾是一个根(spec「worktree 被移除」的
-// 「（已移除）」分组)。
+// 会话没开着时被移除的根,前端只能从这里知道它曾是一个根(「（已移除）」分组)。
 func TestWorkspaceFsWorkRoots_AppendsRemovedRootsAfterTheSet(t *testing.T) {
 	roots := []workspace_fs_svc.WorkRootView{{Path: "/repo", Name: "repo", IsPrimary: true}}
 	removed := []workspace_fs_svc.WorkRootView{{Path: "/repo/.claude/worktrees/x", Name: "x", IsWorktree: true, Removed: true}}

@@ -9,10 +9,9 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// TargetsAnotherMachine 是「这一档要不要派到别的机器上跑」的全仓单一判据。它取代了
-// 散在 20+ 处的 `be.IsRemote() && !IsSelfDevice(be.DeviceID)` 手写组合 —— R13 认领后
+// TargetsAnotherMachine 是「这一档要不要派到别的机器上跑」的全仓单一判据。认领后
 // 本机 backend 的 DeviceID 就是本机指纹，只问 IsRemote() 会把本机判成远端，漏一处就
-// 出一个 bug（已经踩过两次：文件面板打不开、本机会话显示离线/未配对）。
+// 出一个 bug（文件面板打不开、本机会话显示离线/未配对）。
 func TestTargetsAnotherMachine(t *testing.T) {
 	Convey("Given this installation has a device fingerprint", t, func() {
 		_, _, kc, _, svc := setupSvc(t)
@@ -25,7 +24,7 @@ func TestTargetsAnotherMachine(t *testing.T) {
 			So(remote_device_svc.TargetsAnotherMachine(""), ShouldBeFalse)
 			So(remote_device_svc.ExternalDeviceID(""), ShouldEqual, devicefp.Carrier(""))
 		})
-		Convey("本机指纹（R13 认领后的本机档）不是别的机器", func() {
+		Convey("本机指纹（认领后的本机档）不是别的机器", func() {
 			So(remote_device_svc.TargetsAnotherMachine("sha256:self"), ShouldBeFalse)
 			So(remote_device_svc.ExternalDeviceID("sha256:self"), ShouldEqual, devicefp.Carrier(""))
 		})

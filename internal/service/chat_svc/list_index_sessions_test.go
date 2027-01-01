@@ -16,8 +16,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo/mock_chat_repo"
 )
 
-// ListIndexSessions 是单一会话索引的分页查询（见
-// docs/specs/2026-08-16-unified-chat-index.md）。三个 scope 走同一条查询、返回**同一种
+// ListIndexSessions 是单一会话索引的分页查询。三个 scope 走同一条查询、返回**同一种
 // 载荷**，索引三个轴因此只需要一处投影：
 //   - recent  ：跨 agent、跨项目的全局最近活动（「按时间」档）
 //   - free    ：project_id = 0 的会话（「随手对话」组）—— ListSessions 挡在 projectID > 0
@@ -56,7 +55,7 @@ func TestListIndexSessions_RecentScope(t *testing.T) {
 	require.Len(t, got.Sessions, 2)
 	assert.Equal(t, int64(100), got.Total)
 	assert.True(t, got.HasMore, "40+2 < 100 时还有下一页")
-	// 索引的行首要放「分组没说的那一维」（决策 4/5），所以每行必须自带 agent 与项目。
+	// 索引的行首要放「分组没说的那一维」，所以每行必须自带 agent 与项目。
 	assert.Equal(t, int64(1), got.Sessions[0].AgentID)
 	assert.Equal(t, int64(3), got.Sessions[0].ProjectID)
 	assert.Equal(t, int64(2), got.Sessions[1].AgentID)
@@ -189,7 +188,7 @@ func TestListIndexSessions_ProjectScopeRequiresPositiveID(t *testing.T) {
 
 // ── machine scope ────────────────────────────────────────────────────────────
 //
-// 第四个 scope，给桌面端的「按机器」轴（docs/specs/2026-08-21-index-glyph-and-machine-axis.md）。
+// 第四个 scope，给桌面端的「按机器」轴。
 // 分组这一维是 chat_entity.Session.ExecDeviceID —— 会话表上的一列，**0 = 本机执行**。
 // 与项目 scope 的判据差一格正是因为这个 0：项目那边 0 有专门的 free scope，这边 0 是
 // 一台正当的机器（本机），拒绝它就等于本机那一组永远取不到数。
@@ -253,13 +252,11 @@ func TestListIndexSessions_MachineScopeRejectsNegativeDevice(t *testing.T) {
 
 // ── 搜索：关键词是 scope 的一部分 ────────────────────────────────────────────
 //
-// 索引的搜索框此前只在**前端已加载的那一页**上做子串匹配，命中范围等于首屏窗口
-// （项目组 5 条 / 时间轴 30 条），库里更早的会话搜不出来。修法是把关键词并进取数
-// 本身：每条轴本来就各有一条查询，加上 Keyword 之后列表、总数、翻页全都自动是
-// 「过滤后」的口径，前端不再需要第二套过滤。
+// 关键词必须并进取数本身：只在**前端已加载的那一页**上做子串匹配，命中范围等于首屏窗口
+// （项目组 5 条 / 时间轴 30 条），库里更早的会话搜不出来。每条轴各有一条查询，加上
+// Keyword 之后列表、总数、翻页全都自动是「过滤后」的口径，前端不需要第二套过滤。
 //
-// 关键词与「按哪一维分组」是正交的两件事，所以它必须能叠在每一个 scope 上 ——
-// 尤其是机器轴：那一维的会话此前完全没有搜索可言。
+// 关键词与「按哪一维分组」是正交的两件事，所以它必须能叠在每一个 scope 上，机器轴也不例外。
 
 func TestListIndexSessions_KeywordRidesOnEveryScope(t *testing.T) {
 	ctx := context.Background()

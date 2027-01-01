@@ -53,14 +53,14 @@ type SyncStateRepo interface {
 	// ClaimForAccount 把本机**不属于 accountID**的存活行归入它，返回被收进来的那些
 	// 行供上行入队。两类行都收：
 	//
-	//   - 尚未属于任何账号的行（R12a）。还没有同步标识的行在这里就地补一个 ——
+	//   - 尚未属于任何账号的行。还没有同步标识的行在这里就地补一个 ——
 	//     标识本该在行创建时生成，这一路只兜住没有的那几行。
-	//   - 属于**别的**账号的行（规格 2026-09-04 决策 1）。这一类的同步版本号一并
+	//   - 属于**别的**账号的行。这一类的同步版本号一并
 	//     清零：那是上一个账号那套序列里的坐标，在这个账号里既不可比、也不能当基
-	//     版本用（拿它上行是撒谎，见决策 2），清零后按 R4a 当新建。
+	//     版本用（拿它上行是撒谎），清零后当新建。
 	//
 	// 两类共用「存活」判据：本机已软删的行与墓碑一律不收——给一个账号推它从没有过
-	// 的墓碑会按 R6 永久占掉那个同步标识，那个对象在这个账号里再也建不回来。
+	// 的墓碑会永久占掉那个同步标识，那个对象在这个账号里再也建不回来。
 	// 带界面的插件也不收，见 withoutPluginUI。
 	//
 	// exceptSyncIDs 里的行这一次不收，归属原样留着。
@@ -70,13 +70,13 @@ type SyncStateRepo interface {
 	// 全量快照整个挡在门外（applyInbound 的版本守卫是「本机版本 >= 来的版本就不
 	// 落」，旧序列的 500 永远大过新序列的 3）。
 	//
-	// **不按账号过滤**（规格 2026-09-04）。换账号时本机的行还盖着**上一个**账号的
+	// **不按账号过滤**。换账号时本机的行还盖着**上一个**账号的
 	// 版本号，按当前账号过滤等于一行都清不到；而跨账号唯一会撞上的那个固定同步标识
 	// （agent_entity.DefaultAgentSyncID）恰恰因此让新账号的那份被守卫挡掉，随后被
 	// 上一个账号那份覆盖上去。未归属的行本来就没有版本号，收进来是空操作。
 	//
 	// 只清版本号：同步标识、所属账号与**墓碑标记**一律不动——清掉墓碑标记等于
-	// 让已经删掉的行重新变成一条待上行的新建（R6）。
+	// 让已经删掉的行重新变成一条待上行的新建。
 	//
 	// 未登录时不会被调用：唯一的调用方是 sync_svc 的身份 rebase，而那条路径在
 	// SyncOnce 里排在取账号之后。
@@ -91,7 +91,7 @@ type SyncStateRepo interface {
 	// ListUnsyncedTombstones 列出某账号名下**本机已经软删、但这条删除从没送达过
 	// server** 的行（同步标识 + 它当前的版本号，供上行当基版本）。
 	//
-	// 这是「删除必须到达各端」（R6）在本机这一侧的兜底。会落进这个集合的行有两
+	// 这是「删除必须到达各端」在本机这一侧的兜底。会落进这个集合的行有两
 	// 类：登出期间删掉的（那一刻没有账号可入队），以及历史上任何一次入队没发生
 	// 的删除。它们此后不被别的取数看见——ClaimForAccount 与 ListUnversioned 都只收
 	// **存活**的行——server 那份于是一直活着。
@@ -105,7 +105,7 @@ type SyncStateRepo interface {
 	ListUnsyncedTombstones(ctx context.Context, kind string, accountID int64) ([]ClaimedRow, error)
 }
 
-// ClaimedRow 是一次认领里被收进当前账号的一行（R12a）。
+// ClaimedRow 是一次认领里被收进当前账号的一行。
 type ClaimedRow struct {
 	SyncID  string
 	Version int64
@@ -314,7 +314,7 @@ func (r *syncStateRepo) ClaimForAccount(
 		return nil, nil
 	}
 
-	// 只认领**存活**的行：本机已经软删的行不该被当成一次新建推上账号（R6）。
+	// 只认领**存活**的行：本机已经软删的行不该被当成一次新建推上账号。
 	//
 	// 行定位用**声明出来的主键列 id**，不用 SQLite 的 rowid 伪列：这些表的 rowid 是
 	// `id INTEGER PRIMARY KEY` 的**别名**，驱动把它的列名回报成声明列的名字（`id`），
@@ -379,7 +379,7 @@ func (r *syncStateRepo) ClaimForAccount(
 			map[string]any{"sync_account_id": accountID}); err != nil {
 			return err
 		}
-		// 上一个账号那套序列里的坐标：清零，并按 0 交回去当基版本（R4a 新建）。
+		// 上一个账号那套序列里的坐标：清零，并按 0 交回去当基版本（当新建）。
 		if err := claimLocalIDsInBatches(tx, table, fromOtherAccount,
 			map[string]any{"sync_account_id": accountID, "sync_version": 0}); err != nil {
 			return err
@@ -460,7 +460,7 @@ func (r *syncStateRepo) ResetVersions(ctx context.Context, kind string) error {
 	//
 	// 但只清**存活**的行（与 ClaimForAccount 同一套判据）。软删行上的版本号不是一个
 	// 待重建的坐标，而是「server 见过这一行」这条事实本身——ListUnsyncedTombstones
-	// 正是靠 sync_version != 0 找出「本机已删、这条删除却从没送达」的那些行（R6 的
+	// 正是靠 sync_version != 0 找出「本机已删、这条删除却从没送达」的那些行（删除的
 	// 本机兜底）。把它一并清掉，等于在换账号时静默擦掉上一个账号欠着的每一条删除，
 	// 登回那个账号时再也没有任何取数会看见它们，server 上于是永远留着用户删过的对象。
 	query := db.Ctx(ctx).Table(table).
@@ -484,7 +484,7 @@ func (r *syncStateRepo) ListUnversioned(ctx context.Context, kind string, accoun
 	}
 
 	// 与 ClaimForAccount 同一套「存活」判据：本机已经软删的行不该被当成一次新建推上
-	// 账号（R6），墓碑同理。
+	// 账号，墓碑同理。
 	query := db.Ctx(ctx).Table(table).
 		Where("sync_account_id = ? AND sync_version = 0 AND sync_deleted_at = 0 AND sync_id != ''", accountID)
 	if hasStatusColumn(kind) {

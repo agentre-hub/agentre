@@ -178,7 +178,7 @@ export type ChatComposerProps = Omit<
    */
   inputMode?: "touch";
   /**
-   * 底层 CLI 异步预测的下一条用户输入（A2 轻胶囊挂在输入框上方）。
+   * 底层 CLI 异步预测的下一条用户输入（轻胶囊挂在输入框上方）。
    * 仅在空闲且草稿为空、非编辑/命令模式下显示；Tab 或点击填入编辑框，不直接发送。
    */
   promptSuggestion?: string | null;
@@ -202,8 +202,7 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
  * 上限是 10 MB。超限的后果不是「这一次发送失败了」,是整条物理连接被拆掉、那台机器上
  * 所有会话一起重连(见 limits.gen.ts 上 MaxPayloadBytes 的说明)。
  *
- * 取的是生成常量而不是自己算:它由同一个 Go 生成器从 pkg/wire/wirelimits 写出,
- * 而那个数正是「三处曾经不同源」栽过跟头的那一个。
+ * 取的是生成常量而不是自己算:它由同一个 Go 生成器从 pkg/wire/wirelimits 写出。
  */
 const MAX_ATTACHMENT_TOTAL_BYTES = MaxAttachmentBytes;
 
@@ -248,9 +247,9 @@ function totalImageBytes(images: readonly { dataUrl: string }[]): number {
  * 再添 `adding` 个原始字节会不会撑破总量预算。
  *
  * 两条入口共用这一处:一处是贴/粘(`addFiles`),一处是拖入(`handleDroppedPaths`)。
- * 拖入那条此前只经过 `resolveDroppedPaths` 的**张数**配额,而宿主拒的是字节总量 ——
- * 四张各 4 MB 拖得进来、贴得上,按下发送时整轮被 `chat_svc.blocksFromSendImages`
- * 拒掉,回的是一个笼统的参数错误,用户写的那句话连同图一起没了。
+ * 拖入那条在 `resolveDroppedPaths` 里只过**张数**配额,而宿主拒的是字节总量 ——
+ * 不在这里拦的话,四张各 4 MB 拖得进来、贴得上,按下发送时整轮被
+ * `chat_svc.blocksFromSendImages` 拒掉,回的是一个笼统的参数错误,用户写的那句话连同图一起没了。
  */
 function overAttachmentBudget(
   current: readonly { dataUrl: string }[],
@@ -371,7 +370,7 @@ export const ChatComposer = React.forwardRef<
       if (tabNudgeTimerRef.current) clearTimeout(tabNudgeTimerRef.current);
     };
   }, []);
-  // 停止只在宿主真的接了 onStop 时出现 —— agentre-server 不接，行为与从前一样。
+  // 停止只在宿主真的接了 onStop 时出现。
   const stopAvailable = running && !!onStop && !editing;
   const touch = inputMode === "touch";
 
@@ -1125,7 +1124,7 @@ export const ChatComposer = React.forwardRef<
           ) : (
             input
           )}
-          {/* 底栏恒为单行（Hard invariant 1），且不得横向溢出（Hard invariant 2）。 */}
+          {/* 底栏恒为单行，且不得横向溢出。 */}
           {/* 胶囊里底栏拆进同一行（contents）：＋ 排到输入框前，提交位留在最右。 */}
           <div
             data-slot="composer-bar"

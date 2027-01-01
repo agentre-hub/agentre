@@ -14,8 +14,8 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
 )
 
-// pending_delete_replay.go 把 chat_pending_deletes 里记下的待删除补发出去（spec
-// 2026-11-12 决策 12）：账号登录 / 登录刷新、配对 agentred 上线、启动时各触发一次。
+// pending_delete_replay.go 把 chat_pending_deletes 里记下的待删除补发出去：账号登录 / 登录刷新、配
+// 对 agentred 上线、启动时各触发一次。
 // 发送本身复用 delete_propagation.go 的 deleteSavedSession / deleteOnAgentred。
 // 日志只记对话身份、指纹与计数，不记标题与内容。
 

@@ -1,17 +1,17 @@
 // Package portforward 是端口转发在**被访问的那台设备**上的判定面:这台机器允许把
 // 哪些目标转出去(声明族),以及一次 open 该不该落地(授权闸门)。
 //
-// 两种执行端共用这一份实现。规格「设备侧的目标限制」把 agentred 与桌面端并列写成
-// 「两类设备都可能是被访问的一方」,而它们共用同一份实体与仓储(port_forward_entity
+// 两种执行端共用这一份实现。agentred 与桌面端
+// 都可能是被访问的一方,而它们共用同一份实体与仓储(port_forward_entity
 // / port_forward_repo,各自一个 SQLite 库);判定若各写一份,两台机器对同一条声明就
 // 会给出两种答复。包住在 internal/daemon/ 下而被桌面端一并 import,与 remotefs /
 // workspacefs / handlers 是同一条既有路子。
 //
-// **open 按映射 id 定位,只拨声明里存着的目标。** 规格「映射与目标」一节把目标从
-// 裸端口扩成了 http(s)://host:port(Create/List 按 normalizeTarget 规范化),端口
-// 于是不再是一条映射的身份;open 带来的只有 id,闸门按 id 取出那条声明,判过存在与
-// 启用之后,拨的是**声明里存着的**目标 —— open 的协议里没有任何一格能改它(规格
-// Hard invariant)。主机名在这台设备上解析,https 在这台设备上做 TLS(见 DialTarget)。
+// **open 按映射 id 定位,只拨声明里存着的目标。** 目标是 http(s)://host:port
+// (Create/List 按 normalizeTarget 规范化),端口不是一条映射的身份;open 带来的只有 id,
+// 闸门按 id 取出那条声明,判过存在与
+// 启用之后,拨的是**声明里存着的**目标 —— open 的协议里没有任何一格能改它。
+// 主机名在这台设备上解析,https 在这台设备上做 TLS(见 DialTarget)。
 package portforward
 
 import (
@@ -38,8 +38,8 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 )
 
-// 领域失败。每一个都直接带着过线的码:调用方按码分支(规格「断开与失败」要的正是
-// 这个分辨率——「等那台机器回来」「去把服务起起来」「那个端口压根没被声明出来」是
+// 领域失败。每一个都直接带着过线的码,调用方按码分支
+// (「等那台机器回来」「去把服务起起来」「那个端口压根没被声明出来」是
 // 三件不同的事)。*rpcerror.Error 同时是 protorpc.Error,wireinbound.ConvertError
 // 原样放行,途中不会被折成 -32603。
 var (
@@ -252,7 +252,7 @@ func (h *Handlers) dialTarget(ctx context.Context, mapping *port_forward_entity.
 
 // withDeclaredTarget 给「目标连不上」的回绝附上这条声明的 id 与规范化目标
 // (Details,约定见 rpcerror.CodePortForwardNoListener):宿主手上只有映射 id,而它的
-// 失败页要把话说到具体的目标上(规格「失败的呈现」)。交回的是一份副本 —— 包级的
+// 失败页要把话说到具体的目标上。交回的是一份副本 —— 包级的
 // 三个错误值是共享的,不能就地写。
 func withDeclaredTarget(refusal *rpcerror.Error, mapping *port_forward_entity.PortForward) error {
 	details, err := proto.Marshal(&agentrewire.PortForwardMapping{Id: mapping.ID, Target: mapping.Target})
@@ -264,7 +264,7 @@ func withDeclaredTarget(refusal *rpcerror.Error, mapping *port_forward_entity.Po
 	return &named
 }
 
-// dialFailure 把一次拨号失败归成「目标连不上」的三种原因之一(规格「失败归因」):
+// dialFailure 把一次拨号失败归成「目标连不上」的三种原因之一:
 // 名字解析失败、TLS 校验失败,其余一律算连接被拒 / 够不着 —— 三件事用户要做的不同
 // (去查主机名、去勾「忽略证书错误」、去把服务起起来)。按错误的类型判,不按文本。
 //
@@ -299,7 +299,7 @@ func storedTarget(mapping *port_forward_entity.PortForward) (Target, error) {
 }
 
 // List 交出这台设备上的全部手动端口转发声明（隐藏程序应用自动管理的保留映射）。
-// 不按来源收窄:规格明写任何一个有权连上这台设备的客户端看到的是同一份。
+// 不按来源收窄:任何一个有权连上这台设备的客户端看到的是同一份。
 func (h *Handlers) List(ctx context.Context, _ *agentrewire.PortForwardListRequest) (*agentrewire.PortForwardListResponse, error) {
 	rows, err := h.repo.List(ctx)
 	if err != nil {
@@ -317,7 +317,7 @@ func (h *Handlers) List(ctx context.Context, _ *agentrewire.PortForwardListReque
 }
 
 // Create 新增一条声明,交回**设备落库之后**的那一行。目标**不可编辑**:要换目标
-// 就删掉重建(规格「映射与目标」一节),所以这里没有 Update。
+// 就删掉重建,所以这里没有 Update。
 func (h *Handlers) Create(ctx context.Context, request *agentrewire.PortForwardCreateRequest) (*agentrewire.PortForwardCreateResponse, error) {
 	scheme, host, port, err := normalizeTarget(request.GetTarget())
 	if err != nil {
@@ -380,7 +380,7 @@ func (h *Handlers) SetEnabled(ctx context.Context, request *agentrewire.PortForw
 		return nil, ErrNotDeclared
 	}
 	if !row.Enabled {
-		// 停用不只是「此后的访问一律被拒」:规格「断开与失败」明写正在进行的流立即
+		// 停用不只是「此后的访问一律被拒」:正在进行的流也立即
 		// 关闭。少了这一步,用户按下开关之后那条还在跑的下载会一直跑到自己结束,
 		// 界面上的开关与设备上的实际行为对不上。
 		h.revoke(row.ID, revokedDisabled)
@@ -408,8 +408,7 @@ func validPortNumber(port int) bool {
 	return port > 0 && port <= 65535
 }
 
-// defaultPortFor 是 http(s)://host[:port] 省略端口时按协议取的默认值(规格
-// 「映射与目标」一节)。
+// defaultPortFor 是 http(s)://host[:port] 省略端口时按协议取的默认值。
 func defaultPortFor(scheme string) int {
 	if scheme == "https" {
 		return 443
@@ -419,8 +418,8 @@ func defaultPortFor(scheme string) int {
 
 // normalizeTarget 把目标的三种写法(纯端口简写 / host:port / http(s)://host[:port])
 // 规范化成 (scheme, host, port)。以下写法一律回 ErrInvalidTarget:路径、查询串、
-// 用户信息、http(s) 以外的协议、端口越界、主机为空——六种理由报同一个码,规格
-// 「映射与目标」一节没有把它们分开,调用方也不需要对六种输入错误分别猜。
+// 用户信息、http(s) 以外的协议、端口越界、主机为空——六种理由报同一个码,
+// 调用方不需要对六种输入错误分别猜。
 func normalizeTarget(raw string) (scheme, host string, port int, err error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -484,7 +483,7 @@ func normalizeHostPortTarget(raw string) (string, string, int, error) {
 }
 
 // canonicalTarget 把规范化的三元组拼回线上/库里那条规范字符串——总是带着端口,
-// 即便端口等于协议的默认值(规格「映射与目标」一节)。
+// 即便端口等于协议的默认值。
 // IPv6 字面量带回方括号,这条串才能被 storedTarget 原样读回来。
 func canonicalTarget(scheme, host string, port int) string {
 	return scheme + "://" + net.JoinHostPort(host, strconv.Itoa(port))
@@ -492,7 +491,7 @@ func canonicalTarget(scheme, host string, port int) string {
 
 // isDuplicateTarget 认出「目标已被声明」这一种写失败。
 //
-// gorm 只有开了 TranslateError 才给得出 ErrDuplicatedKey,而两个宿主今天都没开;
+// gorm 只有开了 TranslateError 才给得出 ErrDuplicatedKey,而两个宿主都没开;
 // 在那之前只剩驱动自己那句话可认(glebarez/sqlite 说 "UNIQUE constraint failed",
 // 仓储用例里那条 MySQL 形状的 "Duplicate entry" 是同一件事的另一种说法)。两种都
 // 认,是因为认错的代价不对称:漏认只会把一次可就地改正的输入错误说成 -32603。
@@ -520,8 +519,8 @@ func internalError(err error) error {
 //     只能发生在把行折成帧的这一步——放到每个消费方各自做,迟早有一处忘了,那一
 //     处的列表会把时间显示成公元五万年。
 //   - **没有所有者那一格,库上与线上都没有。** 全部映射对这台设备上的任何合法
-//     客户端都是同一份,不按来源拆分,所以那一列会是恒定值(规格「数据」一节;
-//     port_forward_entity 的包注释展开了同一条理由)。线上留一格更糟——用调用方
+//     客户端都是同一份,不按来源拆分,所以那一列会是恒定值(port_forward_entity 的包注释展开了同一条理
+//     由)。线上留一格更糟——用调用方
 //     的身份去填,答的是「谁在问」而不是「谁声明的」。
 func toWire(row *port_forward_entity.PortForward) *agentrewire.PortForwardMapping {
 	return &agentrewire.PortForwardMapping{

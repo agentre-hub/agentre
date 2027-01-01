@@ -70,7 +70,7 @@ type LlmProvidersPanelProps = {
   // 已打开的弹窗保留用户正在编辑的内容。首次挂载时的值不触发额外拉取。
   refreshSignal?: number | string;
   // 逐层档（手机）：宿主自己管列表页与详情页之间的导航，面板一次只渲染其中一层。
-  // 不传 layer 时仍是今天的左右双栏。
+  // 不传 layer 时是左右双栏。
   layer?: "list" | "detail";
   // 受控选中：传了 selectedId 或 onSelect 即由宿主持有选中项（目录加载后不自动选第一个；
   // 选中项从目录里消失时以 null 调 onSelect）。
@@ -161,7 +161,7 @@ function LlmProvidersPanelBody({
   });
 
   // 修改 Provider 默认模型前先展示动态影响（引擎配置 / Session / Route 数量）并二次确认
-  // （spec 2026-08-11「Provider management」：保存不改写引用、不批量插入会话 notice，
+  // （保存不改写引用、不批量插入会话 notice，
   // 默认变化自下一轮被 provider-default 动态跟随）。
   const handleSetDefault = React.useCallback(
     (model: Model) => {

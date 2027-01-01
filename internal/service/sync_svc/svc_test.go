@@ -13,8 +13,8 @@ import (
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
-// 本文件守规格里最重的那一条判据：**把通道整个关掉，所有功能仍然正确，只是变慢到
-// 30 秒**（「账号级实时通道 · 失败处理」）。
+// 本文件守一条判据：**把通道整个关掉，所有功能仍然正确，只是变慢到
+// 30 秒**。
 //
 // 「仍然正确」在这里被具体成「不丢变更」：一条**只存在于 server 上**的变更，在通道
 // 一帧都没送到的情况下，照样落到本机、游标照样推进——而不是只断言「没崩」。
@@ -52,10 +52,10 @@ func assertConvergedByPolling(t *testing.T, h *harness) {
 }
 
 // TestStart_GivenAccountChannelUnreachable_KeepsPollingAndLosesNothing （c）通道
-// 连不上：退回 30 秒轮询，即今天的行为——不重试到底、不阻塞任何操作，更不丢变更。
+// 连不上：退回 30 秒轮询——不重试到底、不阻塞任何操作，更不丢变更。
 func TestStart_GivenAccountChannelUnreachable_KeepsPollingAndLosesNothing(t *testing.T) {
 	h := newHarness(t, true)
-	registerProjects(t, nil) // ticker 同时驱动本机路径上报（R16）
+	registerProjects(t, nil) // ticker 同时驱动本机路径上报
 	h.transport.pages = serverOnlyChange()
 	unreachable := errors.New("account channel: dial failed")
 	tr := h.withAccountChannel(func(int) (<-chan localsync.AccountChannelFrame, error) {
@@ -114,7 +114,7 @@ func TestStart_GivenNoAccountChannelAtAll_KeepsPollingAndLosesNothing(t *testing
 	assertConvergedByPolling(t, h)
 }
 
-// TestNew_KeepsTheThirtySecondPoll 规格：「30 秒轮询保留，不缩短也不删除」。轮询
+// TestNew_KeepsTheThirtySecondPoll 30 秒轮询不缩短也不删除。轮询
 // 周期上的那个测试接缝只许测试用——生产装出来的引擎必须还是 30 秒，否则通道就从
 // 优化变成了关键路径。
 func TestNew_KeepsTheThirtySecondPoll(t *testing.T) {

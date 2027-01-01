@@ -114,8 +114,7 @@ describe("PermissionModePill", () => {
     expect(onSelect).toHaveBeenCalledWith("bypassPermissions");
   });
 
-  // 这是相对搬进包之前的一处**修正**：档位说明此前在模块加载期就被 t() 定死，
-  // 语言切换后一直停在首次加载时的那门语言上。
+  // 档位说明若在模块加载期就被 t() 定死，语言切换后会一直停在首次加载时的那门语言上。
   it("切换语言后档位说明跟着变", async () => {
     i18n.addResourceBundle(
       "zh-CN",

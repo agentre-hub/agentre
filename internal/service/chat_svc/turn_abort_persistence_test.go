@@ -18,11 +18,11 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo/mock_transcript_repo"
 )
 
-// 回归:用户在 runner.Run 还没返回时点「停止」(OpenClaw 要先跟网关握手 + 首个 RPC,
+// 用户在 runner.Run 还没返回时点「停止」(OpenClaw 要先跟网关握手 + 首个 RPC,
 // 这个窗口有实测 0.5~1s),turnCtx 被 cancel → Run 带着 context.Canceled 返回 →
-// failTurn 用同一个已 cancel 的 ctx 写库,GORM 直接失败且被 `_ =` 吞掉:
+// failTurn 不能用同一个已 cancel 的 ctx 写库,否则 GORM 直接失败:
 // agent_status 永远停在 running(侧栏一直转圈)、error_text 也是空的(前端不显示任何报错),
-// 只有重启 app 靠 ResetActiveSessions 才洗得掉。实测 3/3 必现。
+// 只有重启 app 靠 ResetActiveSessions 才洗得掉。
 func TestFailTurn_PersistsWithDetachedContext(t *testing.T) {
 	Convey("failTurn 在 turnCtx 已 cancel 时仍必须把终态落库", t, func() {
 		ctrl := gomock.NewController(t)

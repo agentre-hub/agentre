@@ -1,6 +1,6 @@
 // frontend/src/components/agentre/session-index/import-ports-desktop.ts
 //
-// 桌面端这一侧的「导入本地会话」适配器（规格 2026-08-26）。
+// 桌面端这一侧的「导入本地会话」适配器。
 //
 // 共享包只认 `SessionImportPorts` 里那几件事，不认识 Wails 绑定；这里把它接到
 // `ListImportCandidates` / `PreviewImportTranscript` / `ImportLocalSession` 与

@@ -36,7 +36,7 @@ func isClosed(c *stubProtobufConnection) bool {
 // Given 一台同网段的已配对 agentred:直连要做一次完整的 TLS 握手(几十毫秒),中转
 // 却是在一条早已连着的常驻链路上开一条虚拟通道(几乎不花时间)。When 两条路一起
 // 发起,Then 在用的那条必须是直连 —— 先答的那条赢,等于把每一台局域网里的机器都
-// 钉死在账号服务上:账号服务一停,同网段的机器跟着一起不可用(F11)。
+// 钉死在账号服务上:账号服务一停,同网段的机器跟着一起不可用。
 func TestRaceAccountDirect_GivenTheRelayAnswersFirst_WhenTheDirectPathIsReachable_ThenTheDirectConnectionIsUsed(t *testing.T) {
 	Convey("中转更快答上来,但直连也通:用直连,不把设备钉在账号服务上", t, func() {
 		ctrl := gomock.NewController(t)
@@ -57,7 +57,7 @@ func TestRaceAccountDirect_GivenTheRelayAnswersFirst_WhenTheDirectPathIsReachabl
 		So(err, ShouldBeNil)
 		So(conn, ShouldEqual, client.ProtobufConnection(directConn))
 		So(address, ShouldEqual, accountDirectURLs[1])
-		// 中转照样发起(R6:两条路径同时试),只是输了就把通道关掉,不留一条挂在
+		// 中转照样发起(两条路径同时试),只是输了就把通道关掉,不留一条挂在
 		// 账号服务上的连接。
 		So(relay.wasCalled(), ShouldBeTrue)
 		So(isClosed(relayConn), ShouldBeTrue)
@@ -88,7 +88,7 @@ func TestRaceAccountDirect_GivenTheDirectPathIsUnreachable_ThenTheRelayStillWins
 
 // Given 一台本机 LAN 配对过的 agentred:中转与直连都答得上来,When 账号服务随后停掉、
 // 那条中转通道被关掉,Then 池子里的连接不该跟着失效 —— 在用的本来就该是直连,账号
-// 服务只负责发现机器与发凭证,连上之后不再参与(F11 的方向)。
+// 服务只负责发现机器与发凭证,连上之后不再参与。
 func TestPool_Borrow_GivenBothPathsAnswer_WhenTheRelayDies_ThenTheEntrySurvives(t *testing.T) {
 	Convey("直连与中转都通:用直连;中转随账号服务一起断掉时,这条连接照常活着", t, func() {
 		relayConn := newStubProtobufConnection()

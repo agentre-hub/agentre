@@ -13,7 +13,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// ExecConstraintMode 成员「在哪跑」约束的三种取值（spec 2026-11-25 决策 4），即同步
+// ExecConstraintMode 成员「在哪跑」约束的三种取值，即同步
 // 载荷的那三个字面量。约束只做过滤，不做排序——顺序属于用户和项目。
 const (
 	ExecConstraintAny     = syncwire.ExecConstraintAny     // 任意设备（默认）
@@ -118,7 +118,7 @@ func (a *Agent) SkillGrantsFor(runtimeType string) (valid, invalid []AgentSkillI
 	return nil, grants
 }
 
-// GetMemberOverride 读成员在引擎配置之上的模型 / 力度覆盖（spec 2026-12-10）。两项各自
+// GetMemberOverride 读成员在引擎配置之上的模型 / 力度覆盖。两项各自
 // 独立，载荷里的 nil / 空串就是「跟随引擎配置」。
 func (a *Agent) GetMemberOverride() syncwire.MemberOverride {
 	if a == nil {
@@ -161,7 +161,7 @@ func (a *Agent) SetMemberOverride(o syncwire.MemberOverride) {
 }
 
 // MemberModelFor 把成员的覆盖落到一份引擎配置上，报告这一层之后实际跑的值与哪一项用了
-// 覆盖（spec「不适用的判定」）。判定只有共享规则一份，这里只把实体的列读出来。
+// 覆盖。判定只有共享规则一份，这里只把实体的列读出来。
 //
 // 调用前宿主仍要确认这一轮跑的就是成员生效的那份配置（dispatch.SessionUsesMemberEngine）。
 func (a *Agent) MemberModelFor(p dispatch.OverrideProfile) dispatch.MemberModel {

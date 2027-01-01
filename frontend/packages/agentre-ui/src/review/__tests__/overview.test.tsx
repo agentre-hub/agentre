@@ -22,7 +22,7 @@ const AGENT_THIRD: ReviewAgent = {
   color: "agent-4",
 };
 
-describe("ReviewOverview (mockup reviews 18/16/12/13/14, work rows, reviewers, news pill, read-only)", () => {
+describe("ReviewOverview (work rows, reviewers, news pill, read-only)", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
@@ -212,7 +212,7 @@ describe("ReviewOverview (mockup reviews 18/16/12/13/14, work rows, reviewers, n
     });
   });
 
-  // 规格「没有代码时写「交付了第 N 轮」与时间」：时间是这一轮交付的时间，不是审阅最近一次更新
+  // 没有代码时写「交付了第 N 轮」与时间：时间是这一轮交付的时间，不是审阅最近一次更新
   it("no-code header shows when the latest round was delivered, not the last update", async () => {
     const now = Date.now();
     const detail = makeDetail({
@@ -666,7 +666,7 @@ describe("ReviewOverview (mockup reviews 18/16/12/13/14, work rows, reviewers, n
 
       await screen.findByTestId("review-overview");
       expect(screen.queryByTestId("review-composer")).not.toBeInTheDocument();
-      // 规格「已合并 / 已关闭」：同一位置（状态框）显示由谁、什么时候合并或关闭。
+      // 同一位置（状态框）显示由谁、什么时候合并或关闭。
       const box = screen.getByTestId("review-status-box");
       expect(within(box).getByTestId("review-outcome")).toBeInTheDocument();
       expect(screen.queryByTestId("reviewer-add")).not.toBeInTheDocument();

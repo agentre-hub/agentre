@@ -78,9 +78,9 @@ func NewSessionCatchupHandlers(deps SessionCatchupDeps) *SessionCatchupHandlers 
 // 可见性的判据一个字不变,两支都收同一份条件。
 //
 // 每条会话的「最新 seq」取自帧编号台账(见 DurableFrameReaderPort.LatestSeqs),且只对
-// **这一页**求(要求 8)。会话一帧持久帧都还没有时报 0。「是否正在等待输入」现算,见
+// **这一页**求。会话一帧持久帧都还没有时报 0。「是否正在等待输入」现算,见
 // waitingForInput。标题 / Agent 同步标识 /
-// provider_session_id(R7 + 决策 8)原样回传;行上这几格为空时如实留空。
+// provider_session_id原样回传;行上这几格为空时如实留空。
 func (h *SessionCatchupHandlers) List(ctx context.Context, request *agentrewire.SessionListRequest) (*agentrewire.SessionListResponse, error) {
 	peer := peerFingerprint(ctx)
 	accountWide := hasLoggedInAccount(ctx, h.deps.LoggedInAccountID)
@@ -130,9 +130,7 @@ func (h *SessionCatchupHandlers) List(ctx context.Context, request *agentrewire.
 	if limit <= 0 {
 		total = int64(offset + len(rows))
 	}
-	// 两个分支统一走 LatestSeqs、只带这一页 rows(要求 8):此前 accountWide 分支在
-	// 下面的循环里逐行现叫 LatestSeq,是「按页」与「按对端全表」之外的第三种代价 ——
-	// 条数与本页大小成正比没错,但仍是 N 次调用而不是一次。
+	// 两个分支统一走 LatestSeqs、只带这一页 rows:逐行现叫 LatestSeq 是 N 次调用而不是一次。
 	latest, err := h.deps.DurableFrames.LatestSeqs(ctx, rows)
 	if err != nil {
 		return nil, fmt.Errorf("read latest seq: %w", err)
@@ -195,8 +193,7 @@ func (h *SessionCatchupHandlers) List(ctx context.Context, request *agentrewire.
 		// 控制请求。把调用方自己的指纹写进来,它就会在**配对鉴权**的连接上也点名一个
 		// origin,而配对身份点名任何 origin 都被 ResolveSessionPeer 拒掉;桌面端同时握
 		// 着两条路径(直连有配对令牌时走 auth.connect,中转恒走 auth.account,谁先到谁
-		// 胜),路径一切换就连自己的会话都补不齐 —— 规格的硬不变量正是「路径切换不得使
-		// 事件游标失效」。
+		// 胜),路径一切换就连自己的会话都补不齐 —— 路径切换不得使事件游标失效。
 		if accountWide && row.PeerFingerprint != peer {
 			summary.PeerFingerprint = string(row.PeerFingerprint)
 		}
@@ -285,7 +282,7 @@ func (h *SessionCatchupHandlers) Counts(ctx context.Context) (*agentrewire.Sessi
 // The optional origin peer is resolved at the account gate before it reaches
 // the composite session key; omitted origin remains the caller's own peer.
 //
-// 现存最老的 seq 每页都报:转录本身不回收(规格 2026-08-18 决策 8),但库可能被从
+// 现存最老的 seq 每页都报:转录本身不回收,但库可能被从
 // 外部恢复或截断,客户端的游标于是落在一段已经不存在的区间里。
 // 不报下界,它拉到的每一页第一条都比 游标+1 大,只能当成跳号丢弃并再拉一次同一页 ——
 // 游标永远推不动,此后连实时通知也全被判成跳号,会话没有错误、没有跳号地冻住。
@@ -331,7 +328,7 @@ func (h *SessionCatchupHandlers) Pull(ctx context.Context, request *agentrewire.
 	return out, nil
 }
 
-// PendingWaiters 返回该会话此刻仍在阻塞的全部待决策(R7)。
+// PendingWaiters 返回该会话此刻仍在阻塞的全部待决策。
 //
 // 快照来自 daemon 内存里的 waiter,不来自数据库;会话行只用来解「这条会话是不是调用方
 // 的、跑的是哪个 backend」。不属于调用方的会话、未实现审批协议的 backend,都回空列表
@@ -371,7 +368,7 @@ func (h *SessionCatchupHandlers) Attach(ctx context.Context, request *agentrewir
 		return nil, agentruntime.ErrSessionNotFound
 	}
 	if row.LifecycleState == wire.SessionLifecycleInterrupted {
-		// R10「不可续跑」:那一轮的子进程随上一个 daemon 进程消亡了,接回实时流等于让
+		// 那一轮的子进程随上一个 daemon 进程消亡了,接回实时流等于让
 		// 客户端对着一条永远不会再产出任何东西的会话无限期等下去。历史仍可 Pull。
 		return nil, agentruntime.ErrNoActiveTurn
 	}
@@ -450,7 +447,7 @@ func hasLoggedInAccount(ctx context.Context, loggedInAccountID func() string) bo
 }
 
 // waitingForInput 现算「这条会话是不是正在等用户操作」:问 backend 此刻有没有阻塞中的
-// waiter(R11)。它永远不落库 —— 落库的等待标志会活过 daemon 重启,变成一个没人能回答
+// waiter。它永远不落库 —— 落库的等待标志会活过 daemon 重启,变成一个没人能回答
 // 的问题(那一轮的子进程已经不在了)。
 func (h *SessionCatchupHandlers) waitingForInput(ctx context.Context, row SessionRecord, conversationID string) bool {
 	snap := h.pendingWaiters(ctx, row, conversationID)
@@ -458,12 +455,12 @@ func (h *SessionCatchupHandlers) waitingForInput(ctx context.Context, row Sessio
 }
 
 // pendingWaiters 问该会话的 backend 要一份 waiter 快照。backend 没注册、或没实现审批
-// 协议时回零值 —— 未实现者返回空列表而非报错是 R7 明写的。
+// 协议时回零值 —— 未实现者返回空列表而非报错。
 //
 // 问的是**折算过的进程内会话键**(runtimeSessionID):backend 的 waiter 表是进程内一份、
 // 只按 int64 索引,而线上的身份是一个 uuid。
 //
-// 中断态会话一律不问 backend:那一轮的子进程随上一个 daemon 进程消亡了(R10),它不可能
+// 中断态会话一律不问 backend:那一轮的子进程随上一个 daemon 进程消亡了,它不可能
 // 还有活的 waiter,任何答案都只会是别人的。
 func (h *SessionCatchupHandlers) pendingWaiters(ctx context.Context, row SessionRecord, conversationID string) agentruntime.WaiterSnapshot {
 	if row.LifecycleState == wire.SessionLifecycleInterrupted {

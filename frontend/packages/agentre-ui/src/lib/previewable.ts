@@ -1,5 +1,5 @@
 /**
- * 会话文件预览的可预览性判定与「路径 → 会话级 relPath」换算（spec「预览面板与入口」）。
+ * 会话文件预览的可预览性判定与「路径 → 会话级 relPath」换算。
  *
  * 「变动」模式的行路径可能来自工具调用的绝对路径：只有解析后落在会话 cwd 内的
  * 文件才出预览按钮（越出 cwd 的一律不出）；相对路径原样当 relPath。「目录 / Git」
@@ -9,7 +9,7 @@
 /** markdown 档只收 .md / .markdown；.mdx 含 JSX、GFM 渲染会碎，明确不入档。 */
 const MARKDOWN_EXTENSIONS = new Set([".md", ".markdown"]);
 
-/** html 档：渲染 / 源码 / 双栏三档（spec「HTML 预览」），不再算代码档。 */
+/** html 档：渲染 / 源码 / 双栏三档，不再算代码档。 */
 const HTML_EXTENSIONS = new Set([".html", ".htm"]);
 
 const IMAGE_EXTENSIONS = new Set([
@@ -161,7 +161,7 @@ function toSlash(relPath: string): string {
  * 根本没有 cwd）——这样的行不响应单击，菜单里也不出预览两项。
  *
  * 无 cwd(自由会话 / 远端未配路径)时后端必然回 WorkspaceFsNoCwd，预览随行消失
- * （spec「预览面板与入口」）——目录 / Git 模式本就不渲染行，这里覆盖「变动」
+ * ——目录 / Git 模式本就不渲染行，这里覆盖「变动」
  * 模式里消息派生出的相对路径行。
  */
 export function resolvePreviewRelPath(

@@ -2,8 +2,8 @@ import * as React from "react";
 
 import { cn } from "../lib/utils";
 
-// 对话流卡片原语。此前 12 个卡片各写各的:3 种圆角、2 套阴影策略、4 种内边距,
-// 相邻卡片互相打架。无外框、无内部分隔线:靠填充立起来,tone 只换底色。这里是这些样式的唯一定义处 —— 改样式只改这个文件。
+// 对话流卡片原语。无外框、无内部分隔线:靠填充立起来,tone 只换底色。
+// 这里是这些样式的唯一定义处 —— 改样式只改这个文件。
 export type TranscriptCardTone = "default" | "error" | "pending" | "done";
 
 const cardToneClass: Record<TranscriptCardTone, string> = {

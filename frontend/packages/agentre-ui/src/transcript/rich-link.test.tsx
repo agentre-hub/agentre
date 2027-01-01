@@ -338,7 +338,7 @@ describe("RichLink", () => {
     });
   });
 
-  // 浮窗只回答「这是哪个文件」与「还能怎么打开」（spec「文件链接浮窗」）：一行
+  // 浮窗只回答「这是哪个文件」与「还能怎么打开」：一行
   // 路径 + 行号 + 相反打开方式 + 复制，不再有胶囊、项目根、绝对路径与解释文案。
   describe("Popover · one row", () => {
     async function openPopover(name: RegExp) {
@@ -405,8 +405,8 @@ describe("RichLink", () => {
     });
   });
 
-  // 两条路都在时浮窗给出与默认相反的那一条（spec 决策 4–7）。默认方式由宿主经
-  // fileOpenDefault 告知；宿主不告知时按今天的分流、不出相反按钮。
+  // 两条路都在时浮窗给出与默认相反的那一条。默认方式由宿主经
+  // fileOpenDefault 告知；宿主不告知时按 previewFile 握手分流、不出相反按钮。
   describe("Opposite open mode", () => {
     const fileOpenDefaultMock = vi.fn<() => "preview" | "external">();
 
@@ -521,7 +521,7 @@ describe("RichLink", () => {
   });
 
   // 系统打开因本机没有这个文件而失败（远端会话的文件通常如此）：说事实，可预览时
-  // 给「预览」出口；其他失败沿用原 toast（spec「系统打开失败」）。
+  // 给「预览」出口；其他失败沿用原 toast。
   describe("System open failure", () => {
     const notFound = () =>
       Object.assign(new Error("not-found"), { kind: "notFound" });
@@ -642,7 +642,7 @@ describe("RichLink", () => {
   // 桌面端转录点一条 cwd 内、扩展名在 allowlist 内的文件路径时,去向跟随
   // files.open_action;设置读取留在宿主的 previewFile 实现里(见 ports.ts),
   // dispatchClick 只认它的布尔回执:true = 宿主已接手,不再退回 openPath;
-  // false / 端口不存在 = 退回今天的外部打开路线,一字不改(spec「入口与可用性」)。
+  // false / 端口不存在 = 退回外部打开路线。
   describe("previewFile routing (files.open_action)", () => {
     const SESSION_ID = 7;
 
@@ -797,7 +797,7 @@ describe("RichLink", () => {
 
     // 「入口不渲染」说的是这台宿主:previewFile 与 openPath 都没有,对这条 cwd 内、
     // 扩展名在 allowlist 内的路径真的什么都做不了。这种宿主上它必须是不可交互的
-    // 纯文本,不能是一个点了没反应的死链接(spec「入口与可用性」)。
+    // 纯文本,不能是一个点了没反应的死链接。
     it("Given a host with neither previewFile nor openPath, When a previewable in-cwd path would otherwise be clickable, Then it renders as non-interactive text instead of a dead link", () => {
       renderWithPorts(
         <RichLink
@@ -824,7 +824,7 @@ describe("RichLink", () => {
     });
 
     // 控制台形状的宿主:接了 previewFile,但**没有** openPath ——「交给外部应用」
-    // 这条退路在浏览器里根本不存在(spec「入口与可用性」:「控制台里不在
+    // 这条退路在浏览器里根本不存在(「控制台里不在
     // allowlist 的不出入口——它没有『交给外部应用』这条退路」;越出 cwd 的同样
     // 「不出入口」)。判据是「这条路径在这台宿主上有没有一个去处」,不是「它可不
     // 可预览」。
@@ -895,7 +895,7 @@ describe("RichLink", () => {
     });
   });
   // 「应用内预览」：只有宿主给了 previewURL 端口、链接指向 localhost 且带会话号时才出现；
-  // 不给端口（agentre-server）浮窗与今天一字不差。
+  // 不给端口（agentre-server）浮窗不出这一项。
   describe("Popover · in-app preview of localhost links", () => {
     const previewURLMock = vi.fn<(sessionId: number, url: string) => void>();
     beforeEach(() => previewURLMock.mockReset());

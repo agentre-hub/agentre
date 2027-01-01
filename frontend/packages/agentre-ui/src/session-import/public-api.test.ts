@@ -7,13 +7,13 @@ import * as pkg from "../index";
  * `dist/index.js`，没从 barrel 里放出去的东西，消费方（agentre-server 经 git 依赖、
  * 桌面端经 workspace）根本看不见 —— 而那个失败要等到对面 import 时才炸。
  *
- * 导入本地会话这一面是跨仓契约（规格 2026-08-26 硬约束 6：候选列表、转录预览、
+ * 导入本地会话这一面是跨仓契约（候选列表、转录预览、
  * 导入对话框、组头菜单条目各只有一份实现，且那份实现住在这里），所以钉在这里。
  *
- * 0.1.0 收窄：`ImportLocalSessionIcon` / `useImportLocalSessionLabel` /
+ * `ImportLocalSessionIcon` / `useImportLocalSessionLabel` /
  * `IMPORT_MENU_ITEM_ID` / `CandidateList` / `PreviewPane` / `buildCandidateGroups` /
- * `formatCandidateTime` 及其端口与 props 类型已从 barrel 摘除（实现仍在各自模块，
- * 只是不再是对外契约）。
+ * `formatCandidateTime` 及其端口与 props 类型不从 barrel 导出（实现在各自模块，
+ * 不是对外契约）。
  */
 describe("导入本地会话的对外契约", () => {
   it("入口与对话框从 barrel 出得去", () => {

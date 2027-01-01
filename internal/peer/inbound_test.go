@@ -293,10 +293,10 @@ func TestInbound_GivenRelayReconnectAndShutdown_WhenAuthorizedPeerCallsCapabilit
 }
 
 // Given 一台已登录的桌面端作为对端在线, When 同账号的对端删除它上面的一条对话,
-// Then 删掉的是**这台电脑自己那条 chat_sessions**(用户的主副本,不是一份执行日志,
-// 规格决策 16),重复删除仍然成功,而点名别的机器时一行都不许动。
+// Then 删掉的是**这台电脑自己那条 chat_sessions**(用户的主副本,
+// 不是一份执行日志),重复删除仍然成功,而点名别的机器时一行都不许动。
 //
-// 桌面端这一侧单独立此回归:agentred 上删掉的是会话行与转录,这里删掉的是用户
+// 桌面端这一侧单独立此用例:agentred 上删掉的是会话行与转录,这里删掉的是用户
 // 本机的对话本体 —— 同一个 wire 方法在两种端上破坏力完全不同,agentred 那边的用例
 // 覆盖不到这一份。
 func TestInbound_GivenAuthorizedPeer_WhenDeletingASession_ThenRemovesThisComputersOwnCopyIdempotently(t *testing.T) {
@@ -319,8 +319,8 @@ func TestInbound_GivenAuthorizedPeer_WhenDeletingASession_ThenRemovesThisCompute
 	require.Nil(t, authenticated.Error)
 
 	sessions.EXPECT().SoftDelete(gomock.Any(), int64(1)).Return(nil).Times(2)
-	// 两次都成功的删除请求(首次 + 幂等重放)各清一次转录/帧台账/替换恢复状态
-	// (规格「可观察的要求」6);不用 AnyTimes,免得错误实现(比如干脆不调用清理)
+	// 两次都成功的删除请求(首次 + 幂等重放)各清一次转录/帧台账/替换恢复状态;不用 AnyTimes,免得错误
+	// 实现(比如干脆不调用清理)
 	// 也能悄悄通过。
 	chat.frameSeq.EXPECT().DeleteBySession(gomock.Any(), int64(1)).Return(int64(0), nil).Times(2)
 	chat.messages.EXPECT().DeleteFromSeq(gomock.Any(), int64(1), 0).Return(int64(0), nil).Times(2)
@@ -370,7 +370,7 @@ func TestInbound_GivenAuthorizedPeer_WhenDeletingASession_ThenRemovesThisCompute
 // startInboundPeer 起一台只接一条连接的假中继,并把桌面端 Inbound 挂上去,返回中继
 // 这一侧的那条连接。
 // authorizeAccountCredentials 把入站握手的凭据验证换成一个可控的结果:凭据由
-// agentre-server 签,集成测试造不出真的(决策 8 之后这条路上没有「自报指纹」可用),
+// agentre-server 签,集成测试造不出真的(这条路上没有「自报指纹」可用),
 // 所以在这里注入「这枚凭据验过了,它说的对端是 sha256:peer」。
 func authorizeAccountCredentials(t *testing.T) {
 	t.Helper()
@@ -435,7 +435,7 @@ func registerInboundPeerChatForDelete(t *testing.T) inboundDeleteChatMocks {
 	ctrl := gomock.NewController(t)
 	sessions := mock_chat_repo.NewMockSessionRepo(ctrl)
 	device := mock_remote_device_svc.NewMockRemoteDeviceSvc(ctrl)
-	// chatSvc.Delete 物理清除转录/帧台账/替换恢复状态(规格「可观察的要求」6),这三个
+	// chatSvc.Delete 物理清除转录/帧台账/替换恢复状态,这三个
 	// 依赖跟 sessions 一样要换成 mock:这个用例组不起 testutils.Database,真实现会拿
 	// 空的 db.Ctx 去执行 SQL 并 panic —— 之前 Delete 只碰过 chat_repo.Session(),这里
 	// 从没需要过它们。生产环境里 chat_svc.Chat() 是同一个进程单例,不管由 Wails 绑定
@@ -757,17 +757,16 @@ func convID(n int64) string {
 }
 
 // TestInbound_GivenTheServerOpensTheReservedSignalChannel_WhenAFrameArrivesOnIt_ThenTheDesktopNeverAnswersOnThatChannel
-// 是决策 13/14 在**桌面端入站链路**这一侧的落地。
+// 覆盖**桌面端入站链路**这一侧。
 //
 // 桌面端的入站对端链路拨的是与 agentred 同一个端点(/v1/relay/daemon,见
 // server_svc.NewInboundHubLink 与 relaytransport.defaultHubEndpoint),而服务端在
 // 那个端点上给**每一条**连接开一条保留通道运送账号信号。保留通道「只出不进」,
-// 也从不在它上面完成握手,所以它绝不能被包成一条 RPC 连接——那正是
-// daemon.serveRelayChannels 已经修好的那件事(daemon.go 的 SignalChannelID 分支),
-// 而入站链路这一侧漏了同一道判断。
+// 也从不在它上面完成握手,所以它绝不能被包成一条 RPC 连接(与
+// daemon.serveRelayChannels 的 SignalChannelID 分支同一道判断)。
 //
-// RED 之前:Inbound.serve 把 mux.Accept() 交出的每一条通道都无差别地包成
-// protorpc.Conn 并起 Serve,于是保留通道上的一帧会被当成 RPC 请求并收到应答。
+// Inbound.serve 若把 mux.Accept() 交出的每一条通道都无差别地包成
+// protorpc.Conn 并起 Serve,保留通道上的一帧就会被当成 RPC 请求并收到应答。
 func TestInbound_GivenTheServerOpensTheReservedSignalChannel_WhenAFrameArrivesOnIt_ThenTheDesktopNeverAnswersOnThatChannel(t *testing.T) {
 	ws := startInboundPeer(t)
 

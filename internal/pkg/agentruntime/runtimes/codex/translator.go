@@ -111,7 +111,7 @@ func translate(ev codex.Event) (events []agentruntime.Event, usage *provider.Usa
 	case codex.EventUsage:
 		// codex app-server 推 thread/tokenUsage/updated 时上游已 emit。透传到
 		// UsageUpdate.Usage + TotalInputTokens=PromptTokens(OpenAI family 不区
-		// 分 cached / cacheCreation,直接 prompt 即可;spec §A token contract)。
+		// 分 cached / cacheCreation,直接 prompt 即可)。
 		if ev.Usage.PromptTokens > 0 || ev.Usage.CompletionTokens > 0 {
 			u := ev.Usage
 			events = append(events, agentruntime.UsageUpdate{

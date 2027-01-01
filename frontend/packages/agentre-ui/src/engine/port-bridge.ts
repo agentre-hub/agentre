@@ -332,9 +332,9 @@ export function createEngineSettingsBridge(
     input: engine_profile_svc.ResolveCLIPathRequest,
   ) {
     // 端口缺席 = 这次探测**根本没有发出**，那是关于探测的陈述，不是关于目标机的。
-    // 从前的 `{found:false}` 缺省把「没问过」渲染成「没装」——一个凭空捏造的否定
+    // 缺省回 `{found:false}` 会把「没问过」渲染成「没装」——一个凭空捏造的否定
     // 结论。调用方应先看 `canProbeCLIPath()` 决定要不要发起探测；若仍直接调用，
-    // 这里依然抛错，绝不捏造 `{found:false}`。
+    // 这里抛错，绝不捏造 `{found:false}`。
     const resolve = ports().resolveBackendCLIPath;
     if (!resolve) throw new Error("CLI path probing is unavailable");
     return resolve(input.type);

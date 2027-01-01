@@ -13,7 +13,7 @@ import {
 
 import type { OrgDepartment } from "./types";
 
-/** 部门详情的唯一身份区：可编辑身份 + 原有的路径 + 删除、关闭。 */
+/** 部门详情的唯一身份区：可编辑身份 + 路径 + 删除、关闭。 */
 export function OrgDetailDepartmentHeader({
   department,
   allDepartments,

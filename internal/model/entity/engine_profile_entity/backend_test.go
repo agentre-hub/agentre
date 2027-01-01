@@ -9,7 +9,7 @@ import (
 )
 
 // TestBackendCheck 覆盖 Check 在不同 type × 字段组合下的行为。
-// claudecode / codex 现在允许创建，并按 BackendKind 校验细节。
+// claudecode / codex 按 BackendKind 校验细节。
 func TestBackendCheck(t *testing.T) {
 	ctx := context.Background()
 
@@ -568,7 +568,7 @@ func TestBackendCheck(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			// spec 2026-10-26 决策 7：codex 走 CLI 登录态时同样可保存一个 CLI 自带模型。
+			// codex 走 CLI 登录态时同样可保存一个 CLI 自带模型。
 			name: "codex accepts default_model (CLI 登录态)",
 			input: &Backend{
 				EngineProfile: EngineProfile{
@@ -581,7 +581,7 @@ func TestBackendCheck(t *testing.T) {
 			wantErr: false,
 		},
 		{
-			// spec 2026-10-26 决策 7：piagent 走 CLI 登录态时同样可保存一个 CLI 自带模型。
+			// piagent 走 CLI 登录态时同样可保存一个 CLI 自带模型。
 			name: "piagent accepts default_model (CLI 登录态)",
 			input: &Backend{
 				EngineProfile: EngineProfile{

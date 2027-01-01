@@ -3,7 +3,7 @@
 // 本包,在与桌面端共用的 transcript_repo。
 //
 // 会话身份是 conversation_id 一列:它是这条对话在桌面端、agentred 与 server 三套库以及
-// 线格式上共用的全局唯一标识(规格 2026-08-31「身份键收缩为一列」),因此不再需要拿对端
+// 线格式上共用的全局唯一标识,因此不再需要拿对端
 // 指纹去消歧。peer_fingerprint 退出主键、保留为普通列,继续承担来源标注与授权 —— 读路径
 // 仍按它收窄,一个对端看不见另一个对端名下的会话。
 //
@@ -32,12 +32,12 @@ import (
 
 // DaemonSession 对应 daemon_sessions 的一行。主键 (ConversationID)。
 //
-// Title / AgentSyncID 是 R7 的新列:会话标题与所属 Agent 的账号级同步标识,每轮由调用
-// 方携带、幂等覆盖;调用方没报时保持空串。ProviderSessionID 是决策 8 的新列:daemon
-// 每轮从 RunAck 路径收回并落库,续话不再需要调用方提供。
+// Title / AgentSyncID 是会话标题与所属 Agent 的账号级同步标识,每轮由调用
+// 方携带、幂等覆盖;调用方没报时保持空串。ProviderSessionID 由 daemon
+// 每轮从 RunAck 路径收回并落库,续话不需要调用方提供。
 type DaemonSession struct {
-	// ID 是这条对话在**本机**的数字主键,与全局标识 ConversationID 是两件事
-	// (规格 2026-09-05 决策 9)。它存在的理由只有一个:两个宿主共用的消息实体
+	// ID 是这条对话在**本机**的数字主键,与全局标识 ConversationID 是两件事。它存在的理由只有一个:两
+	// 个宿主共用的消息实体
 	// (transcript_entity.Message.SessionID)按数字主键挂靠转录,daemon 不补这一格
 	// 就无法共用同一份存储。它**不过线**,也从不参与身份判定 —— 对外仍只有
 	// ConversationID(桌面端 chat_entity/session.go 上写的是同一条纪律)。
@@ -56,9 +56,8 @@ type DaemonSession struct {
 	AgentSyncID     string             `gorm:"column:agent_sync_id"`
 	// ProjectSyncID 是这条会话所属项目的账号级同步标识,由发起方在起手时携带。
 	//
-	// 此前这一列不存在,项目归属只能由服务端按 (指纹, cwd) 反推(agent_sessions 的
-	// 决策 12)。反推那条路要求 cwd 上行,而日活跃统计走的是一条不带任何路径的纯计数
-	// 通道 —— 项目因此必须在发起那一刻就记下来,而不是事后从路径猜。
+	// 服务端按 (指纹, cwd) 反推项目要求 cwd 上行,而日活跃统计走的是一条不带任何路径的
+	// 纯计数通道 —— 项目因此必须在发起那一刻就记下来,而不是事后从路径猜。
 	//
 	// 空串 = 发起方没报(那条会话本来就不属于任何项目),不是「未知待推导」。
 	ProjectSyncID     string `gorm:"column:project_sync_id"`
@@ -190,13 +189,13 @@ type SessionRepo interface {
 	Delete(ctx context.Context, peerFingerprint devicefp.Initiator, conversationID string) (int64, error)
 
 	// InterruptAll 把库中所有还不是 interruptedState 的会话一次改成该状态,返回受影响
-	// 行数(R10 的启动清扫)。它按状态而不是按对端 / 会话枚举:daemon 刚起时内存里一条
+	// 行数(启动清扫)。它按状态而不是按对端 / 会话枚举:daemon 刚起时内存里一条
 	// 会话都没有,库里的行就是唯一的来源。
 	InterruptAll(ctx context.Context, interruptedState string) (int64, error)
 
 	// LocalID 交回这条对话在本机的数字主键;库里没有这一行时交回 0(不报错)。
 	//
-	// 它是转录挂靠的那一格(决策 9):共用的消息实体按数字主键归属会话,而线上的
+	// 它是转录挂靠的那一格:共用的消息实体按数字主键归属会话,而线上的
 	// 身份是 conversation_id。不按对端收窄 —— 调用方是本机的转录写入侧,它拿到的
 	// conversation_id 已经过了各自入口的授权;再收窄一次只会让「同一条对话换个对端
 	// 接管」写不进转录。
@@ -233,8 +232,8 @@ func (r *sessionRepo) Upsert(ctx context.Context, s *DaemonSession) error {
 	}
 	s.LastMessageAt = now
 	// 主键冲突时更新元数据与生命周期,保留最初的 createtime。title / agent_sync_id /
-	// project_sync_id / provider_session_id 一并幂等覆盖 —— 每轮起手都携带当轮的值
-	// (R7 / 决策 8)。项目也在这一批里:会话可以换项目,只插不更新就再也改不回来。
+	// project_sync_id / provider_session_id 一并幂等覆盖 —— 每轮起手都携带当轮的值。项目也在这一批
+	// 里:会话可以换项目,只插不更新就再也改不回来。
 	//
 	// 冲突目标必须逐字落在库上那个 PK / UNIQUE 约束上,否则 SQLite 在**运行期**报
 	// 「ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint」——
@@ -465,8 +464,7 @@ func (r *sessionRepo) ListCreatedSince(ctx context.Context, createdFromMs int64)
 	}
 	// 无 ORDER BY:唯一调用方(handlers.ActivityHandlers.ActivityRollup)把整份结果直接
 	// 喂进 activityrollup.Aggregate 按天/维度计数,从不读行的返回顺序 —— 排序的输出没有
-	// 消费者,留着只是白算一次 TEMP B-TREE(决策 5 之外的另一处「不是活动」:这里干脆
-	// 是不需要顺序)。
+	// 消费者,留着只是白算一次 TEMP B-TREE。
 	if err := q.Find(&rows).Error; err != nil {
 		return nil, err
 	}
@@ -503,9 +501,9 @@ func (r *sessionRepo) Delete(ctx context.Context, peerFingerprint devicefp.Initi
 }
 
 func (r *sessionRepo) InterruptAll(ctx context.Context, interruptedState string) (int64, error) {
-	// 只写 lifecycle_state(决策 5,用户决定):启动清扫不是「活动」。写 last_message_at
+	// 只写 lifecycle_state:启动清扫不是「活动」。写 last_message_at
 	// 会把这一批会话真实的活动顺序拍平到重启那一毫秒,清单排序与「最后活动」的展示都会
-	// 因为一次重启而失真(要求 7)。
+	// 因为一次重启而失真。
 	tx := db.Ctx(ctx).Model(&DaemonSession{}).
 		Where("lifecycle_state <> ?", interruptedState).
 		Updates(map[string]any{

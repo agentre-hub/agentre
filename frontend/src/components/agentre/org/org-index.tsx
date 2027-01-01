@@ -93,9 +93,9 @@ export function OrgIndex(props: OrgIndexProps) {
     }),
     [search, engineId, reportsToId, needsSetup, needsSetupAgentIds],
   );
-  // 引擎配置口径（规格 2026-11-25「组织索引」）：行尾写 LoadOrg 解析好的生效配置名，
-  // 跟随时同样写名字；解析不到给 null（不画行尾）。成员不再因没有执行目标而告警。
-  // 有适用的模型覆盖时（LoadOrg 只给适用的，型号名也已解析好）后接型号，规格 2026-12-10；
+  // 引擎配置口径：行尾写 LoadOrg 解析好的生效配置名，
+  // 跟随时同样写名字；解析不到给 null（不画行尾）。没有执行目标不算告警。
+  // 有适用的模型覆盖时（LoadOrg 只给适用的，型号名也已解析好）后接型号；
   // 「CLI 默认」的命名归共享行，这里只递进人读名与来源。
   const indexAgents = React.useMemo(
     () =>
@@ -137,7 +137,7 @@ export function OrgIndex(props: OrgIndexProps) {
       collapsed.has(group.department.id) ? { ...group, rows: [] } : group,
     );
   }, [model.groups, collapsed]);
-  // 选中的那一行要真的露出来（规格 B3「祖先展开并滚动到可见」）：新建成功、深链、
+  // 选中的那一行要真的露出来（祖先展开并滚动到可见）：新建成功、深链、
   // 详情里点成员都只改选中态。新节点要等那次重拉落地才进数据，所以「还找不到」时
   // 不算数、等下一次数据；每个选中只露一次，之后用户自己再收起就不去顶它。
   const bodyRef = React.useRef<HTMLDivElement>(null);
@@ -242,8 +242,7 @@ export function OrgIndex(props: OrgIndexProps) {
     setReportsToId(0);
     setNeedsSetup(false);
   };
-  // chip 只替**筛选**说话：搜索词已经摆在搜索框里了，再长一枚 chip 是复述
-  // （规格「顶栏只有搜索框与筛选入口；筛选命中后才在下方长出可清除的 chip」）。
+  // chip 只替**筛选**说话：搜索词已经摆在搜索框里了，再长一枚 chip 是复述。
   const filterChips = conditions.filter((c) => c.key !== "search");
   const noMatch = model.matchedAgents === 0 && conditions.length > 0;
 
@@ -346,7 +345,7 @@ export function OrgIndex(props: OrgIndexProps) {
       </p>
 
       {/* 行与组头是**内缩的圆角块**而不是通栏条，所以左右内缩由这一层给
-          （mockup `.rows { padding: 2px 6px 8px }`）——包里的行只管自己那点内边距。 */}
+          ——包里的行只管自己那点内边距。 */}
       <div
         ref={bodyRef}
         className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2 pt-0.5"

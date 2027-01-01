@@ -17,7 +17,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// 本文件锁住 agrctl send 在桌面端的派发（spec 2026-11-25 「agrctl」）：--device / --engine 经
+// 本文件锁住 agrctl send 在桌面端的派发：--device / --engine 经
 // 同一份共享派发函数校验，选中的设备与引擎配置在首轮之前钉到新会话上，模型类覆盖按最终的
 // 引擎配置校验。
 

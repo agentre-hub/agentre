@@ -17,7 +17,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
 )
 
-// TestEncodeBlockData 覆盖块正文编码的三条分支(决策 3/4):未超阈值原样存、超阈值压缩存、
+// TestEncodeBlockData 覆盖块正文编码的三条分支:未超阈值原样存、超阈值压缩存、
 // 压缩后反而变大时回落原样存。三条分支的解码结果都必须与入参逐字节相等。
 func TestEncodeBlockData(t *testing.T) {
 	t.Run("未超阈值原样存储", func(t *testing.T) {
@@ -90,7 +90,7 @@ func blockPayload(size int, seed int64) []byte {
 	return b.Bytes()
 }
 
-// freshDeflate 是今天的编码基准:每块一台全新的 DefaultCompression writer。
+// freshDeflate 是编码基准:每块一台全新的 DefaultCompression writer。
 func freshDeflate(t testing.TB, raw []byte) []byte {
 	t.Helper()
 	var buf bytes.Buffer
@@ -279,11 +279,8 @@ func TestMessageBlockTableName(t *testing.T) {
 
 // TestDiffBlocks 覆盖「按差分落块」的四种形态。
 //
-// 它存在的理由是一次实测事故:turn 每收到一个 ToolResult 就 checkpoint 一次,而
-// checkpoint 走的是「DELETE 全部块 + INSERT 全部块」,于是第 k 次 checkpoint 重写
-// 当时已有的全部 k 个块 —— 单条消息 O(N²)。用户库里消息 26382 最终只有 1723 块 /
-// 2 MB,却被 checkpoint 了 840 次、重写了 723,550 行 / 910 MB(DELETE 侧),
-// WAL 涨到 1.4 GB、无关的单行读被拖到几十秒。
+// checkpoint 每个 ToolResult 一次,走「DELETE 全部块 + INSERT 全部块」的话,第 k 次要重写
+// 当时已有的全部 k 个块 —— 单条消息 O(N²),WAL 暴涨、无关的单行读也被拖慢。
 func TestDiffBlocks(t *testing.T) {
 	block := func(typ, text string) string {
 		return `{"type":"` + typ + `","data":{"text":"` + text + `"}}`

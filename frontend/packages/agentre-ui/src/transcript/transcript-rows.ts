@@ -52,8 +52,7 @@ type MutableAgentSpawnChildBlocks = Omit<AgentSpawnChildBlocks, "byRun"> & {
   byRun: Map<string, TranscriptBlock[]>;
 };
 
-// `cwd`(正文 / 计划 / 工具 / 工具权限项):这一项产生时 AI 所在的目录(spec
-// 2026-11-24-chat-right-toolwindows「AI 当时所在目录」)。工具项取自己的记录;其余取
+// `cwd`(正文 / 计划 / 工具 / 工具权限项):这一项产生时 AI 所在的目录。工具项取自己的记录;其余取
 // 同一轮里它之前最近一个工具块的记录,再没有就是这一轮开始时的位置。缺省 = 没有
 // 记录,链接回落到会话工作目录。
 export type RenderItem =
@@ -89,7 +88,7 @@ export type RenderItem =
       block: TranscriptBlock;
       /**
        * 同一条消息里的全部图片块（含本轮 liveBlocks，按出现顺序，含 block 自己）。
-       * 查看器的「同组」就是它（spec 2026-11-06-image-viewer-and-copy 决策 4）：
+       * 查看器的「同组」就是它：
        * 每个图片块各占一行虚拟行，渲染那一行时看不到兄弟行，所以在这里一次算好。
        */
       group: TranscriptBlock[];
@@ -256,7 +255,7 @@ export function buildRenderItems({
   // can_use_tool control_request 也不携带未来的 tool_use_id。
   const pendingPermsByTool = new Map<string, number[]>();
   // AI 此刻所在的目录:随主线工具块(tool_use / tool_result)的记录前移,子代理的
-  // 块在 consumeBlock 入口就被跳过,所以它们的位置不移动主线(spec 决策 16)。
+  // 块在 consumeBlock 入口就被跳过,所以它们的位置不移动主线。
   let location = turnStartCwd || undefined;
   const located = <T extends RenderItem>(item: T): T => {
     if (location) (item as { cwd?: string }).cwd = location;
@@ -527,7 +526,7 @@ function isFoldableStep(
 // groupActivityItems 线性扫一遍可见项:连续可折叠项攒成一段,遇到别的项就先结束
 // 当前段再原样输出那一项 —— 顺序与输入完全一致,任何情况下都不跨越出组项合并。
 //
-// 一步的段也发活动项,不退回原来那张整卡:一条 assistant 消息只由「正文 / 活动块
+// 一步的段也发活动项,不退回整卡:一条 assistant 消息只由「正文 / 活动块
 // / 出组卡片 / 脚注」四种东西组成,落单的一次调用同样是活动行。「单条不成组」
 // (不套「1 步」的壳)是渲染层的事 —— ActivityBlock 见到一步就只出那一行。行模型
 // 保持单一形态还顺带保住了 key 稳定性:流式里一段从 1 步长到 N 步时行 key 不变,
@@ -585,7 +584,7 @@ function makeActivityItem(
 //
 // 有结果时 isError 只是失败信号之一:命令类工具把退出码 / status 写在结果 JSON 里,
 // 一条 exit 1 的命令 isError 是 false(见 command-result 的 isFailedCommandResult)。
-// RawToolCard 一直是按这两条一起判的,活动块只认 isError 就等于把它降级了。
+// RawToolCard 是按这两条一起判的,活动块只认 isError 就等于把它降级了。
 export function isFailedStep(
   step: ActivityStep,
   unresolvedFailed = false,
@@ -673,9 +672,9 @@ function fileEditPatches(block: TranscriptBlock) {
   return canonical.fileEdit?.files ?? [];
 }
 
-// itemUIStateKey 的 type 段沿用旧 renderMessageBlocks 渲染层的命名
-// (tool_permission_request 项历史上写作 "permission"),identity 优先块身份、
-// 回退 visible 下标 —— 与旧实现字节级一致,卡片折叠态零迁移。
+// itemUIStateKey 的 type 段是折叠态持久化键的一部分,不能改名
+// (tool_permission_request 项写作 "permission")。identity 优先块身份、
+// 回退 visible 下标。
 function itemUIStateKey(
   messageId: number,
   item: RenderItem,
@@ -703,7 +702,7 @@ function itemUIStateKey(
 export type TranscriptRowItem =
   | VisibleRenderItem
   | { type: "placeholder"; uiStateKey?: undefined }
-  // local_command:!command 起的临时本地命令条目(F4 store),按 createdAt 归并
+  // local_command:!command 起的临时本地命令条目,按 createdAt 归并
   // 进 transcript,渲染成 LocalCommandCard。无 message 引用(messageId 哨兵 -1)。
   | {
       type: "local_command";
@@ -721,9 +720,9 @@ export type TranscriptRow = {
    */
   message?: TranscriptMessage;
   /**
-   * R17:非本机发出的用户消息的来源设备标识。仅当调用方在 sourceByMessageId
-   * 里给这条用户消息提供了来源时才有值(本机发出的恒为 undefined —— 呈现与
-   * 今天完全一致)。是设备属性,不是会话事件,渲染层把它放在角色标签之后。
+   * 非本机发出的用户消息的来源设备标识。仅当调用方在 sourceByMessageId
+   * 里给这条用户消息提供了来源时才有值(本机发出的恒为 undefined —— 不画
+   * 来源标识)。是设备属性,不是会话事件,渲染层把它放在角色标签之后。
    */
   sourceDevice?: string;
   /** 外部发起来源（应用或已绑定插件回调）；仅用户消息有值。 */
@@ -749,7 +748,7 @@ export type TranscriptRowsResult = {
 };
 
 /**
- * R17:从消息数组里收集「非本机发出的用户消息 → 来源设备显示名」,交给
+ * 从消息数组里收集「非本机发出的用户消息 → 来源设备显示名」,交给
  * buildTranscriptRows 的 sourceByMessageId。
  *
  * 规则:角色必须是 user、消息上带了 sourceDevice(daemon 盖的提交方指纹)、且它 !=
@@ -808,7 +807,7 @@ export type BuildTranscriptRowsArgs = {
   displayMessages: TranscriptMessage[];
   autonomousIds: ReadonlySet<number>;
   /**
-   * 当前会话的本地命令条目(F4 store,listForSession 已按 createdAt 升序)。
+   * 当前会话的本地命令条目(listForSession 已按 createdAt 升序)。
    * 按 createdAt 归并进消息行之间,不重排消息;空/缺省时输出与不传逐项一致。
    */
   localCommands?: TranscriptLocalCommand[];
@@ -817,8 +816,8 @@ export type BuildTranscriptRowsArgs = {
    *
    * 一个会话可同时有多条流在跑(用户轮 / 后台任务完成的自主续轮 / 后台 subagent
    * 活动轮),它们绑在不同的 assistant 消息上,所以这里必须是**表**而不是单个
-   * liveTargetId —— 早先的单目标契约下,后开的那条流会让先开那条的消息瞬间掉回
-   * 持久化态(用户可见症状:「已输出内容清空回退」,sess-1950)。
+   * liveTargetId —— 单目标的话,后开的那条流会让先开那条的消息瞬间掉回
+   * 持久化态(用户可见症状:「已输出内容清空回退」)。
    *
    * 表里有 key 的消息即为 live:每 chunk 现场重建行,绕过 cache。
    */
@@ -831,7 +830,7 @@ export type BuildTranscriptRowsArgs = {
    */
   cache?: WeakMap<TranscriptMessage, TranscriptRow[]>;
   /**
-   * R17:用户消息 id → 来源设备标识。只在多客户端、消息确实由他端发出时才有
+   * 用户消息 id → 来源设备标识。只在多客户端、消息确实由他端发出时才有
    * 条目;本机发出的消息不在表里,输出与不传逐项一致(单客户端界面零变化)。
    */
   sourceByMessageId?: ReadonlyMap<number, string>;
@@ -1060,7 +1059,7 @@ function buildRows(args: BuildTranscriptRowsArgs): SettledTranscriptRows {
   let location: string | undefined = args.initialCwd || undefined;
   for (const m of displayMessages) {
     const autonomous = autonomousIds.has(m.id);
-    // R17:来源标识只属于「非本机发出的用户消息」—— 其它角色恒 undefined。
+    // 来源标识只属于「非本机发出的用户消息」—— 其它角色恒 undefined。
     const sourceDevice =
       m.role === "user" ? sourceByMessageId?.get(m.id) : undefined;
     const origin =
@@ -1310,9 +1309,9 @@ export function buildTranscriptRows(
 // measureElement 动态测量覆盖,估值只影响冷跳收敛速度 —— 但如果估值系统性偏小,
 // 会导致 getTotalSize() 系统性偏小,滚动条长度/贴底位置在测量前后跳变。
 //
-// 校准基准(2026-07-20,对话流字号/间距重构后):正文 --text-prose 从 14px/1.625
-// 变成 15px/1.7,单行行高 14×1.625=22.75px → 15×1.7=25.5px,比例 25.5/22.75 ≈
-// 1.1209。这一档同时是 text/placeholder 行原有估值 132(单行纯文本消息,含头像/
+// 校准基准:基准估值按正文 14px/1.625 观测得到,现行 --text-prose 是 15px/1.7,
+// 单行行高 14×1.625=22.75px → 15×1.7=25.5px,比例 25.5/22.75 ≈
+// 1.1209。这一档同时是 text/placeholder 行基准 132(单行纯文本消息,含头像/
 // 名字/时间戳/footer chrome)的缩放依据:132 × 1.1209 ≈ 148。
 //
 // 其余档位(折叠态卡片/thinking/图片/本地命令/compact 分隔线)虽不是"正文一行",
@@ -1357,30 +1356,29 @@ export function estimateRowSize(row: TranscriptRow): number {
   }
 }
 
-// ─── 行间距增量(virtualizer estimateSize 用,Task 10 复审 Important 缺口补丁) ───
+// ─── 行间距增量(virtualizer estimateSize 用) ─────────────────────────────────
 //
-// 行间距 padding 打在与 measureElement 同一个 div 上(transcriptRowPadClass,
-// 跟随 measureElement 一起计入行高)——消息末行 pb-5→pb-7(20px→28px),消息内分片行 pb-2→pb-2.5(8px→10px)。
-// 这意味着上面 estimateRowSize() 表里的每一档旧估值(132/160/40/48/120)本就是在
-// 旧 padding(20px/8px)年代靠肉眼观测校准出来的整行高度,已经隐含烘焙了旧 padding。
-// ROW_SIZE_SCALE 只覆盖字号/间距"整体变大"的乘法关系(14×1.625→15×1.7),并不知道
-// padding 本身是从 20/8 加法跳到 28/10、不是等比例放大的。用 ROW_SIZE_SCALE 缩放旧
-// padding 只会放大到 20×SCALE≈22.4px / 8×SCALE≈8.97px,分别比新值少 ≈5.6px / ≈1px
-// —— 这正是下面两个常量要在 estimateRowSize() 之上补回的差值,与具体 item 类型无关
-// (类型差异已经在 estimateRowSize 里算过了)。
-const OLD_ROW_END_PADDING_PX = 20; // 重构前 pb-5(消息末行)
-const OLD_ROW_MID_PADDING_PX = 8; // 重构前 pb-2(消息内分片行)
+// 行间距 padding 打在与 measureElement 同一个 div 上(transcriptRowPadClass),
+// 一起计入行高 —— 消息末行 28px,消息内分片行 10px。
+// 上面 estimateRowSize() 表里的每一档基准估值(132/160/40/48/120)是整行高度,
+// 已经隐含了 20px/8px 的 padding。
+// ROW_SIZE_SCALE 只覆盖字号/间距"整体变大"的乘法关系(14×1.625→15×1.7),
+// 用它缩放那份 padding 只会放大到 20×SCALE≈22.4px / 8×SCALE≈8.97px,分别比实际少
+// ≈5.6px / ≈1px —— 这正是下面两个常量要在 estimateRowSize() 之上补回的差值,与具体
+// item 类型无关(类型差异已经在 estimateRowSize 里算过了)。
+const BASE_ROW_END_PADDING_PX = 20; // 基准估值里隐含的消息末行 padding
+const BASE_ROW_MID_PADDING_PX = 8; // 基准估值里隐含的消息内分片行 padding
 // 这两个值与下面的 ROW_*_PAD_CLASS 是同一件事的两种写法(px 给虚拟化估高、类名给
 // 实际渲染),导出是为了让 transcript-rows.test.ts 能把这层对应关系钉成断言。
-export const NEW_ROW_END_PADDING_PX = 28; // 对应 ROW_END_PAD_CLASS 的 pb-7
-export const NEW_ROW_MID_PADDING_PX = 10; // 对应 ROW_MID_PAD_CLASS 的 pb-2.5
+export const ROW_END_PADDING_PX = 28; // 对应 ROW_END_PAD_CLASS 的 pb-7
+export const ROW_MID_PADDING_PX = 10; // 对应 ROW_MID_PAD_CLASS 的 pb-2.5
 
 /** 消息末行间距增量,≈5.6px(28 - 20×ROW_SIZE_SCALE)。 */
 export const ROW_END_PADDING_DELTA =
-  NEW_ROW_END_PADDING_PX - OLD_ROW_END_PADDING_PX * ROW_SIZE_SCALE;
+  ROW_END_PADDING_PX - BASE_ROW_END_PADDING_PX * ROW_SIZE_SCALE;
 /** 消息内分片行间距增量,≈1px(10 - 8×ROW_SIZE_SCALE)。 */
 export const ROW_MID_PADDING_DELTA =
-  NEW_ROW_MID_PADDING_PX - OLD_ROW_MID_PADDING_PX * ROW_SIZE_SCALE;
+  ROW_MID_PADDING_PX - BASE_ROW_MID_PADDING_PX * ROW_SIZE_SCALE;
 
 // isLastRowOfMessage:该虚拟行是否为其所属消息的最后一行(下一行不存在,或属于另一
 // 条消息 / local_command)。与 transcriptRowPadClass 选 pb-7 还是 pb-2.5 用的是
@@ -1398,16 +1396,14 @@ export function isLastRowOfMessage(
 // estimateRowSizeWithSpacing:virtualizer estimateSize 回调用的完整估值 ——
 // estimateRowSize 只负责按 item 类型估内容高度,这里再按 isLastRowOfMessage 补上
 // 对应的间距增量(消息末行 / 块内行)。index 越界(row 不存在)时回退到 148。
-/** 消息末行的下间距类名(28px)。与 NEW_ROW_END_PADDING_PX 是同一件事。 */
+/** 消息末行的下间距类名(28px)。与 ROW_END_PADDING_PX 是同一件事。 */
 export const ROW_END_PAD_CLASS = "pb-7";
-/** 消息内分片行的下间距类名(10px)。与 NEW_ROW_MID_PADDING_PX 是同一件事。 */
+/** 消息内分片行的下间距类名(10px)。与 ROW_MID_PADDING_PX 是同一件事。 */
 export const ROW_MID_PAD_CLASS = "pb-2.5";
 
 // transcriptRowPadClass:一行的下间距类名。收 (rows, index) 而不是一个算好的
 // boolean —— 桌面端按虚拟 index 走、agentre-server 按行走,只要入口是同一个,两端
-// 就不可能把「是不是消息末行」算成两个答案。此前类名由两个宿主各写一份,而边界
-// 判断(isLastRowOfMessage)是共用的,于是「判断同源、类名不同源」这半截同源比
-// 两边都自己写更难发现。
+// 就不可能把「是不是消息末行」算成两个答案。
 //
 // 一条助手消息会摊成好几行(思考 / 正文 / 工具卡各一行):两档拉开才分得清「还是
 // 刚才那条」还是「换人了」。

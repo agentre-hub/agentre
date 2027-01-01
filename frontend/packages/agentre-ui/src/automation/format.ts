@@ -79,7 +79,7 @@ export interface RunStatusMeta {
 }
 
 /**
- * 运行状态的视觉与文案映射（规格「左栏」）：
+ * 运行状态的视觉与文案映射：
  * - waiting: 黄
  * - running: 绿
  * - failed / script_failed / dispatch_failed / expired: 红

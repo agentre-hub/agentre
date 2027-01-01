@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-// 转录里的卡片无外框、无内部分隔线(无边框改版)。这里扫源码里画边的类名:
+// 转录里的卡片无外框、无内部分隔线。这里扫源码里画边的类名:
 // 除表中的保留项(状态色条、居中分隔标记的两道细线、markdown hr)外一律不许出现。
 const ROOT = __dirname;
 const EDGE =

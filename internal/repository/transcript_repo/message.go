@@ -1,6 +1,6 @@
 // Package transcript_repo 提供转录（消息 + 块）的持久化访问：写入、块拆分、
 // CheckpointBlocks 差分、按定位键与类型的点查、按筛选条件收窄的删除。两个宿主
-// （桌面端 / agentred）各自一个 SQLite 库，按 db.Ctx(ctx) 写，共用同一份实现（决策 8）；
+// （桌面端 / agentred）各自一个 SQLite 库，按 db.Ctx(ctx) 写，共用同一份实现；
 // chat_repo 只留会话。
 package transcript_repo
 
@@ -43,17 +43,17 @@ func lockForSession(sessionID int64) *sync.Mutex {
 type MessageRepo interface {
 	// List 取回整条会话的消息**连同全部正文**。它是 ListMeta + FillBlocks 的合体,
 	// 留给「本来就要读整条转录」的调用方(如导出、builtin 历史重放);读路径(LoadSession)
-	// 不再走它 —— 见 ListMeta 的说明。
+	// 不走它 —— 见 ListMeta 的说明。
 	List(ctx context.Context, sessionID int64) ([]*transcript_entity.Message, error)
-	// ListMeta 只取消息元数据,不碰块表。读路径是「元数据全量 + 块按需取」(决策 6):
+	// ListMeta 只取消息元数据,不碰块表。读路径是「元数据全量 + 块按需取」:
 	// 元数据全量保证前端能看到的信息集合不缩水(轮次、token 计数、错误、时间),
-	// 正文则由 FillBlocks 按窗口补,一条 8k 块的会话不再整条搬进内存。
+	// 正文则由 FillBlocks 按窗口补,一条 8k 块的会话不会整条读进内存。
 	// 返回的实体 BlocksJSON 是空串,表示「这条消息的正文没补过」。
 	ListMeta(ctx context.Context, sessionID int64) ([]*transcript_entity.Message, error)
-	// ListMetaBefore 取 seq < beforeSeq 的消息元数据,按 seq 降序最多 limit 条(供上翻分页,
-	// 决策见要求 12)。调用方传 limit+1 探测「是否还有更早的」,自己按 HasMore 截断/反转。
-	// 走 (session_id, seq) 索引的 keyset 分页:只读末尾这一段,不再把整条会话的元数据
-	// 读回内存再切片 —— 长会话（几千条消息）打开一次向上滚动不再是 O(会话长度)。
+	// ListMetaBefore 取 seq < beforeSeq 的消息元数据,按 seq 降序最多 limit 条(供上翻分页)。
+	// 调用方传 limit+1 探测「是否还有更早的」,自己按 HasMore 截断/反转。
+	// 走 (session_id, seq) 索引的 keyset 分页:只读末尾这一段,不把整条会话的元数据
+	// 读回内存再切片 —— 长会话（几千条消息）打开一次向上滚动不会是 O(会话长度)。
 	ListMetaBefore(ctx context.Context, sessionID int64, beforeSeq, limit int) ([]*transcript_entity.Message, error)
 	// ListMetaSince 只取版本(updatetime)大于 sinceVersion 的消息元数据,按 seq 升序。
 	// 增量读的取数:前端带上手上最大的版本,只拿那之后新增或被改写过的消息。版本由
@@ -179,7 +179,7 @@ type MessageRepo interface {
 	// (记 warn),不挡住其余的卡。
 	ListOpenAgrctlCards(ctx context.Context) ([]OpenAgrctlCard, error)
 	// ListUnfinishedNativeCards 列出**本机执行**的会话里、宿主消息建于 createdBefore 之前、
-	// 状态为 running / waiting 或旧值 stopped 的原生卡(origin 不是 agrctl)的定位键。桌面
+	// 状态为 running / waiting 的原生卡(origin 不是 agrctl)的定位键。桌面
 	// 启动清理用它找上一个进程留下、再没有人会给它写终态的卡。界限看宿主消息的 createtime:
 	// 改卡会推宿主消息的版本(updatetime),那一列说明不了卡是什么时候建的。本机判据与
 	// ListOpenAgrctlCards 相同;压缩过的块在 Go 里解码再判,解不开的块跳过(记 warn)。
@@ -632,7 +632,7 @@ func (r *messageRepo) FlipSubagentStatus(
 		return "", nil
 	}
 	// toolCallID 找不到卡:SendMessage 恢复的那一段带的是新 tool call,而「新 id → 原卡」
-	// 的别名只活在恢复发生的那一轮里。完成落在后一轮时只能按 task_id 找回原卡(sess-4198)。
+	// 的别名只活在恢复发生的那一轮里。完成落在后一轮时只能按 task_id 找回原卡。
 	return r.flipSubagentByTaskID(ctx, sessionID, taskID, flip)
 }
 
@@ -864,7 +864,7 @@ type SubagentProgress struct {
 	ToolUses     int
 	DurationMs   int
 	LastToolName string
-	// Model 是子代理内部帧解析出的实际模型(R2)。first-wins 在上游 SubagentModelHandler
+	// Model 是子代理内部帧解析出的实际模型。first-wins 在上游 SubagentModelHandler
 	// 已经保证,这里只是把它跟其它进度字段一起搬进跨轮补丁;空值代表"这一轮没有新模型
 	// 可写",patch 时跳过,不抹掉已记录的值。
 	Model string
@@ -924,7 +924,7 @@ func AppendNestedToolCallIDsInBlockData(data []byte, childIDs []string) ([]byte,
 }
 
 // AppendSubagentChildren 见接口注释。父块的 nested_tool_call_ids 改写与子块追加必须
-// 「同时生效,要么都不生效」(要求 3):两步原本是各自 autocommit 的独立语句,子块追加
+// 「同时生效,要么都不生效」:各自 autocommit 的话,子块追加
 // 失败时父块的改写已经落库,留下「父块说有这个子块,但块表里没有」的不一致。这里把
 // 定位查询 + UPDATE + 子块的 SELECT MAX + INSERT 全部包进一个事务。
 func (r *messageRepo) AppendSubagentChildren(ctx context.Context, sessionID int64, parentToolCallID, childBlocksJSON string, childIDs []string) error {

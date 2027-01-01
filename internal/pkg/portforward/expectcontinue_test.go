@@ -65,7 +65,7 @@ func forwardThrough(t *testing.T, devices *fakeDevices, device *protorpc.Conn, p
 	streams := daemonpf.NewStreams(daemonpf.StreamOptions{Gate: gate, Notify: device.Notify})
 	t.Cleanup(streams.CloseAll)
 	// 这条用例测的是 Expect: 100-continue 的转发路径，与鉴权无关，所以**显式**给一个
-	// 放行的宿主闸门：传 nil 现在是「整族不注册」（见 streamwire.go），不再是「默认放行」。
+	// 放行的宿主闸门：传 nil 是「整族不注册」（见 streamwire.go），不是「默认放行」。
 	daemonpf.RegisterStreamMethods(device.Registry(), streams, func(context.Context) error { return nil })
 
 	listeners := portforward.NewListeners(devices)

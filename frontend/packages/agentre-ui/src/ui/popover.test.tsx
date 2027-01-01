@@ -68,8 +68,8 @@ describe("Popover inside modal Dialog", () => {
     const item = screen.getByRole("button", { name: "模型 A" });
     const event = dispatchWheel(item, 120);
 
-    // 回归：Dialog 的 RemoveScroll 挂在 document 上，只放行 DialogContent；
-    // portal 到 document.body 的 Popover 此前会被整块拦掉滚轮（defaultPrevented === true）。
+    // Dialog 的 RemoveScroll 挂在 document 上，只放行 DialogContent；
+    // portal 到 document.body 的 Popover 会被整块拦掉滚轮（defaultPrevented === true）。
     expect(event.defaultPrevented).toBe(false);
   });
 

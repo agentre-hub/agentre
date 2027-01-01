@@ -20,7 +20,7 @@ import (
 // to finalBlocks at turn end, chat_svc/turn_run.go), this notice is a
 // coarse "something was skipped" banner, not a per-token live signal, so it
 // reaches the frontend the same way the persisted block always does — no
-// StreamNotice wire kind exists today and adding one is unrelated widening.
+// StreamNotice wire kind exists.
 type UnsupportedRequestNoticeHandler struct{}
 
 func (UnsupportedRequestNoticeHandler) Apply(_ context.Context, ev agentruntime.Event, acc *turn.Accumulator, _ turn.Emitter, _ *turn.TurnContext) error {

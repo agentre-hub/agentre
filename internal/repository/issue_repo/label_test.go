@@ -149,7 +149,7 @@ func TestIssueLabelListByIssues(t *testing.T) {
 	})
 }
 
-// TestLabelCreate 标签目录不再只读：新建一行并就地生成同步标识（R1）。
+// TestLabelCreate 标签目录不再只读：新建一行并就地生成同步标识。
 func TestLabelCreate(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
 	repo := issue_repo.NewLabel()
@@ -255,9 +255,9 @@ func TestIssueLabelCountByLabel(t *testing.T) {
 
 // TestIssueLabelUpsertFromSync 下行落地一条关联行时必须沿用源端的同步标识：重新
 // 生成一个会让同一件事在账号里变成两份，两端从此各挂各的。同一对 (issue, label)
-// 已经有行时只把标识对上，不再插一行——联合主键上硬插会撞。要求 17：整个 upsert
+// 已经有行时只把标识对上，不插一行——联合主键上硬插会撞。整个 upsert
 // 是一条语句（`ON CONFLICT (issue_id, label_id) DO UPDATE`，sqlmock 的 MySQL 方言
-// 渲染成 `ON DUPLICATE KEY UPDATE`），不再先 SELECT 一次现状才决定 Create/Update。
+// 渲染成 `ON DUPLICATE KEY UPDATE`），不先 SELECT 一次现状才决定 Create/Update。
 func TestIssueLabelUpsertFromSync(t *testing.T) {
 	t.Run("upserts in one statement carrying the incoming sync id, no preceding SELECT", func(t *testing.T) {
 		ctx, _, mock := testutils.Database(t)
@@ -318,7 +318,7 @@ func TestLabelCreate_PreservesAnIncomingSyncID(t *testing.T) {
 
 // TestIssueLabelSetLabels_KeepsSurvivorsAndTheirSyncIDs 改标签只能动真正变化的那
 // 几行：留下来的关联行**原样不动**。整批删掉再重建会给每个幸存者铸一个新的同步
-// 标识，账号里于是堆出一串孤儿旧对象 + 一串重复新对象（标识终身不变，R1）。
+// 标识，账号里于是堆出一串孤儿旧对象 + 一串重复新对象（标识终身不变）。
 func TestIssueLabelSetLabels_KeepsSurvivorsAndTheirSyncIDs(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
 	repo := issue_repo.NewIssueLabel()
@@ -359,7 +359,7 @@ func TestIssueLabelSetLabels_NothingChangedWritesNothing(t *testing.T) {
 }
 
 // TestIssueLabelListRowsByIssue 整行 lister：摘掉一个标签要凭那一行**自己的**同步
-// 标识落墓碑（关联表是硬删，R6），只回 label_id 的 ListByIssue 拿不出标识。
+// 标识落墓碑（关联表是硬删），只回 label_id 的 ListByIssue 拿不出标识。
 func TestIssueLabelListRowsByIssue(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
 	repo := issue_repo.NewIssueLabel()
@@ -379,7 +379,7 @@ func TestIssueLabelListRowsByIssue(t *testing.T) {
 }
 
 // TestIssueLabelListRowsByLabel 与 ListRowsByIssue 对称的整行 lister：删一个标签时，
-// 被摘掉的每一条关联行要凭那一行**自己的**同步标识落墓碑（关联表是硬删，R6），
+// 被摘掉的每一条关联行要凭那一行**自己的**同步标识落墓碑（关联表是硬删），
 // 而只回 issue_id 的取数拿不出标识。
 func TestIssueLabelListRowsByLabel(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)

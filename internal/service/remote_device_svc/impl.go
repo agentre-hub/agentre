@@ -18,7 +18,7 @@ type service struct {
 	providerCacheMu sync.RWMutex
 	providerCache   map[int64][]ProviderSummary
 
-	// buildsMu / builds 是 watcher 从 health.ping 记下的构建标识（决策 4）。
+	// buildsMu / builds 是 watcher 从 health.ping 记下的构建标识。
 	// 同为进程内缓存:daemon 换了版本,下一次心跳直接覆盖。
 	buildsMu sync.RWMutex
 	builds   map[int64]daemonBuild
@@ -53,7 +53,7 @@ func New(repo remote_device_repo.PairedAgentredRepo, dial DaemonDialPort, kc Key
 		oses:          make(map[int64]string),
 	}
 	// pool 由 bootstrap 先于 service 构造完成（NewConnPool 在 New 之前调用），
-	// 账号握手下发内容（D3/D4,task 9）的落地端口就是 service 自己——用一次性
+	// 账号握手下发内容的落地端口就是 service 自己——用一次性
 	// 类型断言接进去，不必改动 bootstrap 的构造顺序或新增导出 setter。测试用的
 	// 假 ConnPool（不是这个包自己的 *pool）不实现这个未导出接口，断言直接跳过。
 	if p, ok := pool.(interface {
@@ -133,7 +133,7 @@ func (s *service) SetWatcher(w WatcherPort) {
 }
 
 // DeviceFingerprint 交出本机设备指纹。与 Add 共用 ensureDeviceFingerprint:同一个
-// keychain 账号、同一把生成逻辑,保证 R5 硬不变量(两条路径解析出同一对端标识)。
+// keychain 账号、同一把生成逻辑,保证两条路径解析出同一对端标识。
 func (s *service) DeviceFingerprint() (devicefp.Carrier, error) {
 	return s.ensureDeviceFingerprint()
 }

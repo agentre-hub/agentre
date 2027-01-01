@@ -71,7 +71,7 @@ func forward[Req any, Resp any](ports SessionPorts, port func(context.Context, R
 func registerSessionCatalogMethods(registry *protorpc.Registry, ports SessionPorts) {
 	if ports.List != nil {
 		// ConversationIDs 是点名收窄:详情页要的是**一条**会话的摘要,不带它
-		// 就得把整台机器的清单翻一遍去找。两种执行端此前只有一种认得它。
+		// 就得把整台机器的清单翻一遍去找。
 		protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_SESSION_LIST), func() *agentrewire.SessionListRequest { return &agentrewire.SessionListRequest{} }, forward(ports, ports.List))
 	}
 	if ports.Counts != nil {

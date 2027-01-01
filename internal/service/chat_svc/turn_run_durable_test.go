@@ -142,7 +142,7 @@ func TestTurnRun_DurableUserMessageWithSource_SegmentsOnTheDurableStream(t *test
 //
 // When  游标闸门不成立、它照常送达持久帧这条流;
 // Then  一行都不落 —— 无条件分段会凭空多出一行提问。
-// 判据是来源标识而不是内容比对(2026-09-07 决策 1 的 Rejected A 拒的正是内容比对)。
+// 判据是来源标识而不是内容比对。
 func TestTurnRun_DurableUserMessageWithoutSource_DoesNotSegment(t *testing.T) {
 	rig := newDurableSegmentationRig(t, false)
 

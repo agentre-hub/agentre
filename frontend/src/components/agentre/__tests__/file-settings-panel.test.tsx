@@ -74,8 +74,8 @@ describe("FileSettingsPanel", () => {
   });
 
   it("Row 的说明讲的是选中项的后果,不是又一条适用边界", () => {
-    // spec「设置项」:Row 左侧是「单击文件时」与**一句后果说明**;两条「这个设置
-    // 管不到」的情形归分区卡头部(决策 9),不在这里重复。
+    // Row 左侧是「单击文件时」与**一句后果说明**;两条「这个设置
+    // 管不到」的情形归分区卡头部,不在这里重复。
     render(<FileSettingsPanel />);
     expect(
       screen.getByText("预览会在右侧开一个标签，双击转成常驻标签。"),
@@ -84,7 +84,7 @@ describe("FileSettingsPanel", () => {
 
   it("头部写明这个设置管不到的两种情形", () => {
     render(<FileSettingsPanel />);
-    // spec 决策 9:适用边界写进分区卡头部,不做成第三个选项。
+    // 适用边界写进分区卡头部,不做成第三个选项。
     expect(screen.getByRole("heading", { name: "打开方式" })).toBeVisible();
     expect(screen.getByText(/预览不了的文件/)).toBeVisible();
     expect(screen.getByText(/远端会话/)).toBeVisible();

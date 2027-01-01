@@ -640,7 +640,7 @@ func TestReviewCLI_ChecklistRejectsTrailingGarbage(t *testing.T) {
 	assert.Contains(t, errOut, "checklist")
 }
 
-// 规格「评论带附件」：可以只有附件没有文字；CLI 写评论 / 回复都可带 --attach。
+// 可以只有附件没有文字；CLI 写评论 / 回复都可带 --attach。
 func TestReviewCLI_AttachmentOnlyCommentAndReply(t *testing.T) {
 	f, srv := newFakeReviewExec(t)
 	dir := t.TempDir()

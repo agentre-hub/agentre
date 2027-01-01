@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Toaster, toast } from "sonner";
 
-// 规格 2026-12-18「自动添加 · 桌面端」：启动后账号还没有引擎配置就按本机 CLI 建好；
+// 启动后账号还没有引擎配置就按本机 CLI 建好；
 // 已登录时要等账号历史拉到头，否则会给已有配置的账号再建一套。
 
 const app = vi.hoisted(() => ({

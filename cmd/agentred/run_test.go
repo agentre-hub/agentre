@@ -301,8 +301,7 @@ func TestGivenTLSDisabledWithCertificateWhenRunStartsThenItReturnsUsageErrorWith
 }
 
 // Given 一个数据目录，When agentred run 启动守护进程，
-// Then 日志落到 <dataDir>/logs/agentred.log（此前 agentred 全程用 zap 的 no-op logger，
-// 什么都不写，launchd 也没接管 stdout）。
+// Then 日志落到 <dataDir>/logs/agentred.log（launchd 不接管 stdout，文件是唯一去处）。
 func TestGivenRunWhenDaemonBootsThenLogsLandInDataDirLogFile(t *testing.T) {
 	clearRunEnvironment(t)
 	dir := t.TempDir()

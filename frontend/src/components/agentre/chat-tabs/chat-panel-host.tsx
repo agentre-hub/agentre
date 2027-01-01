@@ -257,8 +257,7 @@ function SetupChecklist() {
   return (
     <>
       {/* 标题与说明跟着清单一起渲染：步数取自 steps 数组，加减一步文案自己跟着变，
-          不会像写死的「两步」那样跟实际行数对不上。Fragment 不产生额外节点，
-          DOM 结构与原先一致。 */}
+          不会像写死的「两步」那样跟实际行数对不上。 */}
       <div className="text-base font-semibold">
         {t("chatTabs.empty.setupGuide.title", { count: steps.length })}
       </div>
@@ -434,7 +433,7 @@ const HostedPanel = React.memo(function HostedPanel({
     },
     [resolveNewTab, seedIssueId, tab.id],
   );
-  // R18 桌面派发：新建会话派到另一台桌面端成功后，关掉新建 Tab 并打开 Peer Tab。
+  // 桌面派发：新建会话派到另一台桌面端成功后，关掉新建 Tab 并打开 Peer Tab。
   const handlePeerSessionCreated = React.useCallback(
     (peer: {
       fingerprint: string;
@@ -583,7 +582,7 @@ const HostedTerminalPanel = React.memo(function HostedTerminalPanel({
   );
 });
 
-// HostedPeerPanel 承载一枚远端桌面会话 Peer Tab（R19）：attach/pull/live 由
+// HostedPeerPanel 承载一枚远端桌面会话 Peer Tab：attach/pull/live 由
 // peer-session-store 管理，关闭 Tab 只 detach 本端接入、不删除对端会话。
 const HostedPeerPanel = React.memo(function HostedPeerPanel({
   tab,

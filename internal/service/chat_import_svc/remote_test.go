@@ -68,7 +68,7 @@ func swapGateway(t *testing.T, gw transcriptGateway) *fakeGateway {
 
 // TestListCandidates_RemoteDeviceAnswersPerBackend:已配对 daemon 按后端分别答
 // ok / unavailable —— 那台机器上没装 codex,只让 codex 那一档报原因,claude 照常
-// 列出候选(spec「远端」+「发现、去重与来源」)。
+// 列出候选。
 func TestListCandidates_RemoteDeviceAnswersPerBackend(t *testing.T) {
 	m := withMocks(t)
 	installSource(t, &fakeSource{backend: engine_profile_entity.TypeClaudeCode})
@@ -179,7 +179,7 @@ func TestRemoteTranscript_TurnsStreamsPageByPage(t *testing.T) {
 }
 
 // TestRemoteTranscript_YieldErrorStopsFetching:契约里 yield 返回非 nil 就立刻停止
-// 回放 —— 预览取前几轮靠它,不能为看一眼就把整份转录传回来(spec「远端」)。
+// 回放 —— 预览取前几轮靠它,不能为看一眼就把整份转录传回来。
 func TestRemoteTranscript_YieldErrorStopsFetching(t *testing.T) {
 	gw := &fakeGateway{
 		open: &wire.OpenResult{Meta: transcriptimport.Meta{ProviderSessionID: "r-9"}},

@@ -1,7 +1,6 @@
 // frontend/src/components/agentre/session-index/index-projection.test.ts
 //
-// 适配层是新代码，不受「既有测试即守卫」保护（规格 2026-08-18「已知风险」②），
-// 所以它自带这一份：桌面端的组骨架进去、共享投影分好的组出来。
+// 适配层自带这一份：桌面端的组骨架进去、共享投影分好的组出来。
 import { describe, expect, it } from "vitest";
 
 import { projectIndexGroups, type IndexGroup } from "./index-projection";
@@ -282,7 +281,7 @@ describe("projectIndexGroups —— 机器轴", () => {
     expect(out[1].sessionIDs).toEqual([2]);
   });
 
-  it("一条会话都没有的机器照样摆出来，空着（决策 10）", () => {
+  it("一条会话都没有的机器照样摆出来，空着", () => {
     // 刚配好的一台 daemon 上没有会话，它也得在索引里看得见 —— 否则用户无从确认
     // 配对生效了。
     const out = projectIndexGroups(

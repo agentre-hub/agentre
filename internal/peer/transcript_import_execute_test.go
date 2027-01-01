@@ -68,7 +68,7 @@ func executeParams() importwire.ExecuteParams {
 		Locator:        "projects/x/sess.jsonl",
 		ConversationID: execConvID,
 		AgentSyncID:    execAgentSync,
-		// 历史兼容那一格照发:跨机它是发起端库里的自增主键,本机不该采信。
+		// AgentID 跨机是发起端库里的自增主键,本机不该采信。
 		AgentID: 999,
 	}
 }

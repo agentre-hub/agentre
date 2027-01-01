@@ -93,7 +93,7 @@ func TestPendingPeerSessionWaiters_GivenBlockedLocalBackend_ThenReturnsLiveSnaps
 
 // Given the session is pinned to a backend whose runtime has an approval write
 // half but cannot enumerate its waiters, when the peer asks, then it gets an
-// empty snapshot rather than an error (R7: an unimplemented reader is a normal
+// empty snapshot rather than an error (an unimplemented reader is a normal
 // case, and an error would make the browser show a failed load).
 func TestPendingPeerSessionWaiters_GivenBackendWithoutWaiterLister_ThenEmptyWithoutError(t *testing.T) {
 	m := setupChatTest(t)

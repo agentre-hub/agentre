@@ -68,9 +68,9 @@ type Props = {
   onJumpToMessage: (messageId: number) => void;
   cwd?: string;
   remote?: boolean;
-  /** R10：cwd 为空时的结构化原因，透给「目录」工具窗渲染专用空态。 */
+  /** cwd 为空时的结构化原因，透给「目录」工具窗渲染专用空态。 */
   cwdUnavailableReason?: string;
-  /** 会话绑定的项目 id，R10 空态的"指定本机路径"入口据此调用 ProjectSetLocalPath。 */
+  /** 会话绑定的项目 id，空态的"指定本机路径"入口据此调用 ProjectSetLocalPath。 */
   projectId?: number;
   /** 指定路径成功后的回调——调用方据此重新 LoadSession。 */
   onCwdSpecified?: () => void;
@@ -103,7 +103,7 @@ type Props = {
 
 /**
  * ChatContextToolWindows 把对话上下文的三个视图——大纲 / 变更 / 目录——作为工具窗
- * 挂进对话页的工具窗骨架（spec「工具窗布局」）。
+ * 挂进对话页的工具窗骨架。
  *
  * 三个工具窗共享的会话级事实（会话变更、git 快照……）在这一层算一次，经 context
  * 交给各工具窗：图标条上的变更角标与「变更」工具窗的列表是同一份数字。
@@ -144,7 +144,7 @@ function ChatContextToolWindowsImpl({
     void loadFileSettings();
   }, [loadFileSettings]);
 
-  // 会话当前工作根（spec「会话级当前工作根」）：root 是给绑定用的实参（主根 =
+  // 会话当前工作根：root 是给绑定用的实参（主根 =
   // 空串），workRoot 是拼绝对路径用的全路径。
   useSessionRootSync({ sessionId, cwd });
   const sessionRoot = useSessionRoot(sessionId);
@@ -179,7 +179,7 @@ function ChatContextToolWindowsImpl({
     enabled: !hidden,
   });
 
-  // 分支状态只有「目录」那一行需要（决策 7），因此只在它显示时取数。
+  // 分支状态只有「目录」那一行需要，因此只在它显示时取数。
   const gitState = useGitState({
     sessionId,
     cwd,

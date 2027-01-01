@@ -449,7 +449,7 @@ func TestPortForwardOpen_GivenTheDeviceRefusesOrCannotDial_WhenTheHostOpens_Then
 	require.NotEqual(t, rpcerror.CodePortForwardDisabled, rpcerror.CodePortForwardNotDeclared)
 }
 
-// Given 硬不变量「设备侧只连 127.0.0.1 上已声明过的那个端口」,When 有人给 open 请求
+// Given 「设备侧只连 127.0.0.1 上已声明过的那个端口」这条限制,When 有人给 open 请求
 // 加一格目标主机,Then 这条守卫判红。
 //
 // 协议里一旦有位置放主机,那条限制就不再是设备侧说了算的 —— 它变成「调用方最好别填」,

@@ -76,7 +76,7 @@ describe("ReviewListPage", () => {
     );
 
     await screen.findByText("Fix token refresh");
-    // 不再展示旧版顶部计数副标题。
+    // 顶部没有计数副标题。
     expect(
       screen.queryByText("1 个待你处理 · 2 个进行中"),
     ).not.toBeInTheDocument();

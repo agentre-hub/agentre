@@ -53,7 +53,7 @@ type codexActive struct {
 	steering    steering
 	preempt     *agentruntime.TurnPreempt
 	done        chan struct{}
-	// turnToken 本会话当前活跃轮的 per-turn token(决策 1):每轮 Run 入口递增,值随
+	// turnToken 本会话当前活跃轮的 per-turn token:每轮 Run 入口递增,值随
 	// RunResult 暴露给 chat_svc。Abort(turnToken!=0) 只在该 token 仍是当前活跃轮时
 	// 才中断,否则 stale no-op。codex 只有用户轮,上报类型恒为 userTurn。
 	turnToken atomic.Uint64
@@ -63,7 +63,7 @@ type codexAskWaiter struct {
 	questions []agentruntime.AskQuestion
 }
 
-// codexPermWaiter 记录审批 waiter 重建卡片所需的载荷:PendingWaiters(R7)要把
+// codexPermWaiter 记录审批 waiter 重建卡片所需的载荷:PendingWaiters要把
 // 它还原成与实时 ToolPermissionRequest 帧同形的内容,所以 requestID 之外还要
 // 留住 tool_name 与原始 input 字节。
 type codexPermWaiter struct {
@@ -97,10 +97,10 @@ type Runtime struct {
 
 // launchIdentity 拼出 codex 的启动身份:ReasoningEffort(-c model_reasoning_effort=
 // 覆盖项)、--model(解析出的 ModelID)、稳定 ModelKey 与 effectiveProviderKey
-// (model_provider/base_url 的 -c 覆盖项)、是否打开沙箱网络(决策 21 的 -c 覆盖项)都绑定
+// (model_provider/base_url 的 -c 覆盖项)、是否打开沙箱网络(-c 覆盖项)都绑定
 // 在 Client 创建时,而 app-server 进程会被池跨轮复用 —— 任一变化都必须驱逐重开,否则这一轮复用的是拿旧
 // 参数起来的进程:换了供应商仍打旧的、换了模型 RunResult.Model 仍是旧模型、改了力度仍
-// 用旧力度跑(spec 2026-09-01「三后端下发档位的收敛」)。ModelKey
+// 用旧力度跑。ModelKey
 // 单列一项,因为两行不同的稳定模型可以解析到同一个上游 ModelID。
 //
 // 比对与「未记录即已变」的判定都交给 CLISessionPool.GetWithIdentity,身份随条目消失,
@@ -427,8 +427,7 @@ func (r *Runtime) run(ctx context.Context, req agentruntime.RunRequest, active *
 		stream, err = sess.Stream(ctx, req.UserText, req.CollaborationMode, turnModel)
 	}
 	if err != nil {
-		// 这一轮没有开始：原文交给 chat_svc 走既有的 failTurn 通道（spec「下一轮开始前
-		// 应用失败」），选择本身仍留在会话里，下一轮再试一次。
+		// 这一轮没有开始：原文交给 chat_svc 走既有的 failTurn 通道，选择本身仍留在会话里，下一轮再试一次。
 		if cliModelInPlay && req.CLIModelMode != "" {
 			r.modelFailures.Store(req.SessionID, err.Error())
 		}
@@ -632,7 +631,7 @@ func (r *Runtime) CloseAllSessions(_ context.Context) {
 }
 
 // Abort 软中断当前 turn。
-// turnToken 语义(决策 1):0 = 中断当前活跃轮;非 0 = 仅当该轮仍是当前活跃轮才中断,
+// turnToken 语义:0 = 中断当前活跃轮;非 0 = 仅当该轮仍是当前活跃轮才中断,
 // 否则 stale no-op。codex 每会话同时至多一轮、只有用户轮,故被中断轮类型恒为 userTurn。
 func (r *Runtime) Abort(ctx context.Context, sessionID int64, turnToken uint64) (agentruntime.AbortOutcome, error) {
 	r.mu.Lock()
@@ -745,7 +744,7 @@ func (r *Runtime) SubmitToolPermission(ctx context.Context, sessionID int64, req
 	)
 }
 
-// PendingWaiters 实现 agentruntime.WaiterLister(R7):codex 的 app-server 协议
+// PendingWaiters 实现 agentruntime.WaiterLister:codex 的 app-server 协议
 // 同时有 requestApproval 与 request_user_input 两类阻塞点,断连期间产生的待决策
 // 要能被重连的客户端枚举出来重建审批/提问卡,而不只是按已知 requestID 回答。
 // sessionID 不在 active 表里(未起轮 / 已结束)返回零值快照 —— 与「此刻没有待

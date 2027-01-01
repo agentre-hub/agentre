@@ -1,6 +1,5 @@
 /**
- * chat-panel-fork.test.tsx — 桌面端分叉流程（spec 2026-12-04「分叉入口与可见性」
- * 「分叉流程」1-3）。
+ * chat-panel-fork.test.tsx — 桌面端分叉流程。
  *
  * 转录是真的 ChatTranscript（关掉虚拟化，happy-dom 量不出行高），所以
  * ChatPanel → 转录渲染上下文 → 行页脚图标组整条走生产路径。能力集与
@@ -355,7 +354,7 @@ describe("ChatPanel · 分叉入口与确认框", () => {
   });
 });
 
-// 有一轮在跑时（spec「分叉入口与可见性」：正在生成新一轮时，更早的、已完成的回复仍然可以
+// 有一轮在跑时（正在生成新一轮时，更早的、已完成的回复仍然可以
 // 分叉；但要能确定锚点）：可分叉列表是上一次加载时算的，轮中不重拉。Claude Code / Pi 的
 // 最后一条回复是整段派生，新一轮一开始位置就定不下来了（后端报在 forkableUntilNextTurnIds
 // 里），图标得收起来，不然点了只会报「无法确定位置」。
@@ -447,7 +446,7 @@ describe("ChatPanel · 确认分叉后打开新 tab", () => {
     useChatTabsStore.getState().openSessionInNewTab(42);
   });
 
-  // spec「分叉流程」3：新对话的 tab 打开后输入框获得焦点。新 tab 的面板由宿主按 tab
+  // 新对话的 tab 打开后输入框获得焦点。新 tab 的面板由宿主按 tab
   // 挂载，所以「该不该抢焦点」这件事必须由分叉流程点名，而不是靠所有已有会话都抓一遍。
   it("Given a confirmed fork, When the new tab's panel appears, Then only its composer is asked to focus on mount", async () => {
     appMocks.ForkChatSession.mockResolvedValue({ sessionId: 77 });

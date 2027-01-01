@@ -44,7 +44,7 @@ const (
 	defaultRemoteAppsFetchTimeout = 3 * time.Second
 	maxCachedRemoteDevices        = 128
 
-	// 契约 §3 设备情况上报字节/数量上限（由上报方截断，避免整份上报被拒）。
+	// 设备情况上报字节/数量上限（由上报方截断，避免整份上报被拒）。
 	maxDeviceFactsApps      = 100
 	maxDeviceAppNameBytes   = 256
 	maxDeviceAppReasonBytes = 1024
@@ -1006,9 +1006,9 @@ func mapSessionState(agentStatus string) string {
 	}
 }
 
-// ── 设备情况上报（契约 §3 字节上限与 UTF-8 字符边界截断） ───────────────────
+// ── 设备情况上报（字节上限与 UTF-8 字符边界截断） ───────────────────
 
-// DeviceFactsApps 产出本机所有程序应用的设备情况摘要，严格遵守契约 §3 截断上限，
+// DeviceFactsApps 产出本机所有程序应用的设备情况摘要，按上限截断，
 // 防止单个超长字段导致整份设备情况上报被 server 拒绝。
 func (s *Service) DeviceFactsApps(_ context.Context) []syncwire.DeviceApp {
 	if s.manager == nil {
@@ -1022,7 +1022,7 @@ func (s *Service) DeviceFactsApps(_ context.Context) []syncwire.DeviceApp {
 	for _, a := range apps {
 		icon := a.Icon
 		if !pluginspec.IsValidIconDataURI(icon) || len(icon) > maxDeviceAppIconBytes {
-			// 契约 §3：应用 icon 须为合法 data URI 且超过 8 KiB 时整体省略，绝不截断损坏。
+			// 应用 icon 须为合法 data URI 且超过 8 KiB 时整体省略，绝不截断损坏。
 			icon = ""
 		}
 		reason := string(a.Reason)

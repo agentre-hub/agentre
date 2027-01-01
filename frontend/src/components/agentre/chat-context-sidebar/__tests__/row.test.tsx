@@ -164,7 +164,7 @@ function setOpenActionExternal() {
 }
 
 describe("行的统一点击语义", () => {
-  it("未提交档：单击行开预览，不再用系统默认应用打开", async () => {
+  it("未提交档：单击行开预览，不用系统默认应用打开", async () => {
     renderGit({});
 
     await setupUser().click(screen.getByRole("button", { name: /chat\.go/ }));
@@ -301,7 +301,7 @@ describe("不可预览的行", () => {
 
   it("远端会话下仍不响应单击、不出 hover 高亮，但仍有 ⋯ 菜单按钮", async () => {
     // 既预览不了、本机也碰不到对端路径:渲染成可点的按钮等于给一个注定失败的
-    // 目标(spec「行的可交互性与键盘」)。
+    // 目标。
     renderChanges({ remote: true });
     const row = rowOf("archive.zip");
 
@@ -393,8 +393,7 @@ describe("单击去向跟随 files.open_action", () => {
   });
 
   it("双击语义不受这个设置影响,可预览的行仍是转常驻预览标签", async () => {
-    // 双击是预览标签条自己的语义,与「单击去哪」是两件事(spec 决策 7,双击语义
-    // 的任何改动都在 Out of scope 里)。
+    // 双击是预览标签条自己的语义,与「单击去哪」是两件事。
     setOpenActionExternal();
     renderChanges({});
 
@@ -472,7 +471,7 @@ describe("⋯ 槽位", () => {
     }
   });
 
-  it("行内不再有其他常驻图标按钮", () => {
+  it("行内没有其他常驻图标按钮", () => {
     renderChanges({});
     expect(screen.queryByRole("button", { name: /open file/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /^preview$/i })).toBeNull();

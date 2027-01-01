@@ -105,7 +105,7 @@ export function PickerOptionRow({
           data-testid="picker-group"
           data-provider-key={opt.target.providerKey}
           // 底色必须是 popover：bg-background 在暗色下比弹层更黑，
-          // 会在列表里拉出一条黑带（mockup .pgrp { background: var(--popover) }）。
+          // 会在列表里拉出一条黑带。
           className="sticky top-0 z-10 flex items-center gap-1.5 bg-popover px-2 pb-1 pt-[9px] text-3xs font-semibold uppercase tracking-[0.06em] text-muted-foreground"
         >
           {opt.groupType ? (
@@ -118,7 +118,7 @@ export function PickerOptionRow({
           <span>{opt.group}</span>
         </div>
       ) : null}
-      {/* mockup .fixhdr：6px 8px 2px / 10px / 不加粗。 */}
+      {/* 6px 8px 2px / 10px / 不加粗。 */}
       {showFixedSection ? (
         <div className="px-2 pb-0.5 pt-1.5 text-3xs text-muted-foreground">
           {t("modelTargetPicker.fixedSection")}
@@ -144,7 +144,7 @@ export function PickerOptionRow({
             onSelect(opt.target);
           }}
           className={cn(
-            // mockup .opt：7px 圆角 / 6px 8px padding / 手形光标。
+            // 7px 圆角 / 6px 8px padding / 手形光标。
             "flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-[7px] px-2 py-1.5 text-left text-xs transition-[background-color,filter]",
             // 焦点环只表达「键盘焦点在这」，不兼任常态 hover。
             "focus-visible:focus-outline",
@@ -152,7 +152,7 @@ export function PickerOptionRow({
             // 固定到具体模型保持中性底，两态一眼可分。
             opt.kind === "provider-default"
               ? cn(
-                  // mockup .opt.dyn:hover 只改 filter：底色不换、不画边，
+                  // 悬停只改 filter：底色不换、不画边，
                   // 靠提亮/压暗表达 hover 与键盘活动态。
                   "mb-[3px] bg-primary-soft",
                   !opt.disabled &&
@@ -163,24 +163,22 @@ export function PickerOptionRow({
                 )
               : opt.kind === "invalid"
                 ? "bg-status-waiting-bg"
-                : // mockup .opt:hover 是满色 accent；.opt.dis:hover 保持透明；
-                  // .opt.sel 排在 .opt:hover 之后 → 选中项 hover 不翻 accent。
+                : // 悬停是满色 accent；停用项保持透明；选中项不翻 accent。
                   !opt.disabled &&
                   !selectedNow &&
                   (active ? "bg-accent" : "hover:bg-accent"),
-            // 顶部特殊项是独立描边卡片（mockup .opt.special）：比普通行
+            // 顶部特殊项是独立描边卡片：比普通行
             // 重一档，选中时描边转实线 primary。
             opt.kind === "special" &&
               cn("mb-1 p-2", !selectedNow && "bg-field-fill"),
-            // 选中项带底色且盖过 hover（mockup .opt.sel 排在 .opt:hover 之后）。
+            // 选中项带底色且盖过 hover。
             //
-            // ⚠️ 与 mockup 字面的有意偏离：mockup 给 .opt.sel 用的是
-            // primary-soft，但这里改成中性的 accent。primary-soft 在这颗
-            // 弹层里是「动态跟随供应商默认」的语义编码（.opt.dyn 常态就是
+            // ⚠️ 选中用中性的 accent，不用 primary-soft。primary-soft 在这颗
+            // 弹层里是「动态跟随供应商默认」的语义编码（跟随默认行常态就是
             // 蓝底），选中态不能把这层含义借走 —— 否则「选中的固定模型」和
             // 「跟随默认」长成一样，只剩 ✓ 能区分，正好抹掉整套设计要表达的
             // 核心分歧。跟随默认行因此**不**套 accent：它选中与否都是蓝底，
-            // 由 ✓ 表示选中。别为了「对齐 mockup」把这里改回 primary-soft。
+            // 由 ✓ 表示选中。
             selectedNow &&
               (opt.kind === "provider-default"
                 ? "bg-primary-soft"
@@ -211,7 +209,7 @@ export function PickerOptionRow({
             <span className="flex min-w-0 flex-1 flex-col">
               <span
                 className={cn(
-                  // mockup .opt .o1 一律 500 字重。
+                  // 一律 500 字重。
                   "truncate font-medium",
                   opt.kind === "provider-default"
                     ? "text-primary-text"
@@ -220,7 +218,7 @@ export function PickerOptionRow({
               >
                 {opt.label}
               </span>
-              {/* 停用行是「名字 / 原因」两行（mockup .opt.dis）：原因
+              {/* 停用行是「名字 / 原因」两行：原因
                   取代副行，不在模型标识之下再叠第三行。 */}
               {inlineHint ? (
                 <span className="truncate text-2xs text-status-waiting-text">

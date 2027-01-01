@@ -9,7 +9,7 @@ import { useChatTabsStore } from "@/stores/chat-tabs-store";
 import { useSessionMetaStore } from "@/stores/session-meta-store";
 import { useSessionStatusStore } from "@/stores/session-status-store";
 
-// 恢复的会话标签按 id 批量取元数据（规格 2026-11-27 决策 9）。默认取回空：
+// 恢复的会话标签按 id 批量取元数据。默认取回空：
 // 别的用例里打开的标签都没有对应的会话行，与「会话已不存在」同一口径。
 const appMocks = vi.hoisted(() => ({
   ListChatSessionsByIDs: vi.fn(async (_req: { ids: number[] }) => ({
@@ -157,8 +157,7 @@ describe("useTabsView 数据派生", () => {
     // running reason → reasonToPillText("needs_attention") = null 因为 needsAttention 优先于 running，
     // 但 reasonToPillText("needs_attention") = "Approval"。此用例 needsAttention=true + running →
     // computeAttention → "needs_attention" → reasonToPillText = "Approval"。
-    // 原测试期待 null 是因为 old RANK 路径 needsAttention=running 时 pillText 判断特例。
-    // 新契约：needs_attention → "Approval" pill，running → null pill（覆盖 reasonToPillText("running")=null）。
+    // needs_attention → "Approval" pill，running → null pill（覆盖 reasonToPillText("running")=null）。
     // needsAttention=true 覆盖 running → reason="needs_attention" → pillText="Approval"。
     expect(result.current[0].pillText).toBe("Approval");
   });

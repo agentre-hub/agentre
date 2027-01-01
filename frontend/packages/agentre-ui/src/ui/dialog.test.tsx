@@ -12,16 +12,10 @@ import {
 import { TouchProvider } from "./touch";
 
 /**
- * 合并后的唯一一份 Dialog。
+ * 唯一一份 Dialog，两端与引擎面板共用：各持一份的话，同一个控制台里两个弹窗会
+ * **压暗的颜色不一样**，而宿主的调色板 lint 管不到 node_modules。
  *
- * 此前有三份：桌面端 `src/components/ui/dialog.tsx`、agentre-server 一份、以及
- * 包内 `engine/ui/dialog.tsx`（引擎面板专用）。三份逐行对应，却各自漂了几处 ——
- * 后果不是抽象的：同一个 agentre-server 控制台里，设置页的 provider 弹窗（走包内
- * 那份，遮罩是字面色）和项目设置弹窗（走本地那份，遮罩是 bg-scrim）**压暗的颜色
- * 不一样**，而宿主的调色板 lint 管不到 node_modules，一直是绿的。
- *
- * 这份用例钉住合并时逐处的裁决（spec 2026-08-21-cross-host-ui-alignment 决策 5-8）：
- * 取「更 token 化的那一份」，而不是「某个仓的那一份」。
+ * 取值都走 token，不用调色板字面色。
  */
 function openDialog() {
   render(
@@ -36,8 +30,7 @@ function openDialog() {
 
 describe("Dialog", () => {
   it("遮罩用 bg-scrim，不用调色板字面色", () => {
-    // 三份里只有 agentre-server 那份是 token 化的，桌面端与包内仍是
-    // bg-slate-900/25 + dark:bg-black/70。合并取前者。
+    // 不能用 bg-slate-900/25 + dark:bg-black/70 这种字面色。
     openDialog();
 
     const overlay = document.querySelector('[data-slot="dialog-overlay"]');
@@ -47,8 +40,7 @@ describe("Dialog", () => {
   });
 
   it("窄视口下留出左右边距，宽视口下封顶 520", () => {
-    // 只有 agentre-server 那份有窄屏兜底——它是浏览器宿主，视口可以窄到
-    // 比浮卡还小；桌面端窗口有最小宽度所以没踩到。对桌面端无害，合并保留。
+    // 浏览器宿主的视口可以窄到比浮卡还小；桌面端窗口有最小宽度，不受影响。
     openDialog();
 
     const content = document.querySelector('[data-slot="dialog-content"]');
@@ -58,7 +50,7 @@ describe("Dialog", () => {
   });
 
   it("标题与描述走字号 token，不写字面像素", () => {
-    // 合并前 agentre-server 那份写的是字面像素（14 / 11），取值与这两档相同，
+    // 字面像素（14 / 11）取值与这两档相同，
     // 但绕开了阶梯：行高只能靠继承，同一档在不同父容器下高矮不一。
     openDialog();
 
@@ -67,7 +59,7 @@ describe("Dialog", () => {
   });
 
   it("关闭按钮的可访问名来自包自己的语言包", () => {
-    // 组件进了包，文案就不能再指望宿主的默认 namespace 里有 common.close。
+    // 组件住在包里，文案不能指望宿主的默认 namespace 里有 common.close。
     openDialog();
 
     expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();

@@ -18,8 +18,8 @@ import (
 )
 
 // 自动化的生产读网关与写网关。读经 automation_svc（列表裁剪、详情完整、密钥已脱敏），
-// 写只走它的 Create / Update / Delete——校验、重名、执行设备与同步通知都留在服务层
-// （spec 2026-12-10「agrctl」）。触发与运行记录不在这里：agrctl 的 automation 资源只管定义。
+// 写只走它的 Create / Update / Delete——校验、重名、执行设备与同步通知都留在服务层。触发与运行记录不
+// 在这里：agrctl 的 automation 资源只管定义。
 
 // automationRecentRuns 是 get automation 带回的最近运行记录条数。
 const automationRecentRuns = 5
@@ -226,7 +226,7 @@ func automationDocFrom(it *automation_svc.AutomationItem, ids keyIndex, full boo
 }
 
 // automationRunFrom 是运行记录摘要：只给状态、来源、时间、条目数、原因与会话，提示词不重复
-// 下发（spec「agrctl」：最近 5 条运行记录带原因、不带提示词）。
+// 下发（最近 5 条运行记录带原因、不带提示词）。
 func automationRunFrom(run *automation_svc.AutomationRunItem) *agentrewire.CtlAutomationRun {
 	if run == nil {
 		return nil

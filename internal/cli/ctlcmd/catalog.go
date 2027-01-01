@@ -68,7 +68,7 @@ func (c *catalog) supports(spec *kindSpec) error {
 	return nil
 }
 
-// caller 按 spec「Routing and approval」给调用方分类：会话执行者 → 会话调用；否则（本机
+// caller 给调用方分类：会话执行者 → 会话调用；否则（本机
 // 握手 token 或账号）stdin 是 TTY 且环境里没有已知 agent CLI 的标记（agentEnvMarkers）才算
 // 人工调用，否则为外部调用——带着标记说明这多半是某个 agent CLI 自己在终端里起的子进程，
 // 不是人在敲键盘。

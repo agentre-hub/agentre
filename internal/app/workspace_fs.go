@@ -81,7 +81,7 @@ func (a *App) WorkspaceFsSearchFiles(sessionID int64, root, query string, includ
 	return workspace_fs_svc.Default().SearchFiles(a.ctx, sessionID, root, query, includeIgnored)
 }
 
-// WorkspaceFsClaimPath 是用户点击了一个绝对路径(spec 决策 20):把它当认领候选,
+// WorkspaceFsClaimPath 是用户点击了一个绝对路径:把它当认领候选,
 // 落在同一主仓库、尚未认领的 worktree 里时当场认领(规则与自动认领相同),然后交回
 // 认领之后的完整工作根集合,前端在其中找包含该路径的最深的根去预览。认领不成立
 // (不同仓库、/tmp、git 判定失败)不报错,集合照旧返回。

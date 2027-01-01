@@ -1017,7 +1017,7 @@ func TestTrigger_GivenManyAutomations_ThenAtMostFourScriptsRunAtOnce(t *testing.
 }
 
 // 没有数据源脚本的自动化收到重复投递的 Webhook（新 eventId，但 X-GitHub-Delivery 已交给过
-// Agent）：去重后没有新条目，不能再调用 Agent，也不写运行记录（spec 硬不变式 + 数据源脚本）。
+// Agent）：去重后没有新条目，不能再调用 Agent，也不写运行记录。
 func TestTrigger_GivenNoSourceAndDuplicateWebhookDelivery_ThenAgentNotCalled(t *testing.T) {
 	e := newRunEnv(t)
 	a := storedAutomation(nil)

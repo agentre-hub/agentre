@@ -4,8 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import { SearchInput } from "./search-input";
 
 /**
- * 搜索框此前在两个宿主里手搓了六遍：图标绝对定位一遍、`pl-8` 一遍、focus 环一遍，
- * 每一处的 class 都差一点点。这里只钉住那几处**差异曾经落在哪儿**的地方。
+ * 搜索框两端共用：图标绝对定位、`pl-8` 与 focus 环都在这里。只钉住手搓时最容易写差的
+ * 那几处。
  */
 describe("SearchInput", () => {
   it("Given 一个搜索框, When 打字, Then 值经 onChange 交给调用方", () => {

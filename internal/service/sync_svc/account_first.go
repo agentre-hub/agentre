@@ -10,7 +10,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// accountFirst 是「登录前在本机填的，账号里已有同一条时以账号的为准」的对象类型（今天只有
+// accountFirst 是「登录前在本机填的，账号里已有同一条时以账号的为准」的对象类型（只有
 // 自定义单价）。「同一条」按账号内自然键认，两边的同步标识不同。
 //
 // 别的类型登录时先认领、先上行，再下行。这类对象照那个次序走，本机那条会在 server 上按

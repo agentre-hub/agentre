@@ -20,7 +20,7 @@ import (
 
 const gitHostingNetworkTimeout = 2 * time.Minute
 
-// GitHostingClient 是 Agentre Git 托管服务（C5）的窄 HTTP 客户端接口，本包的 ServerSvc
+// GitHostingClient 是 Agentre Git 托管服务的窄 HTTP 客户端接口，本包的 ServerSvc
 // 具体实现满足它。独立于 ServerSvc 以免破坏其他包中手写的 ServerSvc 测试替身。
 type GitHostingClient interface {
 	ListGitRepos(ctx context.Context) ([]GitRepoInfo, error)
@@ -50,7 +50,7 @@ type EnableGitRepoRequest struct {
 	UpstreamToken *string `json:"upstream_token,omitempty"`
 }
 
-// GitRepoInfo 对应 C5 GET /v1/git/repos 的单项结构。
+// GitRepoInfo 对应 GET /v1/git/repos 的单项结构。
 type GitRepoInfo struct {
 	ProjectSyncID     string `json:"project_sync_id"`
 	URL               string `json:"url"`

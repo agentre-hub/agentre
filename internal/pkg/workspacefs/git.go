@@ -38,11 +38,10 @@ func runGit(ctx context.Context, dir string, stdin []byte, args ...string) (stri
 }
 
 // gitIgnoredSet 用 `git check-ignore --stdin -z` 判定 names(相对 dir)中哪些
-// 被 git 忽略,自动尊重嵌套 .gitignore / .git/info/exclude / 全局 excludes
-// (设计决策 7)。
+// 被 git 忽略,自动尊重嵌套 .gitignore / .git/info/exclude / 全局 excludes。
 //
 // dir 不在任何 git 工作树内、或 git 调用因任何原因失败时,返回空集合——
-// 调用方据此不对任何条目打忽略标记(设计决策 7:"非 git 目录不判定")。
+// 调用方据此不对任何条目打忽略标记("非 git 目录不判定")。
 // exit code 1("none of the specified files is ignored")是合法结果,不当
 // 失败处理。
 func gitIgnoredSet(ctx context.Context, dir string, names []string) map[string]bool {
@@ -125,7 +124,7 @@ func isRefName(ref string) bool {
 }
 
 // RefExists 用 `git rev-parse --verify` 校验 dir 仓库内 ref 是否存在。
-// 供调用方校验持久化的基线值是否仍然有效(设计决策 9:"若持久化的 ref 已不
+// 供调用方校验持久化的基线值是否仍然有效("若持久化的 ref 已不
 // 存在则回落到默认推断"),也被 DefaultBaseline 自身复用。
 func RefExists(ctx context.Context, dir, ref string) bool {
 	if !isRefName(ref) {
@@ -137,7 +136,7 @@ func RefExists(ctx context.Context, dir, ref string) bool {
 
 // DefaultBaseline 按 `origin/HEAD` 指向的分支 → `main` → `master` 的顺序推断
 // "本分支"档的默认基线,每一步都用 RefExists 校验该 ref 确实存在,返回第一个
-// 命中者;三者都不存在时返回空串(设计决策 9)。
+// 命中者;三者都不存在时返回空串。
 func DefaultBaseline(ctx context.Context, dir string) string {
 	if out, err := runGit(ctx, dir, nil, "symbolic-ref", "refs/remotes/origin/HEAD"); err == nil {
 		if short, ok := strings.CutPrefix(strings.TrimSpace(out), "refs/remotes/"); ok && RefExists(ctx, dir, short) {

@@ -17,10 +17,9 @@ import {
 import type { AppThemePreference, ThemeStoragePort } from "./index";
 
 /**
- * 判据来自搬迁前**桌面端 App.tsx 那份实现**的行为：存储键 `agentre.theme`、
+ * 钉的行为：存储键 `agentre.theme`、
  * 三态循环 `system → light → dark`、`<html>` 上同时刷 class / `data-theme` /
  * `color-scheme`、`matchMedia` 订阅带 `addListener` 老接口兜底。
- * 浏览器宿主那份是它的子集（无老接口兜底、不写 `data-theme`），合并取超集。
  */
 
 type MediaListener = (event: { matches: boolean }) => void;
@@ -137,7 +136,7 @@ describe("nextThemePreference", () => {
     expect(seen).toEqual(["light", "dark", "system", "light"]);
   });
 
-  // 桌面端原实现：`indexOf` 给 -1 时把下标钳成 0，也就是回到表头的 system。
+  // `indexOf` 给 -1 时把下标钳成 0，也就是回到表头的 system。
   it("Given 不在表里的脏值, When 取下一档, Then 回到表头 system 而不是抛错", () => {
     expect(nextThemePreference("sepia" as AppThemePreference)).toBe("system");
   });

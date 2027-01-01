@@ -379,7 +379,7 @@ function mapOrigin(
     dto.originAgentSyncId,
     ctx,
   );
-  // C5 契约：origin_conversation 非空时一律按 session 展示，不论 origin_kind 是什么。
+  // origin_conversation 非空时一律按 session 展示，不论 origin_kind 是什么。
   if (dto.originConversation) {
     const looked = ctx.conversations[dto.originConversation];
     const gone = looked ? !looked.exists : false;

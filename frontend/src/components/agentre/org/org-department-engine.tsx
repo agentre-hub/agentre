@@ -20,7 +20,7 @@ import type { OrgDepartment } from "./types";
 type Wrap = <R>(fn: () => Promise<R>) => Promise<R | null>;
 
 /**
- * 部门详情「成员默认引擎」（规格 2026-11-25「部门」）：与成员同一张引擎卡；第一项跟随上级
+ * 部门详情「成员默认引擎」：与成员同一张引擎卡；第一项跟随上级
  * 部门（顶层部门跟随账号默认）。部门自己的设置与「跟随」会落到哪份由 GetDepartmentEngine
  * 读；LoadOrg 重拉后（本页写入、别处同步）跟着重读。
  */

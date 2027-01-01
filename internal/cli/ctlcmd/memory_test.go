@@ -9,7 +9,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
 
-// 记忆命令（spec 2026-11-11「Agent 读写记忆」）在会话里由 agent 发出：列出 / 取一条 /
+// 记忆命令在会话里由 agent 发出：列出 / 取一条 /
 // 新增 / 修改 / 归档。下面的执行者扮演桌面端：会话（agent reviewer，部门 研发部，项目
 // agentre）看得到 agent 层两条（一条超出预算没带上）和项目层一条。
 

@@ -40,7 +40,7 @@ func avatarAgent(id int64) *agent_entity.Agent {
 	}
 }
 
-// TestUploadAvatar_NotifiesSync R16a：「哈希参与内容比较，因此**换头像照常触发
+// TestUploadAvatar_NotifiesSync：「哈希参与内容比较，因此**换头像照常触发
 // 同步**」。头像正文按内容哈希单独传，但触发这条同步的仍然是 Agent 行的一次普通
 // 修改——不发通知的话，新头像只有等用户碰巧改了这个 Agent 的别的字段才会到对端。
 func TestUploadAvatar_NotifiesSync(t *testing.T) {

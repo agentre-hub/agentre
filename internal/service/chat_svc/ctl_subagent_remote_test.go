@@ -22,8 +22,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
 )
 
-// ctl_subagent_remote_test.go 钉住远端父会话的子代理卡(spec 2026-10-27「agrctl send 子代理卡」
-// Remote sessions、Design 12):父会话在 agentred 上执行时,绑定由 agentred 在它的父转录里完成,
+// ctl_subagent_remote_test.go 钉住远端父会话的子代理卡:
+// 父会话在 agentred 上执行时,绑定由 agentred 在它的父转录里完成,
 // 桌面端只采信它附来的 shell 调用 ID,不在本地匹配、不往本地累加器里写;子会话的事件(overlay
 // 起始、进度、嵌套步骤、带最终文本的收尾)经注入 RPC 成批交给 agentred,嵌套步骤按 ID 去重,
 // 子会话的事件循环从不等这条 RPC。断线时子会话不受影响,重连后卡片的终态与最终文本照样送达,
@@ -561,7 +561,7 @@ func TestRemotePoolHold_GivenParentTurnReleased_ThenTheHoldKeepsTheLeaseUntilRel
 }
 
 // 异步 send(不带 --wait)的远端父会话:绑定由 agentred 附来,注入的起始帧 kind 是
-// agrctl_async(spec 2026-12-04 决策 2、5)。
+// agrctl_async。
 func TestCtlSend_GivenRemoteParentWithAsyncSend_ThenStartedIsAgrctlAsyncAndTheChildSettlesIt(t *testing.T) {
 	Convey("Given 父会话在 agentred 上执行, agentred 附来了它绑定的 shell 调用、这次 send 没带 --wait", t, func() {
 		deps := setupPeerSessionTest(t)

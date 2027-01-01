@@ -310,9 +310,8 @@ describe("chat-agents-store", () => {
   });
 
   it("Given the list payload carries projectId, When reload runs, Then it lands in the meta store", async () => {
-    // ChatSessionLite 现在带 projectId（0 = 未挂项目）。单一会话索引按项目分组、以及
-    // 按 Agent 分组时行首那个项目色字形（决策 4）都要它 —— 此前它只有会话详情才有，
-    // 侧栏永远拿不到。
+    // ChatSessionLite 要带 projectId（0 = 未挂项目）。单一会话索引按项目分组、以及
+    // 按 Agent 分组时行首那个项目色字形都要它 —— 只在会话详情里给的话侧栏永远拿不到。
     listChatAgents.mockResolvedValueOnce({
       agents: [
         {

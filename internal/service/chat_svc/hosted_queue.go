@@ -18,8 +18,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/remotepool"
 )
 
-// hosted_queue.go:在 agentred 上执行的会话,排队中与未发送的消息以那边为准(规格
-// 2026-12-24-shared-message-queue)。这里留最近一份原样转给界面与对端,领取也交给那边定。turnHandover
+// hosted_queue.go:在 agentred 上执行的会话,排队中与未发送的消息以那边为准。这里留最近一份原样转给界
+// 面与对端,领取也交给那边定。turnHandover
 // 对这样的会话只记「交出去了、还没有下落」,用来等引擎的下一轮和认持久帧:从不 Update,所以界面看不见。
 
 // hostedQueue 是一条这样的会话最近一次的队列。断线、换了 Runtime 都留着。

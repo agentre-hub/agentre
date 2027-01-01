@@ -142,7 +142,7 @@ type blockLocatorProbe struct {
 	ID string `json:"id"`
 	// ToolUseID 是**工具结果块自己的载荷键** tool_use_id(它应答的那次调用),与下面
 	// 那个 tool_call_id 是两个不同的载荷字段,不是同一个名字的两种写法。载荷键不在
-	// 本轮改名范围内(决策 21)。
+	// 本轮改名范围内。
 	ToolUseID        string `json:"tool_use_id"`
 	ToolCallID       string `json:"tool_call_id"`
 	ParentToolCallID string `json:"parent_tool_call_id"`

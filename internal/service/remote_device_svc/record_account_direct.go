@@ -16,13 +16,13 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// AccountDirectDelivery 是账号握手下发的自动直连内容（D3/D6）：一台 agentred 的
+// AccountDirectDelivery 是账号握手下发的自动直连内容：一台 agentred 的
 // 全部可路由地址、固定校验用的证书 PEM，以及本地直连凭据（opaque，不落库，只进
 // 系统钥匙串）。
 type AccountDirectDelivery struct {
 	DaemonFingerprint devicefp.Carrier
-	// URLs 是下发的全部可路由地址；顺序由调用方（task 9）决定，首次记录时取第一个
-	// 作为地址位的初值（D6：尚未直连成功过时显示列表中的第一个）。
+	// URLs 是下发的全部可路由地址；顺序由调用方决定，首次记录时取第一个
+	// 作为地址位的初值（尚未直连成功过时显示列表中的第一个）。
 	URLs []string
 	// CertPEM 是这台 agentred 的证书，pin-cert 固定校验用。
 	CertPEM string
@@ -38,7 +38,7 @@ func (s *service) RecordAccountDirect(ctx context.Context, d AccountDirectDelive
 		return i18n.NewError(ctx, code.InvalidParameter)
 	}
 
-	// D15：用户手动移除过这台机器（软删行留在 ListDeleted 里），后续下发不得把它
+	// 用户手动移除过这台机器（软删行留在 ListDeleted 里），后续下发不得把它
 	// 悄悄收回来——与 AdoptAccountDevices 的墓碑判据同一条规则，但这里只判定一个
 	// 指纹、不做批量回收：tombstonedFingerprints 那种"清单里没有就回收墓碑"的逻辑
 	// 需要完整的账号设备清单才安全，拿它跑单指纹调用会把其它无关指纹的墓碑一并
@@ -57,7 +57,7 @@ func (s *service) RecordAccountDirect(ctx context.Context, d AccountDirectDelive
 	if err != nil {
 		return err
 	}
-	// D14 的另一半：这一行已经是本机自己 LAN 配对来的（手动，非 relay-only、非
+	// 这一行已经是本机自己 LAN 配对来的（手动，非 relay-only、非
 	// account-direct），账号下发的内容不覆盖它——手动配对永远赢。
 	if existing != nil && !existing.IsRelayOnly() && !existing.IsAccountDirect() {
 		logger.Ctx(ctx).Debug("remote_device_svc.RecordAccountDirect: a manually paired row wins, skipping delivery",
@@ -131,7 +131,7 @@ func (s *service) RecordAccountDirect(ctx context.Context, d AccountDirectDelive
 		if isNew {
 			_ = s.watcher.Start(ctx, id)
 		} else {
-			// 端点/证书可能变了（重新收编升级、或 D16 的证书轮换），长连状态机必须
+			// 端点/证书可能变了（重新收编升级、或证书轮换），长连状态机必须
 			// 按新内容重来，与 add.go 的 upgradeRelayOnly 同一理由。
 			_ = s.watcher.Restart(ctx, id)
 		}
@@ -173,7 +173,7 @@ func (s *service) RecordDirectSuccess(ctx context.Context, deviceID int64, addre
 	return s.repo.UpdateDirectAddress(ctx, deviceID, address)
 }
 
-// addressSlot 决定一次下发之后的地址位（D6）：一行已有的账号直连行，地址位要么是
+// addressSlot 决定一次下发之后的地址位：一行已有的账号直连行，地址位要么是
 // 最近一次直连成功的地址（RecordDirectSuccess 写入），要么是上一次下发的第一个。它仍在
 // 这次下发的列表里就原样保留——中转赢下竞速时的再下发不能把最近成功的地址打回第一个；
 // 不在了（新行、收编行、地址已变）才取这次列表的第一个。
@@ -204,7 +204,7 @@ func (s *service) isTombstoned(ctx context.Context, fp devicefp.Carrier) (bool, 
 }
 
 // sanitizeDirectURLs trims blanks and drops empties/dupes while preserving order
-// （首个非空、去重后的地址是 D6 的地址位默认值）。
+// （首个非空、去重后的地址是地址位默认值）。
 func sanitizeDirectURLs(in []string) []string {
 	out := make([]string, 0, len(in))
 	seen := make(map[string]struct{}, len(in))

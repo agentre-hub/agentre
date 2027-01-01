@@ -10,7 +10,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
 )
 
-// 本文件锁住 R10 的写口：「本机未配置路径」的项目可以就地指定路径解除该状态
+// 本文件锁住写口：「本机未配置路径」的项目可以就地指定路径解除该状态
 // （project_svc.SetLocalPath），指定之后与本机创建的项目无任何差别。
 
 func TestProjectSvcSetLocalPath_GivenUnconfiguredProject_ThenClearsMissingFlag(t *testing.T) {
@@ -58,7 +58,7 @@ func TestProjectSvcSetLocalPath_GivenBlankPath_ThenRejects(t *testing.T) {
 	require.Error(t, err)
 }
 
-// ClearLocalPath 是 SetLocalPath 的反向操作（规格 2026-08-21 决策 6）：web 上点
+// ClearLocalPath 是 SetLocalPath 的反向操作：web 上点
 // 「移除路径」时，桌面端这一侧的语义不是删一行记录——它在同步组里没有那样一行——
 // 而是把这个项目打回「本机未配置路径」。**机器上的代码目录一个字节都不动。**
 

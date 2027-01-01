@@ -585,7 +585,7 @@ export interface ResolvedDeliverableThread {
 }
 
 /**
- * 交付物讨论串的统一「已过时 / 已移除」判定（规格单一出处）：
+ * 交付物讨论串的统一「已过时 / 已移除」判定：
  * - attachmentLine：同一版本保持原行号；版本不同时复用 Myers 行映射，拿不到旧正文则回退 stored snippet；附件已删时标 removed + outdated；
  * - imagePin：版本标识与当前展示版本不同即标 outdated 并记录 oldImageRound，未变（同版本哈希）则不过时；附件已删时标 removed；
  * - attachmentFile：整文件评论永不标已过时，仅附件被移除时标 removed；

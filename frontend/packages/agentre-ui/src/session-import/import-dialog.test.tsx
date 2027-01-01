@@ -19,11 +19,11 @@ import type {
 import type { TranscriptMessage } from "../transcript/dto";
 
 /**
- * 对话框（规格「UI 与状态」）。这里钉的是**状态齐全**与**导入按钮的门控**：
+ * 对话框。这里钉的是**状态齐全**与**导入按钮的门控**：
  *
  * 扫描中 / 空 / 单后端失败 / 远端不支持 / 预览失败 / 导入中 / cwd 不存在，
  * 七种各有各的话；agent 与 cwd 都解析出来之后按钮才可用，而 cwd 没了就降级成
- * 「仅导入转录」而不是禁用（决策 16：转录照导，续跑关掉）。
+ * 「仅导入转录」而不是禁用（转录照导，续跑关掉）。
  */
 const NOW = Date.now();
 
@@ -347,7 +347,7 @@ describe("预览失败 / 导入中 两个非主态", () => {
     );
   });
 
-  it("Given 导入正在按轮写库, When 用户按取消, Then 宿主拿着发起时那个 requestId 停掉这一笔，并且不刷一条红字（规格：导入过程按轮计进度、可取消）", async () => {
+  it("Given 导入正在按轮写库, When 用户按取消, Then 宿主拿着发起时那个 requestId 停掉这一笔，并且不刷一条红字（导入过程按轮计进度、可取消）", async () => {
     let reject: (err: unknown) => void = () => {};
     let requestId = "";
     const cancelImport = vi.fn();
@@ -464,7 +464,7 @@ describe("导入按钮的门控：agent 与 cwd 都解析出来才可用", () =>
     });
   });
 
-  it("Given cwd 已不存在, When 预览就绪, Then 按钮照样可用但改说「仅导入转录」，且底部一行明说续跑关掉（决策 16）", async () => {
+  it("Given cwd 已不存在, When 预览就绪, Then 按钮照样可用但改说「仅导入转录」，且底部一行明说续跑关掉", async () => {
     const p = ports({ preview: vi.fn(async () => previewResult(false)) });
     renderDialog(p, { agentId: "7" });
 
@@ -482,7 +482,7 @@ describe("导入按钮的门控：agent 与 cwd 都解析出来才可用", () =>
     );
   });
 
-  it("Given cwd 已不存在且宿主接得上目录选择器, When 用户另选一个目录, Then 那个目录成为这条会话的工作目录交回宿主（规格「续跑」的「选择新目录」出口）", async () => {
+  it("Given cwd 已不存在且宿主接得上目录选择器, When 用户另选一个目录, Then 那个目录成为这条会话的工作目录交回宿主", async () => {
     const p = ports({
       preview: vi.fn(async () => previewResult(false)),
       pickDirectory: vi.fn(async () => "/Code/agentre-2"),
@@ -639,7 +639,7 @@ describe("两颗「停」各自待在它该待的地方", () => {
     expect(screen.getByTestId("import-scan-status").contains(stop)).toBe(true);
   });
 
-  it("Given 导入正在写库且宿主接得住取消, When 看底栏, Then 主操作位上就是那颗「停止导入」，不再同时摆一颗按不动的「导入」", async () => {
+  it("Given 导入正在写库且宿主接得住取消, When 看底栏, Then 主操作位上就是那颗「停止导入」，不同时摆一颗按不动的「导入」", async () => {
     const p = ports({
       cancelImport: vi.fn(),
       runImport: vi.fn(() => new Promise<never>(() => {})),
@@ -665,10 +665,10 @@ describe("两颗「停」各自待在它该待的地方", () => {
 });
 
 /**
- * A6（规格 2026-11-10）：扫描 / 预览 / 导入三处失败同一写法 —— 一句本地化事实，
+ * 扫描 / 预览 / 导入三处失败同一写法 —— 一句本地化事实，
  * 机器原话只进默认折叠的「详情」；扫描失败与「已停止」一样给「重新扫描」。
  */
-describe("三处失败同一写法（A6）", () => {
+describe("三处失败同一写法", () => {
   /** 原话必须在一个**收起的** `<details>` 里，正文里不许出现。 */
   function expectRawOnlyInFoldedDetail(box: HTMLElement, raw: string) {
     const details = box.querySelector("details");

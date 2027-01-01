@@ -31,8 +31,7 @@ type SessionPort interface {
 // SyncStatePort 把账号级同步标识翻回本机主键。
 //
 // 它存在的理由是**跨机认 Agent 不能用本地自增主键**:那个号是发起端库里的,两台
-// 桌面端各自从 1 开始,同号 Agent 会静默落到另一个身上(6425ba59 / 18b6b9c8 是同
-// 一个形状的两次事故)。syncstate_repo.SyncState() 满足它。
+// 桌面端各自从 1 开始,同号 Agent 会静默落到另一个身上。syncstate_repo.SyncState() 满足它。
 type SyncStatePort interface {
 	FindLocalID(ctx context.Context, kind, syncID string) (int64, error)
 }

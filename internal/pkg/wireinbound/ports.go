@@ -66,7 +66,7 @@ type TranscriptImportPort interface {
 // PortForwardPort 是这台设备上的端口转发**声明面**:列举 / 新增 / 启停 / 删除。
 //
 // 直接收发线上的载体,与 SkillsPort.Catalog 同一条判据:两种执行端在这一格上用的是
-// **同一个**实现(internal/daemon/portforward.Handlers,规格「设备侧的目标限制」明写
+// **同一个**实现(internal/daemon/portforward.Handlers,
 // 两类设备共用一份),它自己就说 agentrewire,再套一层领域参数只是让同一份字段清单
 // 多抄一遍。
 //

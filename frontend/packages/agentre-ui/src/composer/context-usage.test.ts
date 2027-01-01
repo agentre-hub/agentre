@@ -3,9 +3,8 @@ import { describe, expect, it } from "vitest";
 import { computeContextUsage } from "./context-usage";
 
 /**
- * 判据取自搬迁前**桌面端 `computeComposerContextUsage` 的实测输出**（同一组入参
- * 在搬迁前跑过一遍 dump 下来），而不是照着这里的新实现写的。server 那份
- * `computeContextUsage` 是它去掉 `liveUsage` 的子集，所以同一张表也是它的判据。
+ * 判据是逐条写死的输入 / 输出，不是照着实现推出来的。不带 `liveUsage` 就是浏览器宿主
+ * 的用法。
  */
 const assistant = (totalInputTokens?: number) => ({
   role: "assistant",

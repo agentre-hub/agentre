@@ -5,7 +5,7 @@ import type { Translate } from "./engine-profiles-shared";
 import { DISPATCH_REASON_CODES } from "./dispatch-vocabulary.gen";
 import { engineDeviceReasonText } from "./engine-device-reason";
 
-// 派发原因码 → 文案（规格「派发规则」表的原因措辞）。t 在这里是插值回显，
+// 派发原因码 → 文案。t 在这里是插值回显，
 // 只验证「选了哪条文案、带了哪些参数」。
 const fakeT = (key: string, options?: Record<string, unknown>) =>
   options ? `${key}|${JSON.stringify(options)}` : key;

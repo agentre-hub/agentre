@@ -36,9 +36,9 @@ func AgentCwd(agentID int64) (string, error) {
 // 工作区。首字符要求是字母或数字,顺带把 "." 与 ".." 挡在门外;路径分隔符、空白与控制
 // 字符一律不在词表里,所以过了这一关的标识不可能表达「上一级」或「另一个目录」。
 //
-// 冒号是 2026-09-18 加进来的:同步标识只有两种来源 —— 普通 Agent 的随机 ULID
+// 冒号必须在内:同步标识只有两种来源 —— 普通 Agent 的随机 ULID
 // (syncmeta_entity.NewSyncID,[0-9A-Z]),和系统 Agent 那个固定值
-// agent_entity.DefaultAgentSyncID = "agent:system:default-ceo"。后者带冒号,于是控制台
+// agent_entity.DefaultAgentSyncID = "agent:system:default-ceo"。后者带冒号,不收它,控制台
 // 对系统 Agent 发起「不指定项目」的自由对话(AgentID=0 + Cwd 空)时恒定解不出目录。
 // 冒号不表达层级,进不了词表的分隔符它一个也替代不了,放进来不削弱上面那条保证。
 var safeAgentSyncID = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z_:-]{0,63}$`)
@@ -58,18 +58,17 @@ func pathLiteralAgentSyncIDChar(c byte) bool {
 }
 
 // escapeAgentSyncIDForPath 把词表内的标识翻成一个目录名:能原样落地的字符逐字保留,
-// 其余转义成 "~" + 两位十六进制。今天唯一会被转义的是冒号("agent:system:default-ceo"
+// 其余转义成 "~" + 两位十六进制。唯一会被转义的是冒号("agent:system:default-ceo"
 // → "agent~3Asystem~3Adefault-ceo")。
 //
 // 为什么不直接把冒号放进目录名(即只放宽正则、不做转义):Windows 上冒号是盘符与
 // NTFS 备用数据流的分隔符,"<AppDataDir>/agents/sync-agent:system:default-ceo" 在那里
-// 根本建不出来 —— 桌面端是跨平台的,只放宽词表等于把这个 bug 从「解析报错」搬成
-// 「只在 Windows 上建目录失败」。POSIX 上冒号合法,但让同一个 Agent 在两个平台落到
+// 根本建不出来 —— 桌面端是跨平台的。
+// POSIX 上冒号合法,但让同一个 Agent 在两个平台落到
 // 不同目录也没有好处。
 //
-// 为什么不整串取哈希:ULID 那一类标识必须与改动前**逐字相同**,否则已有 Agent 的工作
-// 目录会搬家、累积的用户文件凭空消失;哈希还会让 agents/ 下面变得不可读。转义在
-// 词表原有的字符上是恒等映射,天然满足这条不变量,只有新放进词表的字符才改样子。
+// 为什么不整串取哈希:那会让 agents/ 下面变得不可读。转义在 ULID 的字符上是恒等映射,
+// 只有冒号这样的字符才改样子。
 //
 // 映射是单射:"~" 不在词表里,所以它只可能是转义标记,两个不同标识不会撞进同一个
 // 目录。日后若把 "~" 加进词表,必须同时把它自己也转义,否则这条就不成立了。

@@ -14,7 +14,7 @@ const cursorSettingKey = "sync.cursor"
 
 // cursorState 是游标本身连同它属于哪个账号。
 //
-// 记账号是 R13a 的要求：换账号登录后，上一个账号的游标一律作废——沿用它会让新账号
+// 记账号是因为：换账号登录后，上一个账号的游标一律作废——沿用它会让新账号
 // 从别人的版本号开始拉，整份历史都拉不到。
 type cursorState struct {
 	AccountID     int64 `json:"account_id"`

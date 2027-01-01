@@ -64,7 +64,7 @@ func TestSessionRepo_UpdateLifecycle_TouchesOnlyThatPeersRow(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-// TestSessionRepo_ListByPeer_ScopedToCaller 覆盖清单查询的对端限定(R16):SQL 必须
+// TestSessionRepo_ListByPeer_ScopedToCaller 覆盖清单查询的对端限定:SQL 必须
 // 带上 peer_fingerprint 条件,否则一个对端能看见另一个对端的会话。
 func TestSessionRepo_ListByPeer_ScopedToCaller(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
@@ -202,8 +202,8 @@ func TestSessionRepo_CountAll_SharesTheListFilter(t *testing.T) {
 }
 
 // TestSessionRepo_ListByPeerLifecycle_ScopesToStateAndPeer 覆盖「这台机器此刻在跑
-// 什么」:设备卡片上那三个数此前是把整份清单拉过去在浏览器里数出来的。数它们不该
-// 需要清单,而正在跑的那几条本来就是个小集合 —— 按生命周期取,并且有上界。
+// 什么」:设备卡片上那三个数不该为此把整份清单拉到浏览器里数,
+// 而正在跑的那几条本来就是个小集合 —— 按生命周期取,并且有上界。
 func TestSessionRepo_ListByPeerLifecycle_ScopesToStateAndPeer(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
 	repo := session_repo.NewSession()
@@ -314,14 +314,14 @@ func TestSessionRepo_FindByConversation_NotFound(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-// TestSessionRepo_InterruptAll_SweepsEveryNonTerminalRow 覆盖 R10 的启动清扫:
+// TestSessionRepo_InterruptAll_SweepsEveryNonTerminalRow 覆盖启动清扫:
 // daemon 启动时把**全部对端**的非终态会话一次改成已中断。条件必须是
 // 「lifecycle_state <> interrupted」而不是按对端或按会话枚举 —— 重启时 daemon 内存里
 // 一条会话都没有,没有可枚举的来源。
 //
-// 决策 5(用户决定):启动清扫不是「活动」,只写 lifecycle_state,不再碰
+// 启动清扫不是「活动」,只写 lifecycle_state,不碰
 // last_message_at —— 否则一次重启会把所有被中断会话的最后活动时刻拍平到同一毫秒,
-// 抹掉它们真实的活动顺序(要求 7)。
+// 抹掉它们真实的活动顺序。
 func TestSessionRepo_InterruptAll_SweepsEveryNonTerminalRow(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
 	repo := session_repo.NewSession()
@@ -341,9 +341,6 @@ func TestSessionRepo_InterruptAll_SweepsEveryNonTerminalRow(t *testing.T) {
 // TestSessionRepo_CountByLifecycle_CountsOnlyThatState 覆盖 `agentred status` 的
 // 「活跃会话数」:它数的是库里此刻停在某个生命周期上的行(daemon 自己记的那份真相),
 // 一次 COUNT 拿到,而不是把行全查出来在内存里数。
-//
-// 这一列曾经答的是一张没有任何写入方的内存表,于是有轮次在跑时也恒印 0 —— 读的人
-// 据此以为自己的会话没了。
 func TestSessionRepo_CountByLifecycle_CountsOnlyThatState(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
 	repo := session_repo.NewSession()
@@ -453,9 +450,8 @@ func TestDaemonSessionEntity_PlainUpdatesNeverRewriteLastMessageAt(t *testing.T)
 
 // TestSessionRepo_Upsert_CarriesProjectSyncID 覆盖「会话发起那一刻就记下项目」。
 //
-// 此前 agentred 只存 cwd,项目归属由服务端按 (指纹, cwd) 反推(agent_sessions 决策
-// 12)。日活跃统计要按项目分组,而它走的是一条**不上行任何路径**的纯计数通道 ——
-// 反推那条路在那里用不了。项目因此必须在发起时随会话落库。
+// 日活跃统计要按项目分组,而它走的是一条**不上行任何路径**的纯计数通道 —— 服务端按
+// (指纹, cwd) 反推项目那条路在那里用不了。项目因此必须在发起时随会话落库。
 //
 // 它和 title / agent_sync_id 同批:每轮起手携带当轮的值、幂等覆盖,所以既要出现在
 // 插入列里,也要出现在冲突更新列里 —— 只插不更新的话,会话换了项目就再也改不回来。
@@ -479,8 +475,8 @@ func TestSessionRepo_Upsert_CarriesProjectSyncID(t *testing.T) {
 
 // ── 清单的关键词收窄 ────────────────────────────────────────────────────────
 //
-// session.list 此前把这台机器上的全部会话整份回传。对端（浏览器的机器轴、桌面端的
-// 机器组）真正要的往往只是其中几条,整份拉回去再筛既费带宽也把无关会话的标题送了出去。
+// 对端（浏览器的机器轴、桌面端的机器组）真正要的往往只是其中几条,整份拉回去再筛
+// 既费带宽也把无关会话的标题送了出去。
 // 收窄放在**这一层**而不是调用方: daemon 手上只有 title(它存的是 agent_sync_id /
 // project_sync_id, 没有名字), 匹配口径因此只有一条,不必每个调用方各写一遍。
 
@@ -648,7 +644,7 @@ func TestSessionRepo_List_BlankKeywordEmitsNoLike(t *testing.T) {
 }
 
 // TestSessionRepo_SetReasoningEffort_WritesTheEmptyStringToo 覆盖会话级思考力度这
-// 一格镜像列的落库(规格 2026-09-01「agentred 侧的会话行」)。
+// 一格镜像列的落库。
 //
 // 断言两件事:①条件同时带对端指纹与对话 id —— 指纹是授权,一个对端改不动另一个对端
 // 名下那条会话;②空串是**要写下去的值**(改回跟随后端配置)。用 map 而不是结构体正是
@@ -721,7 +717,7 @@ func TestSessionRepo_Upsert_LeavesTheSessionReasoningEffortAlone(t *testing.T) {
 // (handlers.ActivityHandlers.ActivityRollup 是唯一调用方,取回的行只喂进
 // activityrollup.Aggregate 按天/维度计数,从不依赖行的返回顺序)。
 //
-// 带上 ORDER BY 的话,EXPLAIN 在 SCAN 之外还多一次 TEMP B-TREE 排序(要求 21),而
+// 带上 ORDER BY 的话,EXPLAIN 在 SCAN 之外还多一次 TEMP B-TREE 排序,而
 // 排序结果没有任何消费者读它,所以不写 ORDER BY,也不补一支索引去满足一个不存在的
 // 契约。
 func TestSessionRepo_ListCreatedSince_HasNoOrderBy(t *testing.T) {

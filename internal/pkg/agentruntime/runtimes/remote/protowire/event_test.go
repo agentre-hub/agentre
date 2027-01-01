@@ -105,12 +105,11 @@ func sealedEventSpecimens() []agentruntime.Event {
 // TestEventNotificationPreservesEveryField 是这条边界的主守卫:每个 sealed
 // event 的**每一个字段**都填上可区分的非零值,往返之后必须逐字段相等。
 //
-// 为什么非这样不可:上一版转换走的是 Event → JSON → protojson → proto。嵌套的
+// 为什么非这样不可:若转换走 Event → JSON → protojson → proto,嵌套的
 // AskQuestion / AskAnswer 没有 json tag,Go 序列化出来是 `"Question"` 这样的
 // 字段名,protojson 认的是 `question`,配上 DiscardUnknown 便**静默丢光**;而
 // protojson 反向把 int64 写成字符串,喂回 encoding/json 的 int64 直接报错。
-// 四条事件因此在远端全坏 —— 而当时的「全部 kind 都往返」用例用的是零值
-// specimen,一条都没红。零值 specimen 在这条边界上等于没有断言。
+// 零值 specimen 在这条边界上等于没有断言:「全部 kind 都往返」用零值照样全绿。
 //
 // 新增字段时这条用例必须同步填上。漏填不会变红(零值往返照样相等),所以这里
 // 的纪律是「加字段就来这里加一行」,不是「等测试提醒你」。

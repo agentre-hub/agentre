@@ -33,8 +33,7 @@ import { useSessionStatusStore } from "@/stores/session-status-store";
 import type { AgentStatus } from "@/stores/types";
 
 /**
- * 组渲染层的回归守卫。这里的每一条都对应一次**实现回归** —— 合并前的两个页面各自
- * 有这些行为，重写时掉了，代码复核抓了出来。
+ * 组渲染层的守卫：每一条都是容易在重写时悄悄掉的行为。
  */
 
 const noopHandlers: IndexGroupHandlers = {
@@ -98,7 +97,7 @@ function renderRow(over: Partial<Parameters<typeof IndexGroupRow>[0]> = {}) {
   return render(<IndexGroupRow {...props} />);
 }
 
-describe("IndexGroupRow regressions", () => {
+describe("IndexGroupRow behaviour", () => {
   beforeEach(() => {
     useSessionMetaStore.getState().__reset();
     useSessionStatusStore.getState().__reset();
@@ -138,7 +137,7 @@ describe("IndexGroupRow regressions", () => {
     expect(screen.queryByText(/device:/)).toBeNull();
   });
 
-  it("Given a project group, When it first renders, Then it is expanded — a tree of closed folders on first launch is a regression from the old project page", () => {
+  it("Given a project group, When it first renders, Then it is expanded, not a tree of closed folders", () => {
     seed(1, { projectId: 1, lastMessageAt: 100 });
 
     renderRow({ group: group({ sessionIDs: [1] }), subtreeSessionIDs: [1] });
@@ -148,7 +147,7 @@ describe("IndexGroupRow regressions", () => {
 
   it("Given a subtree whose strongest attention is an error, When the group header renders, Then the mark is red even though other sessions are running", () => {
     // 组头的档位由子树里最强的一档决定，而不是「有没有在跑」——一条出错被三条在跑
-    // 盖成绿色，正是此前那根绿条与写死绿计数一起造成的读误。
+    // 盖成绿色就是读误。
     seed(1, { projectId: 1, lastMessageAt: 100 }, { agentStatus: "running" });
     seed(2, { projectId: 1, lastMessageAt: 90 }, { agentStatus: "running" });
     seed(3, { projectId: 1, lastMessageAt: 80 }, { agentStatus: "error" });
@@ -179,7 +178,7 @@ describe("IndexGroupRow regressions", () => {
   it("Given a session outside its agent's loaded window, When the row is decorated, Then the agent identity is resolved through the agents list, not through meta", () => {
     // 索引 RPC 的载荷只有 agentId —— agentName / agentColor 只有 ListChatAgents
     // 那条路会写。凡是落在某个 agent 前 5 条之外的会话，读 meta 会拿到空名字，
-    // 正好把决策 4 的行首字形与决策 5 的第二行打空。
+    // 正好把行首字形与第二行打空。
     seed(1, { agentId: 7, projectId: 0, lastMessageAt: 100 });
 
     renderRow({
@@ -197,7 +196,7 @@ describe("IndexGroupRow regressions", () => {
   });
 
   it("Given the time axis, When a row renders its second line, Then each dimension keeps the glyph it wears on the other two axes", () => {
-    // 决策 5 的两行行式是 `〔agent 头像〕agent · 〔项目头像〕项目`：字形和
+    // 两行行式是 `〔agent 头像〕agent · 〔项目头像〕项目`：字形和
     // 「按项目」的行首头像、「按 Agent」的行首项目头像**同一个**。退成纯文字的话，
     // 同一条会话在三个档之间长出三种样子，切档时读者要重新找一遍锚点。
     seed(1, { agentId: 7, projectId: 4, lastMessageAt: 100 });
@@ -232,7 +231,7 @@ describe("IndexGroupRow regressions", () => {
   });
 
   it("Given a free session on the time axis, When its second line renders, Then the project half says 随手对话 with the muted glyph instead of going blank", () => {
-    // 决策 7：「随手对话」是一个正当的去处，不是分类失败的残留。留半行空白会让
+    // 「随手对话」是一个正当的去处，不是分类失败的残留。留半行空白会让
     // 自由会话看起来像「项目丢了」，而它本来就不该有项目。
     seed(1, { agentId: 7, projectId: 0, lastMessageAt: 100 });
 
@@ -291,7 +290,7 @@ describe("IndexGroupRow regressions", () => {
   });
 
   it("Given a project has both its own sessions and sub-projects, When it renders, Then its own sessions sit in a separately collapsible sub-group", async () => {
-    // 合并前的行为：父项目的会话与子项目共用一个折叠箭头会把两者绑死 —— 会话多的
+    // 父项目的会话与子项目共用一个折叠箭头会把两者绑死 —— 会话多的
     // 父项目会把子项目挤出视野。自己的会话下沉进 `project:<id>:sessions`，父级箭头
     // 仍收整卡，但会话这一段可以单独收起来。
     // 已读会话：待处理的会话会被提到组头的气泡里（在折叠容器之外），那样就测不到
@@ -360,10 +359,10 @@ describe("IndexGroupRow regressions", () => {
 });
 
 /**
- * 「导入本地会话…」的入口（规格 2026-08-26，决策 13）：四条轴的组头各挂一条，
+ * 「导入本地会话…」的入口：四条轴的组头各挂一条，
  * 各按自己那一维预填；宿主没声明这个能力时**整条不出现**（不置灰）。
  *
- * 时间轴没有组头（决策 5），所以那一条轴天然没有入口 —— 这里钉的是有组头的四种。
+ * 时间轴没有组头，所以那一条轴天然没有入口 —— 这里钉的是有组头的四种。
  */
 describe("组头上的导入入口", () => {
   const importable: IndexGroupHandlers = {
@@ -419,7 +418,7 @@ describe("组头上的导入入口", () => {
     });
   });
 
-  it("Given 随手对话组头, When 从 ⋮ 选那一条, Then 不预填任何一维，且 ＋ 照样在（新入口不挤掉旧入口）", async () => {
+  it("Given 随手对话组头, When 从 ⋮ 选那一条, Then 不预填任何一维，且 ＋ 照样在（两个入口互不挤占）", async () => {
     renderRow({
       group: group({ key: "free", kind: "free", refID: 0 }),
       handlers: importable,

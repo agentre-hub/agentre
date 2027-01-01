@@ -18,19 +18,18 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 )
 
-// 本文件是决策 13/10 在桌面端这一侧的落地:桌面端作为中继**客户端**(观察/驱动别的
-// 机器)只保留一条常驻的多路复用连接 —— 不管此刻在看零台还是 N 台机器的对话,物理
-// socket 数恒为 1。每台想接的机器/对话开一条虚拟通道,目标声明为通道的第一帧载荷
-// (conversation:<uuid> 或 machine:<fingerprint>,决策 10/11),不再出现在 URL 里。
+// 桌面端作为中继**客户端**(观察/驱动别的机器)只保留一条常驻的多路复用连接 —— 不管此刻在看零台
+// 还是 N 台机器的对话,物理 socket 数恒为 1。每台想接的机器/对话开一条虚拟通道,目标声明为通道
+// 的第一帧载荷(conversation:<uuid> 或 machine:<fingerprint>),不出现在 URL 里。
 // 账号信号(sync_version 等)经由这条连接上的保留通道抵达(relaytransport.SignalChannelID
-// = agentre-server relay_svc.SignalChannelID 的逐字同值,决策 14)。
+// = agentre-server relay_svc.SignalChannelID 的逐字同值)。
 //
 // 它与中继的另一条连接(server_svc/relay.go 用不到、internal/peer.Inbound 用的
 // NewInboundHubLink)彼此独立:那条是桌面端**自己**作为可寻址目标被别人连(登记 +
 // Multiplexer.Accept() 接 RPC),这条是桌面端作为客户端去连别人。两条连接各自的
 // HubLink + Multiplexer 不共享。
 
-// relayClientEndpoint 是决策 10 之后的中继客户端入口:URL 上没有 daemon_fingerprint,
+// relayClientEndpoint 是中继客户端入口:URL 上没有 daemon_fingerprint,
 // 每条虚拟通道自己声明目标。
 const relayClientEndpoint = "/v1/relay/client"
 
@@ -48,7 +47,7 @@ const (
 )
 
 // ErrRelayTargetInvalid / ErrRelayTargetForbidden / ErrRelaySignalUnavailable
-// 是通道级失败(决策 10 把中继的失败粒度从连接降到通道)在桌面端的表达。
+// 是通道级失败在桌面端的表达。
 // client.ErrRelayDaemonNotFound / ErrRelayDaemonOffline / ErrRelayForwardFailed
 // 由通道级错误帧翻译过来。
 var (
@@ -66,15 +65,15 @@ const accountChannelBuffer = 16
 // 等长的 ctx 上,不随某一条虚拟通道的借用/归还而起停 —— 借用一台机器只多开/关一条
 // 虚拟通道,绝不触碰这条物理连接。
 //
-// 「常驻」的条件是**登录态**而不是进程活着(规格「常驻与空闲宽限的冲突要裁决」):
+// 「常驻」的条件是**登录态**而不是进程活着:
 // 登出由 Logout 调 dropRelay 把它整条收掉,下一次登录时 ensureRelay 重新懒建。
 // 换账号必然经过登出(StartLogin 对已登录的桌面端直接拒绝,见 login.go),所以
 // 「换了服务端而旧 socket 还挂在旧账号上」那条路由构造不存在。
 type residentRelay struct {
 	link *relaytransport.HubLink
 	mux  *relaytransport.Multiplexer
-	// stop 收掉这条常驻连接。常驻的条件是**登录态**（规格「常驻与空闲宽限的冲突
-	// 要裁决」），不是进程活着：登出之后凭据提供者交回空串，再拨下去就是一串注定
+	// stop 收掉这条常驻连接。常驻的条件是**登录态**，不是进程活着：登出之后凭据提供者交回空串，再拨
+	// 下去就是一串注定
 	// 401 的、不带身份的请求。见 service.dropRelay。
 	stop context.CancelFunc
 
@@ -82,9 +81,8 @@ type residentRelay struct {
 	subs  map[*accountSubscription]struct{}
 
 	// connMu / connectedCh 让 openTarget 等到物理连接真的建起来再开通道:
-	// newResidentRelay 立刻返回(HubLink.Run 在后台异步重拨),而旧实现
-	// (client.DialRelayProtobuf)是同步拨号+握手一次做完——dialRelay 的调用方
-	// (ConnPool.Borrow 等)一直按「返回即代表已经连上或明确失败」的契约在用。
+	// newResidentRelay 立刻返回(HubLink.Run 在后台异步重拨),而 dialRelay 的调用方
+	// (ConnPool.Borrow 等)按「返回即代表已经连上或明确失败」的契约在用。
 	// 不等的话,第一次 Borrow 几乎总会撞上「mux.Open() 立刻成功、但物理链路还没
 	// 建好」那个窗口,拿到一个当场返回 ErrHubUnavailable 的假失败。
 	//
@@ -151,7 +149,7 @@ func (r *residentRelay) waitConnected(ctx context.Context) error {
 	}
 }
 
-// serveAccepted 消费这条客户端链路上**服务端主动开的**通道。决策 13/14:这条链路
+// serveAccepted 消费这条客户端链路上**服务端主动开的**通道。这条链路
 // 上只有一种服务端会开的通道——保留通道 SignalChannelID,承载账号信号。任何别的
 // 号是协议漂移(服务端不该在客户端链路上开别的通道,这条链路上的普通通道永远是
 // 本端自己 Open() 出来的),关掉它而不是当 RPC 连接用。
@@ -179,8 +177,8 @@ func (r *residentRelay) serveAccepted(ctx context.Context) {
 //
 // 通道走到头就把订阅者一起关掉。服务端订阅建不起来时**只**关这一条保留通道
 // (relay_ctr.signalUnavailable 写一帧通道级错误 + 一帧空载荷),物理连接照常服务
-// RPC —— 因此链路级的断线收尾在这种情况下不会跑,而规格要求客户端「只把信号那一路
-// 标为不可用并退回 30 秒轮询」。不关订阅者的话 sync_svc.consumeAccountSignals 会
+// RPC —— 因此链路级的断线收尾在这种情况下不会跑,而客户端必须只把信号那一路
+// 标为不可用并退回 30 秒轮询。不关订阅者的话 sync_svc.consumeAccountSignals 会
 // 一直阻塞在一条再也不会有帧的流上:失败被无声吞掉,而不是被标出来。
 //
 // closeAllSubs 先换掉整张表再逐个 close,所以它与断线收尾各跑一次也不会重复关闭。
@@ -309,7 +307,7 @@ func (s *service) DialAccountChannel(ctx context.Context) (<-chan localsync.Acco
 }
 
 // ensureRelay 懒创建并返回这台桌面端唯一的常驻中继客户端连接;未登录时不创建
-// 任何东西(R12:未登录一个请求都不发)。多次调用只创建一次——这正是「N 台机器
+// 任何东西(未登录一个请求都不发)。多次调用只创建一次——这正是「N 台机器
 // 同时观察,socket 数恒为 1」的落地点。
 func (s *service) ensureRelay(ctx context.Context) (*residentRelay, error) {
 	row, err := server_state_repo.ServerState().Get(ctx)
@@ -398,7 +396,7 @@ func (r *residentRelay) openTarget(ctx context.Context, target, credential strin
 // ——那不是任何一次 protorpc 调用的应答,Id=0 在 protorpc.Conn 的 pending 表里永远
 // 找不到收件人,只会被 Debug 日志静默丢弃(见 protorpc.Conn.deliver),调用方能看到
 // 的只剩通道被关闭之后的 ErrConnClosed,丢失了「到底是目标不存在/离线/转发失败」
-// 这个决策 10 特意做成通道级可区分错误码的信息。这里先手工发送并读取这一帧,拿到
+// 这个通道级错误码区分开的信息。这里先手工发送并读取这一帧,拿到
 // 精确的 code 再翻译成既有的 client.ErrRelayDaemonNotFound 等哨兵,之后才把同一个
 // channel 交给一个全新的 protorpc.Conn 承载后续的真实 RPC 流量——两者的请求 id
 // 各自从 1 开始计数,互不干扰(这次握手用的 Id=1 从未注册进新 Conn 的 pending 表)。
@@ -407,7 +405,6 @@ func authAccountOverChannel(ctx context.Context, channel relaytransport.PayloadC
 	// 握手本体也必须听 ctx。ReadPayload 只在通道走到头时返回,所以让 ctx 结束时去
 	// 关这条通道——不这么做,一次被取消的 ConnPool.Borrow 会把这条 goroutine、这条
 	// 虚拟通道、以及服务端那一侧的通道登记一起挂到物理链路断开为止(而它是常驻的)。
-	// 旧实现 client.DialRelayProtobuf 走 protorpc.CallMethod,一直是带 ctx 的。
 	handshakeDone := make(chan struct{})
 	defer close(handshakeDone)
 	go func() {
@@ -487,7 +484,7 @@ func authAccountOverChannel(ctx context.Context, channel relaytransport.PayloadC
 			if !response.GetOk() {
 				return nil, errors.New("server_svc: relay rejected account authentication")
 			}
-			// 版本窗口(决策 f63cfb26)对这条握手同样成立:窗口外的对端要在这里就被
+			// 版本窗口对这条握手同样成立:窗口外的对端要在这里就被
 			// 拒,而不是等到后面某个字段解不出来才炸成一句与升级无关的话。
 			if versionErr := client.PeerProtocolVersionError(response.GetProtocolVersion()); versionErr != nil {
 				return nil, versionErr
@@ -499,9 +496,9 @@ func authAccountOverChannel(ctx context.Context, channel relaytransport.PayloadC
 	}
 }
 
-// translateChannelError 把决策 10 的通道级错误码翻回既有的 Go 哨兵——大多数调用方
+// translateChannelError 把通道级错误码翻回既有的 Go 哨兵——大多数调用方
 // (chat_svc.terminalBorrowError 等)靠 errors.Is 分辨「重试也没用」,这条翻译层
-// 让它们不用感知这一轮从连接级降到通道级的改动。
+// 让它们不用感知失败是通道级的。
 func translateChannelError(rpcErr *agentrewire.RpcError) error {
 	switch rpcErr.GetCode() {
 	case channelCodeTargetNotFound:
@@ -531,7 +528,7 @@ type relayChannelConn struct {
 	// hostRun 见 client.ProtobufClient.HostRunID。
 	hostRun string
 	// accountDirectURLs/CertPEM/Credential 与 client.ProtobufClient 同名字段同一
-	// 用途(D3):这条中继虚拟通道上的 auth.account 应答携带的自动直连下发内容。
+	// 用途:这条中继虚拟通道上的 auth.account 应答携带的自动直连下发内容。
 	accountDirectURLs       []string
 	accountDirectCertPEM    string
 	accountDirectCredential string

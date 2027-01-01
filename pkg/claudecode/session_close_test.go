@@ -10,9 +10,9 @@ import (
 )
 
 func TestSession_GivenGracefulCloseIsWaiting_WhenKillIsRequested_ThenProcessExits(t *testing.T) {
-	// 忽略 HUP/TERM 之后用一个纯 shell 内建的空转循环把进程留在原地：早先这里是
+	// 忽略 HUP/TERM 之后用一个纯 shell 内建的空转循环把进程留在原地：不能用
 	// `sleep 1`，它起的子进程会继承 stdout 管道并活到 Kill 之后，Close 只能等那个
-	// 孤儿退出（macOS 上偶尔超过一秒，用例因此间歇变红）。
+	// 孤儿退出（macOS 上偶尔超过一秒，用例会间歇变红）。
 	marker := filepath.Join(t.TempDir(), "stdin-closed")
 	p, err := startProcess(context.Background(), processSpec{
 		binary: "/bin/sh",

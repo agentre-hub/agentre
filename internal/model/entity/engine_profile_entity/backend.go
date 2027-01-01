@@ -1,13 +1,13 @@
 // Package engine_profile_entity 维护引擎配置（EngineProfile，engine_profiles 表）的充血实体，
 // 以及运行时与校验消费的后端视图 Backend。
 //
-// Backend 不再是一张表的行：它是一份引擎配置落到某台设备上这一轮执行用的视图
+// Backend 不是一张表的行：它是一份引擎配置落到某台设备上这一轮执行用的视图
 // （按值嵌入 EngineProfile + 设备 + 那台设备上的 CLI 路径），也是草稿校验 / 探测的载体：
 //   - Type=TypeBuiltin   走 cago github.com/cago-frame/agents/app/coding，绑定一个 LLMProvider；
 //   - Type=TypeClaudeCode  通过 cliagent/claudecode 拉 claude CLI，绑定 anthropic 类型 provider；
 //   - Type=TypeCodex     通过 github.com/agentre-hub/agentre/pkg/codex 拉 codex CLI，绑定 openai-response provider。
 //
-// 不同 type 的字段约束由 BackendKind（kinds.go）分派，Check 不再直接 switch type。
+// 不同 type 的字段约束由 BackendKind（kinds.go）分派，Check 不直接 switch type。
 package engine_profile_entity
 
 import (

@@ -2,7 +2,7 @@
 // 实现:发现候选、打开元信息、分页取回轮次(本文件),以及在本机执行一次导入
 // (execute.go —— 这一族里唯一写库的一条路径)。
 //
-// **不写第二套解析**(spec 决策 17):daemon 与桌面是同一个 Go 模块,
+// **不写第二套解析**:daemon 与桌面是同一个 Go 模块,
 // internal/daemon/runtime_imports.go 已经 blank import 了三个 CLI runtime 包,它们在
 // init() 里把自己的磁盘读取器 Register 进 internal/pkg/transcriptimport 的注册表。
 // 本包只是那份读取器的一层 RPC 壳 —— 方言知识一份,两端行为不会分叉。
@@ -82,8 +82,8 @@ func NewHandlers(opts Options) *Handlers {
 	return h
 }
 
-// Scan 按后端分别扫描:**任一后端失败不影响其余后端出结果**(spec「发现、去重与
-// 来源」)。一档读不动就在它自己那一档报 unavailable + 原因,其余照常 ok ——
+// Scan 按后端分别扫描:**任一后端失败不影响其余后端出结果**。一档读不动就在它自己那一档报
+// unavailable + 原因,其余照常 ok ——
 // 整体报错的话,装了三个 CLI 的机器少装一个就什么都看不见。
 func (h *Handlers) Scan(ctx context.Context, params wire.ScanParams) (*wire.ScanResult, error) {
 	out := &wire.ScanResult{Backends: []wire.BackendScan{}}

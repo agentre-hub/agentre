@@ -547,7 +547,7 @@ func TestPromptPayload_ResourceLinkBecomesText(t *testing.T) {
 	}
 }
 
-// TestPromptPayload_ResourceLinkOnlyHasContent 是本次修复的核心断言:只有 resource_link
+// TestPromptPayload_ResourceLinkOnlyHasContent :只有 resource_link
 // 时转换后已有文本,不能落进「no text or image content」校验。
 func TestPromptPayload_ResourceLinkOnlyHasContent(t *testing.T) {
 	text, _, err := promptPayload([]acpsdk.ContentBlock{
@@ -929,8 +929,8 @@ func TestPrompt_PermissionApprovedForwardsAllow(t *testing.T) {
 	}
 }
 
-// TestPrompt_PermissionUnadvertisedAlwaysOptionIsDenied 锁定修复后的对外契约:
-// Given agrctl 不再暴露 allow_always,
+// TestPrompt_PermissionUnadvertisedAlwaysOptionIsDenied 锁定对外契约:
+// Given agrctl 不暴露 allow_always,
 // When 外部 ACP client 硬塞一个未提供的 allow-always optionId,
 // Then 必须收敛成一次明确拒绝,且绝不能回灌 alwaysAllowSession=true ——
 // Agentre 的 AnswerToolPermission 只有单次语义,allow_always 无法落实。

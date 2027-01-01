@@ -529,43 +529,6 @@ func AttachmentID(sha256 string) string {
 	return s[:AttachmentIDLen]
 }
 
-// ResolveAttachmentID 在候选附件列表中按精确哈希或不少于 8 位的唯一前缀解析附件引用，
-// 不区分大小写。
-func ResolveAttachmentID(list []Attachment, ref string) (Attachment, error) {
-	ref = strings.ToLower(strings.TrimSpace(ref))
-	if ref == "" {
-		return Attachment{}, ErrNotFound
-	}
-	for _, a := range list {
-		if strings.ToLower(a.SHA256) == ref {
-			return a, nil
-		}
-	}
-	if len(ref) < MinAttachmentIDPrefix {
-		return Attachment{}, &Error{Code: ErrNotFound.Code, Detail: ref}
-	}
-	var matched Attachment
-	matchedSHA := ""
-	for _, a := range list {
-		sha := strings.ToLower(a.SHA256)
-		if !strings.HasPrefix(sha, ref) {
-			continue
-		}
-		if matchedSHA == "" {
-			matched = a
-			matchedSHA = sha
-			continue
-		}
-		if matchedSHA != sha {
-			return Attachment{}, &Error{Code: ErrAmbiguousID.Code, Detail: ref}
-		}
-	}
-	if matchedSHA == "" {
-		return Attachment{}, &Error{Code: ErrNotFound.Code, Detail: ref}
-	}
-	return matched, nil
-}
-
 // ── 内部校验与比较工具 ──────────────────────────────────────────────────────
 
 var (

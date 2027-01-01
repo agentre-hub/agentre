@@ -1,7 +1,6 @@
 // frontend/src/components/agentre/session-index/session-actions.tsx
 //
 // 会话行右键菜单里的两个破坏性动作：改名 / 删除。
-// 从合并前的对话页原样搬出来（chat-page.tsx 的 pendingRename / pendingDeleteId），
 // 拆成 hook + 对话框，让索引页不必自己扛这两段 state 与它们的确认弹层。
 import * as React from "react";
 import { useTranslation } from "react-i18next";

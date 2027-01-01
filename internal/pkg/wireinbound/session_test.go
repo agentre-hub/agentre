@@ -48,7 +48,7 @@ func TestProtobufDurableNotificationKeepsAnUnreportedCreatetimeZero(t *testing.T
 
 // TestSubmitAnswerParamsOfKeepsEveryQuestionField 钉住答复入站这一跳与 protowire
 // 的 AskQuestion 编解码同形:后端逐题的 DisallowOther / IsSecret 等开关一格都不能
-// 在这里丢 —— 这里曾自带一份逐字段搬运,新增字段时漏搬也不会有任何东西报错。
+// 在这里丢。
 func TestSubmitAnswerParamsOfKeepsEveryQuestionField(t *testing.T) {
 	questions := []agentruntime.AskQuestion{{
 		ID: "q1", Question: "Pick", Header: "H", MultiSelect: true, IsOther: true, IsSecret: true, DisallowOther: true,

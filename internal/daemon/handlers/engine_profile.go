@@ -1,7 +1,7 @@
 package handlers
 
 // engine_profile.go 决定「这一轮按哪份账号引擎配置跑」,并把**空壳**派发与**完整**
-// 派发分开处理(spec 2026-11-25 决策 10:会话建立时钉住引擎配置,此后不换)。
+// 派发分开处理(会话建立时钉住引擎配置,此后不换)。
 //
 // 为什么必须钉住:控制台与 agrctl 的账号模式派发只点名一份配置(同步身份 + 运行时
 // 类型),续聊与 compact 更是只带 {type}。这些请求自己说不出沙盒、审批、环境变量、
@@ -162,7 +162,7 @@ func (h *RuntimeHandlers) resolveTurnEngineProfile(
 	return turnEngineProfile{syncID: target, profile: profile, overlay: true, stub: true, epoch: epoch}, nil
 }
 
-// withMemberOverride 给空壳一轮叠上成员那一层(规格「会话 > 成员 > 引擎配置」):快照里有这名
+// withMemberOverride 给空壳一轮叠上成员那一层:快照里有这名
 // 成员、它生效的正是这一轮的配置时,按共享规则把适用的覆盖写进配置的模型 / CLI 模型 / 力度,
 // 不适用的那一项保持配置的值。会话那一层不在这里 —— 请求上的供应商与模型由 resolveTarget、
 // CLI 模型由 runtime、力度由 Run 在之后叠上,非空就胜过这里的值。
@@ -170,7 +170,7 @@ func (h *RuntimeHandlers) resolveTurnEngineProfile(
 // 桌面端交来的完整配置不走这里:桌面端已经按三层解析好了。
 //
 // 覆盖指向的固定模型已不在这台机器看得到的供应商目录里(被删 / 停用)时,这一轮的模型回落到
-// 跟随(规格「不适用的判定」末段):不把失效的 key 交给这一轮去硬失败,力度覆盖照用。
+// 跟随:不把失效的 key 交给这一轮去硬失败,力度覆盖照用。
 func (h *RuntimeHandlers) withMemberOverride(
 	ctx context.Context, profile enginesnapshot.Profile, profileSyncID, agentSyncID string,
 ) enginesnapshot.Profile {

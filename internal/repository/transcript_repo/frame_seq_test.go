@@ -14,7 +14,7 @@ import (
 )
 
 // 取号从本会话台账的末尾接着往下走,并且**在同一个事务里落库** —— 分配与落库不可分,
-// 落库失败即没有分配,调用方据此不发布这一帧(spec「帧编号」)。
+// 落库失败即没有分配,调用方据此不发布这一帧。
 func TestFrameSeqRepo_AllocateContinuesFromTheSessionTailInOneTransaction(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
 

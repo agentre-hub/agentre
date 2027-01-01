@@ -50,7 +50,7 @@ type SearchFilesResult struct {
 //   - ".git" 恒不进入,不受 includeIgnored 影响(与 ListDir 一致)。
 //   - includeIgnored 为 false 时,被 git 忽略的目录**整棵剪枝**、被忽略的文件
 //     不计入;为 true 时完全不做忽略判定(也就不起 git 子进程)。非 git 目录
-//     判不出忽略,等价于不剪枝(设计决策 7:非 git 目录不判定)。
+//     判不出忽略,等价于不剪枝(非 git 目录不判定)。
 //   - 命中数达到 maxHits、或进入的目录数达到 maxDirs 时停下并置 Truncated。
 //   - ctx 取消 / 超时 → 返回 ctx 的错误,而不是一份看着完整的部分结果。
 //

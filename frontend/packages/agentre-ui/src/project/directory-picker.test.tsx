@@ -16,13 +16,8 @@ import type {
 } from "./ports";
 
 /**
- * 目录选择器，两端共用那一份（规格 2026-08-22 D 段，决策 11）。
- *
- * 合之前两端**不是同一个形状**：桌面端 `remote-fs-picker.tsx` 是单机文件浏览器
- * （deviceID 传入、列文件、filter / 隐藏项 / symlink），本仓 `DirectoryPickerDialog.tsx`
- * 是多机目录选择器（自己列机器、只列目录、git 标记）。两者问的是同一件事——
- * 「给这个项目在某台机器上挑一个目录」——所以合，合的时候**取并集**，两端各自
- * 获得对方已经做对的那半边。
+ * 目录选择器，两端共用那一份：自己列机器、列目录与文件、filter / 隐藏项 / symlink、
+ * git 标记。
  *
  * 传输是真正的宿主差异，由 port 吃掉。port **交出判别式结果而不是抛错**：错误分类
  * 是 wire 相关的（本仓是 JSON-RPC 码，桌面端是 Go 错误串），让宿主分好类再交进来，
@@ -238,7 +233,7 @@ describe("目录选择器的清单", () => {
     expect(screen.queryByTestId("directory-picker-git")).toBeNull();
   });
 
-  it("目录排在文件前面，同类按名字排（桌面端本来就有，合并时不能丢）", async () => {
+  it("目录排在文件前面，同类按名字排", async () => {
     renderPicker({
       fs: port({
         listDir: vi.fn(async (_m, p) =>

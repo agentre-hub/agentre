@@ -62,9 +62,8 @@ func TestWrap_GivenAChannelIDExactlyAtTheLimit_ThenItIsAccepted(t *testing.T) {
 	require.Equal(t, channelID, got)
 }
 
-// 中继上收到的每一帧都是**别的设备**发来的字节。三个宿主从前各写一份解析,校验各不
-// 相同 —— 浏览器那份只查截断,长度 0 照收(通道 ID 成空串、整段载荷当帧交出去),
-// 非法 UTF-8 静默替换成 U+FFFD。这一组用例是那三份的公约数,现在只有一份实现。
+// 中继上收到的每一帧都是**别的设备**发来的字节。截断之外,长度 0(通道 ID 成空串、
+// 整段载荷当帧交出去)与非法 UTF-8(静默替换成 U+FFFD)也都必须拒绝。
 func TestUnwrap_GivenAMalformedEnvelope_ThenItIsRejected(t *testing.T) {
 	t.Parallel()
 

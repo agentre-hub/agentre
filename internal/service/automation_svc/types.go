@@ -1,6 +1,5 @@
 // Package automation_svc 是「自动化」的服务层：定义读写（列表 / 读取 / 新建 / 更新 /
-// 删除 / 启停）、数据源脚本执行与试运行（spec docs/specs/2026-12-10-automation.md
-// 「自动化的组成」「数据源脚本」）。触发管线、运行记录与调度另外接在它上面。
+// 删除 / 启停）、数据源脚本执行与试运行。触发管线、运行记录与调度另外接在它上面。
 package automation_svc
 
 import (

@@ -39,11 +39,11 @@ import (
 // turn.
 var ErrPeerExecutionUnavailable = errors.New("desktop history remains available, but the session execution target is unavailable")
 
-// ErrPeerAgentNotFound 是 R17 建会话时对端点的 agentSyncId 在本机找不到（同步还没
+// ErrPeerAgentNotFound 是建会话时对端点的 agentSyncId 在本机找不到（同步还没
 // 落地 / 该 Agent 已删除）——不静默落到别的 Agent 上，也不建一条幽灵会话。
 var ErrPeerAgentNotFound = errors.New("desktop peer agent not found")
 
-// ErrPeerProjectNotFound 是 R17 建会话时对端点的 cwd 在本机找不到对应项目（项目刚被
+// ErrPeerProjectNotFound 是建会话时对端点的 cwd 在本机找不到对应项目（项目刚被
 // 删/改路径，与上报时不一致）——拒绝而不是静默把会话跑进一个错误的目录。
 var ErrPeerProjectNotFound = errors.New("desktop peer project not found")
 
@@ -77,7 +77,7 @@ type PeerSessionControlResult struct {
 // selection remain entirely owned by Send; only the authenticated source is
 // added to the persisted user row.
 //
-// 对端点到的会话在本机不存在时，这是 R17 的「浏览器把新对话派到这台桌面端上」：
+// 对端点到的会话在本机不存在时，这是「浏览器把新对话派到这台桌面端上」：
 // 会话行/标题/转录都在这台机器上新建并跑首轮（见 runFreshPeerSession）。会话存在时
 // 原样续轮，行为不变。
 func (s *chatSvc) RunPeerSession(ctx context.Context, params wire.RunParams, source PeerSessionSource) (*SendResponse, error) {
@@ -93,7 +93,7 @@ func (s *chatSvc) RunPeerSession(ctx context.Context, params wire.RunParams, sou
 	}
 	// 附件在最前面解:解不开就拒绝整轮,而不是丢掉附件照跑 —— 静默跑一轮「用户以为
 	// 发了图、模型没看见」的对话,比一个明确的错误更糟。解在建会话之前,失败时库里
-	// 也不会留下一条为它新建的空会话(spec 2026-09-07-host-transcript-user-input 决策 3)。
+	// 也不会留下一条为它新建的空会话。
 	userBlocks, err := decodePeerUserBlocks(params.UserText, params.UserBlocks)
 	if err != nil {
 		return nil, err
@@ -102,7 +102,7 @@ func (s *chatSvc) RunPeerSession(ctx context.Context, params wire.RunParams, sou
 	if err != nil && !errors.Is(err, ErrPeerSessionNotFound) {
 		return nil, err
 	}
-	// 解析不出来的是对端**新铸**的对话(R17:浏览器把新对话派到这台桌面端上跑)。
+	// 解析不出来的是对端**新铸**的对话(浏览器把新对话派到这台桌面端上跑)。
 	// 新建的会话行与对端铸的号在这里对上,此后这条对话双向都寻址得到。
 	if sessionID == 0 {
 		return s.runFreshPeerSession(ctx, params, source, userBlocks)
@@ -126,7 +126,7 @@ func (s *chatSvc) RunPeerSession(ctx context.Context, params wire.RunParams, sou
 	}, sendOptions{checkBackend: s.preflightPeerRemoteExecution})
 }
 
-// runFreshPeerSession 在桌面端上为远端对端新建一条会话并跑首轮（R17）。对端只携带
+// runFreshPeerSession 在桌面端上为远端对端新建一条会话并跑首轮。对端只携带
 // 账号级 agentSyncId 与该项目在本机的 cwd，本机据此解析本地 agent / project 行，然后
 // 走与桌面端自己发消息完全相同的 Send 路径（排队、权限模式、转录落库都发生）——
 // 会话行、标题与转录因此都住在这台机器上，返回的也是本机的真实会话 id。
@@ -376,7 +376,7 @@ func (s *chatSvc) remotePendingSessionWaiters(
 
 // localWaiterLister 解出本机 runtime 注册表里那一档的 waiter 读侧；没有读侧时回 nil。
 //
-// 没有审批协议的 backend 不实现 WaiterLister：R7 明写这一支回空列表而不是报错。
+// 没有审批协议的 backend 不实现 WaiterLister：这一支回空列表而不是报错。
 func localWaiterLister(backend *engine_profile_entity.Backend) agentruntime.WaiterLister {
 	runner := agentruntime.RuntimeFor(engine_profile_entity.BackendType(backend.Type))
 	if runner == nil {
@@ -501,8 +501,8 @@ func decodePeerUserBlocks(userText string, in []cagoblocks.StoredBlock) ([]cagob
 // 总线上的名字,载荷是新会话的本地 id。
 //
 // 桌面端左栏只在本机界面操作、多端同步落地(sync:applied)与本机改配置
-// (config:changed)时重拉;对端把新对话派到这台机器上跑(R17)时三者都不发生,
-// 那条对话于是迟迟不出现在「随手对话」/ 项目组里,直到用户碰巧做了点别的。
+// (config:changed)时重拉;对端把新对话派到这台机器上跑时三者都不发生,
+// 没有这个事件,那条对话就迟迟不出现在「随手对话」/ 项目组里,直到用户碰巧做了点别的。
 const SessionsChangedEvent = "chat:sessions-changed"
 
 // peerFreshPick 是复核通过后第一轮要钉住的：引擎配置（0 = 成员生效的那份）与设备（恒为本机）。

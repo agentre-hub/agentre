@@ -32,9 +32,9 @@ type PairedAgentred struct {
 	// （账号握手下发过地址/证书/凭据，见 IsAccountDirect）。与 IsRelayOnly 正交：
 	// 后者只看 url 是否为空，account-direct 行清空前 url 非空、IsRelayOnly()==false。
 	Origin string `gorm:"column:origin;type:text;not null;default:'manual'"`
-	// DirectURLsJSON 是账号一次下发的全部地址（D6：保存下发的全部地址），JSON 数组。
+	// DirectURLsJSON 是账号一次下发的全部地址（保存下发的全部地址），JSON 数组。
 	// URL 字段单独跟着"地址位"语义走——展示最近一次直连成功的地址，没成功过时是
-	// 这个列表的第一个（D6）；手动 LAN 配对/纯中转收编行留空数组。见 DirectURLs /
+	// 这个列表的第一个；手动 LAN 配对/纯中转收编行留空数组。见 DirectURLs /
 	// SetDirectURLs。
 	DirectURLsJSON string `gorm:"column:direct_urls_json;type:text;not null;default:'[]'"`
 	Createtime     int64  `gorm:"column:createtime;type:bigint;not null;default:0"`
@@ -64,7 +64,7 @@ func (p *PairedAgentred) IsActive() bool { return p != nil && p.Status == consts
 // （Check 不检查它），零值故意也判 false：手写成零值的行仍是手动配对那一档。
 const originAccount = "account"
 
-// IsAccountDirect 报告这一行是否「来自账号的直连」（D6）：账号握手下发过地址/
+// IsAccountDirect 报告这一行是否「来自账号的直连」：账号握手下发过地址/
 // 证书/本地直连凭据。与 IsRelayOnly 正交——账号直连行清空前 url 非空，
 // IsRelayOnly()==false；手动 LAN 配对来的行 Origin!="account"，即使 url 非空也
 // 不是账号直连行。
@@ -72,7 +72,7 @@ func (p *PairedAgentred) IsAccountDirect() bool {
 	return p != nil && p.Origin == originAccount
 }
 
-// DirectURLs 反序列化账号下发的全部地址（D6）。JSON 为空或解析失败一律给空切片
+// DirectURLs 反序列化账号下发的全部地址。JSON 为空或解析失败一律给空切片
 // （非 nil），不 panic。
 func (p *PairedAgentred) DirectURLs() []string {
 	out := []string{}

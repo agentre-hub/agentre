@@ -19,8 +19,8 @@ import (
 // (延迟不变),只有快到人眼分辨不出的流才会被并起来,尾巴由定时器兜底 —— 自调节,不需要给不同 backend
 // 调参。
 //
-// 同样的做法在 PTY 输出上已经用了很久(internal/service/terminal_svc/service.go 的
-// 10ms / 32KB flush),这里是同一套思路搬到 chat 流上;区别是这里按 stream 挂一次性定时器,
+// 与 PTY 输出的合帧(internal/service/terminal_svc/service.go 的
+// 10ms / 32KB flush)同一套思路;区别是这里按 stream 挂一次性定时器,
 // 且同一 stream 的所有发送由 emitMu 串行,定时器的 flush 不会被后到的事件越过。
 const (
 	// deltaFlushInterval 一批文本最多攒这么久。16ms ≈ 一帧,肉眼无感。

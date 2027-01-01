@@ -15,9 +15,9 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// Given 成员在它生效的那份引擎配置上覆盖了思考力度（spec 2026-12-10「会话」：跟随的那一项按
+// Given 成员在它生效的那份引擎配置上覆盖了思考力度（跟随的那一项按
 // 成员覆盖 > 引擎配置解析），When 复制这条跟随会话的启动命令，Then 命令里的力度是成员的 ——
-// 与这条会话续轮实际跑的同一个（spec 2026-08-11：复制启动命令与执行同一解析结果）。
+// 与这条会话续轮实际跑的同一个（复制启动命令与执行同一解析结果）。
 func TestGetLaunchCommand_FollowsTheMemberOverride(t *testing.T) {
 	ctx, m, svc := setupEnginePinTest(t)
 	ctrl := gomock.NewController(t)

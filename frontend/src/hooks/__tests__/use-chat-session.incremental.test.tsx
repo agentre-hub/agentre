@@ -30,7 +30,7 @@ const loadMessageBlocks = LoadChatMessageBlocks as ReturnType<typeof vi.fn>;
 
 // ─── 假后端 ──────────────────────────────────────────────────────────────────
 //
-// 与 chat_svc 读路径同一口径(spec 2026-11-05 决策 4):每条消息带一个版本,任何
+// 与 chat_svc 读路径同一口径:每条消息带一个版本,任何
 // 一次写入把它推到全局计数器的下一个值;窗口内(最后 WINDOW 条)带完整正文,窗口外
 // 只有元数据;按类型点查只交回点名类型的块。cursor=false 模拟不懂游标的后端 ——
 // 响应不带 version / messageIds、无视 sinceVersion,前端于是一直走全量,作为「全量
@@ -302,7 +302,7 @@ async function incrementalMatchesFull(scenario: Scenario) {
   return { merged, full };
 }
 
-describe("useChatSession incremental reload (spec 2026-11-05 decision 4)", () => {
+describe("useChatSession incremental reload", () => {
   beforeEach(resetAll);
 
   it("Given a loaded session, When a turn finishes, Then the turn-end reload sends the last version as its cursor", async () => {
@@ -442,7 +442,7 @@ describe("useChatSession incremental reload (spec 2026-11-05 decision 4)", () =>
     expect(got.progress.tasks.map((t) => t.status)).toEqual(["completed"]);
   });
 
-  // spec 2026-11-24 问题 15:Codex 的计划是独立的 plan 块;整会话补取不点名它,
+  // Codex 的计划是独立的 plan 块;整会话补取不点名它,
   // 窗口(最后 WINDOW 条)之外的计划就拿不到,任务进度条漏掉长会话里的计划。
   it("Given a Codex plan block older than the message window, When the session opens, Then task progress follows that plan", async () => {
     const codexPlan = {
@@ -549,7 +549,7 @@ describe("useChatSession incremental reload (spec 2026-11-05 decision 4)", () =>
   // 恢复后没点开过的 tab(DormantSessionTab)也接自主续轮:它在 assistant 行建出的那一刻
   // 开流,之后全局宿主把这一轮的块攒进 liveBlocks,后端同时在轮内 checkpoint 落库。tab
   // 首次被点开时面板手上一条消息都没有 —— 库里那份正文与 liveBlocks 是同一段,两路各画
-  // 一遍就是重复的工具卡(sess-3396 的撞 key)。开流时消息还是空的,正文应冻在空上。
+  // 一遍就是重复的工具卡(撞 key)。开流时消息还是空的,正文应冻在空上。
   it("Given an autonomous turn streamed into a never-opened tab, When the tab's first load lands mid-turn, Then its checkpointed blocks are not drawn a second time", async () => {
     const db = new FakeDb(9, true, [
       { id: 40, seq: 1, role: "user", blocks: [text("go")] },
@@ -587,8 +587,7 @@ describe("useChatSession incremental reload (spec 2026-11-05 decision 4)", () =>
 
   // 往上取正文的请求在途时一轮收尾:增量 reload 先落、把游标推过了窗口外那条旧消息的新
   // 版本,随后才回来的取正文响应带的是那条消息改写**之前**的正文。游标若不退回到这份
-  // 旧正文的版本,之后的增量读再也不交回它,后台任务面板就永远停在旧状态(改动前每次
-  // reload 都全量点查,会把它修回来)。
+  // 旧正文的版本,之后的增量读再也不交回它,后台任务面板就永远停在旧状态。
   it("Given an earlier-blocks fetch that lands after an incremental reload already passed a rewritten message, When the next reload runs, Then the stale copy is refreshed", async () => {
     const db = new FakeDb(9, true, seedRows());
     serve(db);

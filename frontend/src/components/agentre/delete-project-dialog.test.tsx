@@ -14,7 +14,7 @@ vi.mock("../../../wailsjs/go/app/App", () => appMocks);
 import { DeleteProjectDialog } from "./delete-project-dialog";
 
 /**
- * 桌面端这一侧的**接缝**（规格 2026-08-22 B 段，决策 8）。确认弹窗本身住在共享包里；
+ * 桌面端这一侧的**接缝**。确认弹窗本身住在共享包里；
  * 这里只问：`ProjectDelete` 接对了没有，以及「哪几台机器此刻离线」这份宿主数据算对了没有。
  */
 

@@ -229,7 +229,7 @@ func TestForwarder_Gemini_UpstreamRepliesBeforeBodySent(t *testing.T) {
 	assert.Equal(t, `{"contents":[]}`, <-gotBody)
 }
 
-// 规格「路径里的模型名一律改写成这个 token 绑定的模型」：Gemini 路由没有 CLI --model
+// Gemini 路由没有 CLI --model
 // 兜底，解析不出绑定模型（lookup 不具备 FindModelByKey、模型不存在 / 已停用）一律 502，
 // 绝不把 agy 的内置模型原样透传到上游。
 func TestForwarder_Gemini_ModelResolutionEdgeCases(t *testing.T) {
@@ -258,7 +258,7 @@ func TestForwarder_Gemini_ModelResolutionEdgeCases(t *testing.T) {
 	})
 }
 
-// 规格「匹配 POST /v1beta/models/{model}:{method}」：其它方法不转发，带着真实 key 的
+// 其它方法不转发，带着真实 key 的
 // 上游请求只为 POST 发出。
 func TestForwarder_Gemini_NonPostIs405WithoutUpstream(t *testing.T) {
 	hit := false

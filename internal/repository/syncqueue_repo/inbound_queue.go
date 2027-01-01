@@ -12,7 +12,7 @@ import (
 
 //go:generate mockgen -source inbound_queue.go -destination mock_syncqueue_repo/mock_inbound_queue.go
 
-// InboundQueueRepo 入站方向同步队列的持久化访问（R2a）：已收到但因引用目标未
+// InboundQueueRepo 入站方向同步队列的持久化访问：已收到但因引用目标未
 // 到达而暂缓落地的行。
 type InboundQueueRepo interface {
 	ListByAccount(ctx context.Context, accountID int64) ([]*syncqueue_entity.InboundQueueItem, error)

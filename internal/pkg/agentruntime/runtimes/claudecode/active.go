@@ -60,20 +60,20 @@ type claudeActive struct {
 	// CLI 自主跑的一轮)和后台 subagent 活动轮。它们占着 pkg/claudecode.Session 的
 	// 活跃槽位:期间新起的 user turn 虽已把 user 帧写进 stdin,但真 CLI 要等当前轮
 	// result 之后才为它起 init(2.1.216 抓帧实证),所以 user turn 在这段时间内
-	// **一帧都收不到** —— 此时子进程是忙,不是卡死(sess-1950)。空闲清扫据此认为
+	// **一帧都收不到** —— 此时子进程是忙,不是卡死。空闲清扫据此认为
 	// 会话在忙。
 	outOfBand atomic.Int32
 	// mainThreadOutOfBand 是 outOfBand 中**占着 CLI 主线**的那一部分 —— 只有自主续轮
 	// 算数。区别只在后台 subagent 活动轮:它跑的是子 agent 的内部循环,CLI 主线此刻
-	// 空闲,用户新消息该正正经经起一轮(Session.currentTurn 会让位给排队的 user Turn,
-	// 见 sess-2974 分支),而不是插进那个子 agent 的上下文里被它的工具循环吞掉。
+	// 空闲,用户新消息该正正经经起一轮(Session.currentTurn 会让位给排队的 user Turn),
+	// 而不是插进那个子 agent 的上下文里被它的工具循环吞掉。
 	//
 	// 「主线是否忙」和「帧流是否被占着」是两个问题:空闲清扫问的是后者
 	// (outOfBand),Steer 问的是前者(mainThreadBusy)。
 	mainThreadOutOfBand atomic.Int32
 	// turnSeq 会话级轮计数器:每次 Run(用户轮)入口 / 自主续轮入口 / 后台 subagent
 	// 活动轮入口递增一次,值随 RunResult / AutonomousTurn / SubagentActivity 暴露给
-	// chat_svc,供 Abort 按 token 精确寻址(决策 1)。
+	// chat_svc,供 Abort 按 token 精确寻址。
 	turnSeq atomic.Uint64
 	// curTurnToken / curTurnKind 记录「当前活跃轮」的 token 与类型(0=暂无)。每次轮
 	// 入口(nextTurnToken)覆盖为最新一轮;Abort(turnToken!=0)只在该 token 仍是当前
@@ -187,10 +187,10 @@ func (a *claudeActive) mainThreadBusy() bool {
 
 // Busy 实现池的 sessionBusyReporter:带外轮(自主续轮 / 后台 subagent 活动轮)在流时
 // 这条会话正忙。用户轮由池的 active 状态覆盖,带外轮不经过 acquireSession,没有任何
-// 人替它标成在用 —— 只有自报这一条路能让空闲清扫看见它(sess-3244)。
+// 人替它标成在用 —— 只有自报这一条路能让空闲清扫看见它。
 //
 // 挂着后台任务同样算忙:那时一轮都不在流,可 CLI 正等着任务跑完再自主续轮;按闲置回收
-// 等于连同任务一起杀掉(sess-4629)。排着消息时同理:CLI 马上要为它们另开一轮。
+// 等于连同任务一起杀掉。排着消息时同理:CLI 马上要为它们另开一轮。
 func (a *claudeActive) Busy() bool {
 	return a.outOfBandActive() || a.unread.Load() > 0 || a.handle.HasBackgroundTasks()
 }
@@ -371,7 +371,7 @@ func (a *claudeActive) takeAskWaiter(reqID string) *askWaiter {
 	return w
 }
 
-// pendingWaiters snapshots every currently-blocked waiter (R7) — the read
+// pendingWaiters snapshots every currently-blocked waiter — the read
 // half of registerAskWaiter / registerPermWaiter, whose only prior read
 // path was take-by-requestID. Order within each slice is unspecified (map
 // iteration); callers needing a stable order sort by RequestID themselves.

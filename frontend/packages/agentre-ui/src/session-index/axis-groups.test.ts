@@ -16,7 +16,7 @@ import {
  * Agent 名单 + 机器名单」，出来的是有序的组。渲染、筛选、选中都不在这里。
  *
  * 这份守卫**随投影一起**从 agentre-server 迁进来（原
- * `frontend/src/__tests__/session-axes.test.ts`，规格 2026-08-17）：实现只有一份，
+ * `frontend/src/__tests__/session-axes.test.ts`）：实现只有一份，
  * 守卫也只该有一份，否则两端各自改一半、谁也不知道对方的组是怎么排的。
  */
 
@@ -91,7 +91,7 @@ describe("会话索引的轴投影", () => {
       machines,
     });
 
-    // 「未归项目」不收它：那个组的含义是「cwd 配不上任何项目路径」（决策 7），
+    // 「未归项目」不收它：那个组的含义是「cwd 配不上任何项目路径」，
     // 而这一条是判出来了、只是叫不出名字，两种可操作性不同。
     // 名单里那三个（一条会话都没有）照摆在前，叫不出名字的这一组沉在最后（再之后是
     // 常驻的「随手对话」）。
@@ -108,8 +108,8 @@ describe("会话索引的轴投影", () => {
   });
 
   it("项目轴：组头把项目的颜色与图标一起带出来 —— 组头画的就是那枚项目字形", () => {
-    // 此前只带 color，icon 在投影里丢掉了：宿主拿着组去画组头时手里没有 key，
-    // 于是「设置里选了图标、组头上还是首字」。
+    // icon 要在投影里带上：丢掉的话宿主拿着组去画组头时手里没有 key，
+    // 「设置里选了图标、组头上还是首字」。
     const groups = buildAxisGroups("project", {
       rows: [],
       projects: [
@@ -180,7 +180,7 @@ describe("会话索引的轴投影", () => {
     expect(groups.map((g) => [g.key, g.depth])).toEqual([
       ["p-new", 0],
       ["p-new-child", 1],
-      // 「随手对话」常驻（决策 12）：它不属于项目树，排在树之后。
+      // 「随手对话」常驻：它不属于项目树，排在树之后。
       [UNASSIGNED_PROJECT_KEY, 0],
     ]);
     expect(groups.every((g) => g.rows.length === 0)).toBe(true);
@@ -189,7 +189,7 @@ describe("会话索引的轴投影", () => {
   it("项目轴：调用方没给项目名单时，靠会话反推出来的项目仍然只在有行时出现；「随手对话」照常常驻", () => {
     // 桌面端就是这一路：它有自己的组骨架，名单传空
     // （index-projection.ts 的 `projects: []`）。名单为空 ⇒ 没有任何项目组会被
-    // 「名单里的照摆」这条留下来；只有常驻的「随手对话」（决策 12）还在。
+    // 「名单里的照摆」这条留下来；只有常驻的「随手对话」还在。
     const groups = buildAxisGroups("project", {
       rows: [row({ key: "a", projectSyncId: "p-ghost" })],
       projects: [],
@@ -205,7 +205,7 @@ describe("会话索引的轴投影", () => {
     expect(groups[1].rows).toEqual([]);
   });
 
-  it("Agent 轴：名单里的 Agent 都成组（决策 11），没有 agentSyncId 的会话落「未命名」并排在最后", () => {
+  it("Agent 轴：名单里的 Agent 都成组，没有 agentSyncId 的会话落「未命名」并排在最后", () => {
     const groups = buildAxisGroups("agent", {
       rows: [row({ key: "a" }), row({ key: "b", agentSyncId: "" })],
       projects,
@@ -227,7 +227,7 @@ describe("会话索引的轴投影", () => {
     expect(groups[2].rows.map((r) => r.key)).toEqual(["b"]);
   });
 
-  it("Agent 轴：名单里的空 Agent 成组，不因「一条会话都没有」交白卷（决策 11）", () => {
+  it("Agent 轴：名单里的空 Agent 成组，不因「一条会话都没有」交白卷", () => {
     const groups = buildAxisGroups("agent", {
       rows: [row({ key: "a", agentSyncId: "ag-fe" })],
       projects,
@@ -253,7 +253,7 @@ describe("会话索引的轴投影", () => {
     }
   });
 
-  it("项目轴：一条会话都没有也常驻「随手对话」，组头就是入口（决策 12）", () => {
+  it("项目轴：一条会话都没有也常驻「随手对话」，组头就是入口", () => {
     const groups = buildAxisGroups("project", {
       rows: [],
       projects: [],
@@ -347,7 +347,7 @@ describe("会话索引的轴投影", () => {
     expect(groups[2].rows.map((r) => r.key)).toEqual(["b"]);
   });
 
-  it("机器轴：名单里的空机器成组（决策 10），共享默认顺序为在线优先、名字、设备号", () => {
+  it("机器轴：名单里的空机器成组，共享默认顺序为在线优先、名字、设备号", () => {
     const roster: MachineInfo[] = [
       { deviceId: 20, name: "studio", online: true },
       { deviceId: 21, name: "old", online: false },
@@ -405,7 +405,7 @@ describe("会话索引的轴投影", () => {
     expect(group.rows[0].machine).toBeUndefined();
   });
 
-  it("行上带着当前轴没说的那两维（决策 8：行首字形与第二行靠它们渲染）", () => {
+  it("行上带着当前轴没说的那两维（行首字形与第二行靠它们渲染）", () => {
     const groups = buildAxisGroups("project", {
       rows: [row({ key: "a" })],
       projects,
@@ -430,7 +430,7 @@ describe("会话索引的轴投影", () => {
 });
 
 /**
- * 契约本身（规格 2026-08-18「共享包承载什么」）：组的形状归这一层，两端共用。
+ * 契约本身：组的形状归这一层，两端共用。
  */
 describe("组的形状契约", () => {
   const spread: IndexRow[] = [

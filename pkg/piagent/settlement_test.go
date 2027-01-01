@@ -18,7 +18,7 @@ const (
 	settlementTerminalTimeout = 2 * time.Second
 )
 
-// A1: Given a successful low-level agent_end followed by compaction, when the
+// Given a successful low-level agent_end followed by compaction, when the
 // prompt stream is consumed, then compaction and stats are retained and Done
 // is emitted only after agent_settled.
 func TestStreamWaitsForSettledAfterCompaction(t *testing.T) {
@@ -63,7 +63,7 @@ func TestStreamWaitsForSettledAfterCompaction(t *testing.T) {
 	assertStatsRequestedAfterSettlement(t, proc)
 }
 
-// A2: Given a successful low-level agent_end followed by another tool batch and
+// Given a successful low-level agent_end followed by another tool batch and
 // assistant output, when the intermediate frame arrives, then the continuation
 // is consumed instead of terminating the prompt stream.
 func TestStreamConsumesContinuationAfterSettlingBoundary(t *testing.T) {
@@ -115,7 +115,7 @@ func TestStreamConsumesContinuationAfterSettlingBoundary(t *testing.T) {
 	assertStatsRequestedAfterSettlement(t, proc)
 }
 
-// A3: Given an error agent_end followed by a successful automatic retry, when
+// Given an error agent_end followed by a successful automatic retry, when
 // the full RPC sequence settles, then the transient error is not surfaced
 // before settlement and the final result is clean.
 func TestStreamSuppressesRetriedAgentEndErrorUntilSettled(t *testing.T) {
@@ -170,7 +170,7 @@ func TestStreamSuppressesRetriedAgentEndErrorUntilSettled(t *testing.T) {
 	assertStatsRequestedAfterSettlement(t, proc)
 }
 
-// A4: Given an intermediate successful agent_end followed by a final error and
+// Given an intermediate successful agent_end followed by a final error and
 // agent_settled, when the prompt stream is consumed, then the final error is
 // withheld until settlement, retains diagnostics, and never emits Done.
 func TestStreamReportsSettledFinalAgentEndError(t *testing.T) {

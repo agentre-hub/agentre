@@ -10,7 +10,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/procscan"
 )
 
-// agrctl 会话级凭证（spec「Routing and approval」会话级 token）：CLI 类 agent 子进程
+// agrctl 会话级凭证：CLI 类 agent 子进程
 // 启动时带上执行者的控制端点和绑定 (agent, session) 的 token，子进程里跑的 agrctl
 // 据此以「会话调用」身份访问执行者。
 
@@ -36,7 +36,7 @@ type CtlCredentials struct {
 	Token    string
 }
 
-// Injectable 报告这组凭证会不会真被注入子进程：applyCtlEnv 与 codex 打开沙箱网络（决策 21）
+// Injectable 报告这组凭证会不会真被注入子进程：applyCtlEnv 与 codex 打开沙箱网络
 // 共用这一个判据。
 func (c CtlCredentials) Injectable() bool { return c.Endpoint != "" && c.Token != "" }
 

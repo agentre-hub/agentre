@@ -7,7 +7,7 @@ import (
 )
 
 // 本文件是内置工具 MCP 反向隧道「够不着发起端」时的那一条应答,daemon 侧与 desktop 侧
-// 共用同一份构造(R17)。放在 wire 而不是各写一份,理由与 MCPProxyRequest/Response 放在
+// 共用同一份构造。放在 wire 而不是各写一份,理由与 MCPProxyRequest/Response 放在
 // 这里是同一条:隧道有两跳,两跳都可能失败,而 CLI 子进程里的 MCP 客户端分不出是哪一跳
 // —— 它只能读到最终那几个字节。两边各抄一份措辞就会漂移成两种说法,模型看到的"同一件事"
 // 变成两件。wire 本就是这两跳共享 JSON shape、防手抄漂移的地方。
@@ -48,7 +48,7 @@ func mcpTunnelRequestID(body []byte) json.RawMessage {
 // MCPTunnelUnavailableResponse 构造那条应答:HTTP 200 包一个 JSON-RPC error。
 //
 // 状态码必须是 2xx:非 2xx 会让 CLI 内嵌的 MCP 客户端把整条应答当传输层故障丢弃,body 里
-// 的话模型永远读不到,会话白白等一个读不出语义的错误(R17)。200 + JSON-RPC error 正是本
+// 的话模型永远读不到,会话白白等一个读不出语义的错误。200 + JSON-RPC error 正是本
 // 仓库其余几个内置工具 MCP server(writeRPCError)在工具执行失败时用的形状,MCP 客户端读
 // 它就是读一次普通的工具调用失败,原样喂给模型当 tool 输出。
 //

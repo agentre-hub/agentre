@@ -5,8 +5,8 @@ import (
 	"strings"
 )
 
-// Claude Code 的 worktree 工具及其结果元数据里的位置信号(spec 2026-11-24-chat-right-toolwindows
-// 「识别信号」)。执行侧(本机与 agentred 上的 claudecode runtime)据它们给
+// Claude Code 的 worktree 工具及其结果元数据里的位置信号。执行侧(本机与 agentred 上的 claudecode
+// runtime)据它们给
 // 工具结果盖 Cwd,桌面端不再另行推断。
 const (
 	ToolEnterWorktree = "EnterWorktree"

@@ -23,7 +23,7 @@ import (
 )
 
 // 本文件测的是**设备侧那一份判定**:声明族的四个方法,以及 open 的授权闸门。
-// 仓储一律走 mockgen 注入的 mock,不连库(AGENTS.md「Task-specific hard boundaries」)。
+// 仓储一律走 mockgen 注入的 mock,不连库。
 
 func setup(t *testing.T, dial Dialer) (context.Context, *mock_port_forward_repo.MockPortForwardRepo, *Handlers) {
 	t.Helper()
@@ -35,7 +35,7 @@ func setup(t *testing.T, dial Dialer) (context.Context, *mock_port_forward_repo.
 
 // refusingDialer 是一个**按下去就判红**的拨号器。它存在是因为「拒绝得对」不等于
 // 「拒绝得够早」:先拨出去再拒,错误码照样是对的,而目标上的服务已经收到了一次
-// 未授权的连接 —— 规格 Hard invariant 要的是闸门在拨号之前。
+// 未授权的连接 —— 闸门必须在拨号之前。
 func refusingDialer(t *testing.T) Dialer {
 	t.Helper()
 	return func(_ context.Context, target Target) (net.Conn, error) {
@@ -145,8 +145,8 @@ func TestOpen_GivenTheTargetCannotBeReached_WhenOpening_ThenTheCauseIsAttributed
 }
 
 // Given 目标连不上(三种原因任一),When 开转发流,Then 回绝在 Details 里带回这条声明
-// 的 id 与规范化目标 —— 宿主手上只有映射 id,而失败页要说「<目标> 上没有服务在监听」
-// (规格「失败的呈现」)。目标取自声明,不是请求。
+// 的 id 与规范化目标 —— 宿主手上只有映射 id,而失败页要说「<目标> 上没有服务在监听」。目标取自声明,
+// 不是请求。
 func TestOpen_GivenTheTargetCannotBeReached_ThenTheRefusalNamesTheDeclaredTarget(t *testing.T) {
 	for name, dialErr := range map[string]error{
 		"连接被拒":   &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED},
@@ -238,7 +238,7 @@ func TestList_GivenStoredMappings_WhenListing_ThenEveryFieldIsMapped(t *testing.
 
 // Given 三种写法各一个从没声明过的目标,When 新增,Then 都规范化成同一种形状落库,
 // 并把**设备定下的那一行**交回来(id、启用位、时间戳都由设备定,调用方不猜)。
-// 规格「映射与目标」一节:纯端口是环回的简写,host:port 按 http 处理,
+// 纯端口是环回的简写,host:port 按 http 处理,
 // http(s)://host[:port] 端口省略时按协议取 80/443。
 func TestCreate_GivenAFreeTarget_WhenCreating_ThenTheStoredRowComesBack(t *testing.T) {
 	for name, tc := range map[string]struct {
@@ -290,9 +290,8 @@ func TestCreate_GivenAFreeTarget_WhenCreating_ThenTheStoredRowComesBack(t *testi
 	}
 }
 
-// Given 六种写法各违反一条拒绝规则,When 新增,Then 都回同一个 InvalidTarget——
-// 目标现在是一整条字符串,拒绝的理由不再只有「端口越界」这一种(规格「映射与目标」
-// 一节:路径、查询串、用户信息、非 http(s) 协议、端口越界、主机为空)。
+// Given 六种写法各违反一条拒绝规则(路径、查询串、用户信息、非 http(s) 协议、端口越界、
+// 主机为空),When 新增,Then 都回同一个 InvalidTarget。
 func TestCreate_GivenAnInvalidTarget_WhenCreating_ThenInvalidTarget(t *testing.T) {
 	for name, target := range map[string]string{
 		"空目标":             "",

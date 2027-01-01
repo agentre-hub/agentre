@@ -3,8 +3,7 @@ package transcript
 // publish.go 是「一条已落库的消息此刻该把哪些持久帧发出去」这条判断。两个宿主共用
 // 一份（桌面端 chat_svc 的对端发布、agentred 的实时发布）：它们必须在同一帧上定稿、
 // 在同一次原地修补上重发，否则同一段内容在两台机器上会被编成两套号，而「同一份内容
-// 在宿主重启前后仍是同一个 seq」正是靠这个位置台账成立的（规格 2026-09-05「帧编号」
-// 与「复用边界」）。
+// 在宿主重启前后仍是同一个 seq」正是靠这个位置台账成立的。
 
 // FramePublisher 记着「这条转录的哪个位置已经发布过什么内容」，据此挑出此刻该发布的
 // 持久帧。零值不可用，构造走 NewFramePublisher。
@@ -82,7 +81,7 @@ func SettledFrames(frames []KeyedFrame) []KeyedFrame {
 // 两个宿主的补齐读侧共用这一份(agentred 的 durableFrameReader.keyedFrames、桌面端的
 // attachPeerTranscript):它们要与实时发布那一侧在**同一帧**上定稿,否则补齐会先给
 // 还在长的正文块取一个号,收口时同一个位置的内容变了只能再取一个末尾号 —— 对端于是
-// 拿到同一段话的两份(硬不变量 1 的「重」)。
+// 拿到同一段话的两份。
 func WithoutUnsettledTail(frames []KeyedFrame, inflightMessageID int64) []KeyedFrame {
 	head := len(frames)
 	for head > 0 && frames[head-1].Key.MessageID == inflightMessageID {

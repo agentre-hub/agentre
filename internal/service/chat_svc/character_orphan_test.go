@@ -9,7 +9,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
 )
 
-// §1.2 孤儿事件丢弃 — characterization tests
+// 孤儿事件丢弃 — characterization tests
 //
 // 关键 pin:
 //  1. acc.HasToolUse(id) 对未知 id 返 false —— dispatcher 据此过滤孤儿 ToolResult,

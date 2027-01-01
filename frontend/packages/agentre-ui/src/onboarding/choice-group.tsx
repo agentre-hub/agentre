@@ -28,7 +28,7 @@ export function ChoiceGroup<T extends string>({
   value: T;
   choices: readonly Choice<T>[];
   onChange: (next: T) => void;
-  /** 触屏档：chips，命中区不小于 44px。省略即与今天一致。 */
+  /** 触屏档：chips，命中区不小于 44px。省略即桌面档。 */
   compact?: boolean;
 }) {
   return (

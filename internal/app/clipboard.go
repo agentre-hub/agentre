@@ -16,7 +16,7 @@ var writeClipboardPNG = clipboardimg.WritePNG
 
 // CopyImageToClipboard 把一张 PNG（base64）写进系统剪贴板。
 //
-// 前端共享包已经把图转成了 PNG（spec 2026-11-06-image-viewer-and-copy 决策 6），
+// 前端共享包已经把图转成了 PNG，
 // 这里只校验「非空且是 PNG」，字节原样交给平台写入器。不走 WebView 的 Clipboard
 // API 的理由与文字复制相同：WKWebView 不看手势就拒成 NotAllowedError。
 //

@@ -100,7 +100,7 @@ describe("ProviderPillTrigger", () => {
     );
   });
 
-  // 决策 8：跟随 Agent 绑定也用**解析到的模型**的品牌标识 —— 品牌比人形更快认出
+  // 跟随 Agent 绑定也用**解析到的模型**的品牌标识 —— 品牌比人形更快认出
   // 模型，供应商模式下同样成立（模型标识优先于供应商）。
   it("跟随绑定且解析到模型：画模型的品牌标识，不画人形", () => {
     render(
@@ -154,7 +154,7 @@ describe("ProviderPillTrigger", () => {
     expect(screen.queryByTestId("follow-agent-icon")).not.toBeInTheDocument();
   });
 
-  // 回落链第四格：模型、供应商、后端全都认不出 → 人形。宁可回到今天的样子，
+  // 回落链第四格：模型、供应商、后端全都认不出 → 人形。宁可画人形，
   // 也不许空出一格。
   it("跟随绑定且三格都认不出：回到人形，不留空位", () => {
     render(

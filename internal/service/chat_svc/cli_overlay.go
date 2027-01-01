@@ -9,8 +9,8 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// withDeviceCLIOverlay 把执行这一轮的那台设备上、这种运行时的 CLI 路径覆盖（spec 2026-11-25
-// 决策 13：覆盖按「运行时类型 × 设备」存在 device_cli_paths）写进交给 runtime 的后端
+// withDeviceCLIOverlay 把执行这一轮的那台设备上、这种运行时的 CLI 路径覆盖（覆盖按「运行时类型 × 设
+// 备」存在 device_cli_paths）写进交给 runtime 的后端
 // **副本**；库里解析出的那份后端不动。
 //
 // 设备取后端视图上的设备指纹；为空（引擎配置视图在本机执行时不带设备）即本机，按本机指纹

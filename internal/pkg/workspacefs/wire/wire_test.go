@@ -52,17 +52,5 @@ func TestFromRPCError_UnknownCode(t *testing.T) {
 	assert.Equal(t, src, got)
 }
 
-func TestIsMethodNotSupported_GivenMethodNotFoundFromOldPeer_ThenClassifiedWithoutSwallowing(t *testing.T) {
-	notFound := &rpcerror.Error{Code: rpcerror.CodeMethodNotFound, Message: "Method not found"}
-	got := wire.FromRPCError(notFound)
-	assert.True(t, wire.IsMethodNotSupported(got))
-	assert.False(t, wire.IsMethodNotSupported(wire.ErrNotFound))
-}
-
-// 撞号守卫不在这里 —— 它搬到了 pkg/wire/rpcerror/segments_test.go。
-//
-// 原来这里有一条 TestErrorCodes_DoNotOverlapRemotefs,把本族的码喂给 remotefs 的
-// 翻译器看会不会被认领。它只对得上 remotefs 一族:agentruntime 与 project 的码
-// 住在别的包里,这条守卫从来看不见它们。码全部搬进共享 module 之后,那边一条
-// AST 守卫扫得到整条协议的每一个码,再在这里留一份窄的副本只会让人以为撞号已经
-// 被看住了。
+// 撞号守卫不在这里 —— 它在 pkg/wire/rpcerror/segments_test.go,那边一条 AST 守卫
+// 扫得到整条协议的每一个码。

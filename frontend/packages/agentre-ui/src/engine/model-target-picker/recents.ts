@@ -1,4 +1,4 @@
-// 最近使用目标（spec「UI, accessibility and recent targets」决策 19）：
+// 最近使用目标：
 //
 //   - 只存本机 localStorage，按执行位置指纹隔离（local / daemon:<deviceId>）；
 //   - 最多五项，只保存 providerKey/modelKey —— 绝不保存名称、ModelID、API Key；

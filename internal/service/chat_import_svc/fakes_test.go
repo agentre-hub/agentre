@@ -118,7 +118,7 @@ type repoMocks struct {
 
 // withMocks 装好四个窄 repo port mock + 假事务,并把「工作目录还在不在」钉成确定集合
 // (单测不碰磁盘)。四个 mock 直接注进被测实例的字段,不再经 chat_repo/agent_repo 的
-// 包级 Register(ISP,决策 5):这些 mock 只实现本包实际调用的那几个方法,不必满足
+// 包级 Register(ISP):这些 mock 只实现本包实际调用的那几个方法,不必满足
 // chat_repo.SessionRepo 等仓储的完整方法集。返回的 svc 是被测实例。
 func withMocks(t *testing.T, existingDirs ...string) *repoMocks {
 	t.Helper()

@@ -353,8 +353,7 @@ describe("shared editor Hermes provider selection vs. the live status answer", (
   });
 });
 
-// 凭据失败的文案规范（spec「所有凭据相关错误按界面文案规范解析成中英文可读句子，
-// 不直接显示协议原文」）。列表行的测试连接与编辑器里的那颗按钮走同一条判定，
+// 凭据失败的文案规范。列表行的测试连接与编辑器里的那颗按钮走同一条判定，
 // 因此结构化码在两处都必须先翻成人话再落地。
 describe("readable copy for a structured OpenClaw test failure", () => {
   const notPairedResult = {

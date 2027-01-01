@@ -18,9 +18,9 @@ import (
 //
 // 把承载者写进最后写者那一列,同步冲突的「被谁覆盖了」会指向一台根本没动过这行的
 // 机器;反过来,把最后写者写进承载者那一列,一条远端 backend 会在下一次别人改它之后
-// 悄悄改换门庭。两边从前都是 string,这两种写法编译器一句都不拦。
+// 悄悄改换门庭。两边若都是 string,这两种写法编译器一句都不拦。
 //
-// 现在它们是两个定义类型,互相赋值编译不过。reflect 的 AssignableTo 实现的就是编译器
+// 所以它们是两个定义类型,互相赋值编译不过。reflect 的 AssignableTo 实现的就是编译器
 // 那条规则。
 func TestSyncOriginIsLastWriterNotCarrier(t *testing.T) {
 	t.Parallel()

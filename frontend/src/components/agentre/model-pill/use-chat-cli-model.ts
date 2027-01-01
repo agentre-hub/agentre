@@ -33,7 +33,7 @@ export function useChatCLIModel({
   onChosen: () => void;
   onSwitched?: () => void;
   /**
-   * 持久化切换被拒（spec 2026-11-10 A2）：值本来就没动，宿主负责告知——toast 说
+   * 持久化切换被拒：值本来就没动，宿主负责告知——toast 说
    * 「仍是 <原值>」、原话进详情、弹层列表下方一行本地化事实。原话不回到弹层里。
    */
   onFailed?: (cause: unknown) => void;

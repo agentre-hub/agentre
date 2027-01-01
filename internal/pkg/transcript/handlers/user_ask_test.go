@@ -80,7 +80,7 @@ func TestUserAskResolvedHandler_SkippedFlow(t *testing.T) {
 	})
 }
 
-// TestUserAskResolvedHandler_EmitsBlockPointer 回归 "提交后还显示等待回复" 的根因 #2:
+// TestUserAskResolvedHandler_EmitsBlockPointer 回归「提交后还显示等待回复」:
 // resolved handler 必须把 Mutate 完的 block 指针通过 "askUserQuestion" key 一起回灌,
 // 跟 request handler 对称。否则 dispatcher_emitter 的 askUserQuestionFromMap 走 fallback,
 // 拿不到 Questions/Answers,新 canonical 把前端 existing canonical 整体覆盖成 questions=null。

@@ -478,8 +478,8 @@ describe("SessionGroup expansion persistence namespace", () => {
 });
 
 /**
- * 展开态此前只在挂载那一刻读一次 localStorage，之后就是组件自己的 state —— 宿主
- * 想把某一组打开（「刚在它下面建了个子项目，得让人看见」）没有任何入口，只能等
+ * 展开态不能只在挂载那一刻读一次 localStorage、之后全归组件自己的 state —— 宿主
+ * 想把某一组打开（「刚在它下面建了个子项目，得让人看见」）就没有任何入口，只能等
  * 用户自己去点 chevron。
  */
 describe("SessionGroup expansion driven from outside", () => {

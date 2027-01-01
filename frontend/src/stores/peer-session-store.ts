@@ -1,6 +1,6 @@
 // frontend/src/stores/peer-session-store.ts
 //
-// Peer Tab 的会话状态（R19）：一条 (fingerprint, conversationId) 对应一枚 Peer Tab。本 store
+// Peer Tab 的会话状态：一条 (fingerprint, conversationId) 对应一枚 Peer Tab。本 store
 // 负责 attach → pull 补齐 → 实时事件归约 的顺序处理（seq 去重：pull 从 0 拉到高水位，
 // attach 期间 ≤ 高水位的实时帧由 pull 覆盖、直接丢弃，> 高水位的立即归约；ready 之后
 // 由 reducePeerEvent 的游标去重兜底）。发送 / 回答 / 工具权限 / 关闭走 peer 绑定；
@@ -60,34 +60,6 @@ export const PEER_QUEUE_EVENT_CHANNEL = "peer.message-queue";
 export const PEER_DISCONNECTED_EVENT_CHANNEL = "peer.disconnected";
 
 const RECONNECT_MAX_DELAY_MS = 30_000;
-
-export type PeerDecisionView =
-  | {
-      kind: "ask";
-      requestId: string;
-      questions: PeerAskQuestionView[];
-      answered?: boolean;
-      skipped?: boolean;
-    }
-  | {
-      kind: "permission";
-      requestId: string;
-      toolName: string;
-      toolCallId: string;
-      input?: Record<string, unknown>;
-      resolved?: boolean;
-      allowed?: boolean;
-    };
-
-export type PeerAskQuestionView = {
-  id?: string;
-  question: string;
-  header: string;
-  multiSelect?: boolean;
-  isOther?: boolean;
-  isSecret?: boolean;
-  options: { label: string; description: string; preview?: string }[];
-};
 
 export type PeerSessionView = {
   key: string;
@@ -304,7 +276,7 @@ export const usePeerSessionsStore = create<State>((set, get) => ({
     });
     // 不再接收对端的事件，排队条留着也没人来摘。
     useMessageQueueStore.getState().forget(key);
-    // 只结束本端接入，不删除对端会话（R19）。
+    // 只结束本端接入，不删除对端会话。
     void Promise.resolve(PeerDetach(fingerprint, conversationId)).catch(
       () => {},
     );
@@ -344,7 +316,7 @@ export const usePeerSessionsStore = create<State>((set, get) => ({
   //
   // 它与 steer 的分工就是「那一轮在不在」：插话插不进一条闲着的会话（对端一律回
   // agentruntime: no active turn for session），闲着的会话要开新的一轮。选哪一条
-  // 由调用方按 lifecycleState 决定 —— 不是拿错误串事后补救。
+  // 由调用方按 lifecycleState 决定 —— 不靠匹配错误串。
   run: async (
     fingerprint,
     conversationId,

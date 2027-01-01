@@ -22,15 +22,8 @@ import {
 } from "./dropdown-menu";
 
 /**
- * 合并后的唯一一份 DropdownMenu。
- *
- * 三份副本里 agentre-server 那份是**精简版**：没有子菜单 / 勾选项 / 单选项，也
- * 没有碰撞避让与最大高度——菜单一长就顶出视口。合并取结构上的超集（桌面端与包内
- * 那份），阴影取 token 化的 shadow-overlay。
- *
- * 逐项的交互（cursor、hover 高亮）由桌面端既有的
- * src/components/ui/__tests__/dropdown-menu.test.tsx 盖着，那份在本仓改成转发之后
- * 验的就是这里这一份，所以这里不重复。
+ * 唯一一份 DropdownMenu，两端共用：带子菜单 / 勾选项 / 单选项，以及碰撞避让与
+ * 最大高度（没有的话菜单一长就顶出视口），阴影取 token 化的 shadow-overlay。
  */
 function openMenu() {
   render(
@@ -61,7 +54,7 @@ describe("DropdownMenu", () => {
   });
 
   it("阴影走 token，不用 Tailwind 内建的 shadow-md", () => {
-    // 三份里只有 agentre-server 那份是 shadow-overlay。合并取它。
+    // 阴影取 shadow-overlay。
     const content = openMenu();
 
     expect(content).toHaveClass("shadow-overlay");

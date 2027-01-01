@@ -160,8 +160,8 @@ describe("protobuf rpc envelope", () => {
     expect(RpcMethod.SKILLS_LIST).toBe(49);
   });
 
-  // 迁移自 oneof 分支时代的同名用例:钉的仍是「跨语言字节稳定」,只是搬到了生产
-  // 唯一在走的 method_id + encoded_payload 路径上。Go 侧发同一帧必须逐字节一致,
+  // 钉的是「跨语言字节稳定」,走生产唯一在走的
+  // method_id + encoded_payload 路径。Go 侧发同一帧必须逐字节一致,
   // 所以这里写死字节而不是只做往返。
   it("given auth.account, when encoded by method ID, then the request has stable cross-language bytes", () => {
     const payload = encodeRpcMethodRequest(1n, rpcMethods.authAccount, {
@@ -182,7 +182,7 @@ describe("protobuf rpc envelope", () => {
     });
   });
 
-  // 应答里的 peerFingerprint 是「对端认定的本端身份」(决策 8):请求体里已经没有
+  // 应答里的 peerFingerprint 是「对端认定的本端身份」:请求体里已经没有
   // 指纹可报,这个回写值就是调用方在这条连接上的身份,也是 conversation_id 的派生
   // 输入 —— 它跨语言的字节同样要钉死。
   it("given auth.account success, when encoded by method ID, then the response keeps the request id and states the caller identity", () => {
@@ -287,7 +287,7 @@ describe("protobuf rpc envelope", () => {
   });
 
   // 两级帧在 Protobuf 这一侧同样要分得开:二进制帧上 seq 的 0 分不出"没给"与
-  // "给了 0",所以级别只能由 preview 这一格承载(spec 2026-09-05 决策 4)。
+  // "给了 0",所以级别只能由 preview 这一格承载。
   it("given a preview runtime event notification, when encoded, then the level survives the protobuf round-trip", () => {
     const preview = {
       case: "runtimeEventNotification" as const,
@@ -819,7 +819,7 @@ describe("wire 编解码:与 Go 侧黄金样本逐字段同构", () => {
     );
     expect(p.conversationId).toBe(CONVERSATION_ID);
     expect(p.agentId).toBe(7);
-    // R9:别的对端发起的那条会话上开新一轮时点名的 origin。
+    // 别的对端发起的那条会话上开新一轮时点名的 origin。
     expect(p.peerFingerprint).toBe("fp-desktop");
     expect(p.cwd).toBe("/home/agent/proj");
     expect(p.title).toBe("重构登录页");
@@ -836,7 +836,7 @@ describe("wire 编解码:与 Go 侧黄金样本逐字段同构", () => {
       "auto-continue": true,
       dangerous: false,
     });
-    // 本轮有效思考力度单列过线(spec 2026-09-01 决策 4):浏览器端派发的 backend
+    // 本轮有效思考力度单列过线:浏览器端派发的 backend
     // 只是一个 {type} 空壳,力度塞进负载在那条路径上恒为空。
     expect(p.reasoningEffort).toBe("xhigh");
   });
@@ -852,7 +852,7 @@ describe("wire 编解码:与 Go 侧黄金样本逐字段同构", () => {
     expect(p.clientNote).toBe("来自浏览器的自定义字段");
   });
 
-  it("RunParams 解出 freshSession(挂账修复:regenerate 无锚点 / 会话失效恢复的显式全新信号)", () => {
+  it("RunParams 解出 freshSession(regenerate 无锚点 / 会话失效恢复的显式全新信号)", () => {
     const p = assertRoundTrip(
       decodeRunParams,
       encodeRunParams,
@@ -890,7 +890,7 @@ describe("wire 编解码:与 Go 侧黄金样本逐字段同构", () => {
     expect(s.lifecycleState).toBe("running");
     expect(s.waitingForInput).toBe(true);
     expect(s.latestSeq).toBe(12);
-    // R5 的「最后活动时间」：唯一真相源在执行端那台机器上，随清单过线。
+    // 唯一真相源在执行端那台机器上，随清单过线。
     expect(s.lastMessageAt).toBe(1754800000000);
     // agentred 记下的会话思考力度随清单回传,浏览器端在列表与重开时显示它。
     expect(s.reasoningEffort).toBe("high");
@@ -1037,7 +1037,7 @@ describe("wire 编解码:与 Go 侧黄金样本逐字段同构", () => {
     expect(f.preview).toBeUndefined();
   });
 
-  // 两级帧(spec 2026-09-05 决策 4):预览帧只带 preview、不带 seq。判别必须落在
+  // 两级帧:预览帧只带 preview、不带 seq。判别必须落在
   // preview 这一格上 —— 拿 seq 是不是 0 去猜,会把每一条预览帧读成"不大于游标"
   // 而丢进去重路径。
   it("EventFrame 的预览帧解出 preview 且不带 seq", () => {

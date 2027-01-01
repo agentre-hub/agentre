@@ -123,7 +123,7 @@ describe("useDeviceMentionItems", () => {
   });
 
   // chat-panel-host 把每个已打开 tab 都常驻挂载(隐藏而非卸载),每个 tab 各有一个
-  // 输入框 —— 每个输入框自己拉一遍设备,就是 project-list-store 当年被咬过的那个
+  // 输入框 —— 每个输入框自己拉一遍设备,就是
   // N 倍 IPC。清单归一份共享状态,第一个挂载的把它拉起来。
   it("Given several composers mounted at once, When they all ask for the device list, Then the devices are fetched once", async () => {
     const first = renderHook(() => useDeviceMentionItems());

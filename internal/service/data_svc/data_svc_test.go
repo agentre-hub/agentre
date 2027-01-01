@@ -1168,7 +1168,7 @@ func TestExportAndImport_LLMProviders_TextOnlyRoundTripAndLegacyDefault(t *testi
 		m.dbMock.ExpectBegin()
 		m.dbMock.ExpectCommit()
 
-		// 显式手写原始 JSON：m-legacy 完全不含 textOnly 键，模拟旧备份。
+		// 显式手写原始 JSON：m-legacy 完全不含 textOnly 键，模拟早先导出的备份。
 		raw := []byte(`{"format":"agentre-data-bundle","version":1,"scopes":["llm-providers"],"items":{"llmProviders":[{"providerKey":"k-new","name":"P","type":"anthropic","enabled":true,"defaultModelKey":"m-text","models":[{"modelKey":"m-text","modelId":"deepseek-r1","name":"R1","enabled":true,"textOnly":true},{"modelKey":"m-legacy","modelId":"gpt-4o","name":"4o","enabled":true}]}]}}`)
 		res, err := m.svc.ApplyImport(m.ctx, &data_svc.ApplyImportRequest{
 			Raw:              raw,

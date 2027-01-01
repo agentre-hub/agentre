@@ -54,7 +54,7 @@ const (
 )
 
 // writableFields 是每类资源可写的字段及其时机；不在表里的是只读字段（id、系统标识、引用数、
-// 密钥是否已设置、CLI 路径覆盖等——spec 把 CLI 路径覆盖划在范围外）。项目成员在 update 时走 add/remove，不能整体写。
+// 密钥是否已设置、CLI 路径覆盖等）。项目成员在 update 时走 add/remove，不能整体写。
 var writableFields = map[agentrewire.CtlKind]map[string]int{
 	// 成员的模型 / 力度覆盖只在 update：新成员的生效引擎配置要等它落进部门之后才定。
 	agentrewire.CtlKind_CTL_KIND_AGENT: {
@@ -136,7 +136,7 @@ func newDocOf(kind agentrewire.CtlKind) *agentrewire.CtlResource {
 }
 
 // mergeDoc 算出写入后的完整文档：cur（create 时为空文档）叠加请求里 fields 列出的字段。
-// configJson 只替换请求里出现的键（spec「Executors」/ ctl 契约）。密钥字段只有本次写入
+// configJson 只替换请求里出现的键。密钥字段只有本次写入
 // 时才保留值，否则清空——cur 里的是掩码，绝不能当成新值交下去。
 func mergeDoc(kind agentrewire.CtlKind, op agentrewire.CtlOp, cur, req *agentrewire.CtlResource, fields []string) (*agentrewire.CtlResource, error) {
 	allowed := writableFields[kind]

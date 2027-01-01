@@ -614,7 +614,7 @@ func TestStartScheduler_GivenMissedSchedule_ThenNextRunRecomputedFromNow(t *test
 	a.ScheduleTimezone = "America/New_York"
 	a.NextRunAt = now - 3_600_000
 	e.arepo.add(a)
-	// 2026-03-07 09:30 EST（14:30Z）；下一次是 2026-03-08 09:00 EDT（13:00Z）。
+	// 30 EST（14:30Z）；下一次是 2026-03-08 09:00 EDT（13:00Z）。
 	at := time.Date(2026, 3, 7, 14, 30, 0, 0, time.UTC)
 	e.clock.Set(at.UnixMilli())
 	want := time.Date(2026, 3, 8, 13, 0, 0, 0, time.UTC).UnixMilli()

@@ -50,7 +50,7 @@ type turnRun struct {
 	events <-chan agentruntime.Event
 	// previews 是远端执行那一路的**预览帧**流(见 preview_stream.go)。非 nil 时这一轮
 	// 分工:预览帧负责呈现,events 上的持久帧负责转录。本机 runtime 上它是 nil,
-	// events 一条流两件事都干,与今天逐字一致。
+	// events 一条流两件事都干。
 	previews <-chan agentruntime.Event
 	// live 是这一轮所在的流的登记:快照请求从它进来,见 live_snapshot.go。
 	live   *liveStream
@@ -235,8 +235,8 @@ func (t *turnRun) attachRuntime(ctx context.Context) {
 	}
 	// runtime spawn 新 CLI 子进程时把实际下发的 --permission-mode 同步回吐到
 	// result.LaunchPermissionMode(claudecode 专用,其它 runtime 留空);这里把
-	// 它落库到 session.PermissionModeAtLaunch。历史上由 runtime 直接 chat_repo
-	// 写,导致 agentred daemon 进程 nil panic,搬到此处后 runtime 不再反向依
+	// 它落库到 session.PermissionModeAtLaunch。不能由 runtime 直接写 chat_repo:
+	// agentred daemon 进程里没有它,会 nil panic,runtime 也不该反向依
 	// 赖 repository。值与库内一致时跳过,避免每轮多一次 UPDATE。
 	if t.result != nil && t.result.LaunchPermissionMode != "" &&
 		t.result.LaunchPermissionMode != t.sess.PermissionModeAtLaunch {
@@ -400,7 +400,7 @@ func (t *turnRun) splitBefore(ctx context.Context, ev agentruntime.Event) {
 
 // consumeEvents 消费本轮的事件流直到 runner 那条 channel 关闭。
 //
-// 远端执行那一路是**两级帧**(规格 2026-09-05「两级帧与补齐」):预览帧只用于即时
+// 远端执行那一路是**两级帧**:预览帧只用于即时
 // 呈现、不进转录,持久帧是转录与游标的唯一来源。两条流在这一个 goroutine 上消费 ——
 // handler 会动 turnCtx 与前端流,两个 goroutine 同时进去就是一场数据竞争。
 func (t *turnRun) consumeEvents(ctx context.Context) {
@@ -472,8 +472,7 @@ func (t *turnRun) applyDurable(ctx context.Context, ev agentruntime.Event) {
 	//
 	// 判据是**来源标识**:本轮自己那条提问不带来源(宿主的 StartTurn 不盖),插话
 	// 那一行必带(daemon 的 Steer handler 无条件记下提交方)。游标闸门不成立时自己
-	// 那条提问会照常送达 —— 无条件分段就凭空多出一行提问。不做内容比对:
-	// 2026-09-07 决策 1 的 Rejected A 拒的正是那条路。
+	// 那条提问会照常送达 —— 无条件分段就凭空多出一行提问。不做内容比对。
 	if image, ok := transcript.DurableAttachment(ev); ok {
 		t.svc.attachDurableImage(ctx, t.sess, t.stream, t.assistantMsg, t.pendingSteers, t.userRow, image)
 		return
@@ -545,7 +544,7 @@ func (t *turnRun) drainPreviews(ctx context.Context) {
 //
 //   - 本机 runtime(preview=false):acc 就是本轮转录,呈现与落库是同一条流;
 //   - 远端执行(preview=true):这条流是**预览帧**,只负责呈现,累积进用完即弃的那只
-//     —— 落库归 events 上的持久帧(applyDurable),规格「两级帧与补齐」。
+//     —— 落库归 events 上的持久帧(applyDurable)。
 //
 // 累加器每次现取(liveAcc):分段落地会把它整只换掉,拿一只在函数入口取好的旧引用
 // 往下写,分段之后的内容就全落回收口了的那条消息里。
@@ -586,15 +585,14 @@ func (t *turnRun) applyLive(ctx context.Context, ev agentruntime.Event, preview 
 	// SteerConsumed + ErrorEvent 不走 dispatcher:
 	//   - SteerConsumed:turn-segmentation 紧耦合 assistantMsg/segmentStart/acc/turnCtx
 	//     的整体切换,handler 接口表达不了这 4 个字段的同步替换。
-	//   - ErrorEvent:旧路径只设 streamStopErr,真正的 StreamError emit 在 finalize
+	//   - ErrorEvent:只设 streamStopErr,真正的 StreamError emit 在 finalize
 	//     阶段(带 ChatMessage 完整快照);ErrorHandler 单独 emit 会与 finalize 重复
 	//     且缺 Message 字段。
 	switch e := ev.(type) {
 	case agentruntime.SteerConsumed:
 		t.svc.settleSteers(t.sess.ID, e.Steers)
-		// 两级帧:预览帧**只驱动呈现**(规格 2026-09-05)。远端那一路的插话由宿主
-		// 落进转录、取号,再作为持久帧回来 —— 在这里落库会把同一段写两遍
-		// (spec 2026-09-07-host-transcript-user-input 决策 2)。chip 仍在这一刻清掉:
+		// 两级帧:预览帧**只驱动呈现**。远端那一路的插话由宿主
+		// 落进转录、取号,再作为持久帧回来 —— 在这里落库会把同一段写两遍。chip 仍在这一刻清掉:
 		// 它是呈现,不是转录。
 		if preview {
 			if steerEventOrigin := t.svc.queuedEventOrigin(t.sess.ID, e.Steers); steerEventOrigin != nil {
@@ -759,16 +757,15 @@ func (t *turnRun) finalize(ctx context.Context) {
 		if t.result.ContextWindow > 0 {
 			t.sess.ContextWindow = t.result.ContextWindow
 		}
-		// 会话所选供应商缺失/停用/不兼容、本轮回退 agent 绑定(spec 决策 8,本地):追加
+		// 会话所选供应商缺失/停用/不兼容、本轮回退 agent 绑定(本地):追加
 		// 一条持久 notice。必须排在 assistantMsg.Model 被 result.Model 覆盖之后与
 		// 落库之前。
 		if t.extras.providerFallbackNotice != nil {
 			finalBlocks = append(finalBlocks, *t.extras.providerFallbackNotice)
 		}
-		// 远端(决策 9):daemon 按 wire 的 effectiveProviderKey 自解失败、回退 agent
+		// 远端:daemon 按 wire 的 effectiveProviderKey 自解失败、回退 agent
 		// 绑定后经 ack 回传被回退的 provider_key,这里据此追加同一条持久 notice(与
-		// 本地 Q3 一致;provider_key 不清除)。wire 只带 key 不带展示名(远端不在本轮
-		// 范围内,见 spec Out of scope),notice 保持只显示 key。
+		// 本地一致;provider_key 不清除)。wire 只带 key 不带展示名,notice 保持只显示 key。
 		if t.result.ProviderFallbackKey != "" {
 			finalBlocks = append(finalBlocks, blocks.NoticeBlock{
 				Level: "info",
@@ -824,9 +821,9 @@ func (t *turnRun) finalize(ctx context.Context) {
 
 	// turn 结束（无错且未 abort）→ 看 runner 还有没有 mid-turn 排进来但 hook 没拉走的
 	// 残留 Steer 消息。有的话合并成一条 user msg、emit StreamSteerConsumed、
-	// 复用当前 goroutine + 锁递归跑下一轮 —— 替代旧 Stop hook block=continue
-	// 把戏（旧路径在 Claude TUI 会渲染成红色 "Stop hook error" 误导文案，
-	// 且 hook 自身执行期内到达的新消息会因 stop_hook_active=true 被静默丢掉）。
+	// 复用当前 goroutine + 锁递归跑下一轮。不用 Stop hook block=continue：
+	// 它在 Claude TUI 会渲染成红色 "Stop hook error" 误导文案，
+	// 且 hook 自身执行期内到达的新消息会因 stop_hook_active=true 被静默丢掉。
 	// 出错与 abort 路径：跳过自动接续，让用户自己决定要不要再发。
 	var pending []agentruntime.ConsumedSteer
 	// 引擎自己管队列时由它开下一轮:这一轮等到它、接着跑,中间会话不落回空闲。
@@ -1004,7 +1001,7 @@ func (t *turnRun) nextFromQueue(ctx, finalCtx context.Context) (
 // 三条口径:
 //   - 只有拿到一个**非空且不同于源会话**的新 id 才算派生成功。后端把源 id 原样报回来
 //     说明派生没有真的发生,认领它等于让分支与原对话共用一个 CLI 会话 —— 下一轮两边
-//     互相续在同一个会话上,原对话被改写(硬不变量);
+//     互相续在同一个会话上,原对话被改写;
 //   - 认领与清空两列待派生是**同一条**窄写(chat_repo.CompleteFork):待派生列不在整行
 //     回写的白名单里,拆成两次写中途崩一次就留下「已指向新会话、却还挂着待派生」的行,
 //     下一次发送会再派生一次,上一轮的上下文整段丢掉;

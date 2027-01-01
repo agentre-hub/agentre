@@ -9,8 +9,7 @@ import (
 )
 
 // guardedDeclarations 是块拆分与 CheckpointBlocks 差分在本仓唯一被允许出现声明的
-// 函数签名（复用边界，决策 8："若某处出现第二份块拆分、第二份 checkpoint 差分或第二份
-// 投影，即视为本轮的回归"）。两个宿主共用同一份 transcript_entity 实现，任何地方
+// 函数签名。两个宿主共用同一份 transcript_entity 实现，任何地方
 // 重新声明同名函数都意味着有人在别处另起了一份，而不是调用这一份。
 //
 // 先例：internal/guard/wire_single_source_test.go 守住 wire 生成代码只有一个 import
@@ -23,7 +22,7 @@ var guardedDeclarations = []string{
 
 // guardedLedgerDeclarations 是「把一串持久帧映到编号上」在本仓唯一被允许出现声明的
 // 函数签名。它与上面那组守的是同一类风险，只是 canonical 文件不同：编号的分配、
-// 沿用与惰性补齐是决策 3 的全部内容，两个宿主抄成两份就等于让两台机器各自决定
+// 沿用与惰性补齐若由两个宿主抄成两份就等于让两台机器各自决定
 // 「第几号是什么」。
 var guardedLedgerDeclarations = []string{
 	"func NumberFrames(",
@@ -145,8 +144,7 @@ func skipGuardDir(root, path string, entry fs.DirEntry) bool {
 }
 
 // chatRepoForbiddenDeclarations 是「消息 / 块的仓储」在 chat_repo 里一旦重新出现就
-// 判红的声明。决策 8 把它们整体搬进 transcript_repo,chat_repo 只留会话 ——
-// 规格 Testing decisions 的守卫写的就是这一条:「chat_repo 不再持有消息与块」。
+// 判红的声明。它们归 transcript_repo,chat_repo 只留会话。
 //
 // 守访问器三件套与三个类型名,而不是「文件里出现 message 这个词」:
 // replacement_recovery.go 会按 session_id 搬动 chat_messages 的归属(会话替换的崩溃

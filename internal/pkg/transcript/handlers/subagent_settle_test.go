@@ -9,7 +9,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 )
 
-// 规格 2026-12-01「任务的最终状态」:agent 进程已不在、任务没有结果时,子代理(含 Pi 的
+// agent 进程已不在、任务没有结果时,子代理(含 Pi 的
 // 多运行卡)改为已停止,命令与认不出类型的任务改为结果未知;旧状态 stopped 一律改为已停止;
 // 已有结果的卡、agrctl 卡不动;只改状态。
 func TestSettleUnfinishedSubagent(t *testing.T) {
@@ -53,26 +53,14 @@ func TestSettleUnfinishedSubagent(t *testing.T) {
 			So(b.Status, ShouldEqual, "unknown")
 		})
 
-		Convey("When its type cannot be recognized (legacy card without kind, or a kind we do not know), Then it becomes unknown", func() {
-			legacy := &blocks.SubagentStateBlock{ParentToolCallID: "tu-x", Status: "running"}
-			So(SettleUnfinishedSubagent(legacy), ShouldBeTrue)
-			So(legacy.Status, ShouldEqual, "unknown")
+		Convey("When its type cannot be recognized (no kind, or a kind we do not know), Then it becomes unknown", func() {
+			untyped := &blocks.SubagentStateBlock{ParentToolCallID: "tu-x", Status: "running"}
+			So(SettleUnfinishedSubagent(untyped), ShouldBeTrue)
+			So(untyped.Status, ShouldEqual, "unknown")
 
 			other := &blocks.SubagentStateBlock{ParentToolCallID: "tu-y", Kind: "remote_agent", Status: "waiting"}
 			So(SettleUnfinishedSubagent(other), ShouldBeTrue)
 			So(other.Status, ShouldEqual, "unknown")
-		})
-
-		Convey("When it carries the legacy status stopped, Then it becomes canceled whatever its type", func() {
-			for _, kind := range []string{agentruntime.SubagentKindLocalBash, agentruntime.SubagentKindLocalAgent, "", "remote_agent"} {
-				b := &blocks.SubagentStateBlock{ParentToolCallID: "tu-s", Kind: kind, Status: "stopped",
-					Runs: []agentruntime.SubagentRun{{ID: "r1", Status: "stopped"}, {ID: "r2", Status: "running"}, {ID: "r3", Status: "completed"}}}
-				So(SettleUnfinishedSubagent(b), ShouldBeTrue)
-				So(b.Status, ShouldEqual, "canceled")
-				So(b.Runs[0].Status, ShouldEqual, "canceled")
-				So(b.Runs[1].Status, ShouldEqual, "canceled")
-				So(b.Runs[2].Status, ShouldEqual, "completed")
-			}
 		})
 
 		Convey("When it already has a result, Then nothing changes, even a run left running inside it", func() {
@@ -86,7 +74,7 @@ func TestSettleUnfinishedSubagent(t *testing.T) {
 		})
 
 		Convey("When it is an agrctl card, Then it keeps its own rule and is left alone", func() {
-			for _, status := range []string{"running", "waiting", "stopped"} {
+			for _, status := range []string{"running", "waiting"} {
 				b := &blocks.SubagentStateBlock{ParentToolCallID: "sh-1", Kind: agentruntime.SubagentKindAgrctl,
 					Origin: agentruntime.SubagentOriginAgrctl, Status: status}
 				So(SettleUnfinishedSubagent(b), ShouldBeFalse)
@@ -103,7 +91,7 @@ func TestSettleUnfinishedSubagent(t *testing.T) {
 	})
 }
 
-// 同一会话里几张卡共用一个 tool_call_id 时一次改写落到哪张(计划 changes 30):优先最新的还没有
+// 同一会话里几张卡共用一个 tool_call_id 时一次改写落到哪张:优先最新的还没有
 // 结果的卡;收尾一类的结果不改写已有结果的卡;明确的结果仍可替换「已停止」「结果未知」;只有一张
 // 卡时总是它。
 func TestRouteSharedCard(t *testing.T) {

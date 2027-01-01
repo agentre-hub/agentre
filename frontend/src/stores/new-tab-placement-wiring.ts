@@ -1,4 +1,4 @@
-// 把「新对话靠拢同项目」接到标签页 store 上（spec 2026-11-17-group-new-tabs-by-project）。
+// 把「新对话靠拢同项目」接到标签页 store 上。
 //
 // 每次新建时现读：设置开关、会话所属项目（session-meta-store）与项目树快照。
 // 开关关闭时返回 tabs.length，与未装端口时完全一致。

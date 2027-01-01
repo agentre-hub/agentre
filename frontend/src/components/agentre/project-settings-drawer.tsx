@@ -1,20 +1,17 @@
 /**
- * 桌面端这一侧的项目设置 —— **只剩 adapter**（规格 2026-08-22 B 段，决策 2/3/4/7/14）。
+ * 桌面端这一侧的项目设置 —— **只剩 adapter**。
  *
  * 弹窗本身住在 `@agentre-hub/agentre-ui` 里，两端同一份。这里做的只有一件事：把 wails
  * 那几个绑定与桌面端的数据形状（数字 `id`、`ProjectDetailResponse`、本地那张位置表）
  * 翻成包认识的 view + `ProjectSettingsPorts`。
  *
- * 换掉的是四个标签页（基本 / 成员 / 位置 / 危险）与两种保存语义。「危险」页随之消失，
- * 删除入口只剩组头 ⋮（决策 14）—— 此前两处都有，去掉其一不减少能力。
+ * 删除入口只在组头 ⋮，弹窗里不再放一处。
  *
  * **本机那一行**：它是这张表里唯一由宿主写自己的一行（`ProjectSetLocalPath`），
  * 所以不看在线状态；挑目录走系统原生对话框（`SelectDirectory`），比任何自绘面板都好。
  *
- * **图标与颜色这一端不再插手**（2026-08-27）：那张 key → 图标的词表本来就住在共享包
- * 里（`org/icon-registry`，两端同一份），字形选择器于是也归包。此前这里挂的是一个要
- * 人手打 key 的输入框，placeholder 写着「folder / briefcase / 自定义 emoji」——而
- * 侧栏的字形走 `hasIcon(key)` 判定，那三种值一个都画不出来。
+ * **图标与颜色这一端不插手**：那张 key → 图标的词表住在共享包
+ * 里（`org/icon-registry`，两端同一份），字形选择器也归包。
  */
 import * as React from "react";
 import { useTranslation } from "react-i18next";

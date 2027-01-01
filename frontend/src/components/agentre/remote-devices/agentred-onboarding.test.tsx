@@ -196,7 +196,7 @@ describe("AgentredOnboarding", () => {
     const finishedInstall = stepCell(INSTALL_CELL);
     expect(within(finishedInstall).getByText("Installed")).toBeInTheDocument();
     expect(within(finishedInstall).queryByText("01")).not.toBeInTheDocument();
-    // 第 2 步现在是当前步,但用户还没点过它的「下一步」。
+    // 第 2 步是当前步,但用户还没点过它的「下一步」。
     expect(
       within(stepCell(SERVICE_CELL)).getByText("Stay online"),
     ).toBeInTheDocument();

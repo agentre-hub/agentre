@@ -26,7 +26,7 @@ func TestBuiltinCapabilities(t *testing.T) {
 		So(caps.Has(capability.CapAnswerUserAsk), ShouldBeFalse)
 		So(caps.Has(capability.CapToolPermission), ShouldBeFalse)
 		// CapForkSession=true:重新生成 / 编辑靠重建历史(转录里就有),分叉只需要
-		// 复制到分叉点的转录,内置后端直接用复制过来的历史当上下文(spec 决策 5/6)。
+		// 复制到分叉点的转录,内置后端直接用复制过来的历史当上下文。
 		So(caps.Has(capability.CapForkSession), ShouldBeTrue)
 		So(caps.Has(capability.CapReportContextWindow), ShouldBeFalse)
 		// CapMCPTools=false:builtin 不支持 RunRequest.MCPServers 注入。

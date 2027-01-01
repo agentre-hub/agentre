@@ -200,7 +200,7 @@ describe("ChatContextToolWindows", () => {
     expect(screen.getByText("hello world")).toBeInTheDocument();
   });
 
-  it("does not render the legacy git Context block at the top", () => {
+  it("does not render a git Context block at the top", () => {
     render(
       <ChatContextToolWindows
         sessionId={1}
@@ -436,7 +436,7 @@ describe("ChatContextToolWindows · three tool windows", () => {
     expect(
       screen.getAllByRole("region").map((r) => r.getAttribute("aria-label")),
     ).toEqual(["Outline"]);
-    // 大纲的标题只有名称，不带数量（spec：变更、关联才带数量）。
+    // 大纲的标题只有名称，不带数量（变更、关联才带数量）。
     expect(
       within(screen.getByRole("region", { name: "Outline" })).getByRole(
         "heading",

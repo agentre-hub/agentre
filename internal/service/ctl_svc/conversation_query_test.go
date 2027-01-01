@@ -300,7 +300,7 @@ func TestAnswer_ToolPermission(t *testing.T) {
 
 // Given 会话里 agent 调 agrctl 写资源出了一张审批卡 When pending / answer Then 它以 approval
 // 列出(变更清单原样交出),--allow / --deny 投回那张卡;对它给 --option 是用法错误
-// (spec「挂起交互」:approval 是会话内 agent 调 agrctl 写资源或组织操作时出的审批卡)。
+// (approval 是会话内 agent 调 agrctl 写资源或组织操作时出的审批卡)。
 func TestPendingAndAnswer_ApprovalCard(t *testing.T) {
 	convs := newFakeConversations(conv(100, convA, chat_svc.CtlStatusWaiting))
 	convs.approvals = []chat_svc.CtlPendingApproval{{RequestID: "ap1", Kind: "ctl", Title: "ctl_update_provider",

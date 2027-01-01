@@ -92,7 +92,7 @@ describe("TLSTrustDialog", () => {
     expect(onApply).not.toHaveBeenCalled();
   });
 
-  // B4：「应用」进行中为进行态、窗关不掉；失败留窗，事实句 + 默认折叠的详情。
+  // 「应用」进行中为进行态、窗关不掉；失败留窗，事实句 + 默认折叠的详情。
   describe("apply in flight / failure", () => {
     it("Given apply is in flight, Then Apply and Cancel are disabled and a second click does not apply again", async () => {
       let resolve!: () => void;

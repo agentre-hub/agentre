@@ -6,17 +6,15 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
 
-// contract.go 回答一个此前只存在于口头知识里的问题:**谁必须答得出什么。**
+// contract.go 回答一个问题:**谁必须答得出什么。**
 //
 // 同一个 RpcMethod 枚举有四类调用方和两种执行端。调用方并不总能选被调方是哪一种:
 // 浏览器控制台按设备指纹拨号,而设备表里 desktop 与 agentred 混在一起;server 后端
 // 同理。于是「这个方法我这一侧没实现」不是一个内部细节 —— 它是用户按下按钮之后
 // 什么都不发生。
 //
-// 这类缺陷此前一个都红不了:两个宿主各手写一份注册面,少注册一个方法既不影响编译,
-// 也没有任何测试在看。已经因此上过线的有:控制台对桌面端会话的「停止」是死按钮
-// (RUNTIME_ABORT 桌面端没注册,而 SessionDetailHeader 无条件渲染那颗按钮,catch{}
-// 把 -32601 吞掉);引擎探测四个方法对 kind=desktop 的机器全线打不通。
+// 没有这张表,这类缺陷一个都不会红:少注册一个方法既不影响编译,
+// 也没有测试在看,表现是控制台上一颗死按钮(-32601 被 catch{} 吞掉)。
 //
 // 表里每一行是一条**可以去核对的断言**,不是注释:Callers 说谁会发它,Hosts 说因此
 // 谁必须答得出,Evidence 给出调用点。两个宿主各有一条守卫测试拿它比对自己的注册面。
@@ -100,13 +98,13 @@ func Contract() []Requirement {
 		{agentrewire.RpcMethod_RPC_METHOD_SET_MODEL_TARGET, []Caller{CallerConsole}, both,
 			"SessionDetailView.tsx:1405;sessionMirror.ts:142 写发起端"},
 		{agentrewire.RpcMethod_RPC_METHOD_SET_SESSION_CLI_MODEL, []Caller{CallerConsole}, both,
-			"规格 2026-10-26-cli-native-model-switch「agentre-server web 控制台」:会话选择写承载端与发起端"},
+			"会话选择写承载端与发起端"},
 		{agentrewire.RpcMethod_RPC_METHOD_SET_SESSION_REASONING_EFFORT, []Caller{CallerConsole}, both,
 			"SessionDetailView.tsx:1466;dispatch.ts:466"},
 		{agentrewire.RpcMethod_RPC_METHOD_ACTIVITY_ROLLUP, []Caller{CallerServerBackend}, both,
 			"mirror_svc/machineconn.go:111;架构文档明说两种执行端都注册同一个方法"},
 		{agentrewire.RpcMethod_RPC_METHOD_USAGE_ROLLUP, []Caller{CallerServerBackend}, both,
-			"规格 2026-12-22-token-usage「向账号上报」:与 ACTIVITY_ROLLUP 同一调用方,server 的拉取在任务 16 接上"},
+			"与 ACTIVITY_ROLLUP 同一调用方"},
 
 		// ── 运行时控制族:控制台的会话详情对两种机器都发 ──
 		{agentrewire.RpcMethod_RPC_METHOD_RUNTIME_CAPABILITIES, []Caller{CallerConsole, CallerDesktopToAgentred}, both,
@@ -126,14 +124,13 @@ func Contract() []Requirement {
 		{agentrewire.RpcMethod_RPC_METHOD_RUNTIME_SUBMIT_TOOL_PERMISSION, []Caller{CallerConsole, CallerDesktopToDesktop, CallerDesktopToAgentred}, both,
 			"useSessionDecisionPorts.ts:252,同上"},
 		// 答 agent 内置写工具的审批卡(org / ctl / hook …):控制台的 answerToolApproval
-		// 端口按会话目标机拨号,目标可能是桌面端也可能是 agentred(规格
-		// 2026-09-22-agrctl-resource-management 问题 5、决策 13)。
+		// 端口按会话目标机拨号,目标可能是桌面端也可能是 agentred。
 		{agentrewire.RpcMethod_RPC_METHOD_TOOL_APPROVAL_ANSWER, []Caller{CallerConsole}, both,
-			"规格 2026-09-22-agrctl-resource-management「控制台作答」:桌面端(作为 relay 目标)与 agentred 都要处理它"},
+			"桌面端(作为 relay 目标)与 agentred 都要处理它"},
 
 		// CLI 默认模型属于执行设备；控制台按设备中继，不筛宿主种类。
 		{agentrewire.RpcMethod_RPC_METHOD_CLI_MODELS_LIST, []Caller{CallerDesktopToAgentred, CallerConsole}, both,
-			"规格 2026-10-26-cli-native-model-switch「远端 agentred / agentre-server web 控制台」:列表与默认解析向承载设备查询"},
+			"列表与默认解析向承载设备查询"},
 
 		// ── 外围族 ──
 		{agentrewire.RpcMethod_RPC_METHOD_SKILLS_CATALOG, []Caller{CallerConsole}, both,
@@ -149,47 +146,46 @@ func Contract() []Requirement {
 		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_FILE_CONTENT, []Caller{CallerConsole, CallerDesktopToAgentred}, both,
 			"filePreviewPorts.ts:137,同上"},
 		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_HEADS, []Caller{CallerConsole, CallerDesktopToAgentred}, both,
-			"规格 2026-12-10-local-branch-review「宿主与通路」:机器宿主列出分支与基线，控制台与桌面端均调用"},
+			"机器宿主列出分支与基线，控制台与桌面端均调用"},
 		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_RANGE, []Caller{CallerConsole, CallerDesktopToAgentred}, both,
-			"规格 2026-12-10-local-branch-review「宿主与通路」:机器宿主按两个提交取 diff 与提交列表"},
+			"机器宿主按两个提交取 diff 与提交列表"},
 		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_FILE_AT, []Caller{CallerConsole, CallerDesktopToAgentred}, both,
-			"规格 2026-12-10-local-branch-review「宿主与通路」:机器宿主按提交与路径读文件内容"},
+			"机器宿主按提交与路径读文件内容"},
 		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_MERGE, []Caller{CallerConsole, CallerDesktopToAgentred}, both,
-			"规格 2026-12-10-local-branch-review「合并」:机器宿主无工作区合并源分支到基线"},
+			"机器宿主无工作区合并源分支到基线"},
 
 		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_LIST_DIR, []Caller{CallerConsole, CallerDesktopToAgentred}, both,
-			"规格 2026-12-22-app-panels「控制台窗口」:变更与目录经中继问会话所在设备,不筛 kind;workspace_fs_svc/svc.go:292"},
+			"变更与目录经中继问会话所在设备,不筛 kind;workspace_fs_svc/svc.go:292"},
 		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_SEARCH_FILES, []Caller{CallerConsole, CallerDesktopToAgentred}, both,
-			"规格 2026-12-22-app-panels「控制台窗口」:变更与目录经中继问会话所在设备,不筛 kind;workspace_fs_svc/svc.go:419"},
+			"变更与目录经中继问会话所在设备,不筛 kind;workspace_fs_svc/svc.go:419"},
 		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_STATE, []Caller{CallerConsole, CallerDesktopToAgentred}, both,
-			"规格 2026-12-22-app-panels「控制台窗口」:变更与目录经中继问会话所在设备,不筛 kind;workspace_fs_svc/svc.go:506"},
+			"变更与目录经中继问会话所在设备,不筛 kind;workspace_fs_svc/svc.go:506"},
 		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_CHANGES, []Caller{CallerConsole, CallerDesktopToAgentred}, both,
-			"规格 2026-12-22-app-panels「控制台窗口」:变更与目录经中继问会话所在设备,不筛 kind;workspace_fs_svc/svc.go:567"},
+			"变更与目录经中继问会话所在设备,不筛 kind;workspace_fs_svc/svc.go:567"},
 
 		// ── 会话进程清单与终端 ──
 		//
 		// 桌面端的终端只对控制台开放,且要那台桌面端打开「允许控制台使用终端」
 		// (internal/peer/terminal.go);同账号的另一台桌面端不在调用方里。
 		{agentrewire.RpcMethod_RPC_METHOD_RUNTIME_LIST_SESSION_PROCESSES, []Caller{CallerConsole, CallerDesktopToAgentred}, both,
-			"规格 2026-12-22-app-panels「控制台窗口」:控制台按会话所在设备拨号,不筛 kind;remote.Runtime.ListSessionProcesses"},
+			"控制台按会话所在设备拨号,不筛 kind;remote.Runtime.ListSessionProcesses"},
 		{agentrewire.RpcMethod_RPC_METHOD_TERMINAL_OPEN, []Caller{CallerConsole, CallerDesktopToAgentred}, both,
-			"规格 2026-12-22-app-panels「控制台窗口」:终端开在会话所在设备上;pty/remote/client_adapter.go:108"},
+			"终端开在会话所在设备上;pty/remote/client_adapter.go:108"},
 		{agentrewire.RpcMethod_RPC_METHOD_TERMINAL_WRITE, []Caller{CallerConsole, CallerDesktopToAgentred}, both,
-			"规格 2026-12-22-app-panels「控制台窗口」:终端开在会话所在设备上;pty/remote/client_adapter.go:115"},
+			"终端开在会话所在设备上;pty/remote/client_adapter.go:115"},
 		{agentrewire.RpcMethod_RPC_METHOD_TERMINAL_RESIZE, []Caller{CallerConsole, CallerDesktopToAgentred}, both,
-			"规格 2026-12-22-app-panels「控制台窗口」:终端开在会话所在设备上;pty/remote/client_adapter.go:119"},
+			"终端开在会话所在设备上;pty/remote/client_adapter.go:119"},
 		{agentrewire.RpcMethod_RPC_METHOD_TERMINAL_CLOSE, []Caller{CallerConsole, CallerDesktopToAgentred}, both,
-			"规格 2026-12-22-app-panels「控制台窗口」:终端开在会话所在设备上;pty/remote/client_adapter.go:123"},
+			"终端开在会话所在设备上;pty/remote/client_adapter.go:123"},
 
 		// ── 端口转发声明族:两端各有一个入口,读的是**同一台设备上的同一份声明** ──
 		//
-		// 义务不是从某个已存在的调用点推出来的(界面落在后续任务),而是从决策 1
+		// 义务不是从某个已存在的调用点推出来的,而是从
 		// 「映射存在被访问的那台设备上」推出来的:宿主手上没有这张表,要列举 / 新增 /
-		// 启停 / 删除都只能问那台机器。两种执行端都列,因为规格「设备侧的目标限制」
-		// 明写两类设备都可能是被访问的一方,而控制台的设备卡与桌面端的设备清单里
-		// agentred 与 desktop 是混着的。
+		// 启停 / 删除都只能问那台机器。两种执行端都列:两类设备都可能是被访问的一方,
+		// 而控制台的设备卡与桌面端的设备清单里 agentred 与 desktop 是混着的。
 		{agentrewire.RpcMethod_RPC_METHOD_PORT_FORWARD_LIST, []Caller{CallerConsole, CallerDesktopToAgentred}, both,
-			"规格 2026-09-06-device-port-forward「两端的入口」:控制台设备卡展开区的小节 + 桌面端 DeviceActionMenu 的子块,两端呈现同一批映射"},
+			"控制台设备卡展开区的小节 + 桌面端 DeviceActionMenu 的子块,两端呈现同一批映射"},
 		{agentrewire.RpcMethod_RPC_METHOD_PORT_FORWARD_CREATE, []Caller{CallerConsole, CallerDesktopToAgentred}, both, "同 list"},
 		{agentrewire.RpcMethod_RPC_METHOD_PORT_FORWARD_SET_ENABLED, []Caller{CallerConsole, CallerDesktopToAgentred}, both, "同 list"},
 		{agentrewire.RpcMethod_RPC_METHOD_PORT_FORWARD_DELETE, []Caller{CallerConsole, CallerDesktopToAgentred}, both, "同 list"},
@@ -246,12 +242,12 @@ func Contract() []Requirement {
 		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_BRANCHES, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "workspace_fs_svc/svc.go:459"},
 		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_STAT, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "workspace_fs_svc/svc.go:Stat"},
 		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_SYNC_REMOTE, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred},
-			"规格 2026-12-10-local-branch-review「Git 托管」:桌面端向已配对 agentred 配置托管 remote 与 credential helper"},
+			"桌面端向已配对 agentred 配置托管 remote 与 credential helper"},
 		// 设备本地后端凭据:凭据只存在后端绑定的那台设备上,两种执行端都可能是那台设备 ——
 		// 绑到 agentred 的后端由 agentred 答,绑到桌面端的由桌面端答。控制台按设备指纹拨号,
 		// 而设备表里两种 kind 混在一起,所以这一族两侧都必须答得出。
 		{agentrewire.RpcMethod_RPC_METHOD_BACKEND_CREDENTIAL_STATUS, []Caller{CallerConsole, CallerDesktopToAgentred}, both,
-			"规格 2026-09-17-device-local-backend-credentials「设备操作」:编辑器打开时向绑定设备查询凭据状态;enginePorts.ts:435 按指纹拨号不筛 kind"},
+			"编辑器打开时向绑定设备查询凭据状态;enginePorts.ts:435 按指纹拨号不筛 kind"},
 		// 桌面端不再向设备推 OpenClaw token(OpenClaw 不在 agentred 上跑),只剩控制台这一个调用方。
 		{agentrewire.RpcMethod_RPC_METHOD_OPENCLAW_TOKEN_SET, []Caller{CallerConsole}, both, "同 status"},
 		{agentrewire.RpcMethod_RPC_METHOD_HERMES_AUTH_PROVIDERS, []Caller{CallerConsole, CallerDesktopToAgentred}, both, "同 status"},

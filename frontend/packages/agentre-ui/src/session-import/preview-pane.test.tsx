@@ -6,11 +6,11 @@ import type { ImportPreviewResult } from "./ports";
 import type { TranscriptMessage } from "../transcript/dto";
 
 /**
- * 右栏（规格「预览」）。三条验收：
+ * 右栏。守三件事：
  *
  * 1. 预览用的是**真实转录渲染链**，不是第二个简化渲染器 —— 所以后端投影出来的
  *    工具卡、缺口说明块（`notice`）在这里就已经长成导进去之后的样子。
- * 2. 缺口在导入**前**说一次（G1，决策 11）。
+ * 2. 缺口在导入**前**说一次。
  * 3. 末尾说清「后面还有多少轮」，别让人以为导的就是这几轮。
  */
 function message(over: Partial<TranscriptMessage>): TranscriptMessage {
@@ -100,11 +100,11 @@ describe("转录预览栏", () => {
     const transcript = screen.getByTestId("import-preview-transcript");
     expect(transcript.textContent).toContain("hello");
     expect(transcript.textContent).toContain("on it");
-    // G3：缺口在转录里就地说明 —— 不需要第二种块类型，`notice` 原样成行。
+    // 缺口在转录里就地说明 —— 不需要第二种块类型，`notice` 原样成行。
     expect(transcript.textContent).toContain("思维过程未随会话保存");
   });
 
-  it("Given 这条转录带缺口声明, When 渲染, Then 预览区顶部先把缺什么、为什么缺说清（G1，决策点上）", () => {
+  it("Given 这条转录带缺口声明, When 渲染, Then 预览区顶部先把缺什么、为什么缺说清", () => {
     render(
       <PreviewPane
         state={{
@@ -156,7 +156,7 @@ describe("转录预览栏", () => {
     expect(box.textContent).toContain("open transcript: no such file");
   });
 
-  it("Given cwd 已不存在, When 渲染, Then 说清「转录照导、续跑关掉」而不是假装能跑（决策 16）", () => {
+  it("Given cwd 已不存在, When 渲染, Then 说清「转录照导、续跑关掉」而不是假装能跑", () => {
     render(
       <PreviewPane
         state={{

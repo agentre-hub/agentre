@@ -28,7 +28,7 @@ type AttachmentClient interface {
 	GetAttachment(ctx context.Context, sha256Hex string) (io.ReadCloser, int64, error)
 }
 
-// PutAttachment 上传一份附件字节到账号 server（C5：PUT /v1/attachments/:sha256）。
+// PutAttachment 上传一份附件字节到账号 server（PUT /v1/attachments/:sha256）。
 // 未登录时直接返回 ErrNotLoggedIn，不发任何网络请求；413 / 507 分别映射到
 // ErrAttachmentTooLarge / ErrAttachmentQuotaExceeded。
 func (s *service) PutAttachment(ctx context.Context, sha256Hex string, body io.ReadSeeker, size int64) error {
@@ -50,7 +50,7 @@ func (s *service) PutAttachment(ctx context.Context, sha256Hex string, body io.R
 	})
 }
 
-// GetAttachment 从账号 server 流式下载一份附件（C5：GET /v1/attachments/:sha256）。
+// GetAttachment 从账号 server 流式下载一份附件（GET /v1/attachments/:sha256）。
 // 未登录时直接返回 ErrNotLoggedIn；404 / 507 分别映射到 ErrAttachmentNotFound /
 // ErrAttachmentQuotaExceeded。
 func (s *service) GetAttachment(ctx context.Context, sha256Hex string) (io.ReadCloser, int64, error) {

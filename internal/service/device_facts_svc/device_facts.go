@@ -1,9 +1,9 @@
-// Package device_facts_svc 是桌面端眼中的「设备情况」(spec 2026-11-25「设备与设备
-// 情况上报」):这台桌面端自己的情况(探测、记下、按时机报给账号 server),以及已配对
-// agentred 的情况(未登录账号时经 device.facts 直接向它们读,规格「概念与归属」末段)。
+// Package device_facts_svc 是桌面端眼中的「设备情况」:这台桌面端自己的情况(探测、记下、
+// 按时机报给账号 server),以及已配对 agentred 的情况(未登录账号时经 device.facts 直接向
+// 它们读)。
 //
 // 情况是**事实**:设备自己探、自己报,这里只读、只决定何时上报,不参与同步、不可编辑
-// (可编辑的设备偏好在 device_pref_svc)。其它桌面端的情况日后从 server 读;在那之前
+// (可编辑的设备偏好在 device_pref_svc)。其它桌面端的情况不在这里;
 // 列表里只有本机与已配对的 agentred,每台交出已知的最后一份情况与它的采集时间。
 package device_facts_svc
 

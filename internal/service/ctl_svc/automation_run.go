@@ -78,7 +78,7 @@ type automationRunReply struct {
 	DryRun       *automation_svc.DryRunResult `json:"dryRun,omitempty"`
 }
 
-// serveAutomationRun 分流一次运行：与写操作同一套审批规则（spec 2026-12-10「agrctl」：写操作与
+// serveAutomationRun 分流一次运行：与写操作同一套审批规则（写操作与
 // 运行沿用现有审批规则）。
 func (h *ctlHandler) serveAutomationRun(w http.ResponseWriter, r *http.Request, cred credential) {
 	if r.Method != http.MethodPost {

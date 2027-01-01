@@ -2,7 +2,7 @@
 //
 // 连接关闭 → 会话转入重连态(会话不关闭、事件 channel 不关闭)→ 退避重连 → 连上后
 // 校验 daemon 实例标识 → 补齐三步(attach → pull → pendingWaiters)→ 回到实时。
-// 重连尝试超上限、重连端口宣告放弃、或这条会话的游标失效时,才走今天的老路:注入
+// 重连尝试超上限、重连端口宣告放弃、或这条会话的游标失效时,才收尾:注入
 // ErrDaemonDisconnected 并 close events。
 //
 // 补齐的通知**喂回与实时同一套 handler**(notifyHandlers 是唯一注册来源),所以
@@ -40,7 +40,7 @@ const (
 	// ConnStateReconnecting 通道断了,远端仍在跑,客户端正在退避重连。
 	ConnStateReconnecting ConnState = "reconnecting"
 	// ConnStateLost 重连放弃(超上限 / 端口宣告放弃 / 游标失效),会话已按
-	// 今天的语义收尾(注入 ErrDaemonDisconnected 并 close events)。
+	// 断连收尾(注入 ErrDaemonDisconnected 并 close events)。
 	ConnStateLost ConnState = "lost"
 )
 
@@ -84,11 +84,11 @@ func (f ConnStateFunc) OnSessionConnState(sessionID int64, st SessionConnState) 
 
 // PreviewSink 接收**预览帧**里那条事件:逐片段增量与过场状态,即时呈现用。
 //
-// 它与 Run 交回的那条事件流是两件事,而这正是规格 2026-09-05「两级帧与补齐」定下的
-// 分工:预览帧只用于即时呈现,**不得进转录**;转录与游标的唯一来源是持久帧。两者
-// 走同一条 channel 的话,消费方就分不出「这一段该不该累积」——它今天只有追加语义,
+// 它与 Run 交回的那条事件流是两件事,分工是:预览帧只用于
+// 即时呈现,**不得进转录**;转录与游标的唯一来源是持久帧。两者
+// 走同一条 channel 的话,消费方就分不出「这一段该不该累积」——它只有追加语义,
 // 于是同一段内容既按预览追加一次、又随持久帧再来一次,重连补齐就重发对端已经看过
-// 的内容(硬不变量 1 的「重」)。
+// 的内容。
 //
 // 没接 sink 时预览帧就地丢弃:它按定义丢失即丢失、不补。宿主要逐 token 呈现就接一只
 // (桌面端在 chat_svc 接,见 previewSink)。
@@ -110,7 +110,7 @@ func WithPreviewSink(sink PreviewSink) Option {
 	return func(r *Runtime) { r.previewSink = sink }
 }
 
-// WithReconnect 注入重连端口。**没有它就没有重连**:断连一律回落到今天的
+// WithReconnect 注入重连端口。**没有它就没有重连**:断连一律
 // 「注入 ErrDaemonDisconnected 并 close events」。
 func WithReconnect(p ReconnectPort) Option { return func(r *Runtime) { r.reconnect = p } }
 
@@ -159,7 +159,7 @@ var errSessionUnrecoverable = errors.New("agentruntime/runtimes/remote: session 
 
 // sessionSync 是一条会话的补齐状态。cursor 跨轮存活(sessions 只活在一轮之内),
 // mu 串行化「实时投递」与「补齐重放」——两条路径喂的是同一套 handler,不串起来
-// 会把顺序搅乱,而顺序正是本规格的硬不变量。
+// 会把顺序搅乱,而顺序不能乱。
 //
 // 纪律:持 mu 期间**绝不**发 RPC。通知是在读循环里同步分发的(rpc/conn.go:118),
 // 持锁调 Call 会让应答帧永远读不回来。
@@ -249,8 +249,8 @@ func (r *Runtime) ensureCursorLoaded(ctx context.Context, sid int64, ss *session
 
 // ── 通知分发(实时 + 补齐共用)────────────────────────────────────────────────
 
-// dispatchNotification 是五类通知的统一入口。R6 的三条规则都在这里,而它们**只**
-// 管持久帧(spec 2026-09-05 决策 4):
+// dispatchNotification 是五类通知的统一入口。三条规则都在这里,而它们**只**
+// 管持久帧:
 //   - seq == 游标 + 1  → 消费并推进游标
 //   - seq >  游标 + 1  → **不消费**,改从游标发起一次增量拉取,拉平后再继续
 //   - seq <= 游标      → 丢弃(重复投递)
@@ -260,7 +260,7 @@ func (r *Runtime) ensureCursorLoaded(ctx context.Context, sid int64, ss *session
 // 预览帧在闸门**之前**放行:它按定义不属于这条编号时间线,既不推进游标也不参与去重,
 // 只为即时呈现而来(覆盖同一内容的持久帧随后到达时以持久帧为准)。判别取帧上显式的
 // preview 这一格,不看 seq —— 预览帧本就不带 seq,若拿 seq=0 当判据,一条恰好带上
-// 编号的预览帧就会被读成「不大于游标」而整条吞掉,正是决策 4 点名要避免的形态。
+// 编号的预览帧就会被读成「不大于游标」而整条吞掉。
 //
 // 剩下的 seq == 0 是「这条帧没有序号」:没有游标可言,直接消费。
 func (r *Runtime) dispatchNotification(
@@ -290,7 +290,7 @@ func (r *Runtime) dispatch(ctx context.Context, method string, h notifyHandler, 
 		return h(r, ctx, frame)
 	}
 	// 序号闸门按**本进程认识的那条会话**记游标:线上身份是 conversation_id,进程内
-	// 的游标表仍按 int64 索引(决策 6)。翻不出来的对话本进程从未为它发过请求,没有
+	// 的游标表仍按 int64 索引。翻不出来的对话本进程从未为它发过请求,没有
 	// 游标可言 —— 交给 handler 自己按未知会话处理。
 	sid := r.localSessionID(head.ConversationID)
 	if sid == 0 {
@@ -325,8 +325,7 @@ func (r *Runtime) dispatch(ctx context.Context, method string, h notifyHandler, 
 	ss.mu.Unlock()
 	// cursorFlush<=0 是同步落库模式(测试用)。轮末那一条则不能压在防抖窗口里:用户
 	// 拿到答案随手关窗(2 秒内进程就没了),库里的游标会停在这一轮的中段,下一轮的第
-	// 一条实时帧对着它判成跳号,把上一轮的尾巴整段重放进新的一轮 —— 硬不变量的
-	// 「无重复」当场破掉。
+	// 一条实时帧对着它判成跳号,把上一轮的尾巴整段重放进新的一轮。
 	if r.cursorFlush <= 0 || terminalNotifyMethods[method] {
 		r.flushCursors()
 	}
@@ -423,7 +422,7 @@ func (r *Runtime) pullUntilCaughtUp(ctx context.Context, sid int64, ss *sessionS
 func (r *Runtime) replay(ctx context.Context, sid int64, ss *sessionSync, n wire.DurableNotification) (bool, error) {
 	h, ok := notifyHandlers[n.Method]
 	if !ok {
-		// 未知 method:新版 daemon 加了第六类通知而本客户端还不认识。跳过而不是
+		// 未知 method:比本客户端新的 daemon 可能多一类通知。跳过而不是
 		// 整段补齐失败 —— 停在这里会让后面所有已知通知也丢掉。
 		logger.Ctx(ctx).Warn("remote.Runtime: replay skipped unknown notification method",
 			zap.String("method", n.Method), zap.Int64("seq", n.Seq))
@@ -459,26 +458,24 @@ func (r *Runtime) skipSeq(sid int64, ss *sessionSync, seq int64) {
 }
 
 // adoptDispatchedUserMessageSeq 把游标推进到宿主为**本端刚派发的那条用户消息**分配的
-// 持久帧号。那条内容是本端自己写下的,补齐不必也不该再交回来 —— 游标的含义从此是
-// 「我已经持有的内容」,而不是「宿主发过什么」(spec 2026-09-07 决策 1)。
+// 持久帧号。那条内容是本端自己写下的,补齐不必也不该再交回来 —— 游标的含义是
+// 「我已经持有的内容」,而不是「宿主发过什么」。
 //
 // 一条用户消息可能占不止一帧(带附件),所以宿主回的是一个闭区间 [minSeq, maxSeq]:
 // 区间里的每一帧都是本端自己写下的那条消息。
 //
 // 闸门与实时帧的连续闸同一条,只是比的是**最低号**:minSeq 必须不高于「游标 + 1」——
 // 也就是它与游标之间不许有洞。一个落后的消费方(重连后补齐还没跑完就发了新一轮)
-// 若无条件跳过去,中间那几帧就被永久跳过,那是硬不变量 1 的「漏」,比「重」更糟。
-// 闸门成立时落点是 maxSeq:区间内的帧本端全都持有,游标该盖住整段
-// (spec 2026-09-07-host-transcript-user-input 决策 4)。
+// 若无条件跳过去,中间那几帧就被永久跳过 —— 漏比重更糟。
+// 闸门成立时落点是 maxSeq:区间内的帧本端全都持有,游标该盖住整段。
 //
-// 两个号任一为 0 都不推进:宿主拒绝了该轮、在落库前失败,或对端是只认最高号那一格的
-// 旧构建 —— 判不出有没有洞就不动游标,行为退回决策 4 之前。
+// 两个号任一为 0 都不推进(如宿主拒绝了该轮、在落库前失败):判不出有没有洞就不动游标。
 //
 // 「内存游标已经涵盖这个号」是**常态**,不是意外:宿主是在应答**之前**把用户那一帧
 // 作为通知推上来的(agentred 的 beginTranscript 先 publish 再 return ack),而本端的
 // 读循环同步分发通知、随后才交付应答 —— 到这里时游标通常已经被那一帧推到 seq 了。
-// 此刻没有游标可推进,但**落库照样要做**:热路径那次推进只记进了防抖批次,而本轮
-// 要治的场景就是「派发完立刻被杀」。落的是通知路径在 ss.mu 之下记下的那个值,这里
+// 此刻没有游标可推进,但**落库照样要做**:热路径那次推进只记进了防抖批次,
+// 而「派发完立刻被杀」时它活不到落库。落的是通知路径在 ss.mu 之下记下的那个值,这里
 // 不另造号,也不会把一个本端并不持有的位置写进库。
 func (r *Runtime) adoptDispatchedUserMessageSeq(ctx context.Context, sid, minSeq, maxSeq int64) {
 	if minSeq <= 0 || maxSeq < minSeq || r.cursor() == nil {
@@ -501,9 +498,9 @@ func (r *Runtime) adoptDispatchedUserMessageSeq(ctx context.Context, sid, minSeq
 		r.recordCursor(sid, maxSeq)
 	}
 	ss.mu.Unlock()
-	// 这一格**当场落库**,不进防抖批次:本轮要治的场景就是「派发完立刻被杀」,进程活不到
-	// 防抖窗口到期,库里那份于是仍停在派发之前 —— 重连补齐照旧把这条自己写下的用户消息
-	// 交回来,决策 1 等于没落地。代价是一轮一次事务(通知热路径那边照旧攒批)。
+	// 这一格**当场落库**,不进防抖批次:「派发完立刻被杀」时进程活不到
+	// 防抖窗口到期,库里那份仍停在派发之前 —— 重连补齐会把这条自己写下的用户消息
+	// 交回来。代价是一轮一次事务(通知热路径那边照旧攒批)。
 	r.flushCursors()
 }
 
@@ -540,10 +537,7 @@ func frameRoute(frame any) (struct {
 // stampSeq 把补齐页里那一条自己的 seq 盖到帧上。
 //
 // 补齐页里的 params **不含 seq**(编号另记),所以补齐重放必须先盖再喂,
-// 否则每一帧都解出 seq=0,被「不大于游标就丢弃」的规则整段吞掉(R6)。
-//
-// 从前这一步要 json.Unmarshal 出帧、盖上、再 json.Marshal 回去;帧现在就是帧,
-// 盖一下即可。
+// 否则每一帧都解出 seq=0,被「不大于游标就丢弃」的规则整段吞掉。
 func stampSeq(frame any, seq int64) bool {
 	f, ok := frame.(interface{ SetSeq(int64) })
 	if !ok {
@@ -556,7 +550,7 @@ func stampSeq(frame any, seq int64) bool {
 // ── 重连状态机 ──────────────────────────────────────────────────────────────
 
 // watchClose 是连接生命周期的主循环:一条连接死了就退避重连、补齐、接着监听新连接。
-// 只有「不具备重连能力」或「重连彻底失败」才走 failAllSessions —— 今天的那条老路。
+// 只有「不具备重连能力」或「重连彻底失败」才走 failAllSessions。
 func (r *Runtime) watchClose(closed <-chan struct{}) {
 	defer r.retire()
 	for {
@@ -629,7 +623,7 @@ func (r *Runtime) hasLiveRun() bool {
 	}
 	r.mu.RLock()
 	// tracked 是 App 启动时按 exec_device_id 找回来、正在补齐的那些会话:它们在本
-	// 进程里没有轮次,却恰恰是本轮要接住的对象 —— 不算进来,重启后断一次线就再也
+	// 进程里没有轮次,却恰恰是要接住的对象 —— 不算进来,重启后断一次线就再也
 	// 接不回去了(watchClose 会走 failAllSessions 并退出循环)。
 	if len(r.sessions) > 0 || len(r.tracked) > 0 {
 		r.mu.RUnlock()
@@ -806,7 +800,7 @@ func (r *Runtime) catchUpEach(ctx context.Context, sids []int64) error {
 		switch {
 		case err == nil:
 		case errors.Is(err, errSessionUnrecoverable):
-			// 只这一条接不回去:按今天的语义收尾它,别的会话照常补齐。
+			// 只这一条接不回去:收尾它,别的会话照常补齐。
 			logger.Ctx(ctx).Warn("remote.Runtime: session cannot be resumed, ending it",
 				zap.Int64("sessionId", sid))
 			r.failSession(sid)
@@ -890,13 +884,13 @@ func (r *Runtime) attachSession(ctx context.Context, sid int64) (int64, error) {
 // 用户正在看的回答被再追加一遍、库里还落一个 0 让下次启动照做一遍。接管之前 daemon 还没
 // 认领本连接,这条会话一条实时帧也进不来,钉在这里的值没人能并发推进它。
 //
-// 两种失败要分开:实例标识对不上是 R12 的**判定**(errSessionUnrecoverable,这条
+// 两种失败要分开:实例标识对不上是**判定**(errSessionUnrecoverable,这条
 // 会话就此收尾);读不出来只是这一次没读到(库正忙、事务冲突),交出普通错误让整轮
 // 补齐按退避表重来 —— 把它也算作失效,等于一次 sqlite busy 就杀掉一条远端还在跑的
-// 会话,正是 R4 要消灭的行为。
+// 会话。
 //
 // 内存游标与库里的取较大者:库里的那份是防抖落库的,进程内已经消费到更远是常事,
-// 用旧值会把已经交付过的通知再重放一遍 —— 那是重复,同样破坏硬不变量。
+// 用旧值会把已经交付过的通知再重放一遍。
 func (r *Runtime) pinCursorFor(ctx context.Context, sid int64) (*sessionSync, int64, error) {
 	r.stateMu.Lock()
 	ss, ok := r.sessionState[sid]
@@ -921,7 +915,7 @@ func (r *Runtime) pinCursorFor(ctx context.Context, sid int64) (*sessionSync, in
 		return nil, 0, fmt.Errorf("load session cursor: %w", err)
 	}
 	if !valid {
-		// R12:实例标识对不上(daemon 重装 / 换机 / 数据目录被清)。记录的游标指向
+		// 实例标识对不上(daemon 重装 / 换机 / 数据目录被清)。记录的游标指向
 		// 另一个 daemon 实例的帧编号,拿它去拉会静默跳过整段转录,只能按已中断处理。
 		return nil, 0, errSessionUnrecoverable
 	}
@@ -937,7 +931,7 @@ func (r *Runtime) pinCursorFor(ctx context.Context, sid int64) (*sessionSync, in
 
 // dropCursorAboveHighWater 拿接管交回的高水位校验游标。游标只可能来自 daemon 发过的
 // seq,正常永远不会越过高水位;一旦越过,说明那台 daemon 的帧编号退了 —— agentred.db
-// 被恢复 / 截断而 state.json(连同 TOFU 指纹)还在,R12 的指纹校验因此照常放行。
+// 被恢复 / 截断而 state.json(连同 TOFU 指纹)还在,指纹校验因此照常放行。
 //
 // 比对的是 pinned —— pinCursorFor 在接管之前钉住的那个快照,**不是**此刻的 ss.cursor:
 // 接管一受理,daemon 就开始把实时帧推到这条连接上,读循环对每条顺序帧都推进 ss.cursor,
@@ -965,7 +959,7 @@ func (r *Runtime) dropCursorAboveHighWater(ctx context.Context, sid int64, ss *s
 
 // dropCursorBelowOldest 把落在「已经不存在的那一段」里的游标抬到现存最老的一行之前。
 //
-// agentred 不回收转录(规格 2026-08-18 决策 8,2026-09-05 未改),但它的库可能被从外部
+// agentred 不回收转录,但它的库可能被从外部
 // 恢复或截断,老前缀因此仍可能消失。落后不止一格的客户端,它的游标正指向那段已经不存在的区间。
 // 拉取页本身按页规则越过它(dispatchPulled),但页规则分不出「这段内容被截掉了」与「这些号
 // 被原地改写留下了空洞」—— 前者丢的是真内容。
@@ -995,7 +989,7 @@ func (r *Runtime) dropCursorBelowOldest(ctx context.Context, sid int64, ss *sess
 
 // ── 会话收尾 ────────────────────────────────────────────────────────────────
 
-// failAllSessions 是今天的那条老路:给每条在飞会话注入 ErrDaemonDisconnected、
+// failAllSessions 给每条在飞会话注入 ErrDaemonDisconnected、
 // close events,并拆掉自主续轮镜像。只在「没有重连资格」或「重连彻底失败」时走。
 func (r *Runtime) failAllSessions() {
 	r.mu.Lock()
@@ -1043,8 +1037,8 @@ func (r *Runtime) failAllSessions() {
 // failSession 只收尾一条会话(它接不回去了,但连接是好的)。
 //
 // 终止理由是 ErrRunInterrupted 而不是 ErrDaemonDisconnected:走到这里意味着 daemon
-// 重启后把它标成了中断态(R10)、它不在这台 daemon 上、或实例标识对不上导致游标失效
-// (R12 判「按已中断处理」)—— 连接明明是通的,说「连不上了」是错的。R15 要求这两种
+// 重启后把它标成了中断态、它不在这台 daemon 上、或实例标识对不上导致游标失效
+// —— 连接明明是通的,说「连不上了」是错的。这两种
 // 情形由消息文案区分,而文案的唯一依据就是这里交出去的哨兵。
 func (r *Runtime) failSession(sid int64) {
 	r.mu.Lock()
@@ -1122,7 +1116,7 @@ func (r *Runtime) liveSessionIDs() []int64 {
 //
 // 两者必须分开:liveSessionIDs 还负责决定连接态播给谁,而只有真的有活信号要修饰的
 // 会话才该收到重连态。补齐的范围比它宽 —— 一条会话在 daemon 上跑着、在本进程里
-// 一轮都没起,正是本轮要修的那个场景。
+// 一轮都没起,也要补。
 func (r *Runtime) catchUpSessionIDs() []int64 {
 	working := append(r.sessionsWithBackgroundWork(), r.sessionsWithQueuedMessages()...)
 	r.mu.RLock()
@@ -1172,10 +1166,10 @@ func (r *Runtime) sessionIDsLocked(withTracked bool) []int64 {
 // 别的办法把「我刚起的这一轮」与「还没读到的那些旧持久帧」排出先后,而补齐回放的
 // 区间里恰恰可能整段夹着上一轮的终态帧(见 handleRunResultDone)。
 //
-// 为什么用 runtime.session.list:规格明写它无副作用,而补齐族里另外两个入口都有作用
+// 为什么用 runtime.session.list:它无副作用,而补齐族里另外两个入口都有作用
 // —— attach 会改推送目标、pull 会推游标。
 //
-// 读不到就返 0(这一次没拨通):守卫退化成今天的行为,绝不会因为读不到就把
+// 读不到就返 0(这一次没拨通):守卫不起作用,但绝不会因为读不到就把
 // 一轮吊死 —— 高水位只可能偏小,永远不会把本轮自己的终态帧挡在外面。没装重连端口时连
 // 调用都不发:那些调用方没有重连,凭空给每一轮加一次 RPC 只是纯开销。
 //
@@ -1212,13 +1206,12 @@ func (r *Runtime) turnStartFloor(ctx context.Context, sid int64) int64 {
 }
 
 // sessionSummaries 是补齐三步的第一步:问一眼点名的这几条对话在这台 daemon 上的
-// 生命周期状态、是否正在等输入、帧高水位到哪。规格明写它无副作用。
+// 生命周期状态、是否正在等输入、帧高水位到哪。它无副作用。
 //
 // 只问点名的那几条(SessionListRequest.conversation_ids):daemon 对返回的每条会话都要
 // 读一遍转录、探一次待决策,而调用方从来只消费自己点名的那几格。对话身份全局唯一,
 // daemon 在「只列调用方自己」与「账号级列全部对端」两支上收的是同一份条件,所以别的
-// 对端发起的会话照样点得到、照样记下 origin。不认这一格的老宿主回的是超集,按身份
-// 取格的调用方照样对。
+// 对端发起的会话照样点得到、照样记下 origin。
 //
 // 空串(解不出身份的会话)不进名单;名单为空时一个请求都不发 —— 空名单在线上的意思是
 // 「不收窄」,发出去就是整台机器的清单。对端拒收超过 SessionListMaxIDs 条的名单(报错
@@ -1250,9 +1243,8 @@ func (r *Runtime) sessionSummaries(ctx context.Context, conversationIDs []string
 				// 表里的零值格。
 				continue
 			}
-			// 这张表按 conversation_id 索引。账号级清单(R12)里两个对端各有一条**同号**
-			// 会话曾经是常态,靠"自己那条胜出"的特判躲开并轨;对话身份全局唯一之后,那类
-			// 并轨由构造消失 —— 不是被更好地防住了,是没有了。
+			// 这张表按 conversation_id 索引:对话身份全局唯一,账号级清单里两个对端的
+			// 会话不会撞成一格。
 			out[s.ConversationID] = s
 			r.rememberOrigin(s.ConversationID, s.PeerFingerprint)
 		}
@@ -1260,15 +1252,15 @@ func (r *Runtime) sessionSummaries(ctx context.Context, conversationIDs []string
 	return out, nil
 }
 
-// summaryFromProto 保留成一层薄转发,字段映射本身住在 protowire 里。摘要的编解码此前
-// 被手抄了四份,而 proto3 分辨不了「没发这一格」与「发了零值」—— 漏解一格在整条补齐
+// summaryFromProto 是一层薄转发,字段映射本身住在 protowire 里。proto3 分辨不了
+// 「没发这一格」与「发了零值」—— 漏解一格在整条补齐
 // 链路上是静默的,只有用户的清单会露面。真相源因此只留一处,见
 // protowire/session_summary.go。
 func summaryFromProto(value *agentrewire.SessionSummary) wire.SessionSummary {
 	return protowire.SessionSummaryFromProto(value)
 }
 
-// rememberOrigin 记下清单里学到的会话发起对端(R12 桌面侧)。下游的 attach / pull /
+// rememberOrigin 记下清单里学到的会话发起对端。下游的 attach / pull /
 // pendingWaiters / 控制请求都要按它把 PeerFingerprint 原样带过去,daemon 据此解析到
 // 发起对端;记到空值 = 未登录 daemon / 自己对端,请求省略该字段(daemon 把缺省读成调用方自己)。
 func (r *Runtime) rememberOrigin(conversationID string, fp devicefp.Initiator) {

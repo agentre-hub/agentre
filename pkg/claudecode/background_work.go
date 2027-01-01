@@ -9,7 +9,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/bgwork"
 )
 
-// 后台工作清单的来源(规格 2026-12-22):
+// 后台工作清单的来源:
 //
 //   - CLI 2.1.205 起每次变化都用 system{background_tasks_changed} 报一份完整清单,以它为准;
 //   - 更早的 CLI(如 2.1.162)没有这一帧,用 task_started / task_notification 拼。那时
@@ -29,7 +29,7 @@ type backgroundWork struct {
 func (s *Session) ObserveBackgroundWork(fn func([]bgwork.Item)) { s.work.book.Observe(fn) }
 
 // HasBackgroundTasks 报告此刻是否还有后台工作:主线空闲,但还挂着 run_in_background 的命令
-// 或后台 subagent。此时子进程在等它们完成后自主续轮,不是闲着(sess-4629)。
+// 或后台 subagent。此时子进程在等它们完成后自主续轮,不是闲着。
 func (s *Session) HasBackgroundTasks() bool { return !s.work.book.Empty() }
 
 // observe 从一帧里更新清单。必须先于路由调用:收尾那一帧恰恰落在空闲态、不属于任何一轮。

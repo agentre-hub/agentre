@@ -471,7 +471,7 @@ type codexLaunchSpec struct {
 	providerSessionID string // codex thread/provider session —— 同上
 }
 
-// gatewayDeps 装配 codex 网关门控(spec 2026-08-10 决策 6):是否给子进程带
+// gatewayDeps 装配 codex 网关门控:是否给子进程带
 // gateway token/URL 看本轮有没有 effective provider(req.EffectiveProviderKey()，
 // 会话 provider_key 覆盖 agent 绑定后的那家)，不再单看 backend 是否绑定——CLI 登录态
 // 后端(req.Backend.LLMProviderKey=="")上会话选了 agentre 供应商时(req.Provider 非空)
@@ -486,11 +486,11 @@ func gatewayDeps(req agentruntime.RunRequest) agentruntime.CLIDeps {
 	return deps
 }
 
-// codexEffectiveModel 统一模型解析规则(codex 版):#26 会话级模型覆盖已移除。
+// codexEffectiveModel 统一模型解析规则(codex 版)。
 // 解析出的 ModelID 优先;没给出 ModelID 时,只有 CLI 登录态(没有 effective
 // provider)才回退 backend.DefaultModel —— codex 的默认模型就是 thread/start|resume
-// 携带的 model (spec 2026-10-26 决策 7:绑了供应商该值被忽略)。两者皆无则不下发,
-// 帧与今天逐字相同。它是 buildLaunchSpec 与 acquireSession 判「模型变化 → evict」的
+// 携带的 model (绑了供应商该值被忽略)。两者皆无则不下发,
+// 它是 buildLaunchSpec 与 acquireSession 判「模型变化 → evict」的
 // 同一取值源。
 func codexEffectiveModel(req agentruntime.RunRequest) string {
 	if req.Effective != nil {
@@ -546,7 +546,7 @@ func buildLaunchSpec(req agentruntime.RunRequest, env map[string]string, cwd str
 	return spec
 }
 
-// opensSandboxNetwork 是决策 21 的唯一判据：沙箱内的 agrctl 要连回本机网关。app-server 的
+// opensSandboxNetwork 是打开沙箱网络的唯一判据：沙箱内的 agrctl 要连回本机网关。app-server 的
 // thread 参数只带沙箱模式字符串、没有 networkAccess 字段，所以只能在 app-server 进程启动时
 // 用 -c 覆盖；它因此也是启动身份的一部分（launchIdentity）。空沙箱 = 交给 Codex 自己的配置
 // （默认 workspace-write；那份配置是 read-only 时这项覆盖不起作用）；read-only 不放开，

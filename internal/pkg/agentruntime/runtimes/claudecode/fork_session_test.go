@@ -14,7 +14,7 @@ import (
 )
 
 // TestCCResumePlanFor_ForkAndPureResume 锁住「分叉」与「纯 resume」这条唯一判定的语义
-// (spec 2026-12-04 决策 9 / 硬约束:分叉绝不能改写原会话)。
+// (分叉绝不能改写原会话)。
 //
 // 计划的三格同时决定 (a) CLI argv 的 --resume / --resume-session-at / --fork-session,
 // (b) 子进程是接在原会话上纯 resume 还是拿一个新的 isolation uuid。分叉请求只要落进

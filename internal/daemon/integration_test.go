@@ -112,11 +112,10 @@ func (f *fakeBackendRunner) Abort(_ context.Context, sessionID int64, _ uint64) 
 //
 // 为什么不能是 3s:daemon 自己的连接清扫预算就是 3s(daemonConnectionCleanupTimeout),
 // 而 Run 要在 shutdown 跑完之后才返回 —— 等 3s 是**刚好等不到**,机器一忙就超时。
-// 这些收尾原先超时只写一行日志就继续,于是上一条用例的 daemon 活着进了下一条;
+// 超时不能只写一行日志就继续:上一条用例的 daemon 会活着进了下一条,
 // 它的 shutdown 还会去动 agentruntime 的全局单例(DefaultCLISessionPool.CloseAll 与
-// CloseAllSessionsEverywhere),把**下一条用例**的会话一并关掉。CI 上那些「每轮换一条
-// 用例红、本机怎么都复现不出」的失败就是这么来的:本机人为满载(8 个 CPU 占满)+
-// GOMAXPROCS=1,三轮里能撞到一次「3 秒没关掉」。
+// CloseAllSessionsEverywhere),把**下一条用例**的会话一并关掉 —— 表现为机器满载时
+// 每轮换一条用例红,单跑怎么都复现不出。
 //
 // 所以给足余量,并且等不到就判失败:悄悄继续等于把污染留给后面的用例,而那些用例
 // 报出来的错与它们自己无关。
@@ -286,7 +285,7 @@ func TestIntegration_FullFlow(t *testing.T) {
 	assert.Equal(t, convID(42), ack.GetConversationId())
 
 	// 8. Drain at least one text_delta frame. 这一轮的第一帧是用户那一行的**持久帧**
-	// (宿主实时发布,规格「两级帧与补齐」第 3 条),逐 token 的 text_delta 跟在它后面。
+	// (宿主实时发布),逐 token 的 text_delta 跟在它后面。
 	got := drainEventFrames(t, events, 3*time.Second, 2)
 	var sawText bool
 	for _, f := range got {
@@ -370,7 +369,7 @@ func TestIntegration_TLS_AllModes(t *testing.T) {
 	d.mu.RUnlock()
 	wssURL := lan.URL()
 	require.True(t, strings.HasPrefix(wssURL, "wss://"), "expected wss URL, got %q", wssURL)
-	// D2:配了证书就不生成,自动直连固定的就是这张证书。
+	// 配了证书就不生成,自动直连固定的就是这张证书。
 	assert.Equal(t, certPEM, lan.CertificatePEM(), "auto-direct pins the configured certificate")
 	assert.Equal(t, lan.AdvertiseURLs(), lan.DirectURLs())
 	generatedCert, generatedKey := lancert.Paths(dir)
@@ -407,7 +406,7 @@ func TestIntegration_TLS_AllModes(t *testing.T) {
 	}
 }
 
-// D1:未配证书的 agentred 首次启动生成自签证书并落在数据目录,重启沿用同一张;同一 LAN
+// 未配证书的 agentred 首次启动生成自签证书并落在数据目录,重启沿用同一张;同一 LAN
 // 端口 ws 与 wss 都能用(bootRigInDir 就是经 ws:// 配对的),status / pair 仍只印 ws://。
 func TestIntegration_LANCertificate_GeneratedOnFirstBootReusedOnRestartAndServedBesideWS(t *testing.T) {
 	// 短前缀:t.TempDir() 的长路径会超过 macOS 104 字节的 unix socket 上限。
@@ -611,7 +610,7 @@ func TestIntegration_UnauthGuard(t *testing.T) {
 	require.ErrorAs(t, err, &rfsErr)
 	assert.Equal(t, int32(-32001), rfsErr.Code)
 
-	// workspacefs.* 是独立方法族(spec 设计决策 5),同样套 requireAuth 闭包,
+	// workspacefs.* 是独立方法族,同样套 requireAuth 闭包,
 	// 未授权应回 -32001。
 	err = protorpc.CallMessage(callCtx, c.Conn(), uint32(agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_LIST_DIR), &agentrewire.WorkspaceFsListDirRequest{}, &agentrewire.WorkspaceFsListDirResponse{})
 	require.Error(t, err, "workspacefs.listDir must be rejected without auth")
@@ -784,14 +783,14 @@ func bootRemoteRig(t *testing.T, script []agentruntime.Event) *pairedTestRig {
 
 // bootRigInDir 在**给定的**数据目录上起一台 daemon 并配对一台桌面端。数据目录是显式
 // 参数,是为了 daemon 重启用例:同一个目录上先后起两台 daemon,第二台读到的正是第一台
-// 留下的那个库(R10 的启动清扫要扫的就是它)。
+// 留下的那个库(启动清扫要扫的就是它)。
 func bootRigInDir(t *testing.T, dir string) *pairedTestRig {
 	t.Helper()
 	return bootRigWithOptions(t, Options{DataDir: dir, LANHost: "127.0.0.1", LANPort: 0})
 }
 
 // bootDirectRigInDir 同 bootRigInDir,但把回环地址当作他机可达:集成用例的 daemon 只
-// 监听 127.0.0.1,生产判定下它没有可下发的直连地址(D5)。换上这个判定,自动直连的
+// 监听 127.0.0.1,生产判定下它没有可下发的直连地址。换上这个判定,自动直连的
 // 下发、证书固定与 auth.direct 才能在真实连接上走完。
 func bootDirectRigInDir(t *testing.T, dir string) *pairedTestRig {
 	t.Helper()
@@ -1096,7 +1095,7 @@ func bootSteerAwareRig(t *testing.T, r *steerAwareRunner) *pairedTestRig {
 	return rig
 }
 
-// TestIntegration_SteerConsumedCarriesSubmitterSource (R17):
+// TestIntegration_SteerConsumedCarriesSubmitterSource:
 // 一台已配对设备(rigDeviceFingerprint / "test-mac")起一轮后发一条 mid-turn steer,
 // daemon 必须把**提交方**的对端指纹与设备名盖到 SteerConsumed 的 ConsumedSteer 上,
 // 并随密封 EventFrame 原样回到客户端 —— 桌面端靠它区分「本机发的(与本地指纹相等,不
@@ -1129,7 +1128,7 @@ func TestIntegration_SteerConsumedCarriesSubmitterSource(t *testing.T) {
 
 // TestIntegration_SteerAnswersWithTheQueuedHandle: 插话的应答要把这条消息在执行端的
 // 句柄交回调用方 —— 浏览器据此维护自己那份排队清单,并按 SteerConsumed.queuedId 把
-// 条目清掉。此前这一路答的是 Empty:调用方手里只有自己造的号。
+// 条目清掉。只答 Empty 的话,调用方手里只有自己造的号。
 //
 // cancellable 说的是**这个 runner** 撤不撤得掉(steerAwareRunner 没有 SteerCanceler,
 // 与 codex / piagent 同一档),不是「插话成功了没有」。
@@ -1153,8 +1152,8 @@ func TestIntegration_SteerAnswersWithTheQueuedHandle(t *testing.T) {
 // **从不认证**的连接(LAN 扫描器 / 鉴权失败的客户端 / 掉队的重连)接入时,已配对设备
 // 上正在跑的会话必须照常收到推送。
 //
-// 旧实现在 daemon 上只留一个全局槽,而登记发生在鉴权**之前**(bindConn 是 OnConn 回调,
-// auth.pair / auth.connect 要等后续 RPC 才跑),所以野连接一进来就顶掉正主,真设备的
+// daemon 不能只留一个全局槽:登记发生在鉴权**之前**(bindConn 是 OnConn 回调,
+// auth.pair / auth.connect 要等后续 RPC 才跑),野连接一进来就会顶掉正主,真设备的
 // 指纹从此解析为 nil:会话照常落库、一条推不出去,而客户端既看不到错误也看不到 seq
 // 跳号,补齐永不触发,整轮无限期卡住。这里以「野连接接入后事件仍逐条到达客户端」钉死它。
 func TestIntegration_StrayConnDoesNotStealSessionNotifications(t *testing.T) {
@@ -1380,7 +1379,7 @@ func bootKeyedApprovalRig(t *testing.T, r *keyedApprovalRunner) *pairedTestRig {
 }
 
 // startRunAs 在给定连接上直接发一次 runtime.run(不经 *remote.Runtime)。第二台配对
-// 设备手里只有一条裸连接,而 R16 的隔离恰恰要求它也起得了自己的会话。
+// 设备手里只有一条裸连接,而对端隔离恰恰要求它也起得了自己的会话。
 func startRunAs(t *testing.T, cli client.ProtobufConnection, dir string, sid int64, userText string) {
 	t.Helper()
 	be, err := json.Marshal(engine_profile_entity.Backend{
@@ -1429,8 +1428,8 @@ func awaitText(t *testing.T, previews *previewLog, want string) {
 		want, previews.joined())
 }
 
-// TestIntegration_SecondConnOfSameDeviceDoesNotStealSessionNotifications 回归(评审在真
-// 环境复现的其一):一台桌面端同时开多条**同指纹**的已认证连接 —— 连接池那条承载会话
+// TestIntegration_SecondConnOfSameDeviceDoesNotStealSessionNotifications:
+// 一台桌面端同时开多条**同指纹**的已认证连接 —— 连接池那条承载会话
 // (chat_svc/remote_pool.go 的 remote.New(lease.Client())),设备监视心跳(watcher.go)与刷新探测
 // (refresh.go)各占一条。按设备指纹解析推送目标时,后认证的心跳连接会把正在跑的会话的
 // 通知整个抢走:daemon 侧推送「成功」,而发起会话的那条连接一条也收不到,没有错误、没有
@@ -1455,9 +1454,9 @@ func TestIntegration_SecondConnOfSameDeviceDoesNotStealSessionNotifications(t *t
 	_ = drainRuntimeEvents(t, events, 5*time.Second)
 }
 
-// TestIntegration_SameDeviceConnClosingDoesNotSuspendRunningSession 回归(评审在真环境
-// 复现的其二):同指纹的第二条连接**关闭**时,它的清理把正在用的那条从表里一并删掉 ——
-// 之后会话的通知只落库、推不出去,客户端永久收不到东西。撤销必须按连接身份做,
+// TestIntegration_SameDeviceConnClosingDoesNotSuspendRunningSession:
+// 同指纹的第二条连接**关闭**时,它的清理不能把正在用的那条从表里一并删掉 ——
+// 否则会话的通知只落库、推不出去,客户端永久收不到东西。撤销必须按连接身份做,
 // 一条与会话无关的连接来去不得影响会话的推送目标。
 func TestIntegration_SameDeviceConnClosingDoesNotSuspendRunningSession(t *testing.T) {
 	gate := make(chan struct{})
@@ -1517,8 +1516,7 @@ func TestIntegration_SameDeviceConnClosingDoesNotSuspendRunningSession(t *testin
 // 一返回 fanout 就开始推,记晚了首批事件会丢),但 handler 拒了这一条时必须还原属主 ——
 // 否则同指纹的另一条连接随便发一条会被拒的 runtime.*(会话 id 不存在于本 daemon、
 // backend 不支持该能力、参数非法……)就能把正在跑的会话的推送整个抢过去:它不消费,
-// 发起会话的那条从此一条也收不到,既没有错误也没有 seq 跳号 —— 正是本任务要消灭的那个
-// 症状。
+// 发起会话的那条从此一条也收不到,既没有错误也没有 seq 跳号。
 //
 // 这里那条被拒的调用是「第二条连接对一条它从不拥有的会话发 runtime.abort」:第二条连接
 // 的 bindConn 已经把 13 个 runtime.* 重新注册进共享 registry(rpc/registry.go 的 Register
@@ -1692,15 +1690,15 @@ func TestIntegration_MCPReverseTunnel(t *testing.T) {
 	require.Equal(t, reqBody, string(gotBody))
 }
 
-// TestIntegration_MCPReverseTunnel_NoDispatcher 覆盖 R17 的第三个失败点,也是唯一发生在
+// TestIntegration_MCPReverseTunnel_NoDispatcher 覆盖第三个失败点,也是唯一发生在
 // **桌面端那一跳**的:连接仍然活着、隧道成功送达,失败在 desktop 本机重放那一步(未装配
 // dispatcher)。它与 _NoTarget / _TargetLostMidCall 必须并存 —— 后两者失败在 daemon 侧,
 // 合并任何一个都会让另一段全链路失去覆盖;尤其是「桌面端合成的应答经隧道原样回到 CLI」
 // 这条,只有本例走全。
 //
 // 三个失败点对模型来说是同一件事(这次工具调用够不着发起端),所以答给 CLI 的形状也必须
-// 一样:HTTP 200 + JSON-RPC error,而不是桌面端旧的
-// `502 mcp proxy: desktop dispatcher unavailable` —— 那是 R17 禁止的裸非 2xx,只是产生在
+// 一样:HTTP 200 + JSON-RPC error,而不是裸非 2xx(如
+// `502 mcp proxy: desktop dispatcher unavailable`)—— 那只是产生在
 // 更远的一跳上,daemon 原样透传后模型同样只拿到一句读不懂的基础设施错误。
 func TestIntegration_MCPReverseTunnel_NoDispatcher(t *testing.T) {
 	// 显式清空 dispatcher(remote 包进程级全局),并在测后保持清空。
@@ -1744,20 +1742,20 @@ func TestIntegration_MCPReverseTunnel_NoDispatcher(t *testing.T) {
 		"a tunnel-level tool error must not take the RPC connection down with it")
 }
 
-// TestIntegration_MCPReverseTunnel_NoTarget 覆盖 R17:发起会话的桌面端彻底断开(daemon
+// TestIntegration_MCPReverseTunnel_NoTarget:发起会话的桌面端彻底断开(daemon
 // 无法为 URL 中那对 (peerFingerprint, sessionId) 解出活连接)时,daemon 本机 /mcp/ 隧道入口不能把裸 503
 // 答回 CLI 子进程的 MCP 客户端——非 2xx 状态码会让 MCP-over-HTTP 客户端把整个应答当传输层
 // 故障丢弃,body 里的话模型永远读不到。必须换成 HTTP 200 包一个 JSON-RPC error,是 MCP
 // 客户端读作"这次工具调用失败了"的那个形状,措辞点名哪个能力不可用、说明它依赖发起端在线、
 // 且不要重试。
 //
-// 同时钉住 R4/R17 合在一起的效果:会话本身完全不受隧道无目标影响——断连发生在一轮执行
+// 同时钉住:会话本身完全不受隧道无目标影响——断连发生在一轮执行
 // 中途,隧道报错之后这一轮仍然照常跑完、落到 idle,而不是被这条路径顺手挂起或打断。
 //
 // 上面的 TestIntegration_MCPReverseTunnel_NoDispatcher 用一条**仍然存活**的连接、清空
-// desktop 侧 dispatcher 来触发 502——那是 handleMCPProxy 自己的兜底,走的是隧道成功
+// desktop 侧 dispatcher——走的是 handleMCPProxy 自己的兜底:隧道成功
 // 送达之后 desktop 本机重放失败,和这里"隧道压根没有目标连接"是两个不同的失败点,
-// 覆盖不了 R17;反过来本例也覆盖不了它,两个都得留着。
+// 谁也覆盖不了谁,两个都得留着。
 func TestIntegration_MCPReverseTunnel_NoTarget(t *testing.T) {
 	gate := make(chan struct{})
 	rig := bootGatedRig(t, &gatedBackendRunner{
@@ -1828,7 +1826,7 @@ func TestIntegration_MCPReverseTunnel_NoTarget(t *testing.T) {
 	}, 5*time.Second, 10*time.Millisecond, "session must reach idle after the tunnel error, not be aborted or left running")
 }
 
-// TestIntegration_MCPReverseTunnel_TargetLostMidCall 覆盖 R17 的另一个失败点:目标
+// TestIntegration_MCPReverseTunnel_TargetLostMidCall 覆盖另一个失败点:目标
 // 在隧道调用**途中**没了。请求已经经 WS 送到桌面端,桌面端还没答就死了(这里用它在
 // dispatcher 里关掉自己的连接来复现进程被杀 / 链路被 RST),daemon 侧等应答的那次
 // Call 拿到 rpc.ErrConnClosed。
@@ -1836,8 +1834,8 @@ func TestIntegration_MCPReverseTunnel_NoTarget(t *testing.T) {
 // 它与上面两个用例是第三个失败点,三个都得留着:_NoDispatcher 是隧道成功送达、桌面端
 // 本机重放失败(状态码装在 MCPProxyResponse 里原路回流);_NoTarget 是发请求之前就解不
 // 出目标;本例是解出了目标、请求也发出去了,回程才断。对模型来说后两者是同一件事
-// ——发起端不在线——所以答给 CLI 的形状必须一样:HTTP 200 + JSON-RPC error,而不是真机
-// 上复现到的 `502 text/plain: mcp tunnel: rpc: connection closed`。
+// ——发起端不在线——所以答给 CLI 的形状必须一样:HTTP 200 + JSON-RPC error,而不是
+// `502 text/plain: mcp tunnel: rpc: connection closed`。
 func TestIntegration_MCPReverseTunnel_TargetLostMidCall(t *testing.T) {
 	var (
 		rig   *pairedTestRig
@@ -2330,7 +2328,7 @@ func integrationProtoMethod(method string) (uint32, proto.Message, proto.Message
 	}
 }
 
-// pairSecondDevice 再配对一台**不同指纹**的设备,并返回它自己的连接。R16 的范围断言
+// pairSecondDevice 再配对一台**不同指纹**的设备,并返回它自己的连接。对端范围断言
 // 需要一个真正的第二对端 —— 同指纹的第二条连接(connectSameDevice)是同一个对端。
 func pairSecondDevice(t *testing.T, d *Daemon, fingerprint string) *client.ProtobufClient {
 	t.Helper()
@@ -2354,7 +2352,7 @@ func pairSecondDevice(t *testing.T, d *Daemon, fingerprint string) *client.Proto
 }
 
 // mintAccountCredential 为一个具名对端铸一枚该账号的凭据。凭据是不透明的:它指谁、
-// 对端身份是什么,全由 server 的核验端点说了算(H1),daemon 自己读不出任何东西 ——
+// 对端身份是什么,全由 server 的核验端点说了算,daemon 自己读不出任何东西 ——
 // 因此「两个不同对端」在测试里也必须是两枚不同的凭据。
 type mintAccountCredential func(peerFingerprint string) string
 
@@ -2500,7 +2498,7 @@ func liveDirectEndpoint(d *Daemon) ([]string, string) {
 	return d.lan.DirectURLs(), d.lan.CertificatePEM()
 }
 
-// D3 + D8:桌面端在 server 可达时经 auth.account 拿到下发内容;server 停掉之后,两台
+// 桌面端在 server 可达时经 auth.account 拿到下发内容;server 停掉之后,两台
 // 桌面端各自对下发地址固定证书、出示本地直连凭据完成 auth.direct —— 不访问 server,
 // 得到与中转 auth.account 相同的对端指纹与账号身份:一台起的会话被另一台接管并回答
 // 待决策,已不是属主的发起端仍从扇出里看到它被解决(扇出只认同账号的连接)。
@@ -2556,7 +2554,7 @@ func TestIntegration_AutoDirect_GivenDesktopsHoldTheirDelivery_WhenTheAccountSer
 	assert.Equal(t, introspectionsBefore, accounts.introspections.Load(), "auth.direct never asked the account server")
 }
 
-// D3 + D4:只有桌面端的账号握手带下发内容并记账;daemon 重启(端口换了)之后同一台
+// 只有桌面端的账号握手带下发内容并记账;daemon 重启(端口换了)之后同一台
 // 桌面端再握手,凭据沿用重启前落盘的那一张,地址取此刻的值。
 func TestIntegration_AutoDirect_GivenAccountHandshakes_ThenOnlyADesktopIsDeliveredAndARestartReusesItsCredentialAtTheCurrentAddress(t *testing.T) {
 	dir, err := os.MkdirTemp("", "ard-direct")
@@ -2590,7 +2588,7 @@ func TestIntegration_AutoDirect_GivenAccountHandshakes_ThenOnlyADesktopIsDeliver
 	require.NoError(t, err, "the credential issued before the restart still authenticates")
 }
 
-// D5:找不到可被他机访问的直连地址(这里是证书落不了盘,LAN 只剩 ws)时,桌面端的账号
+// 找不到可被他机访问的直连地址(这里是证书落不了盘,LAN 只剩 ws)时,桌面端的账号
 // 握手照常成功,但不下发地址,也不签发凭据。
 func TestIntegration_AutoDirect_GivenNoDirectAddress_WhenADesktopHandshakes_ThenNothingIsDeliveredOrIssued(t *testing.T) {
 	dir, err := os.MkdirTemp("", "ard-direct")
@@ -2610,7 +2608,7 @@ func TestIntegration_AutoDirect_GivenNoDirectAddress_WhenADesktopHandshakes_Then
 	assert.Empty(t, rig.d.state.Snapshot().DirectCredentials)
 }
 
-// D5:LAN 显式监听回环地址时,LAN server 自己仍列得出 wss://127.0.0.1 —— 但别的机器
+// LAN 显式监听回环地址时,LAN server 自己仍列得出 wss://127.0.0.1 —— 但别的机器
 // 一个也够不着。桌面端的账号握手照常成功,不下发地址、证书,也不签发凭据。
 func TestIntegration_AutoDirect_GivenTheLANListensOnLoopbackOnly_WhenADesktopHandshakes_ThenNothingIsDeliveredOrIssued(t *testing.T) {
 	dir, err := os.MkdirTemp("", "ard-direct")
@@ -2629,7 +2627,7 @@ func TestIntegration_AutoDirect_GivenTheLANListensOnLoopbackOnly_WhenADesktopHan
 	assert.Empty(t, rig.d.state.Snapshot().DirectCredentials)
 }
 
-// D5 的例外:跑在 NAT 后面的 daemon 自己看不见对外地址 —— 容器里只看得见网桥上那个
+// 跑在 NAT 后面的 daemon 自己看不见对外地址 —— 容器里只看得见网桥上那个
 // 内网地址,宿主把端口映射到哪个号上更无从知道,自动探测出来的地址对端一个也够不着。
 // 运维把对外地址说出来之后,握手下发的就是它。
 func TestIntegration_AutoDirect_GivenAnAdvertisedDirectAddress_WhenADesktopHandshakes_ThenThatAddressIsDeliveredInstead(t *testing.T) {
@@ -2650,7 +2648,7 @@ func TestIntegration_AutoDirect_GivenAnAdvertisedDirectAddress_WhenADesktopHands
 	assert.NotEmpty(t, response.GetDirectCredential())
 }
 
-// D5 的判定本身:只有他机够得着的地址才下发。回环、未指定、链路本地与 localhost 都不算,
+// 只有他机够得着的地址才下发。回环、未指定、链路本地与 localhost 都不算,
 // 与主机是通配还是显式无关;局域网、唯一本地与运维给的主机名算。
 func TestReachableDirectURLs_GivenCandidateAddresses_ThenOnlyThoseAnotherMachineCanReachRemain(t *testing.T) {
 	candidates := []string{
@@ -2664,7 +2662,7 @@ func TestReachableDirectURLs_GivenCandidateAddresses_ThenOnlyThoseAnotherMachine
 	assert.Empty(t, reachableDirectURLs([]string{"wss://127.0.0.1:7456/rpc", "wss://[::1]:7456/rpc"}, reachableFromAnotherMachine))
 }
 
-// D11:agentred 登出(与 `agentred logout` 同一条路:daemon 停着时读盘、Logout、写盘)
+// agentred 登出(与 `agentred logout` 同一条路:daemon 停着时读盘、Logout、写盘)
 // 之后,它签发过的凭据被拒;再登录另一个账号,那张凭据仍被拒。
 func TestIntegration_AutoDirect_GivenTheDaemonLoggedOutAndThenIntoAnotherAccount_WhenAnIssuedCredentialIsPresented_ThenItIsRejected(t *testing.T) {
 	dir, err := os.MkdirTemp("", "ard-direct")
@@ -2718,7 +2716,7 @@ func TestAuthDirect_GivenCallerOnAnotherProtocolVersion_WhenAuthenticating_ThenR
 }
 
 // TestIntegration_AccountHandshake_GivenTheDaemonsOwnTokenIsRejected_WhenRefreshSucceeds_ThenRetriesOnceAndAuthenticates
-// 是 H4 的 daemon 接线:核验端点对 daemon **自己的**访问令牌答 401,说明坏的是接收方
+// 是 daemon 接线:核验端点对 daemon **自己的**访问令牌答 401,说明坏的是接收方
 // 而不是对端出示的凭据。daemon 走与中继同一个单飞刷新入口,带新令牌重试一次,握手照常
 // 成功 —— 对端感知不到接收方的令牌刚刚轮换过。
 func TestIntegration_AccountHandshake_GivenTheDaemonsOwnTokenIsRejected_WhenRefreshSucceeds_ThenRetriesOnceAndAuthenticates(t *testing.T) {
@@ -2796,7 +2794,7 @@ func accountClientForIntegration(t *testing.T, d *Daemon, fingerprint devicefp.I
 	result, err := cli.AuthAccount(ctx, &agentrewire.AuthAccountRequest{Credential: mint(string(fingerprint))})
 	require.NoError(t, err)
 	require.True(t, result.GetOk())
-	// 决策 8:daemon 认定的对端身份逐字等于凭据的 pfp,并回写给调用方。
+	// daemon 认定的对端身份逐字等于凭据的 pfp,并回写给调用方。
 	require.Equal(t, string(fingerprint), result.GetPeerFingerprint())
 	require.Equal(t, string(fingerprint), cli.SelfFingerprint())
 	return cli
@@ -2828,7 +2826,7 @@ func TestIntegration_RelayInitiatedChannelServesAccountRuntimeAndCleansUp(t *tes
 	var relayAttempts atomic.Int32
 	upgrader := websocket.Upgrader{}
 	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// 中继与账号核验是同一台 server:握手时 daemon 会回头来问这枚凭据(H1)。
+		// 中继与账号核验是同一台 server:握手时 daemon 会回头来问这枚凭据。
 		if accounts.serveIntrospect(w, r) {
 			return
 		}
@@ -2939,7 +2937,7 @@ func unpackRelayEnvelope(t *testing.T, payload []byte) (string, []byte) {
 	return string(payload[2 : 2+channelIDLength]), payload[2+channelIDLength:]
 }
 
-// TestIntegration_MultiClientVisibility_GatesAllPeerAccessByLoggedInAccount covers R10–R13:
+// TestIntegration_MultiClientVisibility_GatesAllPeerAccessByLoggedInAccount:
 // two peers stay connected concurrently; logged-out daemons keep both isolated, while two
 // same-account auth.account peers on a claimed daemon see and may target both origins.
 func TestIntegration_MultiClientVisibility_GatesAllPeerAccessByLoggedInAccount(t *testing.T) {
@@ -3004,13 +3002,13 @@ func TestIntegration_MultiClientVisibility_GatesAllPeerAccessByLoggedInAccount(t
 		}, &ok), "control resolution must use the named origin's runtime session key")
 	})
 
-	// R9(本轮):浏览器给**别的对端发起的**那条会话发新消息 —— 这一轮必须落在发起端
+	// 浏览器给**别的对端发起的**那条会话发新消息 —— 这一轮必须落在发起端
 	// 名下的那条会话上,而不是调用方自己名下那条同号会话。会话键是 (发起端指纹, 会话
-	// id):runtime.run 不认 origin 时,调用方发的每一轮都会在自己名下另建一条同号会话,
-	// 于是 ①上下文续不上(决策 8 落库的 provider_session_id 在发起端那一行);②事件
-	// 落到另一条会话的转录里,发起端与它的其余订阅者一条都收不到(R6 / R18 的前提落空);
-	// ③清单里凭空多出一条重号会话。控制族(attach / pull / abort / submit)早就按
-	// ResolveSessionPeer 认 origin,runtime.run 是唯一还没认的那一个。
+	// id):runtime.run 若不认 origin,调用方发的每一轮都会在自己名下另建一条同号会话,
+	// 于是 ①上下文续不上(落库的 provider_session_id 在发起端那一行);②事件
+	// 落到另一条会话的转录里,发起端与它的其余订阅者一条都收不到;
+	// ③清单里凭空多出一条重号会话。与控制族(attach / pull / abort / submit)一样按
+	// ResolveSessionPeer 认 origin。
 	t.Run("a same-account peer can run a turn on another origin's session", func(t *testing.T) {
 		rig := bootRemoteRig(t, []agentruntime.Event{agentruntime.Done{}})
 		credential := loginDaemonForIntegration(t, rig.d, "account-42")
@@ -3048,10 +3046,10 @@ func TestIntegration_MultiClientVisibility_GatesAllPeerAccessByLoggedInAccount(t
 			ConversationID: convID(302), Cursor: 0, Limit: 200,
 		}, &page))
 		require.NotEmpty(t, page.Notifications,
-			"别的端跑的这一轮必须扇出/落库在发起端这条会话上(R6 / R18 的前提)")
+			"别的端跑的这一轮必须扇出/落库在发起端这条会话上")
 	})
 
-	// Given 一台已登录 daemon,和一台**既配过对、又持账号凭据**的桌面 —— R6 的并发选路
+	// Given 一台已登录 daemon,和一台**既配过对、又持账号凭据**的桌面 —— 并发选路
 	// 让它每次重连都可能落在直连(有配对令牌就走 auth.connect)或中转(恒走 auth.account)
 	// 任一条路径上;When 它在账号鉴权那条路径上取会话清单,把清单交出的 origin 记下来,
 	// 随后路径切回直连(配对鉴权)并按既有约定把同一个 origin 原样带进补齐的 attach,
@@ -3061,13 +3059,12 @@ func TestIntegration_MultiClientVisibility_GatesAllPeerAccessByLoggedInAccount(t
 	// 桌面侧 remote.Runtime 的 originFor / rememberOrigin 也照它写)。把**调用方自己的**
 	// 指纹写进清单,客户端就会在此后每一次 attach / pull / 控制请求里原样带回来,而配对
 	// 身份点名任何 origin 都被 ResolveSessionPeer 拒成 ErrUnauthorized —— 桌面端切回直连
-	// 后连自己的会话都补不齐,正是规格的硬不变量「路径切换不得使前置规格的事件游标失效」
-	// 所禁止的。
+	// 后连自己的会话都补不齐。
 	t.Run("a peer's own sessions carry no origin, so replaying it on the direct path still resolves", func(t *testing.T) {
 		rig := bootRemoteRig(t, []agentruntime.Event{agentruntime.Done{}})
 		credential := loginDaemonForIntegration(t, rig.d, "account-42")
-		// 同一台桌面的账号鉴权连接:指纹与 rig.cli 那条配对连接相同(R5 硬不变量 ——
-		// 两条路径上必须是同一个对端标识)。
+		// 同一台桌面的账号鉴权连接:指纹与 rig.cli 那条配对连接相同 ——
+		// 两条路径上必须是同一个对端标识。
 		viaAccount := accountClientForIntegration(t, rig.d, rigDeviceFingerprint, credential)
 		startRunAs(t, viaAccount, rig.dir, 601, "from-account-path")
 		awaitLifecycle(t, viaAccount, 601, wire.SessionLifecycleIdle)
@@ -3195,10 +3192,9 @@ func awaitEventOfType[E agentruntime.Event](t *testing.T, frames <-chan wire.Eve
 // 流程「桌面与手机同时连着同一个会话」:已登录 daemon 上同账号的两条连接同时收到同一
 // 会话的实时事件,任一方回答待决策,另一方从事件流里看到它被解决。
 //
-// 三段断言各钉一个方向:手机按 R12 接管这条会话后回答待决策,已经不是属主的桌面端仍
+// 三段断言各钉一个方向:手机接管这条会话后回答待决策,已经不是属主的桌面端仍
 // 收到解决事件(接管不把另一方踢下线);而同账号的第三条连接从没上过这条会话,一条也
-// 收不到 —— 帧上只有裸 sessionId,推给它就是落进它自己那条同号会话(R12「会话主键结构
-// 不变」)。
+// 收不到 —— 帧上只有裸 sessionId,推给它就是落进它自己那条同号会话。
 func TestIntegration_MultiClientLiveEvents_SameAccountConnsShareOneSessionStream(t *testing.T) {
 	rig := bootRemoteRig(t, []agentruntime.Event{agentruntime.Done{}})
 	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, &twoClientApprovalRunner{}))
@@ -3239,7 +3235,7 @@ func TestIntegration_MultiClientLiveEvents_SameAccountConnsShareOneSessionStream
 }
 
 // TestIntegration_MultiClientLiveEvents_LoggedOutDaemonKeepsEventsWithTheOriginatingPeer
-// 钉死 R13 的另一半:未登录 daemon 上没有账号可言,第二台已配对设备既看不到会话列表,
+// 钉死另一半:未登录 daemon 上没有账号可言,第二台已配对设备既看不到会话列表,
 // 也收不到别人会话的实时事件 —— 扇出只在已登录 daemon 上成立。
 func TestIntegration_MultiClientLiveEvents_LoggedOutDaemonKeepsEventsWithTheOriginatingPeer(t *testing.T) {
 	rig := bootRemoteRig(t, []agentruntime.Event{agentruntime.Done{}})
@@ -3288,7 +3284,7 @@ func sessionOrigins(sessions []wire.SessionSummary) map[string]devicefp.Initiato
 // 跑完一轮后,客户端能列出这条会话(带生命周期状态与最新 seq)、并按游标把这条转录
 // 投影出的每一个持久帧按 seq 升序**逐条**重放出来。
 //
-// 补齐只服务持久帧(规格「两级帧与补齐」):两条 TextDelta 在累积器里合并成同一个
+// 补齐只服务持久帧:两条 TextDelta 在累积器里合并成同一个
 // text 块,折出**一条**帧而不是两条;turnStarted / runResultDone 是没有编号的生命
 // 周期信号,不进这段转录。一轮因此只落 3 个持久帧:用户那句话、assistant 合并后的
 // 正文、收口的 Done。
@@ -3380,7 +3376,7 @@ func TestIntegration_SessionCatchup_ListAndPullReplayTheWholeTurn(t *testing.T) 
 	assert.False(t, past.HasMore)
 	assert.Equal(t, int64(9999), past.Cursor)
 
-	// 待决策查询:这个 backend 不实现审批协议,必须回空列表而不是报错(R7)。
+	// 待决策查询:这个 backend 不实现审批协议,必须回空列表而不是报错。
 	var waiters wire.SessionPendingWaitersResult
 	require.NoError(t, callRig(t, rig.cli, wire.MethodSessionPendingWaiters,
 		wire.SessionPendingWaitersParams{ConversationID: convID(900)}, &waiters))
@@ -3496,8 +3492,8 @@ func TestIntegration_SessionCatchup_AttachRepointsTheLiveStream(t *testing.T) {
 //
 // RuntimeHandlers 是 per-connection 构造的,重连后拿到的是一张内存会话表为空的新
 // handler。不认下会话的话,客户端刚补齐完、正要回答断连期间产生的那条待决策时,
-// submitToolPermission 会解不出会话、再被 R8 的幂等折成「成功」—— waiter 没人回答、
-// 客户端以为答过了,叠加 R9 的不设过期就是永久挂死。这里用 runtime.abort 当探针:
+// submitToolPermission 会解不出会话、再被幂等折成「成功」—— waiter 没人回答、
+// 客户端以为答过了,决策又不设过期,就是永久挂死。这里用 runtime.abort 当探针:
 // 它在同样的 resolveSession 上,但会**如实报错**而不是被折成成功,所以测得出来。
 func TestIntegration_SessionCatchup_AttachRestoresControlOnTheNewConnection(t *testing.T) {
 	rig := bootRemoteRig(t, []agentruntime.Event{
@@ -3523,9 +3519,9 @@ func TestIntegration_SessionCatchup_AttachRestoresControlOnTheNewConnection(t *t
 		"接管之后,控制 RPC 必须解得出会话并真的打到 backend")
 }
 
-// TestIntegration_SessionCatchup_ScopedToTheCallersPeer 覆盖 R16:查询与拉取一律限定
+// TestIntegration_SessionCatchup_ScopedToTheCallersPeer:查询与拉取一律限定
 // 在调用方自己的对端范围内。第二台**不同指纹**的已配对设备既看不到、也拉不到、更接管
-// 不了第一台的会话 —— 本规格阶段 daemon 只认 LAN 配对、没有账号概念,多个配对对端不
+// 不了第一台的会话 —— LAN 配对没有账号概念,多个配对对端不
 // 保证属于同一个人。
 func TestIntegration_SessionCatchup_ScopedToTheCallersPeer(t *testing.T) {
 	rig := bootRemoteRig(t, []agentruntime.Event{
@@ -3642,17 +3638,15 @@ func TestIntegration_SessionDelete_ScopedToTheCallersPeer(t *testing.T) {
 	assert.Equal(t, int32(rpcerror.ErrUnauthorized.Code), rpcErr.Code)
 }
 
-// TestIntegration_SessionCatchup_PendingWaitersNeverCrossPeers 覆盖 R16,并钉住本轮
-// 换身份之后那条泄漏路径的形态。
+// TestIntegration_SessionCatchup_PendingWaitersNeverCrossPeers 钉住待决策不跨对端泄漏。
 //
-// 待决策不在库里,它挂在 backend runtime 的内存里、只按一个 int64 会话键索引。从前
-// 那个键是**客户端报的裸数字**,而会话号是各客户端本地自增的主键 —— 两台设备的 42 号
-// 会话在 backend 那边并成一条:对端 A 只要自己也有一行 42,就能读到 B 那条正在跑的
+// 待决策不在库里,它挂在 backend runtime 的内存里、只按一个 int64 会话键索引。两条会话
+// 若在 backend 那边并成一条,对端 A 就能读到 B 那条正在跑的
 // 会话的 requestID、工具名与完整工具入参,还能照着 requestID 替 B 提交审批。
 //
-// 对话身份全局唯一之后,那种"同号会话"**由构造消失**:每个发起端各铸各的 uuid,daemon
-// 把它折成的 backend 会话键必然不同(见 runtimeSessionID)。这条用例因此改成两个对端
-// 各持**自己那条对话**,断言仍然缺一不可:A 查不到 B 的待决策,A 提交了也不会有任何
+// 对话身份全局唯一:每个发起端各铸各的 uuid,daemon
+// 把它折成的 backend 会话键必然不同(见 runtimeSessionID)。这条用例让两个对端
+// 各持**自己那条对话**,断言缺一不可:A 查不到 B 的待决策,A 提交了也不会有任何
 // waiter 被回答,而正主自己仍然答得了自己那条(把所有人都挡掉同样能让前两条通过)。
 //
 // keyedApprovalRunner 按 backend 自己那把会话键索引待决策,与真实 backend 一致
@@ -3701,7 +3695,7 @@ func TestIntegration_SessionCatchup_PendingWaitersNeverCrossPeers(t *testing.T) 
 		"另一个对端点名别人的对话时泄漏了审批载荷")
 	assert.Empty(t, theirs.AskUserQuestions)
 
-	// ② 提交:另一个对端替不了别人答。daemon 侧按 R8 一律回成功(重连的客户端分不清
+	// ② 提交:另一个对端替不了别人答。daemon 侧幂等地一律回成功(重连的客户端分不清
 	// 自己上一次提交到没到),所以判据只能是「backend 那边有没有 waiter 真被回答」。
 	var ok wire.OK
 	require.NoError(t, callRig(t, other, wire.MethodSubmitToolPermission,
@@ -3712,8 +3706,8 @@ func TestIntegration_SessionCatchup_PendingWaitersNeverCrossPeers(t *testing.T) 
 		"另一个对端替正主提交了审批 —— 正主的子进程会把它当成机主本人点的允许")
 
 	// ②′ 同一件事,但**点名正主那条对话的 uuid**。步骤 ② 用的是 other 自己那条对话,
-	// 构造不出这个状态。它钉的是身份收缩之后真正剩下的那条路:backend 的会话键现在只由
-	// conversation_id 折出来、不再含对端(见 resolveSessionCapability),所以「知道那个
+	// 构造不出这个状态。它钉的是这条路:backend 的会话键只由
+	// conversation_id 折出来、不含对端(见 resolveSessionCapability),所以「知道那个
 	// uuid 的人摸不到那一轮」只剩一道闸 —— 接管的唯一入口 session.attach 按对端收窄。
 	// 这一条把那道闸的后果钉在 RPC 边界上:哪天它被放宽,这里会红。
 	var crossOK wire.OK
@@ -3745,7 +3739,7 @@ func TestIntegration_SessionCatchup_PendingWaitersNeverCrossPeers(t *testing.T) 
 	_ = drainRuntimeEvents(t, events, 5*time.Second)
 }
 
-// TestIntegration_SessionCatchup_DaemonRestartMarksSessionsInterrupted 覆盖 R10:
+// TestIntegration_SessionCatchup_DaemonRestartMarksSessionsInterrupted:
 // daemon 启动时把库里全部非终态会话标记为已中断。中断态会话的**历史仍可读**(客户端
 // 靠它把断连前的转录补完),但接不回实时流 —— 那一轮的子进程随上一个 daemon 进程消亡了,
 // 接管它等于让客户端对着一条永远不会再产出任何东西的会话无限期等下去。
@@ -3800,7 +3794,7 @@ func TestIntegration_SessionCatchup_DaemonRestartMarksSessionsInterrupted(t *tes
 	assert.Equal(t, int32(wire.ErrCodeNoActiveTurn), rpcErr.Code)
 }
 
-// ── 断连补齐:硬不变量 ──────────────────────────────────────────────────────
+// ── 断连补齐 ────────────────────────────────────────────────────────────────
 
 // recordedNotify 是客户端**实际拿到**的一条通知:方法、它在 daemon 帧编号里的
 // 序号、以及剥掉 seq 之后的规范化载荷。实时推送与补齐拉取都归一到这个形状,
@@ -3901,7 +3895,7 @@ func (m *memCursor) LoadCursor(_ context.Context, sessionID int64, fp devicefp.C
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if fp != m.fp {
-		// R12:实例标识对不上就判游标失效。
+		// 实例标识对不上就判游标失效。
 		return 0, false, nil
 	}
 	return m.seqs[sessionID], true, nil
@@ -4053,7 +4047,7 @@ func collectAvailableEvents(events <-chan agentruntime.Event) []agentruntime.Eve
 
 // previewLog 收集**预览帧**里的事件。预览帧只用于即时呈现,不进 Run 交回的那条事件
 // 流(那条流是消费方的转录来源),所以要看「逐 token 的文本确实实时到了」只能看这里
-// —— 硬不变量 2 与硬不变量 1 因此可以分别断言,而不是互相顶掉。
+// —— 「实时到达」与「交付的流不变」因此可以分别断言,而不是互相顶掉。
 type previewLog struct {
 	mu   sync.Mutex
 	got  []agentruntime.Event
@@ -4143,12 +4137,12 @@ func (c *connStateLog) sawAfterReconnect(sessionID int64) bool {
 	return false
 }
 
-// TestIntegration_ReconnectCatchUp_MatchesUninterruptedRun 是本规格的**硬不变量**:
+// TestIntegration_ReconnectCatchUp_MatchesUninterruptedRun:
 // 同一次会话执行,「中途掐断连接、隔一会儿重连补齐」最终落进 daemon 库里的转录,
 // 必须与「全程不断连」逐字节相同 —— 断连只影响推送,不影响累积与 checkpoint。
 //
-// 这不再是逐条比对客户端收到的原始事件流:补齐只服务持久帧,拉回来的是块级内容而
-// 不是逐 token 的过程(规格「两级帧与补齐」的**刻意行为变化**),断连期间产生的那段
+// 判据不是逐条比对客户端收到的原始事件流:补齐只服务持久帧,拉回来的是块级内容而
+// 不是逐 token 的过程,断连期间产生的那段
 // 因此必然以不同的粒度到达 —— 直连时是若干条 TextDelta,补齐时是合并后的一个块。
 // 转录本身(消息行 + 块行)才是不随连接状态变化的那份真相,这正是「转录存储对齐」
 // 要保证的东西。
@@ -4159,7 +4153,7 @@ func (c *connStateLog) sawAfterReconnect(sessionID int64) bool {
 // 补齐落定**之后**才产生,用来验证会话确实回到了实时推送,而不是补完就哑了。
 //
 // phase2 以一次工具往返收尾而不是纯文本增量:逐 token 的正文只在收口(FinishTurn)
-// 时才定稿落库(决策 5,ShouldCheckpointAfter 不认 TextDelta),ToolResult 是本轮唯一
+// 时才定稿落库(ShouldCheckpointAfter 不认 TextDelta),ToolResult 是本轮唯一
 // 会触发 checkpoint 的时刻。没有它,断连期间产生的内容在重连那一刻根本还没落库,
 // 补齐也就无从谈起 —— 这不是本用例要验的东西,让 phase2 在落库之后再断连才问得到
 // 「重连补齐补不补得回来」。
@@ -4195,7 +4189,7 @@ func TestIntegration_ReconnectCatchUp_MatchesUninterruptedRun(t *testing.T) {
 		baselineResult = *result
 		require.NotEmpty(t, baselineEvents, "全程不断连也该收到事件")
 		assert.Equal(t, "onetwothreefourfive", previews.joined(),
-			"硬不变量 2:逐 token 的正文实时到达(它走呈现出口,不进转录)")
+			"逐 token 的正文实时到达(它走呈现出口,不进转录)")
 		baselineTranscript = daemonMessages(t, rig.d, convID(sid))
 		require.Len(t, baselineTranscript, 2, "一轮该落下用户 + assistant 两条消息")
 	})
@@ -4231,7 +4225,7 @@ func TestIntegration_ReconnectCatchUp_MatchesUninterruptedRun(t *testing.T) {
 
 		got = append(got, drainRuntimeEvents(t, events, 15*time.Second)...)
 
-		// 硬不变量:断连不改变最终落地的转录。daemon 侧的累积与 checkpoint 完全不
+		// 断连不改变最终落地的转录。daemon 侧的累积与 checkpoint 完全不
 		// 依赖有没有人在听,两次运行喂的是同一段事件脚本,落出来的消息行/块行必须
 		// 逐字节相同。
 		gotTranscript := daemonMessages(t, rig.d, convID(sid))
@@ -4242,7 +4236,7 @@ func TestIntegration_ReconnectCatchUp_MatchesUninterruptedRun(t *testing.T) {
 		}
 		assert.Equal(t, baselineResult.StopErr, result.StopErr, "断连不得把终态污染成失败")
 
-		// 硬不变量 1 的判据本身:同一段执行,断连重连之后**交付给调用方的那条流**
+		// 判据本身:同一段执行,断连重连之后**交付给调用方的那条流**
 		// 必须与全程不断连逐条相等 —— 不多一条(补齐重发已经看过的内容)、不少一条
 		// (断连期间的内容补不回来)、不换序。
 		assert.Equal(t, withoutWallClock(baselineEvents), withoutWallClock(got),
@@ -4429,7 +4423,7 @@ func (*haltingBackendRunner) Abort(context.Context, int64, uint64) (agentruntime
 // When  在同一个数据目录上重新起一台 daemon;
 // Then  崩溃之前 checkpoint 过的那些块仍在库里 —— 在途那一轮靠 checkpoint 抗崩溃,
 //
-//	不另立 WAL(决策 5,桌面端 dispatcher_runtime.go 是同一条)。
+//	不另立 WAL(桌面端 dispatcher_runtime.go 是同一条)。
 func TestIntegration_MidTurnCrash_KeepsTheCheckpointedBlocks(t *testing.T) {
 	toolInput, err := json.Marshal(map[string]any{"path": "README.md"})
 	require.NoError(t, err)
@@ -4490,13 +4484,13 @@ func daemonFrameSeqRows(t *testing.T, d *Daemon, sessionID int64) int64 {
 //
 //   - 报出的「最新 seq」就是持久编号计数器的末尾 —— 随后按它去 pull,拿回的最后
 //     一帧的号必须正好等于它,否则对端会把两者的差当成跳号;
-//   - 它**一行都不写**。规格明写清单无副作用(remote.Runtime.turnStartFloor 正是
+//   - 它**一行都不写**。清单无副作用(remote.Runtime.turnStartFloor 正是
 //     靠这一条在每代连接开轮前探一次高水位),取号只发生在「真要发布或真被补齐」
-//     那一刻(规格「帧编号」)。拿真去分配一次来回答高水位,会让一次只读探测替这个
+//     那一刻。拿真去分配一次来回答高水位,会让一次只读探测替这个
 //     对端的每一条对话都补齐编号。
 //
-// 跑完一轮之后台账里已经有号了:宿主实时发布持久帧时就取了(规格「两级帧与补齐」
-// 第 3 条)。所以判据不是「台账为空」,而是**清单前后一行不差**。
+// 跑完一轮之后台账里已经有号了:宿主实时发布持久帧时就取了。所以判据不是「台账为空」,而是**清单前后
+// 一行不差**。
 func TestIntegration_SessionList_ReportsTheHighWaterWithoutNumberingAnything(t *testing.T) {
 	rig := bootRemoteRig(t, []agentruntime.Event{
 		agentruntime.TextDelta{Text: "hello"},
@@ -4538,9 +4532,7 @@ func TestIntegration_SessionList_ReportsTheHighWaterWithoutNumberingAnything(t *
 
 // Given 一轮带着附件（浏览器控制台发的图走的就是 runtime.run 的 userBlocks）派发到 agentred;
 // When  去 agentred 自己的库里看那一行用户消息;
-// Then  文本块与附件块都在 —— 附件此前只到模型、从不进宿主的转录
-//
-//	(spec 2026-09-07-host-transcript-user-input 决策 3)。
+// Then  文本块与附件块都在 —— 附件不能只到模型、不进宿主的转录。
 //
 // blockCapturingRunner 记下这一轮 backend 真正收到的 UserBlocks —— 「附件送没送去
 // 执行」这件事只有在这里看得见。
@@ -4653,10 +4645,8 @@ func (*steerThenFinishRunner) Abort(context.Context, int64, uint64) (agentruntim
 //
 //	assistant」—— 与桌面端做宿主时(chat_svc.persistConsumedSteers)同形。
 //
-// 此前 agentred 把 SteerConsumed 整个丢掉(internal/pkg/transcript/dispatcher.go:37
-// 不注册它),插话文本一个字都不进转录,前后两段正文还被并成一个块:用户自己打的字
-// 从此哪儿都找不回来,那是 2026-09-05 不变量 1 的「漏」
-// (spec 2026-09-07-host-transcript-user-input 决策 1)。
+// SteerConsumed 不由共用的 dispatcher 处理(internal/pkg/transcript/dispatcher.go
+// 不注册它),agentred 不自己接住的话,插话文本一个字都不进转录,前后两段正文还被并成一个块。
 func TestIntegration_SteerConsumed_SegmentsTheHostTranscript(t *testing.T) {
 	rt := &steerThenFinishRunner{}
 	rig := bootRemoteRig(t, []agentruntime.Event{agentruntime.Done{}})
@@ -4691,7 +4681,7 @@ func TestIntegration_SteerConsumed_SegmentsTheHostTranscript(t *testing.T) {
 		`[{"type":"text","data":{"sourceDevice":"`+string(rigDeviceFingerprint)+`","sourceDeviceName":"test-mac",`+
 			`"text":"follow-up-from-user"}}]`,
 		messages[2].BlocksJSON,
-		"插话落成一行用户消息,并带**提交方**的来源标识(R17)")
+		"插话落成一行用户消息,并带**提交方**的来源标识")
 	assert.Equal(t, "assistant", messages[3].Role)
 	assert.Equal(t, `[{"type":"text","data":{"text":"after-steer"}}]`, messages[3].BlocksJSON)
 
@@ -4887,11 +4877,10 @@ func (*steerWhileToolNeverResolvesRunner) Abort(context.Context, int64, uint64) 
 //
 //	正文落进新开的那条 assistant。
 //
-// 桌面端做宿主时这条规则早就有(chat_svc.turnRun.applyLive 的「推迟至多一个事件」,
-// 用例 TestSend_SteerConsumedSplitsAnywayWhenPendingToolNeverResolves),而 agentred
-// 只在「工具收口」那一刻才 flush —— 结果不止是分段位置不同:插话被一路拖到轮末,再由
+// 与桌面端做宿主时同一条规则(chat_svc.turnRun.applyLive 的「推迟至多一个事件」,
+// 用例 TestSend_SteerConsumedSplitsAnywayWhenPendingToolNeverResolves)。只在「工具收口」
+// 那一刻才 flush 的话,插话会被一路拖到轮末,再由
 // turnTranscript.finish 连同 pendingSteers 一起丢掉,用户自己打的字哪儿都找不回来。
-// 同一件事两台宿主两种结果,正是 8012c2b3 要治的那条(决策 1)。
 func TestIntegration_SteerWhileToolNeverResolves_SegmentsAnyway(t *testing.T) {
 	rt := &steerWhileToolNeverResolvesRunner{
 		tail: []agentruntime.Event{agentruntime.TextDelta{Text: "after-steer"}, agentruntime.Done{}},
@@ -4979,7 +4968,7 @@ func TestIntegration_SteerAsTheLastEventOfTheTurn_StillLandsAtFinish(t *testing.
 // When  去问 claudecode runtime 拿没拿到 hook 位置簿;
 // Then  拿到了 —— 远端会话里 PostToolUse hook 的 cwd(Bash `cd` 之后的目录)只在这台
 //
-//	设备上可得(spec 决策 17),漏注入时 hook 照常上报、却没人把它盖到工具事件上,
+//	设备上可得,漏注入时 hook 照常上报、却没人把它盖到工具事件上,
 //	桌面端永远看不到远端会话的 `cd`。
 func TestIntegration_DaemonBoot_WiresTheClaudecodeHookLocations(t *testing.T) {
 	rig := bootRemoteRig(t, []agentruntime.Event{agentruntime.Done{}})

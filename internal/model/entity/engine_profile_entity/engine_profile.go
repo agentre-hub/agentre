@@ -12,8 +12,8 @@ import (
 	"github.com/agentre-hub/agentre/pkg/syncwire/engineruntime"
 )
 
-// EngineProfile 引擎配置（spec 2026-11-25 决策 2）：今天的后端去掉「在哪台设备上」与
-// 「CLI 在哪」两件事之后剩下的那份「用什么、怎么干活」。一份可被任意多个成员、部门引用；
+// EngineProfile 引擎配置：不含「在哪台设备上」与「CLI 在哪」的
+// 那份「用什么、怎么干活」。一份可被任意多个成员、部门引用；
 // 运行时类型创建后不可改（Update 不接 Type）。其中至多一份标为账号默认
 // （engine_profiles 上的部分唯一索引）。
 //
@@ -52,7 +52,7 @@ type EngineProfile struct {
 	// 其它后端类型必须保持空串，否则 Check 报 InvalidParameter。
 	DefaultPermissionMode string `gorm:"-"`
 	// DefaultModel 仅 claudecode 使用：spawn claude 子进程时下发的 --model 值。
-	// 只属于 CLI-native（未绑 provider）场景，是独立自由文本（spec 决策 13）。
+	// 只属于 CLI-native（未绑 provider）场景，是独立自由文本。
 	// 切换到 Agentre Provider 后保留但忽略该值（执行由 ModelTarget 决定），
 	// 切回 native 后恢复使用。空串 = 不下发 --model，走 CLI 默认。其它后端类型必须保持空串。
 	DefaultModel string `gorm:"-"`
@@ -87,7 +87,7 @@ type EngineProfile struct {
 	Status           int   `gorm:"column:status;type:int;not null;default:1"`
 	Createtime       int64 `gorm:"column:createtime;type:bigint;not null;default:0"`
 	Updatetime       int64 `gorm:"column:updatetime;type:bigint;not null;default:0"`
-	// SyncMeta 账号级同步元数据。sync_id 也是设备本地凭据槽位的键（决策 12）。
+	// SyncMeta 账号级同步元数据。sync_id 也是设备本地凭据槽位的键。
 	syncmeta_entity.SyncMeta `gorm:"embedded"`
 }
 

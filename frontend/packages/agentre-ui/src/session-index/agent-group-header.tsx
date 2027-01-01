@@ -12,18 +12,17 @@ import {
 } from "./group-header";
 
 /**
- * 「按 Agent」轴的组头（规格 2026-08-22「组头归一」）。
+ * 「按 Agent」轴的组头。
  *
  * 这一档的身份是**那一枚头像** —— 与行首那一槽、与 Agent 名单里的那一枚同一个
- * `AgentAvatar`，只是尺寸档不同。agentre-server 此前在这里只摆一颗 8px 色点，于是
- * 同一个 Agent 在桌面端是一张脸、在控制台是一个点。
+ * `AgentAvatar`，只是尺寸档不同。只摆一颗色点的话，
+ * 同一个 Agent 在行里是一张脸、在组头上是一个点。
  *
  * 图标同样不在这里解：那张注册表是宿主的产品决定，收的是已经画好的节点。
  */
 export type AgentGroupHeaderProps = {
   /**
-   * 这一组的 Agent。`avatarIcon` / `avatarDataUrl` 是完整身份（规格 2026-11-02
-   * 决策 17）：上传图片 ▸ 预设 ▸ 图标 ▸ 首字母。
+   * 这一组的 Agent。`avatarIcon` / `avatarDataUrl` 是完整身份：上传图片 ▸ 预设 ▸ 图标 ▸ 首字母。
    */
   agent: {
     name: string;

@@ -73,7 +73,7 @@ type Review struct {
 	Status     int   `gorm:"column:status;type:int;not null;default:1"`
 	Createtime int64 `gorm:"column:createtime;type:bigint;not null;default:0"`
 	Updatetime int64 `gorm:"column:updatetime;type:bigint;not null;default:0"`
-	// SyncMeta 账号级同步元数据（R1）。
+	// SyncMeta 账号级同步元数据。
 	syncmeta_entity.SyncMeta `gorm:"embedded"`
 }
 

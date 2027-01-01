@@ -16,8 +16,8 @@ func TestLabelCheck(t *testing.T) {
 	assert.Error(t, (&Label{Name: "", Tone: ToneRed}).Check(ctx))
 	assert.Error(t, (&Label{Name: "x", Tone: "rainbow"}).Check(ctx))
 	assert.Error(t, (&Label{Name: "x", Tone: ""}).Check(ctx))
-	// 标签一旦可自建,色调名就不能再等于用途:五档语义名经迁移 1:1 改写成颜色名后
-	// 不再是合法取值,否则目录与前端色调表会各留一套悄悄漂移。
+	// 标签可自建,色调名就不能等于用途:五档语义名不是合法取值,
+	// 否则目录与前端色调表会各留一套悄悄漂移。
 	for _, tone := range []string{"bug", "critical", "docs", "feature", "refactor"} {
 		assert.Error(t, (&Label{Name: "x", Tone: tone}).Check(ctx), tone)
 	}

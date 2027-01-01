@@ -21,8 +21,8 @@ import { isOrgSystemAgent, type OrgSelection } from "./types";
  * 的是不是它，都是宿主算好了递进来的。
  *
  * 形态是**内缩的圆角块**（列表左右各留一段内边距，见宿主容器），不是通栏条：没有
- * 下边框、没有左竖条，选中靠底色 + `aria-current`（与会话索引同一套，规格
- * 2026-08-19「删掉两根左竖条」）。行高压到 ≈28px —— 18px 头像、单行、12px 名字；
+ * 下边框、没有左竖条，选中靠底色 + `aria-current`（与会话索引同一套）。行高压到 ≈28px —— 18px 头
+ * 像、单行、12px 名字；
  * 描述不进索引，它在详情里。
  */
 export type OrgAgentRowProps = {
@@ -45,8 +45,8 @@ export type OrgAgentRowProps = {
   avatar?: React.ReactNode;
   /**
    * 这个 Agent 现在还有缺口（如不能对话）的原因文案，宿主翻译好了递进来。给了就在
-   * 名字后画一枚 6px status-waiting 点，并把原因并入选择按钮的可读名；不给则整行
-   * 与此前一致（agentre-server 不传）。
+   * 名字后画一枚 6px status-waiting 点，并把原因并入选择按钮的可读名；不给则不画
+   * （agentre-server 不传）。
    */
   gap?: string;
   /**
@@ -72,7 +72,7 @@ export function OrgAgentRow({
 }: OrgAgentRowProps) {
   const { t } = useUiTranslation();
   // 解构而不是留着 `dragHandle.` 前缀：把它的 ref 挂到 ref= 上会让整个绑定对象被
-  // react-hooks/refs 视作 ref，之后连 attributes 都读不得（宿主那侧踩过同一条）。
+  // react-hooks/refs 视作 ref，之后连 attributes 都读不得。
   const {
     ref: handleRef,
     attributes: handleAttributes,

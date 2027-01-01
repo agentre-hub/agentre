@@ -49,7 +49,7 @@ func TestLogoutRefusesWhileDaemonIsRunning(t *testing.T) {
 	assert.True(t, got.IsLoggedIn(), "a refused logout must not report success it cannot keep")
 }
 
-// 从未登录过账号的 daemon 上 logout 仍然是纯本地操作（前置规格 R19）：没有服务端
+// 从未登录过账号的 daemon 上 logout 仍然是纯本地操作：没有服务端
 // 地址、也没有凭据，无处可通知，因此一个请求都不该发出去。
 func TestLogoutClearsTheAccountWhenNoDaemonIsRunning(t *testing.T) {
 	dir := t.TempDir()

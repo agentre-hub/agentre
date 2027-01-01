@@ -40,7 +40,7 @@ export type TabProps = {
 
 // forwardRef + 透传剩余 props,让 Radix Tooltip 的 `asChild`(及未来其它 Slot 风格
 // 包装器)能把 onPointerEnter / onPointerLeave / data-state / ref 等挂到 Tab 的根
-// div 上。原先 plain function component 会把这些事件吞掉,导致 hover 浮窗不出现。
+// div 上。plain function component 会把这些事件吞掉,hover 浮窗就不出现。
 export const Tab = React.forwardRef<
   HTMLDivElement,
   TabProps &
@@ -95,7 +95,7 @@ export const Tab = React.forwardRef<
       className={cn(
         // 活动 tab 与下方的对话页顶带同色、上角同为 12px、底部反向圆角，连成一体；其余落在
         // 外框上，悬停出和活动 tab 同轮廓、淡一档的底。两者都见 tokens.css。Tab 之间不画
-        // 线（无边框改版）。isolate：悬停底画在 z-index -1 的 ::before 上，要沉在本 tab 的
+        // 线。isolate：悬停底画在 z-index -1 的 ::before 上，要沉在本 tab 的
         // 内容之下、而不是掉到 Tab 条的底色后面。
         // 负 z：所有 tab 沉在 Tab 条这一层叠上下文的负层（键盘焦点环画在它们之上）；活动
         // tab 比相邻 tab 高一层，相邻 tab 铺满整格的悬停底才不会盖住它的反向圆角。
@@ -124,10 +124,10 @@ export const Tab = React.forwardRef<
         }
       }}
     >
-      {/* 颜色与可及名都来自共享 statusConfig（规格 2026-08-23 决策 9 的同源要求）。
-          闲置维持今天的「没有记号」—— tab 条上一排灰点只是噪音。
+      {/* 颜色与可及名都来自共享 statusConfig。
+          闲置「没有记号」—— tab 条上一排灰点只是噪音。
           running 在头像右下角画脉冲绿点（与对话页顶带 SessionHeaderAgentMark 同语法），
-          不再在行首叠一颗点。窄于 140px 胶囊收起时 waiting/error 的行首点收成右上角角标。 */}
+          行首不另叠一颗点。窄于 140px 胶囊收起时 waiting/error 的行首点收成右上角角标。 */}
       {status === "idle" || running ? null : (
         <StatusDot
           data-testid="tab-status-dot"

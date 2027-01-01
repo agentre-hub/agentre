@@ -28,7 +28,7 @@ func TestLoginCompletesDeviceFlowAndPersistsOpaqueAccountState(t *testing.T) {
 	st, err := state.Load(dir)
 	require.NoError(t, err)
 
-	// 设备令牌是不透明的:login 从中读不出任何东西,账号标识只能向 server 要(H5)。
+	// 设备令牌是不透明的:login 从中读不出任何东西,账号标识只能向 server 要。
 	issued := "opaque-device-access-token"
 	var polls int
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

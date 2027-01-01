@@ -88,7 +88,7 @@ type HubLinkOptions struct {
 	// AccessTokenProvider re-resolves the bearer token at every dial. When set
 	// it takes precedence over the static AccessToken field. The daemon uses it
 	// to hand HubLink the freshest refreshed access token across reconnects
-	// without the link itself knowing how tokens are renewed (R4/R14): a token
+	// without the link itself knowing how tokens are renewed: a token
 	// that expires mid-connection is replaced by the fresh one on the next dial.
 	AccessTokenProvider func() string
 	// Header carries extra handshake headers sent on every dial (agrctl names the
@@ -103,9 +103,8 @@ type HubLinkOptions struct {
 	// MaxFrameBytes 是单帧载荷的读上限,0 取 defaultMaxFrameBytes。
 	//
 	// 中继帧是账号服务器转发过来的**另一台设备**的字节,不是本机可信输入:没有
-	// 上限,对面说多大这边就分配多大。直连那条 WebSocket 一直是有界的,这一条必须
-	// 同样有界,而且两处该是同一个数 —— 那个数如今由 wirelimits 拥有,零值退回
-	// defaultMaxFrameBytes 就取它。
+	// 上限,对面说多大这边就分配多大。它与直连那条 WebSocket 用同一个数,由 wirelimits
+	// 拥有,零值退回 defaultMaxFrameBytes 就取它。
 	MaxFrameBytes int64
 
 	// RetryWait is the clock seam for retry tests. Production waits for delay
@@ -245,7 +244,7 @@ func (l *HubLink) Run(ctx context.Context) error {
 	// 60s 也照样是每天上千行。说清楚一次，比重复一千遍有用。
 	rejectedLogged := false
 	// refreshTried gates RefreshCredential to at most one attempt per rejection
-	// episode (P2): set once we know the outcome of that attempt (success, or a
+	// episode: set once we know the outcome of that attempt (success, or a
 	// confirmed permanent rejection), so a repeated 401 in the same episode
 	// falls straight to the existing permanent branch instead of calling the
 	// refresher again. A transient refresh failure leaves it false so the next

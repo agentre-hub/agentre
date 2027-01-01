@@ -182,7 +182,7 @@ describe("desktop Agent shared identity", () => {
     },
   );
 
-  // 成员不再因「没有执行目标」而不能保存（规格 2026-11-25）：留下的不合法快照只有空名字。
+  // 成员不再因「没有执行目标」而不能保存：留下的不合法快照只有空名字。
   it("Given an invalid whole snapshot (blank name), When picking a color or flushing, Then no save bypasses validation", async () => {
     vi.useFakeTimers();
     const { onUpdate, unmount } = setup();

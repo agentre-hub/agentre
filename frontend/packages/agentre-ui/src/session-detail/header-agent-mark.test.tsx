@@ -68,7 +68,7 @@ describe("SessionHeaderAgentMark", () => {
     expect(screen.getByTestId("icon")).toBeInTheDocument();
   });
 
-  // 规格 2026-11-02 决策 17：这枚记号此前只画首字母，现在按完整身份显示。
+  // 这枚记号按完整身份显示。
   it("Given 上传图片, When 渲染, Then 画的是图片", () => {
     render(
       <SessionHeaderAgentMark

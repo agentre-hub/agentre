@@ -1,8 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// config:changed / sync:applied 是「本机或另一台设备写完了这五类资源」的两条事件
-// （docs/specs/2026-09-22-agrctl-resource-management.md「Real-time refresh」）；组织页
+// config:changed / sync:applied 是「本机或另一台设备写完了这五类资源」的两条事件；组织页
 // 要在它们到达时就地重拉，不显示任何提示条或 loading 横幅。
 const runtimeHandlers = new Map<string, Set<(payload: unknown) => void>>();
 vi.mock("../../../../../wailsjs/runtime/runtime", () => ({
@@ -225,7 +224,7 @@ describe("useOrgData", () => {
   });
 });
 
-// B1：写失败不再把整页换成一句原话 —— 失败抛回调用方（弹窗 / 自动保存 / 拖拽各自
+// 写失败不把整页换成一句原话 —— 失败抛回调用方（弹窗 / 自动保存 / 拖拽各自
 // 决定怎么说），页面内容原样留着；只有「从没加载出来过」才是整页的失败态。
 describe("useOrgData 写失败与加载失败", () => {
   const EVA = { id: 2, name: "Eva", departmentId: 1, sortOrder: 1 };
@@ -361,7 +360,7 @@ describe("useOrgData 写失败与加载失败", () => {
     expect(result.current.agents).toHaveLength(2);
   });
 
-  // 成员 / 部门的引擎设置（规格 2026-11-25「成员与部门」）：写口与其它写入同走 mutate，写完
+  // 成员 / 部门的引擎设置：写口与其它写入同走 mutate，写完
   // LoadOrg 重拉 —— 这几个窄写口不发 config:changed，索引行尾的生效配置名靠这次重拉更新。
   it("Given the page loads, When engine profiles answer, Then they are exposed next to the org tree", async () => {
     installAppMock({

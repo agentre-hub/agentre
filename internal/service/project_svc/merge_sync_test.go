@@ -71,7 +71,7 @@ func TestProjectSvcMerge_NotifiesEachReassignedIssue(t *testing.T) {
 	assert.Equal(t, sync_svc.OpUpdate, moved["issue-a"].Op)
 	assert.Equal(t, int64(11), moved["issue-a"].LocalID)
 	assert.Equal(t, int64(4), moved["issue-b"].Meta.SyncVersion,
-		"基版本是改挂之前行上的那一版（R4a）")
+		"基版本是改挂之前行上的那一版")
 }
 
 // txAwareSync 记下每条通知发出的那一刻：事务提交了没有、手里拿的是不是事务的 ctx。
@@ -103,7 +103,7 @@ func registerTxAwareSync(t *testing.T, tx *fakeTx) *txAwareSync {
 	return rec
 }
 
-// 要求 4：合并的任一步失败时，库里不留下已执行步骤的改动，也不发出任何同步通知。
+// 合并的任一步失败时，库里不留下已执行步骤的改动，也不发出任何同步通知。
 // 这里前五步都已经执行（任务也已整批改挂），第六步读路径记录时失败。
 func TestProjectSvcMerge_GivenALaterStepFails_ThenTheTxRollsBackAndNothingIsAnnounced(t *testing.T) {
 	ctx, m, svc := setupMergeTest(t)
@@ -138,7 +138,7 @@ func TestProjectSvcMerge_GivenALaterStepFails_ThenTheTxRollsBackAndNothingIsAnno
 	assert.Empty(t, rec.seen, "合并没有成功，已改挂的任务一条都不能上行")
 }
 
-// 要求 4：合并成功时，每一步读写都在同一个事务里，同步通知在提交之后、用外层 ctx
+// 合并成功时，每一步读写都在同一个事务里，同步通知在提交之后、用外层 ctx
 // 发出，次序与逐条发出时一致（先各条被改挂的任务，再是被合并掉的项目）。
 //
 // 用外层 ctx 是硬约束：NotifyLocalChange 用 ctx 写出站队列，再以
@@ -195,7 +195,7 @@ func TestProjectSvcMerge_GivenItSucceeds_ThenNotificationsFollowTheCommitOutside
 }
 
 // TestProjectSvcMerge_GivenTheIssueListFails_StillCompletesTheMerge 那一次读取只为
-// 同步层服务（同步未装配时压根不发生），因此它失败时不能否决用户的合并（R8，与
+// 同步层服务（同步未装配时压根不发生），因此它失败时不能否决用户的合并（与
 // project_svc.memberSyncMeta / issue_svc.labelLinksBefore 同一口径）。
 func TestProjectSvcMerge_GivenTheIssueListFails_StillCompletesTheMerge(t *testing.T) {
 	ctx, m, svc := setupMergeTest(t)

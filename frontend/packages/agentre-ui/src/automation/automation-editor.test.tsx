@@ -506,7 +506,7 @@ describe("AutomationEditor", () => {
     expect(screen.getByText("需在执行设备上填写")).toBeInTheDocument();
   });
 
-  it("Given cards in the editor, When rendered, Then they appear in spec order: Name/ExecDevice, Trigger, Data Source, Invoke Agent, Save", () => {
+  it("Given cards in the editor, When rendered, Then they appear in order: Name/ExecDevice, Trigger, Data Source, Invoke Agent, Save", () => {
     renderEditor();
 
     const name = screen.getByLabelText("名称");

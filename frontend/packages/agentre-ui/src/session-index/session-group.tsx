@@ -49,7 +49,7 @@ type SessionGroupProps = React.ComponentProps<"article"> & {
   // Attention 气泡（折叠态也始终可见；展开态过滤掉 unread/selected 这类「软」rank）
   attentionSessions?: SessionRowModel[];
   // 折叠态专用 attention 气泡。项目树用它把后代项目的 attention 汇总到
-  // 折叠父级；不传时保持旧行为。
+  // 折叠父级；不传则折叠态不汇总。
   collapsedAttentionSessions?: SessionRowModel[];
 
   // 子节点插槽：在 sessions 列表之后渲染（仍在 grid 展开动画容器内），
@@ -57,10 +57,10 @@ type SessionGroupProps = React.ComponentProps<"article"> & {
   renderAfterSessions?: React.ReactNode;
 
   // 会话行右键菜单（可选）：任一 handler 提供才在 SessionRow 上渲染对应菜单项。
-  // 项目页（ProjectCard）不传 → 保持旧行为（无右键菜单）。
+  // 项目页（ProjectCard）不传 → 没有右键菜单。
   //
   // ID 是**原始字符串身份**：desktop 在自己的 adapter 里转本地数字主键，server
-  // 直接用复合键。包内不再做身份强转（规格 2026-09-16 决策 3）。
+  // 直接用复合键。包内不做身份强转。
   onOpenInNewTab?: (sessionId: string) => void;
   onRenameSession?: (sessionId: string, title: string) => void;
   onDeleteSession?: (sessionId: string) => void;

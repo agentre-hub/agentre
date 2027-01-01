@@ -17,8 +17,8 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
 )
 
-// inject_subagent_test.go 钉住桌面端 → agentred 的子会话事件注入(spec 2026-10-27「agrctl send
-// 子代理卡」Remote sessions 第 2 条):父会话在 agentred 上执行时,桌面端把 `agrctl send --wait`
+// inject_subagent_test.go 钉住桌面端 → agentred 的子会话事件注入:
+// 父会话在 agentred 上执行时,桌面端把 `agrctl send --wait`
 // 子会话的事件经 runtime.injectSubagentEvents 交给 agentred,由它写进自己的父转录。请求带着
 // 这条会话的线上身份与发起端,事件按 agentred 解码的同一套编码逐条原样到达。
 

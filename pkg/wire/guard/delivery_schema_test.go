@@ -7,7 +7,6 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
-	"github.com/agentre-hub/agentre/pkg/wire/protocolversion"
 )
 
 // Given 运行中发消息的送达约定，
@@ -16,8 +15,6 @@ import (
 // 消息、被「立即」截断的一轮都有位置，且没有为此新增 RPC 方法。
 func TestSchema_GivenRunningMessageDelivery_ThenEveryFactHasAField(t *testing.T) {
 	t.Parallel()
-
-	require.Equal(t, "0.15.0", protocolversion.Protocol())
 
 	want := map[protoreflect.Name][]protoreflect.Name{
 		"RuntimeCapabilitiesRequest":        {"conversation_id"},

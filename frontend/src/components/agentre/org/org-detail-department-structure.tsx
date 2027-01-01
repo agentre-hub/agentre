@@ -34,7 +34,7 @@ export function OrgDetailDepartmentStructure({
   leadAgentId: number;
   onPickParent: (parentId: number) => void;
   onPickLead: (leadAgentId: number) => void;
-  /** 「成员默认引擎」：排在「归属 / 负责人」之下（规格 2026-11-25「部门」）。 */
+  /** 「成员默认引擎」：排在「归属 / 负责人」之下。 */
   engineField?: React.ReactNode;
 }) {
   const { t } = useTranslation();

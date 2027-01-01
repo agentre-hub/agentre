@@ -12,21 +12,20 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 )
 
-// accountCredentialVerifier 在桌面端这一侧兑现 H1:入站对端出示的账号凭据向
+// accountCredentialVerifier 是桌面端这一侧的凭据核验:入站对端出示的账号凭据向
 // server 在线核验(auth.Introspector,与 agentred 的 HandleAccount 共用同一份
 // 缓存与错误分类实现),核验通过的账号还必须等于这台桌面端自己登录的账号。
 //
-// 它**不**自己维护公钥缓存或验签:那一整套本地面已经随决策(H6)删除,吊销从此
-// 对两种执行端同样立即生效,不再受限于桌面端从未有过的吊销轮询。
+// 它**不**自己维护公钥缓存或验签,吊销因此对两种执行端同样立即生效。
 type accountCredentialVerifier struct {
 	// account 交出本机登录的账号 id;未登录时交出空串、不返回错误(接收方未就绪,
-	// 与「凭据核验失败」是两件事,调用方据此统一按 H4 拒绝,不必先摸一次网络)。
+	// 与「凭据核验失败」是两件事,调用方据此统一拒绝,不必先摸一次网络)。
 	account    func(ctx context.Context) (accountID string, err error)
 	introspect func(ctx context.Context, credential string) (auth.Introspection, error)
 }
 
 // errAccountModePeerRefused 拒绝 cli 设备与个人 token:账号模式看不到只在桌面本机
-// 执行的会话(规格「执行者与会话引用」),桌面端因此不收这两类入站对端。它不是
+// 执行的会话,桌面端因此不收这两类入站对端。它不是
 // -32001:凭据本身没被拒,对端刷新凭据重试只会再撞一次。
 var errAccountModePeerRefused = &rpcerror.Error{
 	Code:    rpcerror.CodeScopeDenied,
@@ -48,8 +47,8 @@ func (v *accountCredentialVerifier) Verify(ctx context.Context, credential strin
 		return auth.Introspection{}, err
 	}
 	if accountID == "" {
-		// H4:这台桌面端自己都不知道登录了哪个账号,没有任何东西可比,握手按
-		// 「接收方未就绪」拒绝 —— 与今天「缺少验证材料」同一形态,不打一次网络。
+		// 这台桌面端自己都不知道登录了哪个账号,没有任何东西可比,握手按
+		// 「接收方未就绪」拒绝,不打一次网络。
 		return auth.Introspection{}, auth.ErrReceiverNotReady
 	}
 	verified, err := v.introspect(ctx, credential)
@@ -57,7 +56,7 @@ func (v *accountCredentialVerifier) Verify(ctx context.Context, credential strin
 		return auth.Introspection{}, err
 	}
 	// 同一账号才是对端。跨账号的凭据即使 server 核验通过也不是这台桌面端的对端 ——
-	// 与今天「凭据被拒」同一错误,不额外泄露「它属于谁」。
+	// 答「凭据被拒」同一错误,不额外泄露「它属于谁」。
 	if verified.AccountID != accountID {
 		logger.Ctx(ctx).Info("peer.accountCredentialVerifier: rejected a credential that belongs to another account",
 			zap.String("accountId", accountID), zap.String("credentialAccountId", verified.AccountID))
@@ -72,7 +71,7 @@ func (v *accountCredentialVerifier) Verify(ctx context.Context, credential strin
 }
 
 // desktopAccountID 交出这台桌面端当前登录的账号 id。没有单例、状态读不到或未
-// 登录时交出空串:调用方(accountCredentialVerifier)据此统一走 H4,不当作错误。
+// 登录时交出空串:调用方(accountCredentialVerifier)据此答「接收方未就绪」,不当作错误。
 func desktopAccountID(ctx context.Context) (string, error) {
 	svc := server_svc.Server()
 	if svc == nil {
@@ -92,7 +91,7 @@ func desktopAccountID(ctx context.Context) (string, error) {
 // IntrospectCredential,后者持有桌面端自己的 server 地址、access token 与
 // 刷新路径,核验本体(在线核验、60 秒成功缓存、错误分类)全在 auth.Introspector。
 //
-// 未装配单例(引导尚未完成)时按 H4 交回「接收方未就绪」,不当作「凭据不合法」。
+// 未装配单例(引导尚未完成)时交回「接收方未就绪」,不当作「凭据不合法」。
 func introspectInboundCredential(ctx context.Context, credential string) (auth.Introspection, error) {
 	svc := server_svc.Server()
 	if svc == nil {

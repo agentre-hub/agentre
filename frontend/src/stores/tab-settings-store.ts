@@ -3,13 +3,13 @@ import { create } from "zustand";
 import { GetAppSetting, UpdateAppSettings } from "../../wailsjs/go/app/App";
 import type { app_settings_svc } from "../../wailsjs/go/models";
 
-/** 标签栏的本机偏好（spec 2026-11-17-group-new-tabs-by-project）。 */
+/** 标签栏的本机偏好。 */
 export type TabSettings = {
   /** 新建对话的标签页插到同一顶层项目族最后一个标签页右侧。 */
   groupNewByProject: boolean;
 };
 
-// 默认关闭：用户自己打开才改标签顺序（spec 决策 7）。
+// 默认关闭：用户自己打开才改标签顺序。
 export const DEFAULT_TAB_SETTINGS: TabSettings = {
   groupNewByProject: false,
 };

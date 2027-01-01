@@ -35,9 +35,8 @@ func TestOutboundQueueRepo_ListByAccount(t *testing.T) {
 
 // TestOutboundQueueRepo_DeleteMany 钉死批量删除走**一条** DELETE ... IN (...)。
 //
-// 此前上行刷队列是 for id := range ids { Delete(id) },每条一个 autocommit 事务
-// (BEGIN IMMEDIATE + commit)。实测本机 sync_outbound_queue 积压 871 行,一次刷
-// 队列就是 871 次取写锁 —— 而这把锁正好和流式落库抢同一个 SQLite 写锁。
+// 逐条 Delete(id) 每条是一个 autocommit 事务(BEGIN IMMEDIATE + commit),队列积压几百行
+// 就是几百次取写锁 —— 而这把锁正好和流式落库抢同一个 SQLite 写锁。
 func TestOutboundQueueRepo_DeleteMany(t *testing.T) {
 	ctx, mock, repo := setupOutboundQueueRepo(t)
 	mock.ExpectBegin()
@@ -81,9 +80,8 @@ func TestOutboundQueueRepo_DeleteManyChunksBeyondVariableLimit(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-// TestOutboundQueueRepo_CreateMany 钉死批量入队走**一条** INSERT 语句(要求 15)：
-// 此前 enqueue 是 for row := range rows { Create(row) },一条改动带 k 个从属行就是
-// k+1 次单独的 BEGIN IMMEDIATE。
+// TestOutboundQueueRepo_CreateMany 钉死批量入队走**一条** INSERT 语句:
+// 逐行 Create 的话,一条改动带 k 个从属行就是 k+1 次单独的 BEGIN IMMEDIATE。
 func TestOutboundQueueRepo_CreateMany(t *testing.T) {
 	ctx, mock, repo := setupOutboundQueueRepo(t)
 	mock.ExpectBegin()
@@ -147,9 +145,7 @@ func TestOutboundQueueRepo_CreateManyPropagatesError(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-// TestOutboundQueueRepo_ReassignAccount 钉死匿名认领走**一条** UPDATE(要求 15)：
-// 此前 claimAnonymousQueue 是先读整批行,再逐行 Create + Delete,M 行就是
-// 1 次读 + 2M 次写事务,且这一对不是原子的。改成一条集合 UPDATE 后原行的 id、
+// TestOutboundQueueRepo_ReassignAccount 钉死匿名认领走**一条** UPDATE:原行的 id、
 // EntitySyncID、Op、QueuedAt 都不变——只有 sync_account_id 换了主人。
 func TestOutboundQueueRepo_ReassignAccount(t *testing.T) {
 	ctx, mock, repo := setupOutboundQueueRepo(t)

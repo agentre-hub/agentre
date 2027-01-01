@@ -29,7 +29,7 @@ func launchMessageWithSubagentState(id, sessionID int64, toolCallID string) *cha
 	return &chat_entity.Message{ID: id, SessionID: sessionID, Role: "assistant", BlocksJSON: blocksJSON, Seq: 4}
 }
 
-// TestDriveSubagentActivity_NestsChildrenAndPersists 是 Task 5 基石:一轮后台 subagent
+// TestDriveSubagentActivity_NestsChildrenAndPersists:一轮后台 subagent
 // 内部活动流被嵌套渲染回发起卡(emit StreamSubagentActivityStarted),实时 stream,并把
 // 新嵌套块跨消息落库进发起消息(AppendSubagentChildren)。
 func TestDriveSubagentActivity_NestsChildrenAndPersists(t *testing.T) {
@@ -268,10 +268,10 @@ func TestDriveSubagentActivity_ProgressUpdatesSpawnCard(t *testing.T) {
 	})
 }
 
-// TestDriveSubagentActivity_ModelUpdatesSpawnCard 锁定 R6/A9:后台 subagent 在会话
+// TestDriveSubagentActivity_ModelUpdatesSpawnCard 锁定:后台 subagent 在会话
 // **空闲活动轮**首次解出实际模型时,模型必须跨轮定向写回发起消息,且不改写该块已有的
 // 进度字段(工具数 / tokens / last_tool_name) —— 前台 per-turn 路径的 first-wins +
-// 不清空累计态语义(任务 3)在这条跨轮路径上同样成立。
+// 不清空累计态语义在这条跨轮路径上同样成立。
 func TestDriveSubagentActivity_ModelUpdatesSpawnCard(t *testing.T) {
 	convey.Convey("空闲活动轮里首次解出模型时跨轮写回发起卡", t, func() {
 		m := setupChatTest(t)
@@ -331,12 +331,12 @@ func TestDriveSubagentActivity_ModelUpdatesSpawnCard(t *testing.T) {
 	})
 }
 
-// TestDriveSubagentActivity_ModelMirroredToSessionStream 锁定 wrap-up 复审 Finding 1:
-// subagentActivityEmitter.Emit 的会话级镜像 switch(subagent_activity.go:170-173)只转发
-// subagent_started/progress/done,漏了 subagent_model。ChatStreamsHost 只把 per-turn 流的
-// 事件合并进那条流的 liveBlocks,而空闲活动轮的派遣卡(发起消息的 tool_use 块)早已落库、
-// 不在任何 liveBlocks 里 —— 这正是该镜像存在的原因(同一注释 + sess-2275)。模型事件不镜像
-// 到会话级流,活动轮里模型徽标就永远不出现,直到 StreamDone 触发 reloadSession() 才补上。
+// TestDriveSubagentActivity_ModelMirroredToSessionStream 锁定:
+// subagentActivityEmitter.Emit 的会话级镜像除 subagent_started/progress/done 外还要转发
+// subagent_model。ChatStreamsHost 只把 per-turn 流的事件合并进那条流的 liveBlocks,而空闲活动
+// 轮的派遣卡(发起消息的 tool_use 块)早已落库、不在任何 liveBlocks 里 —— 这正是该镜像存在的原
+// 因。模型事件不镜像到会话级流,活动轮里模型徽标就永远不出现,直到 StreamDone 触发
+// reloadSession() 才补上。
 func TestDriveSubagentActivity_ModelMirroredToSessionStream(t *testing.T) {
 	convey.Convey("空闲活动轮里 subagent_model 也要镜像到会话级流,前端才能实时刷新已落库的发起卡", t, func() {
 		m := setupChatTest(t)
@@ -389,7 +389,7 @@ func TestDriveSubagentActivity_ModelMirroredToSessionStream(t *testing.T) {
 }
 
 // TestDriveSubagentActivity_ModelAlreadyRecorded_NoRedundantPatch 验证跨轮路径与
-// per-turn 路径(任务 3)一致的 first-wins:模型已记录后,同一子代理后续活动轮里再遇到
+// per-turn 路径一致的 first-wins:模型已记录后,同一子代理后续活动轮里再遇到
 // 别的内部模型帧,既不改写已记录的值,也不会仅为了「同一个模型」白跑一次读-改-写
 // (同 TestDriveSubagentActivity_NoProgressSkipsPatch 的动机)。
 func TestDriveSubagentActivity_ModelAlreadyRecorded_NoRedundantPatch(t *testing.T) {

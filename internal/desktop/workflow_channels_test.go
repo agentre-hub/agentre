@@ -1,11 +1,10 @@
-// Guard test for task 7 of the build-channels plan: CI must gate release.yml on the
+// Guard test for the build channels: CI must gate release.yml on the
 // exact two accepted tag shapes, every wails build (all three workflows) must carry
 // the paths.buildChannel ldflag, each workflow must resolve the right channel, and
-// packaging must use the channel identity script's output instead of the old
+// packaging must use the channel identity script's output instead of
 // hard-coded Agentre.app / usr/bin/agentre / Name=Agentre literals. This is a source
 // review, not an execution of the real workflow: GitHub Actions itself only runs on a
-// real push/schedule/dispatch (see docs/specs/2026-09-17-build-channels.md "Testing
-// decisions"), so the checks below read the committed YAML text and, for the tag
+// real push/schedule/dispatch, so the checks below read the committed YAML text and, for the tag
 // gate, actually execute its extracted shell body against sample tags.
 package desktop
 
@@ -88,9 +87,9 @@ func extractRunBlock(t *testing.T, content, marker string) string {
 }
 
 // TestWorkflowReleaseTagGate proves release.yml's tag validation accepts exactly
-// vX.Y.Z and vX.Y.Z-beta.N (design decisions 5, 6, 9) and rejects every other shape,
+// vX.Y.Z and vX.Y.Z-beta.N and rejects every other shape,
 // including -rc, before any build job — by running the extracted gate script itself
-// against the sample tags called out in the task (v1.2.3, v1.2.3-beta.4, v1.2.3-rc.1,
+// against the sample tags (v1.2.3, v1.2.3-beta.4, v1.2.3-rc.1,
 // v1.2, 1.2.3).
 func TestWorkflowReleaseTagGate(t *testing.T) {
 	script := extractRunBlock(t, readWorkflow(t, "release.yml"), "Validate tag shape and resolve channel")

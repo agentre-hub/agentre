@@ -15,7 +15,7 @@ import (
 )
 
 // Status.CaughtUp 回答「本机的数据是不是这个账号的全部」。LastSuccessAt 每落一页就更新，
-// 首轮拉到一半时已经非零，不能拿来判断「账号里没有某样东西」（规格 2026-12-18 决策 3）。
+// 首轮拉到一半时已经非零，不能拿来判断「账号里没有某样东西」。
 
 func caughtUp(t *testing.T, h *harness) bool {
 	t.Helper()

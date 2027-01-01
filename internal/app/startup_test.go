@@ -116,7 +116,7 @@ func waitAgrctlSettled(t *testing.T, done <-chan struct{}) {
 	}
 }
 
-// 规格 2026-12-01「桌面端启动时」:原生卡的启动清理只在主实例上跑。Linux 上 Wails 先起
+// 原生卡的启动清理只在主实例上跑。Linux 上 Wails 先起
 // OnStartup、后抢单实例锁,第二个实例在页面加载之前就退出了 —— 页面加载完(DomReady)才证明
 // 本进程是主实例。清理跑在后台,不挡启动;界限是启动那一刻,不是确认主实例那一刻。
 func TestRunStartupRecovery_SettlesUnfinishedNativeCardsOnlyOnceConfirmedPrimary(t *testing.T) {

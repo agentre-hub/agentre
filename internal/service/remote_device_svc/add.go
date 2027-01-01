@@ -23,7 +23,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// pairingCodeLen 与 spec §4.3 一致 — base32 6 字符。
+// pairingCodeLen — base32 6 字符。
 const pairingCodeLen = 6
 
 func nowMs() int64 { return time.Now().UnixMilli() }
@@ -37,7 +37,7 @@ func (s *service) Add(ctx context.Context, req AddRequest) (*DeviceView, error) 
 		return nil, err
 	}
 	// 按地址查到的是账号直连行时先不判「已配对」：用户多半正照着 agentred 印出的地址给同一台
-	// 机器手动配对（D14）。握完手按指纹决定：同一台就转成手动配对行，否则地址属于别的机器。
+	// 机器手动配对。握完手按指纹决定：同一台就转成手动配对行，否则地址属于别的机器。
 	urlHeldByAccountDirect := existing.IsAccountDirect()
 	if existing != nil && !urlHeldByAccountDirect {
 		return nil, i18n.NewError(ctx, code.RemoteDeviceAlreadyPaired)
@@ -73,7 +73,7 @@ func (s *service) Add(ctx context.Context, req AddRequest) (*DeviceView, error) 
 	if existing, ferr := s.repo.FindByFingerprint(ctx, result.DaemonFingerprint); ferr != nil {
 		return nil, ferr
 	} else if existing != nil {
-		// D14：一台「来自账号的直连」的机器（有地址/证书/账号凭据，但没被本机手动
+		// 一台「来自账号的直连」的机器（有地址/证书/账号凭据，但没被本机手动
 		// LAN 配对过）同样要走升级路径，而不是「已配对」拒绝——手动配对赢，把它
 		// 转成手动配对行，此后不再随账号登出被清（ClearAccountDirect 只认
 		// IsAccountDirect）。真正已经手动配对过的行（两者都不是）才拒绝。

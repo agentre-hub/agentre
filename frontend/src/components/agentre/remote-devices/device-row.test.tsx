@@ -91,7 +91,7 @@ describe("DeviceRow", () => {
     renderRow(baseDevice);
     expect(screen.getByText("OS Default")).toBeInTheDocument();
   });
-  // spec 2026-11-25「设备页」:离线写「离线 · 上次在线 <时间>」;从没在线过就只说离线。
+  // 离线写「离线 · 上次在线 <时间>」;从没在线过就只说离线。
   it("says Offline without a time when it was never online", () => {
     renderRow(baseDevice);
     expect(screen.getByText("Offline")).toBeInTheDocument();
@@ -141,7 +141,7 @@ describe("DeviceRow", () => {
   });
 
   // ── 远端 agentred 的版本与升级出口 ─────────────────────────────────────────
-  // 版本挂在副行（决策 17）：标题行已经有状态点、TLS 徽章与路径 chip，再加一枚
+  // 版本挂在副行：标题行已经有状态点、TLS 徽章与路径 chip，再加一枚
   // 就把设备名挤没了。
   describe("the remote agentred's build", () => {
     const releaseBuild: DeviceRowModel = {
@@ -186,7 +186,7 @@ describe("DeviceRow", () => {
       expect(screen.getByText("0.5.2")).toBeInTheDocument();
     });
 
-    // 决策 5：未注入版本的构建自称 1.0.0，比任何 0.x 正式版都「新」。短 commit
+    // 未注入版本的构建自称 1.0.0，比任何 0.x 正式版都「新」。短 commit
     // 为空是唯一判据 —— 它显示为开发构建，且永不劝升。
     it("shows a build with no short commit as a development build and never nudges it", () => {
       render(
@@ -234,7 +234,7 @@ describe("DeviceRow", () => {
     });
   });
 
-  // spec「设备页」每行显示系统：未登录账号时没有账号清单那一行，已配对 agentred 的系统取自
+  // 每行显示系统：未登录账号时没有账号清单那一行，已配对 agentred 的系统取自
   // 它心跳里自报的 GOOS/GOARCH。
   it("shows a paired agentred's self-reported OS while logged out", () => {
     renderRow({
@@ -266,7 +266,7 @@ describe("DeviceRow", () => {
     expect(screen.queryByText("linux/amd64")).not.toBeInTheDocument();
   });
 
-  // ── R15 可达路径 chips ─────────────────────────────────────────────────────
+  // ── 可达路径 chips ─────────────────────────────────────────────────────────
   it("renders the in-use LAN path highlighted and the relay path available", () => {
     const d: DeviceRowModel = {
       ...baseDevice,
@@ -412,7 +412,7 @@ describe("DeviceRow", () => {
     });
   });
 
-  // ── 远程一键升级(spec「远程一键升级」+「桌面端呈现」)───────────────────
+  // ── 远程一键升级───────────────────
   // 全程用 fireEvent + 手工 flush(而不是 userEvent)驱动交互:这组用例要用假
   // 时钟推进 5 分钟超时,userEvent 自带的内部延时与假时钟搭配在这个环境里会
   // 挂住 —— 与 login-dialog.test.tsx 的轮询用例同一个规避方式。
@@ -622,7 +622,7 @@ describe("DeviceRow", () => {
     });
 
     /**
-     * 拒绝原因是结构化枚举,界面据它说人话。此前这一档只画 `phase.message` ——
+     * 拒绝原因是结构化枚举,界面据它说人话。只画 `phase.message` 的话,
      * 中文/英文界面上都是 daemon 的 Go 原话(`cannot replace …: permission denied;
      * re-run with enough privileges to write …`),而那句话真正说的只有「没权限写」。
      */
@@ -676,7 +676,7 @@ describe("DeviceRow", () => {
       expect(
         screen.getByTestId("device-upgrade-detail-1").textContent,
       ).toContain("relay is offline");
-      // 规格 S5「unknown：中文标题 + 折叠详情」：原话只在默认折叠的详情里。
+      // 认不出的失败是中文标题 + 折叠详情：原话只在默认折叠的详情里。
       const details = screen
         .getByTestId("device-upgrade-detail-1")
         .closest("details");
@@ -684,7 +684,7 @@ describe("DeviceRow", () => {
       expect(details).not.toHaveAttribute("open");
     });
 
-    // 规格 S5：带码的失败，后端那句本地化文案就是事实，当正文说出来；桥上的
+    // 带码的失败，后端那句本地化文案就是事实，当正文说出来；桥上的
     // `agentre-code:` 前缀不上界面，也不被折进详情里藏起来。
     it("Given a coded bridge failure, When the upgrade is refused, Then the backend sentence is the body and no detail is shown", async () => {
       mockUpgrade.mockRejectedValueOnce("agentre-code:20405 连不上设备");
@@ -707,12 +707,12 @@ describe("DeviceRow", () => {
       expect(document.body).not.toHaveTextContent("agentre-code");
     });
 
-    // 决策 18:一键升级与可复制的命令**始终并列**在同一处,不按状态二选一 ——
+    // 一键升级与可复制的命令**始终并列**在同一处,不按状态二选一 ——
     // 协议不匹配那一态下一键升级必然够不着(握手都没过),命令是唯一出口;始终并列
-    // 则只有一套布局,用户也能自己选。spec「桌面端呈现」把桌面端的那一处点名为动作
-    // 菜单:「菜单里同时给出可复制的 agentred update 命令,作为一键升级不可用时的
-    // 兜底」。因此这条断言走的是「有新版本」与「已是最新」两态 —— 命令只在协议不
-    // 匹配/超时那两个坏结局才出现,就正是它要挡住的「按状态二选一」。
+    // 则只有一套布局,用户也能自己选。桌面端的那一处是动作菜单:菜单里同时给出可复制的
+    // agentred update 命令,作为一键升级不可用时的兜底。因此这条断言走的是「有新版本」与
+    // 「已是最新」两态 —— 命令只在协议不匹配/超时那两个坏结局才出现,就正是它要挡住的
+    // 「按状态二选一」。
     it.each([
       ["a device with an upgrade available", "0.6.0"],
       ["a device that is already up to date", "0.5.2"],
@@ -764,7 +764,7 @@ describe("DeviceRow", () => {
       expect(mockUpgrade).not.toHaveBeenCalled();
     });
 
-    // 决策 9:Dev 没有发布,不提供远端一键升级 —— 入口本身不出现(而不是禁用态)。
+    // Dev 没有发布,不提供远端一键升级 —— 入口本身不出现(而不是禁用态)。
     // 远端版本信息(行上的版本号)不受影响,继续照常显示。
     it("hides the one-click upgrade menu entry in a Dev build, while remote version info still renders", async () => {
       useUpdateStore.setState({ channel: "dev" });
@@ -787,7 +787,7 @@ describe("DeviceRow", () => {
   });
 
   // ── 端口转发的入口 ─────────────────────────────────────────────────────────
-  // 决策 10:菜单里一项,点了在行下展开子块 —— 与「供应商同步」同形。
+  // 菜单里一项,点了在行下展开子块 —— 与「供应商同步」同形。
   describe("the port forwarding entry", () => {
     const onlineDevice: DeviceRowModel = {
       ...baseDevice,

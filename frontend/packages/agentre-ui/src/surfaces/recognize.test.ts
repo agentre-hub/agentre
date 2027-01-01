@@ -472,7 +472,7 @@ describe("recognizeSurfaces — tags", () => {
       expect(segs.filter((s) => s.kind === "surface")).toHaveLength(1);
     }
 
-    // 行首标签若未处于同一段落早先的未闭合反引号之后，保持原有行为：
+    // 行首标签未处于同一段落前面的未闭合反引号之后时照常识别：
     // (1) 前一段的孤立反引号不影响新段落的行首标签；
     const afterPrevPara = "stray `\n\n<demo>hi";
     const afterPrevSegs = recognizeSurfaces(afterPrevPara, registry, {

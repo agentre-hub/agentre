@@ -7,8 +7,8 @@ import { AutoTriggerBanner } from "./auto-trigger-banner";
 const en = agentreUiResources.en;
 const zh = agentreUiResources["zh-CN"];
 
-// 这张分隔卡的职责是解释「为什么凭空多出一条 assistant 消息」。sess-3797 之前非用户
-// 发起的轮只有一种(CLI 的后台任务完成续轮),文案因此可以写死;现在多了一种 ——
+// 这张分隔卡的职责是解释「为什么凭空多出一条 assistant 消息」。非用户
+// 发起的轮不止一种:CLI 的后台任务完成续轮,以及
 // 子进程被 agentre 之外的东西叫醒、自己起的一轮。两者在转录结构上一模一样,只能靠
 // 消息自己带的 trigger 分辨,否则外部唤醒的轮会被谎报成「后台任务完成」。
 describe("AutoTriggerBanner", () => {

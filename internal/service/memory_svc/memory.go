@@ -65,7 +65,7 @@ type MemorySvc interface {
 type memorySvc struct {
 	now func() int64
 	// createMu 让「查同层重复 → 新增」在本进程内串行：同一 agent 的多个会话并行时
-	// 最容易同时记下同一件事（决策 18）。
+	// 最容易同时记下同一件事。
 	createMu sync.Mutex
 }
 

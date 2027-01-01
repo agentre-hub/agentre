@@ -595,7 +595,7 @@ func TestBuildRunRequest_MemorySnapshot_RemoteWithCapabilityMatchesLocal(t *test
 
 // 同一台设备上跑着两种后端（这里是 acp 与 Claude Code）：远端 runtime 缓存了两份能力集，
 // 判档必须取本轮后端那一份，否则 Claude Code 的会话会随机拿到 acp 的能力集、首回合就冻结成
-// 「不带记忆」（spec「远程执行：带上的内容与本地一致」）。
+// 「不带记忆」。
 func TestBuildRunRequest_MemorySnapshot_RemoteDeviceWithTwoBackendsUsesThisTurnsBackend(t *testing.T) {
 	env := newMemoryTurnEnv(t)
 	rec := newRecordingDaemonClient()

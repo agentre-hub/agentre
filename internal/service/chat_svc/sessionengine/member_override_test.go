@@ -18,8 +18,8 @@ import (
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
-// 本文件锁住 spec 2026-12-10 决策 3 / 4 与「不适用的判定」在桌面端这一层的落点：成员覆盖是
-// 会话「跟随」与引擎配置之间的那一层，只在会话用的正是成员生效的那份配置时落到配置的副本上。
+// 本文件锁住成员覆盖在桌面端这一层的落点：成员覆盖是会话「跟随」与引擎配置之间的那一层，只在
+// 会话用的正是成员生效的那份配置时落到配置的副本上。
 
 func memberWith(o syncwire.MemberOverride) *agent_entity.Agent {
 	a := &agent_entity.Agent{ID: 5}
@@ -68,8 +68,8 @@ func catalogModel(providerID int64, key string, enabled bool) *llm_provider_mode
 	return m
 }
 
-// Given 成员的覆盖指向的固定模型已被停用 / 删除 / 不再属于该供应商（规格「不适用的判定」末段：
-// 「这一轮回落到跟随」），When 落到成员生效的那份配置上，Then 模型按引擎配置跑（不把失效的 key
+// Given 成员的覆盖指向的固定模型已被停用 / 删除 / 不再属于该供应商
+// （不适用），When 落到成员生效的那份配置上，Then 模型按引擎配置跑（不把失效的 key
 // 交给这一轮去硬失败），力度覆盖照用；未钉住的展示口径同一结果。
 func TestWithMemberOverride_GivenTheMembersFixedModelIsGone_ThenTheModelFollowsTheProfile(t *testing.T) {
 	ctx := context.Background()

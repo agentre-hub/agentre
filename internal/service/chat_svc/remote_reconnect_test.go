@@ -116,8 +116,8 @@ func TestReconnectRemote_SwapsLeaseAndKeepsCacheEntry(t *testing.T) {
 // 它是这条连接上五类通知 handler 的属主,也是自主续轮消费方(startAutonomousWatcher,
 // 每会话只订阅一次)订阅的那个实例。为同一条连接另造一个 runtime,新实例会把 handler
 // 抢注过去,而消费方还挂在旧实例上 —— 别的端在这台机器上发起的一轮于是被投进一个没有
-// 消费方的补齐轮:什么都不落库(R18),同时新实例的会话表是空的,对那条会话提交工具
-// 决议当场 ErrNoActiveTurn(R10)。
+// 消费方的补齐轮:什么都不落库,同时新实例的会话表是空的,对那条会话提交工具
+// 决议当场 ErrNoActiveTurn。
 func TestBorrowRemoteRuntime_ReusesRuntimeWhilePooledConnLives(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	t.Cleanup(ctrl.Finish)
@@ -245,7 +245,7 @@ func TestBorrowRemoteRuntime_RebuildsWhenBorrowLandsOnAnotherPooledConn(t *testi
 // Given 引用归零的归还与同一台设备上的下一次借用同时发生,When 归还方去还 lease,
 // Then 它还的必须是**自己解锁前手上那条**。
 //
-// entry 现在在引用归零后留在 cache 里(这正是本轮改的形态),于是并发的那次借用会走
+// entry 在引用归零后留在 cache 里,于是并发的那次借用会走
 // 冷路径(fast path 因 leased==false 落空),Borrow 一条新 lease,并在 adoptLease 里
 // 把 entry.lease 换掉 —— 而归还方此刻正好在 Unlock 之后、Release 之前读它。读换过之后
 // 的那条会同时错两件事:entry.lease 上的数据竞争(go test -race 直接报),以及**还错
@@ -412,7 +412,7 @@ func (s staticPairedDevices) Get(_ context.Context, deviceID int64) (*remote_dev
 	return nil, nil
 }
 
-// noopExecDaemonRecorder 吞掉借出成功后那次会话行写入（R15b），其余方法同上。
+// noopExecDaemonRecorder 吞掉借出成功后那次会话行写入，其余方法同上。
 type noopExecDaemonRecorder struct {
 	chat_repo.SessionRepo
 }
@@ -482,8 +482,8 @@ func TestReleaseRemoteRuntimeGeneration_ReleasesTheLeaseItHeld(t *testing.T) {
 //     cache,查到的是覆盖它的那个,generation 比不上就直接返回。那条池化连接的池引用
 //     永远掉不下去,再也不会空闲回收;
 //   - 两个 runtime 同时挂在**同一条**连接上抢注同名 handler,先来的那一轮的事件会被
-//     路由到不认识它的那个实例然后静默丢弃(R18),对那条会话提交工具决议当场
-//     ErrNoActiveTurn(R10)—— 正是本轮要修掉的那个形态。
+//     路由到不认识它的那个实例然后静默丢弃,对那条会话提交工具决议当场
+//     ErrNoActiveTurn—— 正是本轮要修掉的那个形态。
 //
 // 怎么把那个窗口从「偶尔」压成「每轮都穿」——两件事叠起来,都是真实调度做得到的:
 //
@@ -665,9 +665,9 @@ func (p *racePool) handedOut() []*raceLease {
 // 借用同一台设备,Then 它的执行 daemon 与实例标识**同样**要落库。
 //
 // 游标的读写守卫是 (会话, 实例标识) 这一对:第二条会话不写,它的 LoadCursor 就永远
-// 判失效 —— 断连时被当成「游标失效」直接注入 ErrDaemonDisconnected(R4/R12 双失),
+// 判失效 —— 断连时被当成「游标失效」直接注入 ErrDaemonDisconnected,
 // 而且下一轮换了 *remote.Runtime 后游标从 0 起,第一条实时帧判跳号 → 从 0 整段补齐
-// → 把这条会话的全部历史通知重放进当前这一轮,违反硬不变量的「无重复」。
+// → 把这条会话的全部历史通知重放进当前这一轮,内容重复。
 func TestBorrowRemoteRuntime_CacheHit_StillRecordsExecDaemon(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	t.Cleanup(ctrl.Finish)
@@ -775,9 +775,9 @@ func markTurnActive(t *testing.T, svc *chatSvc, sessionID int64) {
 //
 // 为什么必须随响应同步返回,而不是重挂时补发一次事件:前端拿到 ActiveStream **之后**
 // 才订阅 chat:conn:<sid>,补发会落在订阅建立之前而丢失 —— 那是竞态,不是实现细节。
-// 为什么这条会话在重载后还在跑:R4 之后断连不再终结会话,turn goroutine 活着,
+// 为什么这条会话在重载后还在跑:断连不终结会话,turn goroutine 活着,
 // LoadSession 照旧给出 ActiveStream,前端带着 streaming=true 重挂上来;连接态若不
-// 一并返回,整个退避窗口里用户看到的都是普通打字指示器(违背 R13)。
+// 一并返回,整个退避窗口里用户看到的都是普通打字指示器。
 func TestLoadSession_ServesCurrentConnStateForReattach(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	t.Cleanup(ctrl.Finish)

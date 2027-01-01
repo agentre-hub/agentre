@@ -25,8 +25,8 @@ func TestAccountCredentialVerifier_GivenTheServerConfirmsTheSameAccount_ThenRetu
 }
 
 // TestAccountCredentialVerifier_GivenAnotherAccountsCredential_ThenRejectsAsCredentialInvalid
-// 钉住 H1:server 核验通过不等于是这台桌面端的对端 —— 账号必须一致,不一致时以
-// 今天「凭据被拒」的同一错误(ErrCredentialInvalid)拒绝,不额外泄露它属于谁。
+// 钉住:server 核验通过不等于是这台桌面端的对端 —— 账号必须一致,不一致时以
+// 「凭据被拒」的同一错误(ErrCredentialInvalid)拒绝,不额外泄露它属于谁。
 func TestAccountCredentialVerifier_GivenAnotherAccountsCredential_ThenRejectsAsCredentialInvalid(t *testing.T) {
 	verifier := newAccountCredentialVerifier(
 		func(context.Context) (string, error) { return "7", nil },
@@ -41,7 +41,7 @@ func TestAccountCredentialVerifier_GivenAnotherAccountsCredential_ThenRejectsAsC
 }
 
 // TestAccountCredentialVerifier_GivenNoLogin_ThenRejectsAsReceiverNotReadyWithoutTouchingTheNetwork
-// H4:这台桌面端自己都不知道登录了哪个账号,没有账号可比,握手按「接收方未就绪」
+// 钉住:这台桌面端自己都不知道登录了哪个账号,没有账号可比,握手按「接收方未就绪」
 // 拒绝 —— 且不必打一次 server 就知道答案。
 func TestAccountCredentialVerifier_GivenNoLogin_ThenRejectsAsReceiverNotReadyWithoutTouchingTheNetwork(t *testing.T) {
 	introspectCalls := 0

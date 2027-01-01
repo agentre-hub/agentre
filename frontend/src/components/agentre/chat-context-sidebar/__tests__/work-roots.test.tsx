@@ -178,7 +178,7 @@ beforeEach(() => {
   sonnerMocks.toast.error.mockReset();
 });
 
-describe("工具窗不再各带一个工作根切换器", () => {
+describe("工具窗不各带一个工作根切换器", () => {
   it("Given two work roots, When the Directory and Changes windows render, Then neither carries a root switcher or follow notice of its own", async () => {
     const user = userEvent.setup();
     renderSidebar();

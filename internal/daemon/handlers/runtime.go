@@ -84,12 +84,12 @@ type RuntimeDeps struct {
 	// Work 是 Daemon 级的后台工作账(见 SessionWork)。nil 时这个 handler 自己建一份,同上。
 	Work *SessionWork
 	// Sessions 是会话生命周期的写入口,同样 Daemon 级。它落的那一行是重连客户端
-	// 拿会话清单的唯一来源,也是 daemon 启动时把非终态会话标成中断(R10)的对象。
+	// 拿会话清单的唯一来源,也是 daemon 启动时把非终态会话标成中断的对象。
 	Sessions SessionLifecyclePort
 	// SessionQuery 是同一批会话行的读出口(Daemon 级)。提交决策解不出会话时,它是
 	// 「这条会话是真的结束了,还是只是不在**这个** handler 手里」的判别依据 ——
 	// 内存会话表答不了,因为 registry 是全局一份、每条新连接都会用一张空表覆盖它
-	// (见 idempotentSubmitResult)。留空即无判别依据,一律按 R8 折成成功。
+	// (见 idempotentSubmitResult)。留空即无判别依据,一律折成成功。
 	SessionQuery SessionQueryPort
 	Gateway      GatewayPort
 	Lookup       LLMProviderLookupPort
@@ -232,8 +232,8 @@ type RuntimeHandlers struct {
 	// agentruntime.SessionTokenCache:签一次 / 改道 / 撤销只有那一份实现)。
 	// 该 token 在 spawn 时烤进 daemon spawn 的 claude 子进程 env,子进程跨轮复用时
 	// env 不重建 —— 所以 token 必须签成永久(ttl=0)、跨轮稳定、且 **不在轮末撤销**。
-	// 旧实现每轮签 time.Hour token 并在 fanout 轮末撤销,而子进程手里还是首轮那个
-	// (已撤销)token → 第二轮起 PostToolUse hook 撞 401、工具跑完之后的目录报不上来。
+	// 轮末撤销的话,子进程手里还是首轮那个(已撤销)token → 第二轮起 PostToolUse hook 撞 401、
+	// 工具跑完之后的目录报不上来。
 	// daemon 侧没有 session 关闭钩子(故不调用 Revoke),token 随 daemon 进程退出释放
 	// (内存级、有界)。
 	sessionTokens *agentruntime.SessionTokenCache
@@ -737,8 +737,8 @@ func NewRuntimeHandlers(deps RuntimeDeps) *RuntimeHandlers {
 //
 // 它存在是因为 RuntimeHandlers 是 per-connection 构造的:客户端重连后拿到的是一个内存
 // 会话表为空的新 handler,断连期间产生的待决策**答不回去** —— submitToolPermission 解不出
-// 会话,再被 R8 的幂等折成「成功」,于是 waiter 没人回答、客户端以为答过了,叠加 R9 的
-// 不设过期就是永久挂死。只由显式接管(runtime.session.attach)调用,且只在 daemon 已经
+// 会话,再被幂等折成「成功」,于是 waiter 没人回答、客户端以为答过了,而决策又不设过期,
+// 就是永久挂死。只由显式接管(runtime.session.attach)调用,且只在 daemon 已经
 // 确认该会话属于调用方之后 —— 认下一条不属于自己的会话等于跨对端夺取控制权。
 //
 // 认下的是**这个对端**的那条会话:内存会话表与 backend 一样按隔离后的会话键存放,
@@ -1007,8 +1007,8 @@ type runLeaseHold struct {
 }
 
 // holdRunLeases keeps a run's lease release and returns the token that names it.
-// The leases live with the session's process on this device, not with the turn
-// (规格「agentred：按需租用」): background tasks, subagents and autonomous turns
+// The leases live with the session's process on this device, not with the turn: background tasks,
+// subagents and autonomous turns
 // keep calling the provider through the gateway after the turn's result. So the
 // release runs when the claiming turn ends only if no session process outlives
 // it, otherwise when that process ends (endTurnLeases / sessionProcessEnded).
@@ -1241,7 +1241,7 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 	// 跑在脱离 ctx 的 goroutine 里(见 sessionEmitter 注释)。它同时定下这一轮的 backend
 	// 会话键 em.rid —— 交给 backend 的一律是这个按对端隔离的键,不是客户端报的裸 id。
 	//
-	// R9:一轮可以由**别的同账号对端**在这条会话上开起来(浏览器给桌面端发起的会话发
+	// 一轮可以由**别的同账号对端**在这条会话上开起来(浏览器给桌面端发起的会话发
 	// 新消息)。会话归属因此由点名的 origin 决定,而不是调用方自己的指纹 —— 与控制族
 	// 走同一条 ResolveSessionPeer 约定:省略 = 调用方自己的对端,点名别人是账号级能力
 	// (配对身份点名一律 ErrUnauthorized)。
@@ -1250,8 +1250,8 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 		return nil, err
 	}
 	em := h.newEmitterFor(ctx, request.GetConversationId(), runPeer)
-	// 运行中的会话不再开新的一轮(spec 2026-11-25 Design 10 / Problem 7):claudecode 复用
-	// 活着的 CLI 进程,新消息会被写进还没结束的那一轮。任何对端来都一样;要往当前这一轮
+	// 运行中的会话不再开新的一轮:claudecode 复用活着的 CLI 进程,新消息会被写进还没结束的
+	// 那一轮。任何对端来都一样;要往当前这一轮
 	// 里加话走 runtime.steer,没送进去的插话由这一轮收尾时 agentred 自己补发(见
 	// takeLeftoverSteers / openSteerReplay)。Pi 的同一个 generation 分三次走进来,后两次不是新的一轮。
 	//
@@ -1292,12 +1292,12 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 		effectiveProviderKey(request.GetLlmProviderKey(), &be), attached); err != nil {
 		return nil, err
 	}
-	// 本轮有效思考力度作为**独立 run 参数**过线(规格决策 4):浏览器发的是空壳
+	// 本轮有效思考力度作为**独立 run 参数**过线:浏览器发的是空壳
 	// 引擎配置,塞进负载里那条路上恒为空。非空即胜过负载上那一格,合成结果落在**本轮
-	// backend 副本**上(决策 3),下游 launchIdentity 与各 runtime 的 session 构造
+	// backend 副本**上,下游 launchIdentity 与各 runtime 的 session 构造
 	// 一字不改就同时拿到它。
 	//
-	// 缺省**不**视为「用户选了默认」(硬不变量 6)。留空的是没有会话级覆盖的那些轮次
+	// 缺省**不**视为「用户选了默认」。留空的是没有会话级覆盖的那些轮次
 	// (绝大多数),以及尚未接线该字段的浏览器派发;把它们的缺省读成空档,等于让这些
 	// 轮次集体丢掉后端配置。
 	if effort := strings.TrimSpace(request.GetReasoningEffort()); effort != "" {
@@ -1344,10 +1344,10 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 	//   - GatewayURL 是 daemon 本机 127.0.0.1:<port>,对 daemon spawn 的 CLI 子
 	//     进程可达;desktop 本机 URL 在 daemon 上拨不到。
 	//
-	// 会话级目标(决策 9/11):wire 带 effectiveProviderKey + LLMModelKey(会话
+	// 会话级目标:wire 带 effectiveProviderKey + LLMModelKey(会话
 	// provider_key/model_key 优先),daemon 按它们从自家目录自解。provider-default
-	// 的 Provider 缺失保留 #39 回退 agent 绑定;fixed-model 缺失/停用/Provider 缺失
-	// 一律严格阻止,绝不静默降级为默认模型(决策 7)。
+	// 的 Provider 缺失回退 agent 绑定;fixed-model 缺失/停用/Provider 缺失
+	// 一律严格阻止,绝不静默降级为默认模型。
 	provider, effective, providerFallbackKey, err := h.resolveTarget(ctx, request.GetLlmProviderKey(), request.GetLlmModelKey(), &be)
 	if err != nil {
 		return nil, err
@@ -1374,7 +1374,7 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 		// sessionTokens 注释)。decode/Run 失败也不撤销 —— token 留着给下一轮重试复用,
 		// 没用上的也只是随 daemon 退出释放(有界)。
 		// 按解析出来的 provider 路由,而不是 be.LLMProviderKey:桌面端中途换了供应商时,
-		// 下一轮 wire 带的是新的 effective key,这条常驻 token 的上游要跟着变(决策 3/12)。
+		// 下一轮 wire 带的是新的 effective key,这条常驻 token 的上游要跟着变。
 		gatewayURL, gatewayToken, terr = h.ensureSessionToken(ctx, em.rid, &be, provider.ProviderKey, effective.ModelKey)
 		if terr != nil {
 			return nil, terr
@@ -1477,11 +1477,11 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 		})
 	}
 
-	// 续话(决策 8):provider_session_id 已由上一轮在这台 daemon 上落库,调用方不再需要
-	// 提供。这里只改直连(非 Pi)路径 —— Pi 的 prepare/start 由已准备的身份自己带,不受
+	// 续话:provider_session_id 已由上一轮在这台 daemon 上落库,调用方不需要
+	// 提供。这里只管直连(非 Pi)路径 —— Pi 的 prepare/start 由已准备的身份自己带,不受
 	// 影响;调用方显式提供的值(重开 fork 等)优先于落库的那份。查不出行或读失败时保持
 	// 空,让 runtime 自己新建会话,不拿一个读不出来的库去换续话。
-	// 挂账修复(2026-08-11):FreshSession=true 声明这一轮**必须全新**(regenerate 无锚点
+	// FreshSession=true 声明这一轮**必须全新**(regenerate 无锚点
 	// 时 / provider 会话失效恢复),即使落库有旧 id 也不许续 —— 否则这两条路径的空字段
 	// 被重载成「续话」,regenerate 退化成续旧上下文、gone 恢复永远撞同一个失效 id。
 	// 分叉(fork_session=true)同理不走这条回落:请求里的 provider_session_id 是**来源**
@@ -1538,11 +1538,11 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 	// 这一帧才出去 —— 收到它的一方立刻去查清单必须已经看到 running。
 	//
 	// 它补的是订阅者里**不是发起方**的那些:账号镜像、第二台桌面端、手机。发起方自己
-	// 知道这一轮开了(它就是发的那个),而其余订阅者此前只看得到轮次结束,整轮里都把
+	// 知道这一轮开了(它就是发的那个),而其余订阅者没有这一帧就只看得到轮次结束,整轮里都把
 	// 这条对话显示成闲着。
 	em.emit(wire.NotifyTurnStarted, &wire.TurnStartedFrame{ConversationID: em.conversationID})
 	// 转录起手必须在**这里**、在同步段:用户那一行的最高持久帧号要随应答交回发起方,
-	// 发起方据它把游标推进到「我已经持有的内容」(spec 2026-09-07 决策 1)。放进下面
+	// 发起方据它把游标推进到「我已经持有的内容」。放进下面
 	// 那个协程就等于 ack 先返回、号后取,发起方永远拿不到它。
 	//
 	// 位置也不是随便挑的:startSession 之后(会话行得先在,StartTurn 才解得出本机主键),
@@ -1773,7 +1773,7 @@ func (h *RuntimeHandlers) startPreparedPi(
 	h.startSession(em, request, bt, providerSessionID, engineProfile.syncID)
 	h.markStreaming(owner)
 	// 与非 Pi 那一路同一条纪律:转录起手留在同步段,用户那一行的最高持久帧号随应答
-	// 交回发起方(spec 2026-09-07 决策 1)。
+	// 交回发起方。
 	scribe, userMessageMinSeq, userMessageSeq := h.beginTranscript(em, request.GetUserText(), piUserBlocks, userSourceFor(request), processIDOf(result))
 	ack.UserMessageMinSeq, ack.UserMessageSeq = userMessageMinSeq, userMessageSeq
 	if owner.origin != nil && len(owner.origin.pluginNotices) > 0 {
@@ -1792,13 +1792,13 @@ func (h *RuntimeHandlers) startPreparedPi(
 
 // ── 会话生命周期(running → idle → running,重启 → interrupted)─────────────
 //
-// 落的那一行是重连客户端拿会话清单的唯一来源,也是 R10 启动清扫的对象。写失败只记
+// 落的那一行是重连客户端拿会话清单的唯一来源,也是启动清扫的对象。写失败只记
 // 日志、不影响这一轮执行:一轮已经在跑了,拿它陪葬换不回任何东西,代价是这条会话在
 // 清单里缺席直到下一轮重新建行。
 
 // startSession 在一轮起手时建行并置 running。providerSessionID 是 daemon 这一轮从
-// result 收回的 provider 原生会话身份(决策 8):首轮新建后落库,后续轮续用;空串 =
-// runtime 还没给出身份(这一轮就是新建)。标题与 Agent 同步标识(R7)随 p 携带、幂等覆盖。
+// result 收回的 provider 原生会话身份:首轮新建后落库,后续轮续用;空串 =
+// runtime 还没给出身份(这一轮就是新建)。标题与 Agent 同步标识随 p 携带、幂等覆盖。
 func (h *RuntimeHandlers) startSession(em *sessionEmitter, request *agentrewire.RuntimeRunRequest, bt engine_profile_entity.BackendType, providerSessionID, engineProfileSyncID string) {
 	err := h.deps.Sessions.Start(em.ctx, SessionRecord{
 		PeerFingerprint:   em.peer,
@@ -1941,14 +1941,12 @@ func (h *RuntimeHandlers) finishSession(em *sessionEmitter) {
 	}
 }
 
-// userSourceFor 从 RunParams 取出提交这一轮的对端身份(R18/R19)。桌面端自己发消息不传
+// userSourceFor 从 RunParams 取出提交这一轮的对端身份。桌面端自己发消息不传
 // SourceDevice,交回空值 —— 用户那一行因此不盖任何来源,与本机发送逐字节一致。
 //
-// 它从前的形状是「在事件流开头注入一条 user_message 标记事件」。那条标记现在是多余的:
-// 用户那一行起手就落库并作为**持久帧**发布(beginTranscript),而拿帧重建转录的消费方
-// 对每一条 user_message 都新建一条用户消息、不去重 —— 一句话于是画出两条(持久那条
-// 进转录,预览那条挂在预览尾巴上,要等下一个持久帧才消失)。留下的是持久帧那一条:
-// 它带号、进转录、参与补齐,标记这三样一样都没有。
+// 不能另在事件流开头注入一条 user_message 标记:用户那一行起手就落库并作为**持久帧**发布
+// (beginTranscript),而拿帧重建转录的消费方对每一条 user_message 都新建一条用户消息、不去重
+// —— 一句话会画出两条。持久帧那一条带号、进转录、参与补齐。
 func userSourceFor(request *agentrewire.RuntimeRunRequest) transcript.UserSource {
 	var origin *agentruntime.TurnOrigin
 	if o := request.GetOrigin(); o != nil && o.GetKind() != "" {
@@ -1991,8 +1989,8 @@ func (h *RuntimeHandlers) fanout(em *sessionEmitter, owner *runtimeSession, ch <
 		eventOrigin = owner.origin
 	}
 	// 本轮的转录由调用方起手(beginTranscript)并传进来:用户那一行的取号要随应答
-	// 交给发起方,所以它必须发生在 Run 的同步段,而这里是协程(spec 2026-09-07 决策 1)。
-	// 它与推送是两件事:推出去的是即时呈现用的预览帧,落进库的是块(2026-09-05 决策 1/4);
+	// 交给发起方,所以它必须发生在 Run 的同步段,而这里是协程。
+	// 它与推送是两件事:推出去的是即时呈现用的预览帧,落进库的是块;
 	// 轮内每个定稿时刻 checkpoint 一次。
 	spender := eventOrigin.usageOwner(em, owner.backendType)
 	seat := h.queue.table.Begin(rid)
@@ -2012,7 +2010,7 @@ func (h *RuntimeHandlers) fanout(em *sessionEmitter, owner *runtimeSession, ch <
 		}
 		meter.observe(ev)
 		body.observe(ev)
-		// R17:SteerConsumed 里的每条 steer 都带着它的提交方来源 —— 实时消费路径
+		// SteerConsumed 里的每条 steer 都带着它的提交方来源 —— 实时消费路径
 		// 在这里把 Steer RPC 时记下的对端盖回去(轮末残留的补发时同表消费,见 takeLeftoverSteers)。
 		// 盖在**密封事件内部**:远端 runtime 把 EventFrame 原样传递、会丢外层字段。
 		if sc, ok := ev.(agentruntime.SteerConsumed); ok {
@@ -2060,7 +2058,7 @@ func (h *RuntimeHandlers) fanout(em *sessionEmitter, owner *runtimeSession, ch <
 		// 也必须在摘表**之前**:反过来的话,两者之间(Finish 是一次同步的 SQLite 写,与流式
 		// 落库抢锁时能拖到几十毫秒以上)落进来的决策提交会看到「内存表里没有 + 行还在跑」,
 		// 被 idempotentSubmitResult 判成真错误,给用户一个假失败。这个顺序下它解得出会话、
-		// 照旧走到 backend,由「waiter 已经不在了」按 R8 折成成功。
+		// 照旧走到 backend,由「waiter 已经不在了」折成成功。
 		//
 		// 残留插话要在落行**之前**取:取到了,下一轮就已经占住这条会话,行不落回 idle ——
 		// 否则「落回 idle」与「下一轮开起来」之间进来的 runtime.run 会被放行,同一条会话
@@ -2405,7 +2403,7 @@ func (h *RuntimeHandlers) replayLeftoverSteers(em *sessionEmitter, origin *turnO
 //   - 这一轮用的账号配置已不能再用 —— 续跑会拿失效的配置开新的一轮;
 //   - 这一轮是分支首轮(fork_session),backend 却没报出一个**不同于来源**的新会话。续跑的那一轮
 //     不再分叉、只续 provider_session_id(见 openSteerReplay),那就是原对话的会话 —— 插话会被
-//     写进原对话,违反分叉的硬不变量。
+//     写进原对话。
 func (h *RuntimeHandlers) canReplaySteers(em *sessionEmitter, origin *turnOrigin, result *agentruntime.RunResult) bool {
 	if origin == nil {
 		return false
@@ -2429,7 +2427,7 @@ func (h *RuntimeHandlers) canReplaySteers(em *sessionEmitter, origin *turnOrigin
 }
 
 // takeLeftoverSteers 取走 backend 里还没送进去的插话,按原顺序交回,每条盖上提交方来源
-// (R17,与实时消费那一路同一处)。
+// (与实时消费那一路同一处)。
 func (h *RuntimeHandlers) takeLeftoverSteers(em *sessionEmitter, origin *turnOrigin) []agentruntime.ConsumedSteer {
 	// 收尾开始后不补发:插话留在 backend 里没送出,不能被当成已送达。
 	if origin == nil || agentruntime.AdmitTurn() != nil {
@@ -2452,8 +2450,8 @@ func (h *RuntimeHandlers) takeLeftoverSteers(em *sessionEmitter, origin *turnOri
 	return h.queue.stamped(em.rid, steers)
 }
 
-// openSteerReplay 在 backend 上开下一轮,把残留插话按原顺序合成它的提示(spec 2026-11-25
-// Design 10:插话由 agentred 补发,调用方退出不影响送达)。没有插话时交回 nil。
+// openSteerReplay 在 backend 上开下一轮,把残留插话按原顺序合成它的提示(插话由 agentred
+// 补发,调用方退出不影响送达)。没有插话时交回 nil。
 //
 // 下一轮从这一轮的请求派生:同一个 backend、供应商、工作目录与会话级 token,续用这一轮
 // backend 确认的会话身份;附件、历史、压缩、分叉锚点都只属于开这一轮的那条消息。
@@ -2786,7 +2784,7 @@ func (h *RuntimeHandlers) refuseAutonomousTurnWhileShuttingDown(em *sessionEmitt
 //
 // 它**不落库**:落库的是块(见 runtime_transcript.go),这个出口只负责推。
 //
-// 两级帧都从这里出去(规格 2026-09-05「两级帧与补齐」):
+// 两级帧都从这里出去:
 //   - **预览帧**(fanout / forwardAutonomousTurn 逐条推的那些):即时呈现用,不带
 //     编号、不参与游标推进与去重,丢失即丢失。逐 token 的生成过程靠它实时可见;
 //   - **持久帧**(turnTranscript.publishDurable 在块落库之后推的那些):带着台账里
@@ -2819,7 +2817,7 @@ type sessionEmitter struct {
 
 // newEmitterFor 在 runtime.run 处理期间构造会话通知出口,并据会话归属定下这一轮的
 // backend 会话键。归属由调用方给定 —— runtime.run 用它把一轮落在**点名的 origin**
-// 名下(R9),而不是调用方自己名下那条同号会话;省略 origin 时调用方传
+// 名下,而不是调用方自己名下那条同号会话;省略 origin 时调用方传
 // peerFingerprint(ctx),即「调用方自己的对端」。
 func (h *RuntimeHandlers) newEmitterFor(ctx context.Context, conversationID string, peer devicefp.Initiator) *sessionEmitter {
 	return newSessionEmitter(ctx, h.deps.NotifyFor, conversationID, peer)
@@ -2902,7 +2900,7 @@ func (e *sessionEmitter) pushTarget() NotifierPort {
 	return e.notifyFor(e.peer)
 }
 
-// peerFingerprint 取发起这轮的对端设备指纹 —— 会话身份的前半段(R16)。它只在请求
+// peerFingerprint 取发起这轮的对端设备指纹 —— 会话身份的前半段。它只在请求
 // ctx 上有(auth.pair / auth.connect 成功后写进 rpcerror.AuthState),所以必须在 runtime.run
 // 处理期间取,fanout 的 goroutine 里已经拿不到连接了。
 // 交出的是**发起方**:这条 RPC 是哪一端把活交过来的。连接上那一格在 auth 里叫
@@ -2933,10 +2931,7 @@ func peerName(ctx context.Context) string {
 // 所以调用 backend 之前必须折一次。翻译只发生在这一处:落库的会话身份、推给客户端的
 // 每一帧带的都是 conversation_id —— 客户端不知道、也不需要知道这层翻译。
 //
-// 从前这里还要把对端指纹揉进去:会话 id 曾经是各客户端本地自增的主键,两个对端的
-// 42 号会话会在 backend 那边并成一条(跨对端读到别人的 requestID / 工具入参、还能替
-// 对方提交审批)。对话身份全局唯一之后,那条泄漏路径**由构造消失** —— 不是被更好地
-// 防住了,是没有了,所以这个函数不再接受 peer。
+// 对话身份全局唯一,两个对端不会在 backend 那边并成一条,所以这个函数不接受 peer。
 //
 // 空 id 返回 0:调用方据此让 backend 自己那条 "invalid sessionID" 校验去拒。
 func runtimeSessionID(conversationID string) int64 {
@@ -3402,7 +3397,7 @@ func (h *RuntimeHandlers) StopBackgroundTask(ctx context.Context, req *agentrewi
 	return &agentrewire.Empty{}, nil
 }
 
-// settleGoneAgentTask 处理「点停止而 agent 已不在」(规格 2026-12-01「什么时候处理」):按 task_id
+// settleGoneAgentTask 处理「点停止而 agent 已不在」:按 task_id
 // 找到那张卡,按「任务的最终状态」收尾(子代理已停止,命令与认不出的任务结果未知),改动取号并推给
 // 对端,然后才回答。不查找也不结束任何 OS 进程。
 //
@@ -3504,7 +3499,7 @@ func (h *RuntimeHandlers) SubmitToolPermission(ctx context.Context, req *agentre
 }
 
 // idempotentSubmitResult folds "waiter no longer exists" errors into a
-// success response (R8): the same requestID submitted twice (the second
+// success response: the same requestID submitted twice (the second
 // take-and-delete misses → ErrWaiterNotFound) and a session that is no
 // longer live on this daemon (never started here, already ended, or marked
 // interrupted after a daemon restart → ErrNoActiveTurn) both collapse to
@@ -3515,16 +3510,16 @@ func (h *RuntimeHandlers) SubmitToolPermission(ctx context.Context, req *agentre
 // talking to the backend) is returned unchanged.
 //
 // errBackendUnwired 是刻意的例外:一台 backend 没接线的 daemon 会把**每一次**提交
-// 都报成 OK,而没有任何 waiter 被回答 —— 叠加 R9 的不设过期,会话就此永久挂死,客户端
+// 都报成 OK,而没有任何 waiter 被回答 —— 决策又不设过期,会话就此永久挂死,客户端
 // 与运维两边都看不到任何异常。它虽然也是「这条会话此刻没有活的一轮」,但成因是接线
-// 故障而不是 R8 描述的那两种正常情况。
+// 故障而不是上面那两种正常情况。
 //
 // ErrNoActiveTurn 同理不能无条件折叠:registry 是全局一份,每条新接入的连接都把 13 个
 // runtime.* 重新 Register 一遍(覆盖),所以只要桌面端的心跳 / 刷新那几条连接里任意一条
 // 在会话开跑之后接入,提交就落到一个**从没拥有过这条会话**的 RuntimeHandlers 上、解不出
-// 会话。它和「轮次真的结束了」共用同一个 sentinel,却是两件事:后者按 R8 折成成功,前者
+// 会话。它和「轮次真的结束了」共用同一个 sentinel,却是两件事:后者折成成功,前者
 // 必须如实报错,桌面端 callSession 才会重挂一次再重试(不报错 = 客户端把「已送达」报给
-// 前端,而没有任何 waiter 被回答,叠加 R9 的不设过期 = 永久挂死)。
+// 前端,而没有任何 waiter 被回答,决策又不设过期 = 永久挂死)。
 //
 // 判别依据是 daemon 自己的会话生命周期行(sessionRunningHere):它是 Daemon 级的、
 // 不随连接生灭,正好答得了内存会话表答不了的那个问题。
@@ -3549,12 +3544,11 @@ func (h *RuntimeHandlers) idempotentSubmitResult(ctx context.Context, conversati
 
 // sessionRunningHere 回答「这条会话此刻在本 daemon 上是不是还在跑一轮」。
 //
-// 只认 running:idle(那一轮已经结束)、interrupted(子进程随上一个 daemon 进程消亡,
-// R10)、以及查无此行(从没在这台 daemon 上跑过,或属于别的对端)都是 R8 说的
-// 「没什么可做的了」。
+// 只认 running:idle(那一轮已经结束)、interrupted(子进程随上一个 daemon 进程消亡)、以及查无此行(从没
+// 在这台 daemon 上跑过,或属于别的对端)都是「没什么可做的了」。
 //
 // 无判别依据时(没接查询出口 / 读不出来)一律回 false:只有能**证明**会话仍在跑时才
-// 把错误抛给客户端,证不了就维持 R8 的幂等,不拿一个读不出来的库去换用户面前一个假失败。
+// 把错误抛给客户端,证不了就维持幂等,不拿一个读不出来的库去换用户面前一个假失败。
 func (h *RuntimeHandlers) sessionRunningHere(ctx context.Context, conversationID string, originPeer devicefp.Initiator) bool {
 	peer, err := ResolveSessionPeer(ctx, originPeer, h.deps.LoggedInAccountID)
 	if err != nil {
@@ -3715,7 +3709,7 @@ func (h *RuntimeHandlers) followGoal(
 	})
 }
 
-// hydrateGoalTarget 按 wire 的 effective target（决策 11：goal 请求携带
+// hydrateGoalTarget 按 wire 的 effective target（goal 请求携带
 // ProviderKey+ModelKey，与 Run 同形）从 daemon 自家目录解析 provider + 执行侧配置，
 // 并带上这条会话的常驻 gateway token。与 Run 走同一 resolveTarget、同一个 token：goal 与
 // turn 共用同一个 CLI 会话池，解析不一致会让启动期比对键反复翻转；goal 起的进程又会留给
@@ -3760,7 +3754,7 @@ func (h *RuntimeHandlers) lookupRuntimeByType(bt engine_profile_entity.BackendTy
 //
 // 它包住 ErrNoActiveTurn,所以过线错误码不变(-32012 之外的那 7 个控制 RPC 在同一条
 // resolveSession 上仍拿到 ErrCodeNoActiveTurn,桌面端的 errors.Is 一字未改);daemon
-// 内部则据此把它与「会话不在 / 已结束」区分开 —— 后者按 R8 折成成功,前者绝不能
+// 内部则据此把它与「会话不在 / 已结束」区分开 —— 后者折成成功,前者绝不能
 // (见 idempotentSubmitResult)。
 var errBackendUnwired = fmt.Errorf("daemon: backend runtime not registered: %w", agentruntime.ErrNoActiveTurn)
 
@@ -3803,7 +3797,7 @@ func effectiveProviderKey(wireProviderKey string, be *engine_profile_entity.Back
 	return be.LLMProviderKey
 }
 
-// resolveTarget 解析本轮执行目标（provider + 执行侧配置），决策 9/11。
+// resolveTarget 解析本轮执行目标（provider + 执行侧配置）。
 //
 // wireProviderKey / wireModelKey 是桌面端透传的 effective target（会话
 // provider_key/model_key 优先，未钉时回落 backend 绑定）。daemon 按它们从自家
@@ -3811,7 +3805,7 @@ func effectiveProviderKey(wireProviderKey string, be *engine_profile_entity.Back
 //   - provider-default（modelKey 空）：Provider 缺失/非 active → 回退 agent 绑定
 //     （或 CLI 登录态）执行并回传 providerFallbackKey 信号；
 //   - fixed-model（modelKey 非空）：Provider 或 Model 缺失/停用/不支持 → 严格阻止，
-//     绝不静默降级为默认模型（决策 7/11）。
+//     绝不静默降级为默认模型。
 //
 // 返回的 EffectiveLLMConfig 只在 provider 解析成功时非 nil；native（CLI 登录态）时
 // 为 nil，runtime 回落 CLI 自身模型。
@@ -3823,7 +3817,7 @@ func (h *RuntimeHandlers) resolveTarget(
 	// 用会话 ModelKey（空 = provider-default），未钉（inherit-agent）时桌面端已回落
 	// backend 固定模型透传过来。会话是否钉住只有桌面端知道，daemon 不得再自行派生
 	// be.LLMModelKey —— 否则会话钉 provider-default（同 backend 绑定同家）会被 backend
-	// 固定模型带偏成 fixed-model，与本地路径 sessionModelKeyFor 的语义分叉（spec 决策 1）。
+	// 固定模型带偏成 fixed-model，与本地路径 sessionModelKeyFor 的语义分叉。
 	// 会话 provider 缺失回退 agent 绑定的情形在下方分支显式用 be.LLMModelKey。
 	modelKey := strings.TrimSpace(wireModelKey)
 	// wire 连 provider 都没带 = 调用方没有会话级目标(账号侧派发:控制台 / agrctl 只带
@@ -3888,7 +3882,7 @@ func (h *RuntimeHandlers) resolveTarget(
 // 由 Lookup.ResolveModel 报错，这里原样透出（调用方据此严格阻止本轮）。
 //
 // 装配本身走共享构造口 agentruntime.NewEffectiveLLMConfig —— 桌面与 daemon 同一套输入
-// 必须得到逐字段相同的配置，daemon 自己手写那份曾漏填 ContextWindow / MaxOutput。
+// 必须得到逐字段相同的配置。
 func (h *RuntimeHandlers) resolveEffectiveModel(
 	ctx context.Context, provider *llm_provider_entity.LLMProvider, modelKey string,
 ) (*agentruntime.EffectiveLLMConfig, error) {
@@ -3921,7 +3915,7 @@ func (h *RuntimeHandlers) resolveEffectiveModel(
 //
 // providerKey 是本轮解析出来的供应商(wire 的 effectiveProviderKey 自解、必要时已回退):
 // 首轮按它签发,之后每轮把既有 token 的路由目标对齐到它 —— 桌面端换供应商后,同一个
-// token 字符串继续有效,只是上游变了(决策 3/12)。签一次 / 改道 / 撤销的实现在
+// token 字符串继续有效,只是上游变了。签一次 / 改道 / 撤销的实现在
 // agentruntime.SessionTokenCache,与桌面共用;这里只保留 daemon 自己的可用性判据
 // (URL 为空 = 不签)。
 func (h *RuntimeHandlers) ensureSessionToken(
@@ -3941,8 +3935,7 @@ func (h *RuntimeHandlers) ensureSessionToken(
 	return url, tok, nil
 }
 
-// DesktopCtlSession 是桌面端经 runtime.run 交给本会话的 agrctl 会话凭证(spec
-// 2026-09-22「桌面端派发到 agentred 的会话」)。
+// DesktopCtlSession 是桌面端经 runtime.run 交给本会话的 agrctl 会话凭证。
 type DesktopCtlSession struct {
 	// DesktopSessionID 是 Token 绑定的那条桌面端本地会话 id。
 	DesktopSessionID int64
@@ -3978,8 +3971,7 @@ func (h *RuntimeHandlers) continuesPiGeneration(sid int64, be *engine_profile_en
 	return owner != nil && !owner.adopted && owner.ctx != nil
 }
 
-// handOver 把会话表这一格从刚收尾的这一轮直接交给续跑的下一轮,交回前者此前是否还是
-// 当前属主。
+// handOver 把会话表这一格从刚收尾的这一轮直接交给续跑的下一轮,交回前者交接时是否还是
 func (h *RuntimeHandlers) handOver(sid int64, from, to *runtimeSession) bool {
 	h.mu.Lock()
 	current := h.sessions[sid] == from

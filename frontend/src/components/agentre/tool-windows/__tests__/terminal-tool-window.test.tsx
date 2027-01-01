@@ -221,7 +221,7 @@ describe("TerminalToolWindow · 在工具窗外壳里", () => {
     );
   });
 
-  // Given 窗口里有终端标签, Then 标签在标题栏里（spec「终端与网页预览的标题栏同时承载各自的标签」）。
+  // Given 窗口里有终端标签, Then 标签在标题栏里。
   it("puts the terminal tabs in the window's title bar", async () => {
     oneRoot();
     render(<FramedHarness />);
@@ -244,7 +244,7 @@ describe("TerminalToolWindow · 在工具窗外壳里", () => {
   });
 
   // Given 终端面板挂在常驻宿主那棵 React 树里, When 焦点进入、再离开终端, Then 工具窗的
-  // 焦点描边随之出现、消失（spec「焦点框与工具窗外观」：焦点离开工具窗时描边消失）。
+  // 焦点描边随之出现、消失（焦点离开工具窗时描边消失）。
   it("shows the focus ring while focus is inside the terminal and drops it when focus leaves", async () => {
     oneRoot();
     render(<FramedHarness />);
@@ -461,8 +461,8 @@ describe("TerminalToolWindow · 隐藏不结束进程", () => {
   });
 });
 
-describe("TerminalToolWindow · 关闭标签与今天一致", () => {
-  // When 点标签上的关闭, Then 这个终端的 PTY 被关掉、标签消失(与今天关终端标签页同)。
+describe("TerminalToolWindow · 关闭标签", () => {
+  // When 点标签上的关闭, Then 这个终端的 PTY 被关掉、标签消失。
   it("closing a tab closes its terminal process", async () => {
     oneRoot();
     const user = userEvent.setup();

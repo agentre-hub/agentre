@@ -35,9 +35,8 @@ export type PermissionModeMeta = {
   order: string[];
 };
 
-// DeliveryMode / SteerState 镜像后端 agentruntime 的同名类型。
+// DeliveryMode 镜像后端 agentruntime 的同名类型。
 export type DeliveryMode = "insert" | "after_turn" | "now";
-export type SteerState = "waiting_step" | "after_turn" | "sent";
 
 // DeliveryProfile 镜像 ipc.DeliveryProfile：AI 还在跑时发的消息能用哪些送达方式。
 // 按会话回答（同一个后端的不同会话可以不同）；modes 为空 = 运行中发不了。

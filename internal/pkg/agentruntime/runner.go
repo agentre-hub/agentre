@@ -33,11 +33,11 @@ const (
 	EventSubagentStarted  EventKind = "subagent_started"
 	EventSubagentProgress EventKind = "subagent_progress"
 	EventSubagentDone     EventKind = "subagent_done"
-	// EventSubagentModel claudecode 从 subagent 内部帧解析出的实际模型（R2：实际执行
+	// EventSubagentModel claudecode 从 subagent 内部帧解析出的实际模型（实际执行
 	// 覆盖调用意图）。独立事件类型，刻意不复用 EventSubagentProgress ——
 	// SubagentProgressHandler 对 ToolUses/TotalTokens/LastToolName 是无条件赋值，混进
-	// 一个只带模型的 SubagentInfo 会把已累计的进度清零（R4）。chat_svc 把它并入对应
-	// 派遣的 subagent 累计态，只更新模型字段。first-wins（R3，同一子代理只认第一次）
+	// 一个只带模型的 SubagentInfo 会把已累计的进度清零。chat_svc 把它并入对应
+	// 派遣的 subagent 累计态，只更新模型字段。first-wins（同一子代理只认第一次）
 	// 由 chat_svc 累计态负责；claudecode 侧每次遇到都如实产出，不做去重。
 	EventSubagentModel EventKind = "subagent_model"
 	// EventAskUserQuestion backend 检测到 ask_user_question 类型的工具调用
@@ -93,7 +93,7 @@ const (
 	EventRuntimeStatus EventKind = "runtime_status"
 	EventError         EventKind = "error"
 	EventDone          EventKind = "done"
-	// EventUserMessage (R18):一轮的用户消息(见 event.go 的 UserMessageEvent)。宿主
+	// EventUserMessage:一轮的用户消息(见 event.go 的 UserMessageEvent)。宿主
 	// 把用户那一行落库后当场作为**持久帧**投影发布,它因此走既有的 runtime.event 通知
 	// 与补齐,不需要额外的通知通道。它只有这一个来源 —— 同一句话发两遍,拿帧重建转录
 	// 的消费方就画出两条。
@@ -102,7 +102,7 @@ const (
 	//
 	// 它存在是为了让「我投射不出这一块」本身过得了 wire,而不是被悄悄丢掉:
 	// 历史合成的投影器只覆盖它认得的那几种块,而落库的块类型比它多(nested_tool_use /
-	// nested_tool_result 今天就走这条路),摆一块不透明的内容好过转录里凭空少一段(R8)。
+	// nested_tool_result 走的就是这条路),摆一块不透明的内容好过转录里凭空少一段。
 	//
 	// 只有历史合成会产出它 —— 实时事件流里的一切本来就是密封事件。
 	EventUnrecognizedBlock EventKind = "unrecognized_block"
@@ -118,8 +118,7 @@ const (
 	// EventUnsupportedRequestNotice backend 自己无卡承接的反向请求已在传输层立即
 	// 答复(如 Hermes sudo/secret/vault.* — 见 hermes/frame.go 的
 	// unsupportedServerRequests)后 emit,只携带一个只读用途分类(event.go 的
-	// UnsupportedRequestPurpose),从不携带协议方法名或原始参数(spec 2026-09-17
-	// "Unsupported Hermes requests")。chat_svc 据此在转录里插入一条提示。
+	// UnsupportedRequestPurpose),从不携带协议方法名或原始参数。chat_svc 据此在转录里插入一条提示。
 	EventUnsupportedRequestNotice EventKind = "unsupported_request_notice"
 )
 
@@ -208,11 +207,11 @@ type SubagentRun struct {
 // ConsumedSteer is a queued mid-turn user message that the backend has now
 // incorporated into the active conversation.
 //
-// R17: daemon 在收到这条 steer 的 Steer RPC 时,把**提交方**对端设备指纹 / 设备名盖到
+// daemon 在收到这条 steer 的 Steer RPC 时,把**提交方**对端设备指纹 / 设备名盖到
 // SourcePeer / SourceName 上,随 SteerConsumed 密封事件一路带到桌面端。桌面端拿
 // SourcePeer 与本机指纹比对,相等就不渲染来源标识(本机不带);SourceName 是渲染
 // 「来自 <设备名>」的文案(空 = 无可用名字,前端回退到指纹/通用文案)。
-// 本机 builtin 后端产生的 steer 没有这两个字段(空),呈现与今天完全一致。
+// 本机 builtin 后端产生的 steer 没有这两个字段(空)。
 type ConsumedSteer struct {
 	QueuedID string
 	Text     string
@@ -259,7 +258,7 @@ type ToolPermissionSink interface {
 //   - 内置 Agent：直接走 in-process chan
 //
 // skipped == true 表示用户跳过：各 backend 应回 deny 让 LLM 优雅看到拒答信号，
-// 而不是 allow 一个空 map（会让 turn 静默挂死，见 hapi gotcha #4）。
+// 而不是 allow 一个空 map（会让 turn 静默挂死）。
 type AskAnswerSink interface {
 	SubmitAnswer(ctx context.Context, sessionID int64, requestID string, questions []AskQuestion, answers []AskAnswer, skipped bool) error
 }
@@ -323,16 +322,16 @@ func (s WaiterSnapshot) RequestIDs() map[string]struct{} {
 // approval protocol at all should not have to stub one out just to keep
 // implementing the sinks it does support.
 //
-// 实现者是有审批协议的那些 backend —— 今天是 claudecode（runtimes/claudecode/
+// 实现者是有审批协议的那些 backend —— claudecode（runtimes/claudecode/
 // control.go）与 codex（runtimes/codex/runtime.go）两家。没有审批协议的 backend
 // 不实现它；consumer 对它们 type-assert 失败后回落空 WaiterSnapshot，不是接口
-// 本身返回错误（R7）。
+// 本身返回错误。
 //
 // No error return: PendingWaiters is a synchronous snapshot read of
 // in-memory state (mirrors SteerDrainer.DrainPending), not an I/O call.
 // sessionID unknown to this runner (never spawned / already evicted) yields
-// the zero-value WaiterSnapshot, same as "nothing pending right now" — R9
-// forbids any waiter timeout, so there is no separate "expired" case to
+// the zero-value WaiterSnapshot, same as "nothing pending right now" —
+// waiters never time out, so there is no separate "expired" case to
 // report either.
 type WaiterLister interface {
 	PendingWaiters(ctx context.Context, sessionID int64) WaiterSnapshot
@@ -380,7 +379,7 @@ type RunRequest struct {
 	CLIModelMode string
 	CLIModel     string
 	Backend      *engine_profile_entity.Backend
-	// EngineProfileID 是这一轮钉住的引擎配置（spec 2026-11-25 决策 10）；Backend 此时是它摊成
+	// EngineProfileID 是这一轮钉住的引擎配置；Backend 此时是它摊成
 	// 的后端视图。读它的有远端 runtime（runtime.run 带引擎配置）与 OpenClaw（头一轮按它推导
 	// 网关会话 key，后端视图的 ID 恒为零）。
 	EngineProfileID int64
@@ -406,11 +405,11 @@ type RunRequest struct {
 	// project_svc.ResolveSessionCwd 解析 project 维度的 cwd 注入此字段，避免
 	// agentruntime 反向依赖 project_svc。
 	Cwd string
-	// Title 是该会话此刻的标题（R7）。桌面端每轮携带当前值，远端 daemon 幂等覆盖；
+	// Title 是该会话此刻的标题。桌面端每轮携带当前值，远端 daemon 幂等覆盖；
 	// 本地 runner 不用它。改名后最多滞后一轮生效。
 	Title string
-	// AgentSyncID 是该会话所属 Agent 的账号级同步标识（块 1 决策 3 的 ULID，不是本地
-	// 自增 agent_id）。远端 daemon 落库并在会话列表里回传（R5 / R7）；本地 runner 不用它。
+	// AgentSyncID 是该会话所属 Agent 的账号级同步标识（ULID，不是本地
+	// 自增 agent_id）。远端 daemon 落库并在会话列表里回传；本地 runner 不用它。
 	AgentSyncID string
 	// ProjectSyncID 是该会话所属项目的账号级同步标识。只有远端 runtime 用得上：它
 	// 随一轮过线，让对端把项目记进自己的会话行（本地 runtime 的会话行就在本机，
@@ -418,15 +417,15 @@ type RunRequest struct {
 	ProjectSyncID     string
 	SystemPrompt      string
 	ProviderSessionID string // 空 = 新建；非空 = resume
-	// FreshSession 声明这一轮**必须起全新会话**(挂账修复 2026-08-11):即使远端 daemon
-	// 在自家落库里存了这条会话的 provider_session_id,也不许续。决策 8 之后「空
-	// ProviderSessionID」被重载成「用落库那份续话」,而 regenerate 无锚点 / provider 会话
+	// FreshSession 声明这一轮**必须起全新会话**:即使远端 daemon
+	// 在自家落库里存了这条会话的 provider_session_id,也不许续。「空
+	// ProviderSessionID」表示「用落库那份续话」,而 regenerate 无锚点 / provider 会话
 	// 失效恢复这两条路径的空字段本意是「全新」—— 两者在 wire 上不可区分,daemon 拿旧 id
 	// 顶掉就失效。chat_svc 在本地 sess.ProviderSessionID 为空(即没有可续的原生会话)时置
 	// true;本地 runner 忽略它,只有远端 daemon 的续话逻辑读它。
 	FreshSession   bool
 	UserText       string
-	UserBlocks     []blocks.ContentBlock // 非空时为本轮用户输入权威 blocks；UserText 仅保留文本索引/兼容
+	UserBlocks     []blocks.ContentBlock // 非空时为本轮用户输入权威 blocks；UserText 仅用于文本索引
 	SurfaceReplies []SurfaceReply        // 这条消息回答的是哪几段由界面插件显示的内容，随用户消息落转录
 	History        []HistoryMessage      // 仅 builtin
 	GatewayURL     string                // 关联 provider 的 CLI 后端要；builtin 不用
@@ -478,7 +477,7 @@ type RunRequest struct {
 	PermissionMode string
 
 	// CollaborationMode 仅 codex runner 使用，传给 app-server turn/start 的
-	// collaborationMode.mode。合法值 default / plan；空串 = 不发字段，保留旧行为。
+	// collaborationMode.mode。合法值 default / plan；空串 = 不发字段。
 	CollaborationMode string
 
 	// LLMProviderKey 是 desktop 端关联的 provider stable key（UUID）。
@@ -493,8 +492,7 @@ type RunRequest struct {
 //
 // 这是 chat_svc.providerKeyOf(prov) 在 runtime 层的同源取值 —— turn 入口已把
 // 「会话 provider_key > agent 绑定」的解析结果（含缺失/停用回退）装进 req.Effective,
-// claudecode / codex 的 CLI env/config 网关门控与 evict 比对键（spec 2026-08-10
-// 决策 4/6）都应读这同一个值,不各自解析一遍导致漂移。
+// claudecode / codex 的 CLI env/config 网关门控与 evict 比对键都应读这同一个值,不各自解析一遍导致漂移。
 func (req RunRequest) EffectiveProviderKey() string {
 	if req.Effective != nil {
 		return req.Effective.ProviderKey
@@ -525,7 +523,7 @@ type RunResult struct {
 
 	// TurnToken 是这一轮的 per-turn token(本会话内的递增序号,0 表示 runner 未
 	// 生成)。Abort 携带它做精确寻址:非 0 时仅当该轮仍是当前活跃轮才中断,否则
-	// stale no-op(决策 1)。claudecode / codex / builtin / piagent / openclaw
+	// stale no-op。claudecode / codex / builtin / piagent / openclaw
 	// 在每轮入口递增一次;remote 侧由 daemon 生成后经 wire 透传回来。
 	TurnToken uint64
 
@@ -565,15 +563,14 @@ type RunResult struct {
 	// --permission-mode 值（claudecode 专用,其它 runtime 留空）。runner 在
 	// Run() 返回前同步填好,chat_svc 拿到后写入 session.PermissionModeAtLaunch。
 	//
-	// 历史:旧实现 runtime 直接 chat_repo.Session().UpdatePermissionModeAtLaunch,
-	// 在 agentred daemon(不 bootstrap chat_repo)里触发 nil panic。把状态回吐
-	// 给 chat_svc 持久化,避免 runtime 层反向依赖 repository。
+	// 不能由 runtime 直接写库:agentred daemon 不 bootstrap chat_repo,会触发
+	// nil panic。把状态回吐给 chat_svc 持久化,runtime 层也不反向依赖 repository。
 	LaunchPermissionMode string
 
-	// ProviderFallbackKey 是决策 9 的回退信号(仅远端 remote runtime 会填):daemon 按
+	// ProviderFallbackKey 是回退信号(仅远端 remote runtime 会填):daemon 按
 	// wire 的 effectiveProviderKey 自解失败(会话 provider_key 缺失/非 active)时回退
 	// agent 绑定执行,并把被回退的 key 经 ack 透到这里。chat_svc 据此追加一条持久
-	// notice(与本地 Q3 一致)。空串 = 未回退。
+	// notice。空串 = 未回退。
 	ProviderFallbackKey string
 }
 
@@ -654,7 +651,7 @@ const (
 //
 // turnToken 是调用方想中断的那一轮的 per-turn token(随 RunResult /
 // AutonomousTurn / SubagentActivity 暴露):
-//   - 0 = 中断该会话当前活跃的那一轮(等价于旧行为,用户点停止的语义不变);
+//   - 0 = 中断该会话当前活跃的那一轮(用户点停止);
 //   - 非 0 = 仅当该轮仍是当前活跃轮时才中断,否则视为 stale、返回 (AbortOutcome{}, nil)
 //     no-op,不触碰任何其它轮 —— 迟到的带 token 中断不会杀掉新起的轮。
 //
@@ -687,7 +684,7 @@ type Aborter interface {
 // runner's own drain goroutine.
 //
 // Defined as a separate interface (like Aborter) so a backend can be added
-// without stop-task support; only claudecode implements it today (codex/builtin
+// without stop-task support; only claudecode implements it (codex/builtin
 // have no background-task concept), which auto-hides the button via capability.
 type BackgroundTaskStopper interface {
 	StopBackgroundTask(ctx context.Context, sessionID int64, taskID string) error
@@ -749,7 +746,7 @@ type AutonomousTurn struct {
 	Events  <-chan Event
 	Result  *RunResult
 	Trigger string // "background_task" | "queued_message" | "external"
-	// TurnToken 是本自主轮的 per-turn token,供 Abort 精确寻址(决策 1)。
+	// TurnToken 是本自主轮的 per-turn token,供 Abort 精确寻址。
 	TurnToken uint64
 	// ProcessID 是自主跑出这一轮的进程,同 RunResult.ProcessID。
 	ProcessID ProcessID
@@ -783,7 +780,7 @@ type SubagentActivitySource interface {
 type SubagentActivity struct {
 	ToolCallID string
 	Events     <-chan Event
-	// TurnToken 是本活动轮的 per-turn token,供 Abort 精确寻址(决策 1)。
+	// TurnToken 是本活动轮的 per-turn token,供 Abort 精确寻址。
 	TurnToken uint64
 	// ProcessID 是产出这段活动的进程,同 RunResult.ProcessID。
 	ProcessID ProcessID

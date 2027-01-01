@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { OrgSkillGrants, buildOrgSkillChips } from "./org-skill-grants";
 
-// 「技能」（规格「成员详情『执行』栏」2）：技能授权芯片（继承 / 强制开 / 强制关）加「管理
+// 「技能」：技能授权芯片（继承 / 强制开 / 强制关）加「管理
 // 技能」；授权的包在某台设备上没装时芯片带警示色并写「<设备名> 未装」；运行时不支持技能包时
 // 只显示一行原因；与新运行时对不上的授权显示为失效并可一键移除。
 

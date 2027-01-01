@@ -493,7 +493,7 @@ func applyOneDepartment(ctx context.Context, d BundleDepartment, actions map[str
 		counts["duplicated"]++
 	case ActionCreate:
 		if existing != nil {
-			// V1: preview can't detect dept conflict when parent resolves at apply-time.
+			// preview can't detect dept conflict when parent resolves at apply-time.
 			// Treat create-with-existing as skip; keymap still wires to existing.
 			km.depts[d.ExportKey] = existing.ID
 			counts["skipped"]++
@@ -608,7 +608,7 @@ func applyAgents(ctx context.Context, b BundleV1, actions map[string]ItemAction,
 			written = row
 		case ActionCreate:
 			if existing != nil {
-				// V1: preview can't detect agent conflict because dept resolution requires apply-time keymap.
+				// preview can't detect agent conflict because dept resolution requires apply-time keymap.
 				// Treat create-with-existing as skip; keymap still wires to existing.
 				km.agents[a.ExportKey] = existing.ID
 				counts["skipped"]++

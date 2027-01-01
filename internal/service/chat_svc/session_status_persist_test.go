@@ -13,12 +13,10 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo/mock_chat_repo"
 )
 
-// Regression: session 162 — turn 在 abort 时 finalize 成 idle 并调了 Update,
-// 但那一刀写库失败、错误被 `_ =` 静默吞掉,session 永久停在 running
-// (只能等下次启动 ResetActiveSessions 翻成 error)。
-//
-// 修复:finalize 的状态写入走 persistSessionStatus —— 写失败时重试一次,
-// 仍失败则返回错误(不再静默),让上层至少能记日志/感知。
+// turn 收尾的状态写入丢失会让 session 永久停在 running
+// (只能等下次启动 ResetActiveSessions 翻成 error)。finalize 的状态写入因此走
+// persistSessionStatus —— 写失败时重试一次,仍失败则返回错误(不静默),
+// 让上层至少能记日志/感知。
 func TestPersistSessionStatus_RetriesOnTransientFailure(t *testing.T) {
 	Convey("写库瞬时失败时重试一次,第二次成功则收尾状态不丢", t, func() {
 		ctrl := gomock.NewController(t)

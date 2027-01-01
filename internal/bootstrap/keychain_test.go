@@ -73,10 +73,10 @@ func TestInitKeychainGivenNoEnvKeepsSystemKeychain(t *testing.T) {
 	assert.Equal(t, reflect.TypeOf(keychain.NewSystem("agentre")), reflect.TypeOf(keychain.Default()))
 }
 
-// TestInitKeychainSelectsServicePerChannel 钉住 design decision 8(钥匙串按渠道分槽位,
-// 四个渠道都不共用)与身份表的「钥匙串 service」行:未设置 AGENTRE_KEYCHAIN_DIR 时,
-// initKeychain 选中的 system keychain 必须用当前构建渠道的 Identity().KeychainService,
-// 而不是写死的 "agentre"。go-keyring 的包级函数被换成记录桩,这里永不触碰真实系统钥匙串。
+// TestInitKeychainSelectsServicePerChannel 钉住钥匙串按渠道分槽位
+// (四个渠道都不共用):未设置 AGENTRE_KEYCHAIN_DIR 时,initKeychain 选中的 system keychain 必须
+// 用当前构建渠道的 Identity().KeychainService,而不是写死的 "agentre"。go-keyring 的包级函数被
+// 换成记录桩,这里永不触碰真实系统钥匙串。
 func TestInitKeychainSelectsServicePerChannel(t *testing.T) {
 	for _, c := range paths.AllChannels() {
 		t.Run(string(c), func(t *testing.T) {

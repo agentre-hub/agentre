@@ -38,7 +38,7 @@ func CtlOpName(op agentrewire.CtlOp) string {
 }
 
 // RedactCtlCommand 是卡上的命令行：不信客户端已经脱敏，请求里带的密钥明文若出现在
-// 命令行里，一律换成 …。自动化的密钥环境变量值同属这一类（spec 2026-12-10：「密钥类
+// 命令行里，一律换成 …。自动化的密钥环境变量值同属这一类（「密钥类
 // 环境变量的值……不进同步数据」，卡与日志里当然也不留）。
 func RedactCtlCommand(req *agentrewire.CtlWriteRequest) string {
 	command := req.GetCommand()

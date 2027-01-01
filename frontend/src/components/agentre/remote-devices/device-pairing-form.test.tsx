@@ -41,7 +41,7 @@ describe("DevicePairingForm", () => {
     );
   });
 
-  // 以下三条随 AddDeviceDialog 一并迁来:配对表单现在是这些校验规则的唯一宿主。
+  // 以下三条:配对表单是这些校验规则的唯一宿主。
   it("keeps the submit action disabled until the address and the code are both valid", async () => {
     const user = userEvent.setup();
     renderForm();

@@ -10,7 +10,7 @@ import type {
   ProviderReachView,
 } from "./ports";
 
-// 决策 14：供应商可选「谁能连到」——任何设备（默认）/ 只有这些设备，显示在供应商详情里。
+// 供应商可选「谁能连到」——任何设备（默认）/ 只有这些设备，显示在供应商详情里。
 
 const PROVIDER = {
   id: 8,

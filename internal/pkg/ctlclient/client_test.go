@@ -91,7 +91,7 @@ func TestResolve_MissingEverythingIsReadableError(t *testing.T) {
 	}
 }
 
-// TestResolve_AgentredHostWithoutSessionToken 复现 spec「Routing and approval」表最后一行：
+// TestResolve_AgentredHostWithoutSessionToken：
 // agentred 主机上没有会话 token、也没有桌面握手文件时，报的是「只有 Agentre 派发的会话能用
 // agrctl」，而不是桌面端未运行那句话。
 func TestResolve_AgentredHostWithoutSessionToken(t *testing.T) {
@@ -141,8 +141,8 @@ func TestResolve_HandshakeFileWinsEvenOnAgentredHost(t *testing.T) {
 	}
 }
 
-// TestGet_StaleHandshakeFileOnAgentredHostGivesAgentredHint 复现桌面端曾经跑过、
-// 留下了握手文件、但现在没跑的 agentred 主机：Resolve 单靠读文件解析成功
+// TestGet_StaleHandshakeFileOnAgentredHostGivesAgentredHint 复现留着桌面端握手文件、
+// 但桌面端没在跑的 agentred 主机：Resolve 单靠读文件解析成功
 // (TestResolve_HandshakeFileWinsEvenOnAgentredHost 证明的正是这一步不该在这里就报错)，
 // 真正的连接尝试才会失败;这时应该给出与「压根没有握手文件」时一样的 agentred 主机提示，
 // 而不是把 net/http 的原始拨号错误（connection refused）甩给用户。
@@ -183,7 +183,7 @@ func TestGet_StaleHandshakeFileOnAgentredHostGivesAgentredHint(t *testing.T) {
 // TestGet_SessionEndpointUnreachableOnAgentredHostKeepsDialError：agentred 主机上的
 // Agentre 派发会话带着会话级 token 与 agentred ctl 代理的端点，那个端点一时拨不通（比如
 // agentred 正在重启）时，不能套用「没有会话 token」那句 agentred 主机提示——那句话对这个
-// 调用方是假的。只有从桌面握手文件解析出来的端点拨不通时才回落到那句提示（plan T27）。
+// 调用方是假的。只有从桌面握手文件解析出来的端点拨不通时才回落到那句提示。
 func TestGet_SessionEndpointUnreachableOnAgentredHostKeepsDialError(t *testing.T) {
 	agentredDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(agentredDir, "state.json"), []byte(`{}`), 0o600); err != nil {
@@ -252,7 +252,7 @@ func TestPostRaw_CancelledRequestToLiveHandshakeEndpointOnAgentredHostKeepsCance
 	}
 }
 
-// TestGet_DialFailureUnderNetworkOpenCodexSandboxKeepsPlainMessage：spec 决策 21 下默认/
+// TestGet_DialFailureUnderNetworkOpenCodexSandboxKeepsPlainMessage：默认/
 // workspace-write 沙箱的网络是开的，codex 在 macOS 仍注入 CODEX_SANDBOX=seatbelt、但不注入
 // CODEX_SANDBOX_NETWORK_DISABLED（codex-cli 0.166 实测）。这时拨不通是网关本身的问题，
 // 报错不能把锅推给沙箱。
@@ -283,8 +283,8 @@ func TestGet_DialFailureUnderNetworkOpenCodexSandboxKeepsPlainMessage(t *testing
 // TestGet_DialFailureUnderNetworkDisabledCodexSandboxNamesTheSandbox：codex 给每个断网的沙箱
 // 都注入 CODEX_SANDBOX_NETWORK_DISABLED=1，而 CODEX_SANDBOX=seatbelt 只有 macOS 的 seatbelt
 // 才注入（Linux 的 agentred 主机上没有它）。只有前者时拨号失败同样要说明是 Codex 沙箱
-// （spec「Agent 读写记忆」Codex 沙箱：read-only 时命令失败并说明是沙箱挡住了本机网关）；
-// 按决策 21，workspace-write 就会放行，出口指向它而不是 danger-full-access。
+// （沙箱为 read-only 时命令失败并说明是沙箱挡住了本机网关）；
+// workspace-write 就会放行，出口指向它而不是 danger-full-access。
 func TestGet_DialFailureUnderNetworkDisabledCodexSandboxNamesTheSandbox(t *testing.T) {
 	t.Setenv("AGENTRE_DATA_DIR", t.TempDir())
 	t.Setenv("AGENTRED_DATA_DIR", t.TempDir())
@@ -313,7 +313,7 @@ func TestGet_DialFailureUnderNetworkDisabledCodexSandboxNamesTheSandbox(t *testi
 
 // TestGet_DialFailureUnderNetworkDisabledCodexSandboxWithoutSessionTokenGivesNoBackendAdvice：
 // 没有会话注入的 AGENTRE_CTL_TOKEN（凭证取自桌面握手文件）说明这个 Codex 不是 Agentre 带着会话
-// 凭证启动的，决策 21 不会为它打开沙箱网络，「把后端沙箱设为 workspace-write」帮不上忙。
+// 凭证启动的，沙箱网络不会为它打开，「把后端沙箱设为 workspace-write」帮不上忙。
 // 仍说明是 Codex 沙箱挡住了本机网关，但不给这条出口。
 func TestGet_DialFailureUnderNetworkDisabledCodexSandboxWithoutSessionTokenGivesNoBackendAdvice(t *testing.T) {
 	desktopDir := t.TempDir()

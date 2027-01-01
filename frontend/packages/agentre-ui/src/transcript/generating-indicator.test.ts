@@ -79,7 +79,7 @@ describe("indicatorHostMessageId", () => {
     expect(indicatorHostMessageId(messages)).toBeNull();
   });
 
-  // 会话级思考力度切换 notice(spec 2026-09-01 决策 7)与供应商切换 notice 同一
+  // 会话级思考力度切换 notice与供应商切换 notice 同一
   // 口径:也是独立插入、随时可能落在在跑 assistant 之后的旁白行,必须同样透明。
   it("会话思考力度切换的旁白行也透明:三点留在它前面那条在跑的 assistant 上", () => {
     const messages = [

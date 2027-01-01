@@ -106,8 +106,8 @@ func forkErrorCode(t *testing.T, err error) int {
 	return httpErr.Code
 }
 
-// TestFork_CopiesTranscriptUpToChosenReply 钉住分叉的核心合同(spec 2026-12-04「分叉流程」
-// 第 2 步):一个新会话 + 到这条回复为止(含)的整段转录,在一个事务里落库;归属与执行配置
+// TestFork_CopiesTranscriptUpToChosenReply 钉住分叉的核心合同:
+// 一个新会话 + 到这条回复为止(含)的整段转录,在一个事务里落库;归属与执行配置
 // 整份继承,来源记在 forked_from_*,首轮要从原 CLI 会话的哪个位置派生记在 pending_fork_*。
 func TestFork_CopiesTranscriptUpToChosenReply(t *testing.T) {
 	convey.Convey("分叉第二条回复", t, func() {
@@ -142,7 +142,7 @@ func TestFork_CopiesTranscriptUpToChosenReply(t *testing.T) {
 			assert.Empty(t, created.ProviderSessionID, "provider 会话留待首轮派生")
 			assert.Empty(t, created.ConversationID, "分支对话有自己的全局身份")
 			assert.Equal(t, int64(0), created.EventCursor, "event_cursor 归零")
-			// 侧栏按 last_message_at 倒序：分支要排在最上面（spec「打开」：侧栏里出现这条会话），
+			// 侧栏按 last_message_at 倒序：分支要排在最上面（侧栏里出现这条会话），
 			// 且复制来的历史用户都看过，不该冒出未读。
 			assert.Greater(t, created.LastMessageAt, int64(77), "最后活动时间是分叉那一刻")
 			assert.Equal(t, created.LastMessageAt, created.LastReadAt, "分支建好即已读")
@@ -212,7 +212,7 @@ func textOfMessage(t *testing.T, m *chat_entity.Message) string {
 	return ""
 }
 
-// TestFork_AnchorPerBackend 钉住「首轮从哪儿派生」按后端分档(spec 决策 9):
+// TestFork_AnchorPerBackend 钉住「首轮从哪儿派生」按后端分档:
 // 内置没有任何待派生;claudecode 分叉最后一条回复留空锚点(整段派生);codex 记之后的轮数。
 func TestFork_AnchorPerBackend(t *testing.T) {
 	cases := []struct {
@@ -378,8 +378,8 @@ func TestFork_Refusals(t *testing.T) {
 	}
 }
 
-// TestFork_WriteFailureLeavesNothing 复制转录中途失败:事务回滚,不报成功、不发侧栏事件
-// (spec「失败处理」第一条:不留半成品对话)。
+// TestFork_WriteFailureLeavesNothing 复制转录中途失败:事务回滚,不报成功、不发侧栏事件,
+// 不留半成品对话。
 func TestFork_WriteFailureLeavesNothing(t *testing.T) {
 	m := setupChatTest(t)
 	ctx := m.ctx
@@ -408,8 +408,8 @@ func TestFork_WriteFailureLeavesNothing(t *testing.T) {
 	}
 }
 
-// TestFork_BranchTitleSuffixFollowsLanguage 钉住「新文案都走 i18n，中英文都要有」(spec
-// 「兼容与安全」):分支标题的后缀是落库的新文案,与导入缺口说明同一条 i18n.T 出口,
+// TestFork_BranchTitleSuffixFollowsLanguage 钉住「新文案都走 i18n，中英文都要有」:分支标题的后缀是
+// 落库的新文案,与导入缺口说明同一条 i18n.T 出口,
 // 原标题(动态内容)原样保留。
 func TestFork_BranchTitleSuffixFollowsLanguage(t *testing.T) {
 	cases := []struct {
@@ -460,7 +460,7 @@ func TestFork_UntitledSourceLeavesTheBranchUntitled(t *testing.T) {
 
 // Given 原对话是一条子 agent 委派会话(agent_call / agrctl send --isolated 建的隔离会话,
 // 从「关联」工具窗能在 tab 里打开), When 用户从它的回复分叉, Then 分支是用户自己的顶层
-// 对话(purpose 为空):spec「分叉流程」3 要求侧栏里出现这条会话,而委派会话的 purpose
+// 对话(purpose 为空):侧栏里要出现这条会话,而委派会话的 purpose
 // 会让它在所有会话列表里隐藏 —— 新对话只剩那个 tab 能找到。
 func TestFork_BranchOfDelegatedSessionIsTopLevel(t *testing.T) {
 	m := setupChatTest(t)
@@ -519,7 +519,7 @@ func loadForkedSession(
 	return resp
 }
 
-// TestLoadSession_ReportsForkOrigin 钉住会话头「分叉自」的数据(spec「新对话的来源标识」):
+// TestLoadSession_ReportsForkOrigin 钉住会话头「分叉自」的数据:
 // 来源还在 → 当前标题、可点;来源已删 → 删除时的原标题 + deleted(改名后再删,显示的是
 // 删除那一刻的名字);来源行都已不在时才退回分叉时保存的标题。
 func TestLoadSession_ReportsForkOrigin(t *testing.T) {
@@ -621,7 +621,7 @@ func TestLoadSession_ForkableMessageIDs(t *testing.T) {
 		assert.Contains(t, resp.ForkableMessageIDs, int64(104), "更早的已完成回复仍可分叉")
 	})
 
-	// 回归（e2e 抓到）：Claude Code 会话起过一轮后整段生命周期都挂着自主续轮监听器，
+	// Claude Code 会话起过一轮后整段生命周期都挂着自主续轮监听器，
 	// 监听器在 ≠ 有轮在跑 —— 否则最新那条回复永远「还在生成中」，不能分叉。
 	convey.Convey("挂着自主续轮监听器但没有自主轮在跑,最后一条回复照样可分叉", t, func() {
 		m := setupChatTest(t)

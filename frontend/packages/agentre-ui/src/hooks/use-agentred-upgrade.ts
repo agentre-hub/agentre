@@ -1,20 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 /**
- * 「点了一键升级之后发生了什么」的状态机（规格「远程一键升级」）。桌面端与
+ * 「点了一键升级之后发生了什么」的状态机。桌面端与
  * server 控制台共用**这一份**：两端对同一台机器的同一次升级，看到的态与它们之间的
- * 迁移必须一模一样，各写一份的结果是两边各自漂（`requesting` 这一态就是漏在
- * 两端各自的实现里才让「点了没反应」出现的）。
+ * 迁移必须一模一样，各写一份会两边各自漂（漏掉 `requesting` 这一态，就是
+ * 「点了没反应」）。
  *
  * 留在宿主的只有取数：怎么发起那次受理调用、怎么读那台机器此刻自报的版本
  * ——桌面端走 Wails 绑定，控制台走 HTTP。它们由 {@link AgentredUpgradePorts} 注入。
  *
  * 结果怎么判：受理只回一个布尔，升级过程本身不可观察 —— daemon 受理之后就会重启，
  * 到那台机器的连接必断。因此从**版本号的变化**推断：轮询 readVersion，变了就是成功，
- * 5 分钟内没变按超时失败呈现（决策 6/7 的已知代价：没有监管者的形态升级后不会自己
+ * 5 分钟内没变按超时失败呈现（没有监管者的形态升级后不会自己
  * 回来）。
  *
- * 活跃轮次拒绝（决策 8/21）不是失败，是需要显式越过的一道闸：这里只负责在用户点了
+ * 活跃轮次拒绝不是失败，是需要显式越过的一道闸：这里只负责在用户点了
  * 「仍要升级」之后打开确认、并且只有确认之后才真的把 force=true 发出去 —— 重试绝不
  * 能被读成默许。主动作禁不禁用是呈现层的事（两端形态不同：菜单项 vs 按钮）。
  */
@@ -29,7 +29,7 @@ export type AgentredUpgradePhase =
    * 「已经有一次升级在跑」，一句我们自己制造出来的失败。
    */
   | { kind: "requesting" }
-  /** 活跃轮次拒绝：message 逐字来自 daemon（与 `agentred update` 同一句话，决策 22）。 */
+  /** 活跃轮次拒绝：message 逐字来自 daemon（与 `agentred update` 同一句话）。 */
   | {
       kind: "active-turns";
       message: string;
@@ -93,7 +93,7 @@ export interface AgentredUpgradeAcceptance {
   accepted: boolean;
   /** 空串或缺省即受理；取值与 daemon 的拒绝原因一一对应。 */
   rejectReason?: string;
-  /** daemon 那句人话，原样透传，两端都不重写（决策 22）。 */
+  /** daemon 那句人话，原样透传，两端都不重写。 */
   message?: string;
   activeTurns?: number;
   targetVersion?: string;

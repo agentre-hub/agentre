@@ -109,8 +109,8 @@ func TestGateway_TokenLifecycle(t *testing.T) {
 	assert.NoError(t, g.Stop(context.Background()))
 }
 
-// TestGateway_IssueTokenForAndSetTokenTarget 钉死 Gateway 这层的会话 ModelTarget 路由口
-// （决策 3/9）：签发按传入的 effective ProviderKey+ModelKey、切换只改路由不换 token 字符串；
+// TestGateway_IssueTokenForAndSetTokenTarget 钉死 Gateway 这层的会话 ModelTarget 路由口：签发按传入
+// 的 effective ProviderKey+ModelKey、切换只改路由不换 token 字符串；
 // gateway 没跑时 IssueTokenFor 与 IssueToken 一样软失败。
 func TestGateway_IssueTokenForAndSetTokenTarget(t *testing.T) {
 	g := New("127.0.0.1", 0, newFakeLookup())
@@ -303,7 +303,7 @@ func TestGateway_ServesAnthropicRouteEndToEnd(t *testing.T) {
 // 确保 httptest import 没被无用警告掉
 var _ = httptest.NewRecorder
 
-func TestServeHookInbox(t *testing.T) {
+func TestServeHookLocation(t *testing.T) {
 	g := New("127.0.0.1", 0, newFakeLookup())
 	backend := &engine_profile_entity.Backend{
 		EngineProfile: engine_profile_entity.EngineProfile{
@@ -317,40 +317,39 @@ func TestServeHookInbox(t *testing.T) {
 
 	t.Run("missing token → 401", func(t *testing.T) {
 		rr := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodGet, "/hook/v1/inbox?session_id=abc", nil)
-		g.serveHookInbox(rr, req)
+		req := httptest.NewRequest(http.MethodGet, "/hook/v1/location?session_id=abc", nil)
+		g.serveHookLocation(rr, req)
 		assert.Equal(t, http.StatusUnauthorized, rr.Code)
 	})
 
 	t.Run("invalid token → 401", func(t *testing.T) {
 		rr := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodGet, "/hook/v1/inbox?session_id=abc", nil)
+		req := httptest.NewRequest(http.MethodGet, "/hook/v1/location?session_id=abc", nil)
 		req.Header.Set("Authorization", "Bearer notvalid")
-		g.serveHookInbox(rr, req)
+		g.serveHookLocation(rr, req)
 		assert.Equal(t, http.StatusUnauthorized, rr.Code)
 	})
 
 	t.Run("non-GET → 405", func(t *testing.T) {
 		rr := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodPost, "/hook/v1/inbox?session_id=abc", nil)
+		req := httptest.NewRequest(http.MethodPost, "/hook/v1/location?session_id=abc", nil)
 		req.Header.Set("Authorization", "Bearer "+tok)
-		g.serveHookInbox(rr, req)
+		g.serveHookLocation(rr, req)
 		assert.Equal(t, http.StatusMethodNotAllowed, rr.Code)
 	})
 
 	t.Run("missing session_id → 400", func(t *testing.T) {
 		rr := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodGet, "/hook/v1/inbox", nil)
+		req := httptest.NewRequest(http.MethodGet, "/hook/v1/location", nil)
 		req.Header.Set("Authorization", "Bearer "+tok)
-		g.serveHookInbox(rr, req)
+		g.serveHookLocation(rr, req)
 		assert.Equal(t, http.StatusBadRequest, rr.Code)
 	})
 }
 
-// TestServeHookInbox_RecordsToolLocation 钉死 hook 的位置上报(spec 识别信号:PostToolUse hook
-// 输入的 cwd 覆盖 Bash `cd`)。已装的旧 agrctl 用裸会话号来问收件箱,并把应答里的消息注入给模型:
-// 应答的形状不变,消息恒为空。
-func TestServeHookInbox_RecordsToolLocation(t *testing.T) {
+// TestServeHookLocation_RecordsToolLocation 钉死 hook 的位置上报:PostToolUse hook 输入的 cwd
+// 覆盖 Bash `cd`。
+func TestServeHookLocation_RecordsToolLocation(t *testing.T) {
 	g := New("127.0.0.1", 0, newFakeLookup())
 	backend := &engine_profile_entity.Backend{
 		EngineProfile: engine_profile_entity.EngineProfile{
@@ -365,18 +364,16 @@ func TestServeHookInbox_RecordsToolLocation(t *testing.T) {
 		query string
 		want  *HookLocation
 	}{
-		"current agrctl":           {"session_id=location:abc&tool_use_id=toolu_1&cwd=%2Frepo%2Fsub", &HookLocation{Cwd: "/repo/sub"}},
-		"older agrctl":             {"session_id=abc&tool_use_id=toolu_1&cwd=%2Frepo%2Fsub", &HookLocation{Cwd: "/repo/sub"}},
+		"the main agent":           {"session_id=abc&tool_use_id=toolu_1&cwd=%2Frepo%2Fsub", &HookLocation{Cwd: "/repo/sub"}},
 		"a subagent":               {"session_id=abc&tool_use_id=toolu_1&cwd=%2Frepo%2Fwt&agent_id=a1", &HookLocation{Cwd: "/repo/wt", AgentID: "a1"}},
 		"an old CLI without a cwd": {"session_id=abc&tool_use_id=toolu_1", nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			rr := httptest.NewRecorder()
-			req := httptest.NewRequest(http.MethodGet, "/hook/v1/inbox?"+tc.query, nil)
+			req := httptest.NewRequest(http.MethodGet, "/hook/v1/location?"+tc.query, nil)
 			req.Header.Set("Authorization", "Bearer "+tok)
-			g.serveHookInbox(rr, req)
+			g.serveHookLocation(rr, req)
 			assert.Equal(t, http.StatusOK, rr.Code)
-			assert.JSONEq(t, `{"messages":[]}`, rr.Body.String())
 			loc, ok := g.HookLocations().Take("toolu_1")
 			assert.Equal(t, tc.want != nil, ok)
 			if tc.want != nil {
@@ -384,10 +381,10 @@ func TestServeHookInbox_RecordsToolLocation(t *testing.T) {
 			}
 		})
 	}
-	t.Run("closing the session drops what the current agrctl reported", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodGet, "/hook/v1/inbox?session_id=location:abc&tool_use_id=toolu_9&cwd=%2Fr", nil)
+	t.Run("closing the session drops what the hook reported", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/hook/v1/location?session_id=abc&tool_use_id=toolu_9&cwd=%2Fr", nil)
 		req.Header.Set("Authorization", "Bearer "+tok)
-		g.serveHookInbox(httptest.NewRecorder(), req)
+		g.serveHookLocation(httptest.NewRecorder(), req)
 		g.HookLocations().Forget("abc")
 		_, ok := g.HookLocations().Take("toolu_9")
 		assert.False(t, ok)

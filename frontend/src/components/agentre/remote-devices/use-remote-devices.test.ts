@@ -81,12 +81,12 @@ const accountDevice = (
   fingerprint: "fp-1",
   lastSeenAt: 1_700_000_000_000,
   status: 1, // ACTIVE
-  online: true, // 中继在线登记(R20)
+  online: true, // 中继在线登记
   isThisDevice: false,
   ...over,
 });
 
-describe("mergeDeviceSources (R15)", () => {
+describe("mergeDeviceSources", () => {
   it("merges LAN + account rows with the same fingerprint into one row", () => {
     const rows = mergeDeviceSources([lanDevice()], {
       known: true,
@@ -190,7 +190,7 @@ describe("mergeDeviceSources (R15)", () => {
     ]);
   });
 
-  // R15:「该行呈现它的可达路径而非凭据来源」。账号侧的 Status 是授权标志
+  // 「该行呈现它的可达路径而非凭据来源」。账号侧的 Status 是授权标志
   // (ACTIVE / REVOKED),不是可达性 —— 一台关机的机器账号行仍是 ACTIVE,
   // 拿 Status 当路径状态会让面板宣称一条通向关机机器的中转路径。
   it("does not claim a relay path from the account authorization flag alone", () => {
@@ -299,7 +299,7 @@ describe("mergeDeviceSources (R15)", () => {
     expect(rows[2].signedOut).toBe(false);
   });
 
-  // 账号清单里 kind=desktop 的机器由 DesktopDeviceRow 单独成行(R19),
+  // 账号清单里 kind=desktop 的机器由 DesktopDeviceRow 单独成行,
   // 合并结果里再产生一行就是同一台机器出现两次。
   it("leaves the account's desktop entries to their own row shape", () => {
     const rows = mergeDeviceSources([], {
@@ -317,7 +317,7 @@ describe("mergeDeviceSources (R15)", () => {
     expect(rows).toEqual([]);
   });
 
-  // spec 2026-11-25「设备页」:agrctl login 登记的 cli 设备不参与派发,不进设备页。
+  // agrctl login 登记的 cli 设备不参与派发,不进设备页。
   it("leaves the account's cli devices out of the device page", () => {
     const rows = mergeDeviceSources([], {
       known: true,
@@ -356,8 +356,8 @@ describe("mergeDeviceSources (R15)", () => {
   });
 });
 
-// D15：用户从这台桌面移除过的机器（按指纹的移除记录），即使还在账号里也不再以账号独有行出现。
-describe("mergeDeviceSources with removed machines (D15)", () => {
+// 用户从这台桌面移除过的机器（按指纹的移除记录），即使还在账号里也不再以账号独有行出现。
+describe("mergeDeviceSources with removed machines", () => {
   it("drops an account-only row whose fingerprint this desktop removed", () => {
     const rows = mergeDeviceSources(
       [],
@@ -393,7 +393,7 @@ describe("mergeDeviceSources with removed machines (D15)", () => {
   });
 });
 
-describe("useRemoteDevices removed machines (D15)", () => {
+describe("useRemoteDevices removed machines", () => {
   it("exposes only removed machines that are still in the account, named as the account names them", async () => {
     mockList.mockResolvedValue([]);
     mockServerList.mockResolvedValue([
@@ -523,7 +523,7 @@ describe("useRemoteDevices", () => {
   });
 
   it("loads devices on mount", async () => {
-    // url 必须写出来:它现在是「这一行有没有 LAN 路径」的标记,省略即表示收编行。
+    // url 必须写出来:它是「这一行有没有 LAN 路径」的标记,省略即表示收编行。
     mockList.mockResolvedValueOnce([{ id: 1, name: "a", url: "ws://a/rpc" }]);
     const { result } = renderHook(() => useRemoteDevices());
     await waitFor(() => expect(result.current.loadState).toBe("ready"));

@@ -61,7 +61,7 @@ func (DeviceIdentity) LoggedIn(ctx context.Context) (bool, error) {
 }
 
 // CurrentAccountID 是当前登录账号在本机的账号键；未登录为 0。运行记录上报按它筛掉别的
-// 账号留下的行（R13a：换账号不能把上一个账号的运行记录传上去）。
+// 账号留下的行（换账号不能把上一个账号的运行记录传上去）。
 func (DeviceIdentity) CurrentAccountID(ctx context.Context) (int64, error) {
 	row, err := serverStateOf(ctx)
 	if err != nil || row == nil || !row.IsLoggedIn() {

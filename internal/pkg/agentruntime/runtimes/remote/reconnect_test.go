@@ -443,7 +443,7 @@ func drainTexts(t *testing.T, ch <-chan agentruntime.Event, deadline time.Durati
 	}
 }
 
-// ── R4: 断连不终止会话 ───────────────────────────────────────────────────────
+// ── 断连不终止会话 ───────────────────────────────────────────────────────────
 
 // Given 一条在跑的远端会话与一台支持补齐的 daemon,When 连接断开,Then 会话不被
 // 注入 ErrDaemonDisconnected、events channel 不关闭,连接态转入 reconnecting。
@@ -506,7 +506,7 @@ func TestReconnect_CatchUpReplaysDurableNotifications(t *testing.T) {
 
 // Given 补齐正在翻页,When 一条更靠后的实时帧在同一时刻从新连接到达(attach 之后
 // daemon 立刻就把新通知推给这条连接),Then 交付顺序仍严格按 seq 递增、同一条不交付
-// 两次 —— 「补齐的尾巴」与「新到的实时帧」交接是硬不变量最容易破的那一处,而集成
+// 两次 —— 「补齐的尾巴」与「新到的实时帧」交接是最容易破的那一处,而集成
 // 用例把第三阶段闸在补齐落定之后,恰恰绕开了它。
 func TestCatchUp_LiveFrameDuringReplay_KeepsOrderAndDoesNotDuplicate(t *testing.T) {
 	rig := newReconnectRig(t)
@@ -562,7 +562,7 @@ func TestCatchUp_LiveFrameDuringReplay_KeepsOrderAndDoesNotDuplicate(t *testing.
 	assert.Equal(t, "sonnet", rig.result.Model)
 }
 
-// Given 补齐页里夹着一条本客户端还不认识的通知(新版 daemon 加了第六类通知),
+// Given 补齐页里夹着一条本客户端还不认识的通知(比它新的 daemon 多了一类通知),
 // When 重连补齐,Then 它后面的已知通知照常按序交付。
 //
 // 认不得的那条如果只是「跳过」而不占掉它那一格游标,下一条已知通知就会被闸门判成
@@ -611,7 +611,7 @@ func TestReplay_UnknownNotificationMidPage_IsSkippedInPageOrder(t *testing.T) {
 	assert.Equal(t, "sonnet", rig.result.Model)
 }
 
-// ── R6: 跳号补洞 / 重复丢弃 ──────────────────────────────────────────────────
+// ── 跳号补洞 / 重复丢弃 ──────────────────────────────────────────────────────
 
 // Given 本地游标为 3,When 实时帧带着 seq=6 到达(跳号),Then 该帧不被消费,
 // 客户端改从游标发起增量拉取,拉平后按序交付 4/5/6。
@@ -775,14 +775,14 @@ func collectTexts(t *testing.T, ch <-chan agentruntime.Event, want int) []string
 // When  预览帧到达 —— 而且刻意各带一个「走闸门必被吞掉」的 seq(5 撞去重、9 撞跳号);
 // Then  它们只走呈现出口、**不进事件流**,游标不动,也不触发补洞拉取。
 //
-// 两件事在这一条里一起钉住(规格 2026-09-05「两级帧与补齐」修订后的第 1/2 条):
+// 两件事在这一条里一起钉住:
 //
 //   - 判别的是帧上的 preview 这一格,不是编号:预览帧按契约本就不带 seq,而这里给它
 //     带上一个,是要证明**任何** seq 取值都不能把一条预览帧送进「seq 不大于游标即
-//     重复」那条路(决策 4:预览帧必须在协议上可区分,不能靠 seq=0 表达);
+//     重复」那条路(预览帧必须在协议上可区分,不能靠 seq=0 表达);
 //   - 预览帧不进 Run 交回的那条事件流:那条流就是消费方的转录来源。进去了就会被
 //     追加进转录,而同一段内容随后还会以持久帧的身份再来一次 —— 重连补齐因此重发
-//     对端已经看过的内容(硬不变量 1 的「重」)。
+//     对端已经看过的内容。
 //
 // 收尾那条持久帧 seq=6 仍然被当作「游标 + 1」交付,正是"游标没被预览帧动过"的判据
 // —— 预览帧若推进了游标(到 5 或 9),它要么被判重复丢掉、要么触发一次白拉取。
@@ -964,7 +964,7 @@ func TestGapFill_ReplayedEndedTurns_LandInCatchUpTurns_NotTheCurrentOne(t *testi
 //
 // 压在防抖里的后果:用户拿到答案随手关窗(2 秒内进程就没了),库里的游标停在这一轮
 // 的中段。下一轮换了新的 *remote.Runtime,第一条实时帧对着旧游标判成跳号,从旧游标
-// 整段补齐 —— 上一轮的尾巴被重放进新的一轮,硬不变量的「无重复」当场破掉。
+// 整段补齐 —— 上一轮的尾巴被重放进新的一轮。
 func TestTerminalNotification_FlushesCursorImmediately(t *testing.T) {
 	rig := newReconnectRigWithBackoff(t, []time.Duration{time.Hour})
 	// 防抖窗口设成一小时:任何落库都只可能来自轮末的主动 flush。
@@ -987,11 +987,11 @@ func TestTerminalNotification_FlushesCursorImmediately(t *testing.T) {
 	assert.Equal(t, rigFingerprint, last.Fingerprint)
 }
 
-// ── R12: 实例标识不匹配 → 游标失效 ──────────────────────────────────────────
+// ── 实例标识不匹配 → 游标失效 ───────────────────────────────────────────────
 
 // Given 会话记录的 daemon 实例标识与重连上的这台不一致,When 重连,Then 不发起
-// 增量拉取,会话按已中断处理(注入 ErrRunInterrupted 并关闭 events)—— R12 说的就是
-// 「按已中断处理」,所以它拿的是「被打断」那个理由,不是「连不上了」。
+// 增量拉取,会话按已中断处理(注入 ErrRunInterrupted 并关闭 events)——
+// 它拿的是「被打断」那个理由,不是「连不上了」。
 func TestReconnect_DaemonIdentityMismatch_InvalidatesCursor(t *testing.T) {
 	rig := newReconnectRig(t)
 	rig.cursor.setLoad(func(_ int64, fp devicefp.Carrier) (int64, bool, error) {
@@ -1014,8 +1014,8 @@ func TestReconnect_DaemonIdentityMismatch_InvalidatesCursor(t *testing.T) {
 // Given 重连时游标端口读失败(库正忙、事务冲突之类),When 补齐,Then 不把它当成
 // 「游标失效」收尾会话,而是按退避表再试一次 —— 读不出来不等于对不上。
 //
-// R12 说的失效只有一种:daemon 实例标识不匹配。把一次瞬时读错误也算进去,等于让一次
-// sqlite busy 就杀掉一条远端还在跑的会话,正是 R4 要消灭的行为。
+// 失效只有一种:daemon 实例标识不匹配。把一次瞬时读错误也算进去,等于让一次
+// sqlite busy 就杀掉一条远端还在跑的会话。
 func TestReconnect_CursorLoadError_RetriesInsteadOfEndingSession(t *testing.T) {
 	rig := newReconnectRig(t)
 	var loads int32
@@ -1169,7 +1169,7 @@ func TestAwaitCaughtUp_WaitsForTheOwnCatchUp(t *testing.T) {
 // ── 游标越界:daemon 的高水位低于本地游标 ────────────────────────────────────
 
 // Given daemon 的帧编号退到了本地游标之下(agentred.db 被恢复 / 截断,而 state.json
-// 连同 TOFU 指纹还在,R12 的指纹校验因此照常放行),When 重连接管,Then 客户端拿接管
+// 连同 TOFU 指纹还在,指纹校验因此照常放行),When 重连接管,Then 客户端拿接管
 // 交回的高水位认出游标越界,作废它(连同库里那份)并从头补齐,其后的实时帧照常交付。
 //
 // 不作废的后果不是少几条:此后每一条实时帧都满足 seq <= 游标,在 dispatchNotification
@@ -1220,7 +1220,7 @@ func TestReconnect_CursorAboveDaemonHighWater_InvalidatesCursorAndCatchesUpFromS
 
 // Given daemon 交回的高水位正好等于本地游标(补齐已经拉平,没有任何回退),When 重连
 // 接管,Then 游标原样保留 —— 越界守卫只在**严格大于**时开火,不能把正常的「已拉平」
-// 当成越界,那会把整段转录重放一遍(硬不变量的「无重复」当场破掉)。
+// 当成越界,那会把整段转录重放一遍。
 func TestReconnect_CursorEqualsDaemonHighWater_KeepsCursor(t *testing.T) {
 	rig := newReconnectRig(t)
 	rig.cursor.setLoad(func(int64, devicefp.Carrier) (int64, bool, error) { return 3, true, nil })
@@ -1351,7 +1351,7 @@ func TestReconnect_LiveFrameDuringAttach_DoesNotInvalidateCursor(t *testing.T) {
 //
 // 作废走的是直写、推进走的是防抖攒批,两条路径谁先落库由定时器说了算:脏条目晚一步
 // 落下去,库里就停在一个已经被作废的值上,而内存里是 0 —— 下次启动读回那个值,同一段
-// 转录再重放一遍(F11 顺带要收的那条未证疑点)。
+// 转录再重放一遍。
 func TestCursorInvalidation_OutlivesPendingDebouncedWrite(t *testing.T) {
 	rig := newReconnectRig(t)
 	// 防抖窗口设成一小时:落库只可能来自主动 flush,攒批与作废的定序因此是确定的。
@@ -1396,14 +1396,14 @@ func TestReconnect_AttemptsExhausted_InjectsDisconnected(t *testing.T) {
 	rig.observer.waitLastState(t, rigSessionID, ConnStateLost, "会话收尾后要播「断开」")
 }
 
-// ── R15: 「被打断」与「连不上了」是两个可区分的终止理由 ──────────────────────
+// ── 「被打断」与「连不上了」是两个可区分的终止理由 ───────────────────────────
 
 // Given daemon 重启后把这条会话标成了中断态(接管回 ErrNoActiveTurn),When 重连补齐,
 // Then 注入的终止理由是 ErrRunInterrupted,**不是** ErrDaemonDisconnected。
 //
 // 两者同哨兵的后果是用户可见的:上层只有 StopErr 一个信息源,折成同一个哨兵就等于折成
-// 同一句文案,「被打断」「连不上了」在会话里长得一模一样 —— R15 要求的正是「由消息文案
-// 区分」,而文案的唯一依据就是这里交出去的理由。
+// 同一句文案,「被打断」「连不上了」在会话里长得一模一样 —— 两者由消息文案
+// 区分,而文案的唯一依据就是这里交出去的理由。
 func TestReconnect_DaemonRestartedInterrupt_InjectsInterruptedNotDisconnected(t *testing.T) {
 	rig := newReconnectRig(t)
 	conn2 := newFakeConn()
@@ -1428,8 +1428,8 @@ func TestReconnect_DaemonRestartedInterrupt_InjectsInterruptedNotDisconnected(t 
 // Given 只有自主续轮在飞,When 重连彻底失败(退避表用尽),Then 这一轮被标成**终止**:
 // RunResult.StopErr 带着终止理由(连不上了)。
 //
-// 这是 F3 留下的线头:放弃时 closeAllAutoSessions 只 close(cur.events) 而 StopErr 仍是
-// nil,chat_svc.driveAutonomousTurn 于是把一条**被截断的**助手消息当作正常跑完的轮次
+// 放弃时若 closeAllAutoSessions 只 close(cur.events) 而 StopErr 仍是
+// nil,chat_svc.driveAutonomousTurn 会把一条**被截断的**助手消息当作正常跑完的轮次
 // 落库 —— 用户看到的是一条戛然而止却「成功」的回答。
 func TestReconnectGiveUp_AutonomousTurnInFlight_MarksTurnTerminated(t *testing.T) {
 	rig := newReconnectRig(t)
@@ -1544,9 +1544,6 @@ func TestEveryNotifyHandlerHasAStampableFrame(t *testing.T) {
 }
 
 // 盖 seq 必须保留载荷的其余字节:补齐与实时投递的必须是同一份内容。
-//
-// 从前这一步是 unmarshal → 改 → marshal,一趟下来任何一个没写进中转结构的字段
-// 都会悄悄消失;现在帧就是帧,盖一下即可 —— 这条用例守的是「别再走回去」。
 func TestStampSeq_PreservesPayloadAndSetsSeq(t *testing.T) {
 	ev := agentruntime.TextDelta{Text: "x"}
 	frame := &wire.EventFrame{ConversationID: convOf(7), Event: ev}
@@ -1677,7 +1674,7 @@ func startProbeTurn(t *testing.T, rt *Runtime) {
 // runtime.session.list,Then 请求只点名这一条对话 —— 不点名时 daemon 要为这个对端
 // (账号级时是整台机器)的**每条**会话各读一遍转录、各探一次待决策。
 //
-// 假件照旧回一份超集(多出一条别的会话),模拟不认这一格的老宿主:高水位仍只取自
+// 假件照旧回一份超集(多出一条别的会话):高水位仍只取自
 // 这条会话那一格。
 func TestTurnStartFloor_ListNamesOnlyThisConversation(t *testing.T) {
 	conn := newFakeConn()
@@ -1816,7 +1813,7 @@ func TestTurnStartFloor_SecondTurnOnSameConn_DoesNotRelist(t *testing.T) {
 // 这个假连接从没握过手,所以是空 —— 与生产里未鉴权的直连一致。
 func (c *fakeConn) SelfFingerprint() string { return "" }
 
-// Given daemon 现在会在客户端要的一轮开始时先发一条 runtime.turnStarted(seq 1);
+// Given daemon 在客户端要的一轮开始时先发一条 runtime.turnStarted(seq 1);
 // When 本轮第一条事件跟在它后面(seq 2)到达;
 // Then 它照常投递 —— 序号闸门必须把开始通知也算进游标。
 //
@@ -1837,16 +1834,15 @@ func TestNotify_TurnStarted_CountsTowardTheSeqGate(t *testing.T) {
 }
 
 // 发起方派发一轮时,宿主在应答里回该轮用户消息的最高持久帧号。发起方据它把游标推进到
-// 「我已经持有的内容」—— 那条用户消息是它自己写下的,补齐不必也不该再交回来
-// (spec 2026-09-07 决策 1)。
+// 「我已经持有的内容」—— 那条用户消息是它自己写下的,补齐不必也不该再交回来。
 //
 // 推进有闸门,与实时帧的连续闸同一条:**最低号必须接在游标之后**(不留洞),推进的落点则是
 // 最高号。落后的消费方(重连后补齐还没跑完就发了新一轮)若无条件跳过去,中间那几帧
-// 就被永久跳过 —— 那是硬不变量 1 的「漏」,比「重」更糟。闸门不成立时游标不动。
+// 就被永久跳过 —— 漏比重更糟。闸门不成立时游标不动。
 //
-// 最低号是本轮(2026-09-07-host-transcript-user-input 决策 4)加的:带附件的一条用户
-// 消息占不止一帧,只拿最高号比闸门时「最高号 == 游标 + 1」再也不成立,带附件的那一轮
-// 于是退回补齐重放自己提问的老毛病。
+// 应答同时带最低号:带附件的一条用户
+// 消息占不止一帧,只拿最高号比闸门时「最高号 == 游标 + 1」不成立,带附件的那一轮
+// 就会退回补齐重放自己提问。
 func TestRun_GivenAckCarriesUserMessageSeq_ThenCursorAdvancesOnlyWhenItIsTheVeryNextFrame(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
@@ -1860,7 +1856,7 @@ func TestRun_GivenAckCarriesUserMessageSeq_ThenCursorAdvancesOnlyWhenItIsTheVery
 		{name: "宿主没给号:不推进", loaded: 4, ackMinSeq: 0, ackSeq: 0, wantSaved: nil,
 			wantReason: "拿不到号时不得推进到一个自己并不持有的位置"},
 		{name: "号之前有洞:不推进", loaded: 4, ackMinSeq: 7, ackSeq: 7, wantSaved: nil,
-			wantReason: "跳过 5、6 会让它们永远补不回来 —— 不变量 1 的「漏」"},
+			wantReason: "跳过 5、6 会让它们永远补不回来"},
 		{name: "号不高于游标:不推进", loaded: 9, ackMinSeq: 5, ackSeq: 5, wantSaved: nil,
 			wantReason: "游标只前进"},
 		{name: "多帧(带附件):最低号接在游标之后,推进到最高号", loaded: 4, ackMinSeq: 5, ackSeq: 6,
@@ -1918,10 +1914,10 @@ func TestRun_GivenAckCarriesUserMessageSeq_ThenCursorAdvancesOnlyWhenItIsTheVery
 	}
 }
 
-// 派发时推进的那一格游标必须**当场落库**,不进防抖批次:本轮要治的场景就是「派发完
-// 立刻被杀」(spec 2026-09-07「补齐与本地在飞的那一轮」的前置),进程活不到防抖窗口
-// 到期,库里那份就仍停在派发之前 —— 重连补齐照旧把这条自己写下的用户消息交回来,
-// 决策 1 等于没落地。热路径上的每帧推进仍照旧攒批:这一发一轮只有一次。
+// 派发时推进的那一格游标必须**当场落库**,不进防抖批次:「派发完
+// 立刻被杀」时进程活不到防抖窗口
+// 到期,库里那份就仍停在派发之前 —— 重连补齐会把这条自己写下的用户消息交回来。
+// 热路径上的每帧推进仍照旧攒批:这一发一轮只有一次。
 func TestRun_GivenAckCarriesUserMessageSeq_ThenTheCursorIsPersistedBeforeTheDebounceWindow(t *testing.T) {
 	conn := newFakeConn()
 	cursor := &fakeCursorPort{}
@@ -1965,8 +1961,8 @@ func TestRun_GivenAckCarriesUserMessageSeq_ThenTheCursorIsPersistedBeforeTheDebo
 // 再 return ack,而本端读循环同步分发通知、随后才交付应答。所以到 Run 返回时,内存
 // 游标通常已经被那一帧推到了那个号 —— 派发即对齐于是无号可推。
 //
-// 但落库这件事不能跟着一起放弃:热路径那次推进只记进了防抖批次,而本轮要治的场景
-// 正是「派发完立刻被杀」。这一条钉住的就是这个次序下的落库(它是决策 1 在真实次序
+// 但落库这件事不能跟着一起放弃:热路径那次推进只记进了防抖批次,而「派发完立刻被杀」
+// 时它活不到落库。这一条钉住的就是这个次序下的落库(它是派发对齐在真实次序
 // 上唯一起作用的地方 —— 缺了它,派发对齐只在「通知比应答晚到」的次序下成立,而那
 // 个次序在 agentred 这一路上根本不发生)。
 func TestRun_GivenTheUserFrameArrivesBeforeTheAck_ThenTheCursorIsStillPersisted(t *testing.T) {

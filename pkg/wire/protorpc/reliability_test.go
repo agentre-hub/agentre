@@ -101,7 +101,7 @@ func TestConnNotifications_GivenASubscriberThatPanics_WhenANotificationArrives_T
 	require.NoError(t, err)
 }
 
-// A wedged peer — alive at the TCP level, no longer answering — used to hang every
+// A wedged peer — alive at the TCP level, no longer answering — would hang every
 // caller forever: `call` selects on the response, the caller's ctx and the transport,
 // and Wails bindings hand down a ctx with no deadline at all. Given such a peer,
 // When a call is made without a deadline, Then it must fail on the connection's own
@@ -176,8 +176,8 @@ func TestConnCall_GivenTheCallerSetItsOwnDeadline_WhenCalled_ThenTheCallerDeadli
 	require.Less(t, time.Since(start), 2*time.Second)
 }
 
-// 一条解不开的帧今天是 `continue` 掉的:没有日志、没有计数。线上排「对端说发了、
-// 这边没收到」时,这一层什么都不说,只能靠猜。Given 一条坏帧,When 读循环收到它,
+// 一条解不开的帧不能静悄悄 `continue` 掉:线上排「对端说发了、
+// 这边没收到」时,这一层什么都不说就只能靠猜。Given 一条坏帧,When 读循环收到它,
 // Then 必须留下可 grep 的记录,而连接照常服务(坏帧不是断线理由)。
 func TestConnServe_GivenAnUndecodableFrame_WhenReceived_ThenItIsRecordedAndTheConnectionKeepsServing(t *testing.T) {
 	clientTransport, serverTransport := pipePair()
@@ -206,8 +206,8 @@ func TestConnServe_GivenAnUndecodableFrame_WhenReceived_ThenItIsRecordedAndTheCo
 	require.NoError(t, err)
 }
 
-// 读循环退出就是这条连接的死亡时刻,而它今天是静悄悄退的 —— 「connection closed」
-// 之后到底发生过什么,日志里一个字也没有。
+// 读循环退出就是这条连接的死亡时刻,原因必须进日志 —— 只有「connection closed」
+// 说不清到底发生过什么。
 func TestConnServe_GivenTheTransportFails_WhenTheReadLoopExits_ThenTheReasonIsRecorded(t *testing.T) {
 	clientTransport, serverTransport := pipePair()
 	logs, logCtx := captureLogs()
@@ -228,7 +228,7 @@ func TestConnServe_GivenTheTransportFails_WhenTheReadLoopExits_ThenTheReasonIsRe
 		"连接死亡必须留下一条带原因的记录")
 }
 
-// write 今天把底层错误整个吞掉换成 ErrConnClosed:调用方只知道「连接关了」,不知道
+// write 不能把底层错误整个吞掉换成 ErrConnClosed:调用方就只知道「连接关了」,不知道
 // 是写超时、是 broken pipe 还是对端发了 close 帧。哨兵要留(调用方按它分支),原因
 // 也要留。
 func TestConnWrite_GivenTheTransportRejectsAWrite_WhenNotifying_ThenTheSentinelKeepsTheCause(t *testing.T) {

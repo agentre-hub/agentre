@@ -364,7 +364,7 @@ describe("review-ports-desktop", () => {
     });
   });
 
-  // 规格「对方版本过旧时显示「需要升级 agentred / 桌面端」」：合并被拒的原因要保留「版本过旧」
+  // 对方版本过旧时显示「需要升级 agentred / 桌面端」：合并被拒的原因要保留「版本过旧」
   it("Given merge refused by an outdated peer, When mapMergeResult runs, Then reason is hostOutdated", () => {
     expect(
       mapMergeResult({
@@ -1509,7 +1509,8 @@ describe("review-ports-desktop", () => {
     useChatStreamsStore.setState({ streams: new Map() });
     reviewLookupConversationsMock.mockReset();
 
-    // 初始状态：后端与 session-status-store 都显示 running（模拟后台审阅会话未在 ChatPanel 打开，但 ListChatAgents 曾写入过旧快照）。
+    // 初始状态：后端与 session-status-store 都显示 running（模拟后台审阅会话未在 ChatPanel
+    // 打开，但 ListChatAgents 写入过旧快照）。
     reviewLookupConversationsMock.mockResolvedValue([
       {
         conversation: "conv-rev-live",

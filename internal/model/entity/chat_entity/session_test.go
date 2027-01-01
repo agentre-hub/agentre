@@ -71,8 +71,8 @@ func TestSession_ProviderSessionHelpers(t *testing.T) {
 	})
 }
 
-// TestSession_ForkOriginHelpers 钉住分支来源与「待派生」两条判据（spec 2026-12-04
-// 「新对话的来源标识」/「续聊」）：分支来源只看来源会话列，待派生只看待派生的 provider
+// TestSession_ForkOriginHelpers 钉住分支来源与「待派生」两条判据：分支来源只看来源会话列，待派生只
+// 看待派生的 provider
 // 会话列 —— 两列各有含义，不能互相推断（builtin 分支有来源、没有待派生）。
 func TestSession_ForkOriginHelpers(t *testing.T) {
 	t.Run("IsBranch 只看来源会话", func(t *testing.T) {

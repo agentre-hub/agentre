@@ -98,7 +98,7 @@ type SessionRowProps = Omit<React.ComponentProps<"button">, "onClick"> & {
    *
    * 与 `leading` 的分别是「另起一行 vs 行内」，不是风格偏好：`leading` 挤在状态点
    * 和标题之间，内容一长就把标题压没。agentre-server 的移动端行把 Agent 名放在
-   * 这里正是这个原因（设计稿 48b / 屏 20）；桌面端按 Agent 分组，名字在组头上，
+   * 这里正是这个原因；桌面端按 Agent 分组，名字在组头上，
    * 不用这一槽。
    */
   overline?: React.ReactNode;
@@ -132,12 +132,12 @@ type SessionRowProps = Omit<React.ComponentProps<"button">, "onClick"> & {
   /** 见 `SessionRowLinkRenderer`。只在 `href` 存在时起作用；不给就用原生 `<a>`。 */
   renderLink?: SessionRowLinkRenderer;
   // 会话行右键菜单（可选）：任一 handler 存在即在行上渲染 ContextMenu；
-  // 不传时保持纯按钮 —— 项目页（SessionGroup 不传这些 props）沿用旧行为。
+  // 不传时保持纯按钮（SessionGroup 不传这些 props 时就是这样）。
   onOpenInNewTab?: () => void;
   onRenameSession?: () => void;
   onDeleteSession?: () => void;
   /**
-   * 手机档（不传 = 今天的桌面密度）：44px Agent 头像、两行（标题 + 时间 / 第二行 +
+   * 手机档（不传 = 桌面密度）：44px Agent 头像、两行（标题 + 时间 / 第二行 +
    * 状态牌或未读点）、行高不低于 64px、按压态。时间取 `trailingLabel`，第二行取
    * `secondaryLabel`（「Agent · 项目路径」由宿主拼）。
    */

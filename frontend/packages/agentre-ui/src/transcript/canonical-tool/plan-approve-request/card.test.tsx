@@ -43,8 +43,8 @@ function renderCard(ui: React.ReactElement) {
   );
 }
 
-// PlanApproveCard 现在只看 canonical.actions[],不再读 session meta
-// 的 permissionModeAtLaunch(那条规则迁到 backend handlers/plan_approve.go)。
+// PlanApproveCard 只看 canonical.actions[],不读 session meta 的 permissionModeAtLaunch
+// (那条规则在 backend handlers/plan_approve.go)。
 
 function blockWithActions(
   actions: {
@@ -530,8 +530,8 @@ describe("PlanApproveCard", () => {
 });
 
 /**
- * 控制台手机形态（agentre-server 规格 2026-11-05「对话页 · 触屏输入」：所有输入框字号不低于
- * 16px）：计划卡的反馈框在转录里，14px 会让 iOS 聚焦时放大视口。移动端 16px、md 以上 14px。
+ * 手机形态下所有输入框字号不低于
+ * 16px：计划卡的反馈框在转录里，14px 会让 iOS 聚焦时放大视口。移动端 16px、md 以上 14px。
  */
 describe("PlanApproveCard 反馈框的字号", () => {
   it("移动端 16px、md 以上回到 14px，不留裸 text-sm", () => {

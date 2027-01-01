@@ -13,7 +13,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/department_entity"
 )
 
-// 部门循环引用（规格 2026-11-30「部门循环引用」）：组织页与成员统计照常返回，同一项
+// 部门循环引用：组织页与成员统计照常返回，同一项
 // 统计里每个部门、每个成员只算一次；编辑仍不能形成新的循环。同步下来的脏数据里，
 // 部门可以 A→B→A、可以是自己的上级、也可以是接在环上的一条尾巴，Agent 的上级链同理。
 
@@ -71,7 +71,7 @@ func TestLoad_SubdepartmentCount_GivenSelfParent_ThenItIsNotItsOwnSubdepartment(
 	assert.Equal(t, 0, got[2].sub)
 }
 
-// 没有环时先锁住今天的数字：下属 Agent 与「上级在别的部门」的 Agent 都算在顶层主管
+// 没有环时先锁住基准数字：下属 Agent 与「上级在别的部门」的 Agent 都算在顶层主管
 // 所在的那个部门，成员数按子树累加。
 func TestLoad_MemberCounts_GivenTree_ThenTodaysNumbers(t *testing.T) {
 	depts := []*department_entity.Department{

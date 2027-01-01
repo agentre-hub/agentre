@@ -19,8 +19,7 @@ export type BoardStage = (typeof BOARD_STAGES)[number];
 /**
  * 8 档色调。取值与 `issue_entity.Label.Check` 的 `allowedTones` 同一份 —— 名字是
  * **颜色**不是用途：标签一旦可自建，「一个叫『前端』的标签，色调叫 bug」就说不通。
- * 线上取值用蛇形（`red_solid`），与 `labels.tone` 那一列逐字相同；五档旧值按
- * 规格「数据与迁移」的 1:1 映射迁过来（`docs`→`gray`、`refactor`→`steel`…）。
+ * 线上取值用蛇形（`red_solid`），与 `labels.tone` 那一列逐字相同。
  */
 export const ISSUE_TONES = [
   "gray",

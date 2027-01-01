@@ -24,7 +24,7 @@ func enabledProvider(key, name string) *llm_provider_entity.LLMProvider {
 	}
 }
 
-// 供应商可用性(规格「派发 › 供应商可用」):主供应商与模型分级路由用到的每一家都要存在、
+// 供应商可用性:主供应商与模型分级路由用到的每一家都要存在、
 // 已启用、连得到;第一个不满足的作为原因,带名称,名称未知时带标识。
 func TestPlan_ProviderAvailability(t *testing.T) {
 	const routes = `{"OPUS":{"providerKey":"pk-opus"},"HAIKU":{"providerKey":"pk-haiku"},"SONNET":{"providerKey":"pk-main"}}`

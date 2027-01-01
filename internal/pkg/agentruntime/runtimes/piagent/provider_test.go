@@ -65,7 +65,7 @@ func TestMaterializeProviderExtension_WritesContentHashedFile(t *testing.T) {
 			if string(raw) != source {
 				t.Fatalf("file content != rendered source")
 			}
-			// 密钥永不落盘（决策 #4）：扩展文件只含 $ENV_VAR 引用，绝不含明文 APIKey。
+			// 密钥永不落盘：扩展文件只含 $ENV_VAR 引用，绝不含明文 APIKey。
 			if strings.Contains(string(raw), "sk-plaintext") {
 				t.Fatalf("extension leaked APIKey literal")
 			}

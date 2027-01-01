@@ -64,7 +64,7 @@ export type ProviderPillState = {
  * 模式不写成一行字，而是由图标（人形 / 品牌标识 / 失效态的警示三角由 Picker 画）
  * 加 ↻（跟随默认才有）表达，省下来的一行让「实际会跑哪个模型」直接上脸。
  *
- * 跟随态也画**解析到的模型**的品牌标识（spec 决策 8）：品牌比人形更快认出模型。
+ * 跟随态也画**解析到的模型**的品牌标识：品牌比人形更快认出模型。
  * 回落链见 `resolveProviderPillLogoTier`——模型 → 供应商 → 后端 → 人形，不留空位。
  */
 export function ProviderPillTrigger({
@@ -114,7 +114,7 @@ export function ProviderPillTrigger({
     providerLogo
   );
 
-  // 跟随态的脸：模型标识 → 供应商标识 → 后端标识 → 人形。宁可和今天一样画人形，
+  // 跟随态的脸：模型标识 → 供应商标识 → 后端标识 → 人形。宁可画人形，
   // 也不许空出一格。
   const followAgentIcon = (() => {
     const tier = resolveProviderPillLogoTier({

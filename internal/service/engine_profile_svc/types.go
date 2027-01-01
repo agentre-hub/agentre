@@ -12,7 +12,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// RouteTarget 是 Claude Tier Route 的结构化目标（spec 决策 14）。
+// RouteTarget 是 Claude Tier Route 的结构化目标。
 // 与 engine_profile_entity.ModelRouteTarget 同形；前端只读类型化 target，不读原始 JSON。
 // ModelKey 空 = provider-default；alias 缺失 = inherit-main。
 type RouteTarget struct {
@@ -82,7 +82,7 @@ type engineSettingsItem struct {
 // TestEngineProfileRequest 请求一次连通性自检：全部字段从草稿来（引擎配置编辑框里的设置）。
 //
 // RequestID 由前端生成（uuid），用于在测试还在跑时通过 CancelTest 主动中断。
-// 留空 → 不可中断（兼容旧路径 / 自动化调用）。
+// 留空 → 不可中断（自动化调用）。
 type TestEngineProfileRequest struct {
 	Type                  string                 `json:"type"`
 	Name                  string                 `json:"name"`

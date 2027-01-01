@@ -31,7 +31,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/wirelimits"
 )
 
-// message_queue_integration_test.go 从线上看 agentred 的排队消息(规格 2026-12-24-shared-message-queue):
+// message_queue_integration_test.go 从线上看 agentred 的排队消息:
 // 打开这条会话的每个对端看到同一份,停止之后没送到的留在「未发送」。
 
 // holdingEngine 收下的插话都扣到这一轮结束。它不会自己另开一轮(Codex、Pi、ACP 都是这样)。

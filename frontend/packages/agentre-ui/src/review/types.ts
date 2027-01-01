@@ -24,7 +24,7 @@ export type ReviewHost = {
   online: boolean;
 };
 
-/** 宿主不可用的原因分类（与 C6 契约一致）。 */
+/** 宿主不可用的原因分类。 */
 export type HostUnavailableReason =
   | "offline"
   | "outdated"

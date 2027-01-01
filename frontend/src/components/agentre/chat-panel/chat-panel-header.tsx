@@ -63,12 +63,12 @@ type ChatPanelHeaderProps = {
 
 /* ── Toolbar / Header ── */
 /* 三态同一副外壳：固定两行标题的高度 + 整块垂直居中，所以切 tab、标题长短都不
-   改变它（决策 2/3）。
+   改变它。
    单行 meta：breadcrumb · dot+agent · relativeTime · 工作根胶囊 · device；
-   状态文案 (RUNNING/WAITING) 由裸 dot 与 agent 名的颜色携带（决策 1）。
-   工作目录由工作根胶囊说（它的 title 是当前根的完整路径），不再挂在 DeviceTag 上。
+   状态文案 (RUNNING/WAITING) 由裸 dot 与 agent 名的颜色携带。
+   工作目录由工作根胶囊说（它的 title 是当前根的完整路径），不挂在 DeviceTag 上。
    窄档不折行，改按 @container/header 分档收起：先机器名（DeviceTag 本来
-   就有 tooltip 兜底），再项目/分支（标题与侧栏都还说得出它在哪）（决策 4）。 */
+   就有 tooltip 兜底），再项目/分支（标题与侧栏都还说得出它在哪）。 */
 function ChatPanelHeader({
   session,
   title,
@@ -97,8 +97,7 @@ function ChatPanelHeader({
   onDelete,
 }: ChatPanelHeaderProps) {
   const { t } = useTranslation();
-  // 会话 meta 只有名字与颜色；图标 key 与上传图片在 chat-agents-store 里
-  // （规格 2026-11-02 决策 17）。
+  // 会话 meta 只有名字与颜色；图标 key 与上传图片在 chat-agents-store 里。
   const identity = useAgentIdentity(session?.agentId);
   // 工作根胶囊的外层：它下方的跟随 / 移除提示对齐到这里。
   const workRootRef = React.useRef<HTMLSpanElement>(null);
@@ -109,7 +108,7 @@ function ChatPanelHeader({
     metaParts.push({
       key: "topline",
       testId: "chat-header-topline",
-      // 窄档后收：项目/分支在标题与侧栏都还说得出（决策 4）。
+      // 窄档后收：项目/分支在标题与侧栏都还说得出。
       hideAt: "@max-[420px]/header:hidden",
       node: (
         <span className="inline-flex min-w-0 items-center text-primary-text">
@@ -118,7 +117,7 @@ function ChatPanelHeader({
       ),
     });
   }
-  /* 分支对话的来源（spec 2026-12-04「新对话的来源标识」）：紧跟会话编号那段。
+  /* 分支对话的来源：紧跟会话编号那段。
      头部窄了这一段的「分叉自」与来源标题一起收起（640px，与其它段同一套 hideAt
      规则），只留图标；更宽但这一行被别的段占满时同样只留图标（见下）；整段的原生 tooltip 写全「分叉自 <标题>」。来源还在时点它去
      那条对话（已开着就切过去，否则新开一条 tab，分支自己的 tab 留着）；来源已被
@@ -177,8 +176,8 @@ function ChatPanelHeader({
       ),
     });
   }
-  /* 身份缩成 meta 行里的一枚小头像（顶带不再有 32px 方块，那副样子和转录里每条消息
-     一模一样）；状态点挂在它右下角，空闲维持「没有记号」。 */
+  /* 身份缩成 meta 行里的一枚小头像（顶带不画 32px 方块，那和转录里每条消息的
+     头像一模一样）；状态点挂在它右下角，空闲维持「没有记号」。 */
   const identityColor =
     (identity?.color as AgentColor) ||
     (session?.agentColor as AgentColor) ||
@@ -210,7 +209,7 @@ function ChatPanelHeader({
       node: <span className="shrink-0">{metaTail}</span>,
     });
   }
-  /* 工作根胶囊（spec「标题栏工作根胶囊」）：会话没有工作目录时不显示。 */
+  /* 工作根胶囊：会话没有工作目录时不显示。 */
   if (session && workRootCwd) {
     metaParts.push({
       key: "work-root",
@@ -224,12 +223,12 @@ function ChatPanelHeader({
       ),
     });
   }
-  /* 机器 chip 守卫（R15/R20）：远端会话今天就显示；
-     能派发到多台设备的 Agent（execTargetCount > 1），本机会话也总是
+  /* 机器 chip 守卫：远端会话总是显示；
+     能派发到多台设备的 Agent（execTargetCount > 1），本机会话也
      显示——本机走 DeviceTag 的 deviceId === "" 分支。只能派发到一台
      设备时，本机会话不显示。 */
   if (session && (session.deviceID || session.execTargetCount > 1)) {
-    /* 设备已移除（spec 2026-11-30）：不写离线。 */
+    /* 设备已移除：不写离线。 */
     const removed = session.deviceRemoved
       ? removedMachineLabel(session.deviceName, session.deviceID)
       : null;
@@ -270,8 +269,7 @@ function ChatPanelHeader({
         }
         meta={metaParts}
         actions={
-          /* role="toolbar" 只包这一组控件；标题与 meta 是内容，不在其中（决策 9 之外
-           的可及性修正：工具栏语义此前罩住了标题文本）。 */
+          /* role="toolbar" 只包这一组控件；标题与 meta 是内容，不在其中。 */
           <div
             role="toolbar"
             aria-label={t("chatPanel.toolbar.aria")}
@@ -292,7 +290,7 @@ function ChatPanelHeader({
                 onLocateTask={onLocateTask}
               />
             ) : null}
-            {/* 停止按需渲染（决策 8）：停不下来的时候不摆一个空转的禁用控件。 */}
+            {/* 停止按需渲染：停不下来的时候不摆一个空转的禁用控件。 */}
             {session && canStop ? (
               <Button
                 type="button"

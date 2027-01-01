@@ -131,7 +131,7 @@ func TestEventFrame_RoundTrip(t *testing.T) {
 	assert.Equal(t, ev, decoded.Event)
 }
 
-// Given 帧分两级(spec 决策 4),预览帧不带 seq、持久帧带 seq;
+// Given 帧分两级,预览帧不带 seq、持久帧带 seq;
 // When  两级帧各自走一遍 JSON 往返;
 // Then  preview 这一格原样往返,而且它是**显式**的一格:持久帧上它不落键,
 //
@@ -295,7 +295,7 @@ func TestRunParams_RawBackendOpaque(t *testing.T) {
 
 func TestRunParams_HasNoOpenClawSecretField(t *testing.T) {
 	// 唯一的豁免:DesktopCtlToken 是桌面端签给本会话、**只有桌面端自己验**的 agrctl
-	// 会话级 token(spec 2026-09-22),agentred 要原样带回桌面端,本来就得过线;它
+	// 会话级 token,agentred 要原样带回桌面端,本来就得过线;它
 	// 不是 OpenClaw / provider 那种执行侧凭据。
 	exempt := map[string]bool{"DesktopCtlToken": true}
 	typ := reflect.TypeOf(RunParams{})
@@ -310,7 +310,7 @@ func TestRunParams_HasNoOpenClawSecretField(t *testing.T) {
 	}
 }
 
-// TestRunAck_ProviderFallbackKeyRoundTrip 钉死决策 9 信号回传:daemon 在会话所选供应
+// TestRunAck_ProviderFallbackKeyRoundTrip 钉死信号回传:daemon 在会话所选供应
 // 商缺失/非 active 回退 agent 绑定后,把被回退的 key 放进 ack.ProviderFallbackKey 随
 // wire 过线;空值因 omitempty 不落字节流。
 func TestRunAck_ProviderFallbackKeyRoundTrip(t *testing.T) {
@@ -433,7 +433,7 @@ func TestRunParams_ForkSessionRoundTrip(t *testing.T) {
 	assert.NotContains(t, string(none), "forkSession")
 }
 
-// TestRunParams_LLMTargetKeysRoundTrip 钉死决策 11:RunParams 同时携带
+// TestRunParams_LLMTargetKeysRoundTrip 钉死:RunParams 同时携带
 // LLMProviderKey 与 LLMModelKey,且空值因 omitempty 不落字节流。
 func TestRunParams_LLMTargetKeysRoundTrip(t *testing.T) {
 	in := RunParams{ConversationID: convID(42), LLMProviderKey: "prov-1", LLMModelKey: "model-7"}
@@ -453,8 +453,8 @@ func TestRunParams_LLMTargetKeysRoundTrip(t *testing.T) {
 	assert.NotContains(t, string(none), "llmModelKey")
 }
 
-// TestGoalParams_LLMTargetKeysRoundTrip 钉死决策 11:GoalParams 补齐了
-// LLMProviderKey + LLMModelKey(与 RunParams 同形),goal 与 turn 不再各自解析。
+// TestGoalParams_LLMTargetKeysRoundTrip 钉死:GoalParams 带
+// LLMProviderKey + LLMModelKey(与 RunParams 同形),goal 与 turn 不各自解析。
 func TestGoalParams_LLMTargetKeysRoundTrip(t *testing.T) {
 	in := GoalParams{
 		ConversationID: convID(42), ProviderSessionID: "thread-1",

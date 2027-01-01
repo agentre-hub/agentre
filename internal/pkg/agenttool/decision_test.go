@@ -18,21 +18,19 @@ func TestParseDecision(t *testing.T) {
 	cases := []struct {
 		name    string
 		raw     string
-		allow   bool
 		want    DecisionKind
 		wantErr bool
 	}{
-		{name: "四选 once", raw: "once", allow: false, want: DecisionOnce},
-		{name: "四选 session", raw: "session", allow: false, want: DecisionSession},
-		{name: "四选 always", raw: "always", allow: false, want: DecisionAlways},
-		{name: "四选 deny 优先于 allow=true", raw: "deny", allow: true, want: DecisionDeny},
-		{name: "旧客户端空串且 allow=true 映射为 once", raw: "", allow: true, want: DecisionOnce},
-		{name: "旧客户端空串且 allow=false 映射为 deny", raw: "", allow: false, want: DecisionDeny},
-		{name: "非法值拒绝", raw: "forever", allow: true, wantErr: true},
+		{name: "四选 once", raw: "once", want: DecisionOnce},
+		{name: "四选 session", raw: "session", want: DecisionSession},
+		{name: "四选 always", raw: "always", want: DecisionAlways},
+		{name: "四选 deny", raw: "deny", want: DecisionDeny},
+		{name: "非法值拒绝", raw: "forever", wantErr: true},
+		{name: "空值拒绝", raw: "", wantErr: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := ParseDecision(tc.raw, tc.allow)
+			got, err := ParseDecision(tc.raw)
 			if tc.wantErr {
 				require.Error(t, err)
 				return

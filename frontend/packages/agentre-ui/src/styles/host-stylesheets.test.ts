@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 /**
  * 宿主外壳那两份样式表的契约。
  *
- * 包里的 CSS 分两类（spec 2026-08-21-cross-host-ui-alignment 决策 1）：
+ * 包里的 CSS 分两类：
  * **组件自带的**跟组件走、由组件自己 import（见 chat-input/placeholder-style.test.ts）；
  * **宿主外壳的**——滚动条、body 字体、可点元素的手型、toast 主题——不属于任何一个
  * 组件，做成显式入口由宿主 import。这一份守的是后者。
@@ -129,8 +129,8 @@ describe("base.css —— 宿主外壳的基线", () => {
 
 describe("toast.css —— sonner 的 token 映射", () => {
   it("四档语义各自绑到 token，而不是 sonner 自带的饱和色", () => {
-    // 宿主开 richColors 却不 import 这份，就是今天 agentre-server 的样子：
-    // 同一条「保存成功」桌面端是淡色面、本站是一条绿条。
+    // 宿主开 richColors 却不 import 这份，
+    // 同一条「保存成功」会从淡色面退回一条绿条。
     const css = read("styles/toast.css");
 
     expect(css).toMatch(/--success-bg:\s*var\(--status-running-bg\)/);

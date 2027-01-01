@@ -10,23 +10,21 @@ import (
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
-// ── R6a：一次下行要拉到「空页」才算把增量消费干净 ───────────────────────────
+// ── 一次下行要拉到「空页」才算把增量消费干净 ───────────────────────────
 //
 // server 用「这一页一行都没有」当作「这台设备的游标已经站在账号序列的头上」，
-// 并且**只在那一刻**刷新它的 last_sync_at（agentre-server sync_svc/sync.go:323）；
-// 而 R6a 的超窗口判定读的正是那个值。
+// 并且**只在那一刻**刷新它的 last_sync_at；
+// 而超窗口判定读的正是那个值。
 //
 // 停在「最后一页非空」上，server 就永远看不到这台设备赶上进度。对**正常**设备
 // 这没关系：下一个 30 秒周期的 pull 会从推进后的游标拉回一个空页，窗口随之刷新。
 // 但对**超窗口**的设备，那个「下一个周期的 pull」根本不会发生 —— SyncOnce 里
-// flush 失败就直接 return，pull 排在它后面（svc.go:249-256），而 flush 正是因为
+// flush 失败就直接 return，pull 排在它后面，而 flush 正是因为
 // 超窗口才失败的。于是：
 //
 //	上行被拒 → 重同步 → 窗口没刷新 → 重试再被拒 → 报错 → 队列一条不出队 → 下一轮重来
 //
-// 真运行时抓到过这个死循环：45 秒内 24 次「resync required」，队列一条也上不去，
-// 包括 R6a 明写「照常上行」的那一条（离线期间新建、基版本为空）。
-// 证据：e2e/scratch/2026-08-07-workspace-sync/resources/r6a-does-not-hold.md
+// 队列会因此一条也上不去，包括本该照常上行的那一条（离线期间新建、基版本为空）。
 func TestPull_GivenLastPageHasRows_DrainsUntilEmptyPage(t *testing.T) {
 	h := newHarness(t, true)
 	// 一页就拉完了（HasMore=false），但这一页**有内容**。

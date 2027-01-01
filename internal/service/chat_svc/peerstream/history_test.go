@@ -138,7 +138,7 @@ func TestPublishPeerEvent_GivenStalledSubscriber_ThenLocalPublishDoesNotBlockAnd
 	}()
 	select {
 	case <-published:
-		// 发布方没有因为对端卡住而阻塞（旧实现会在 Notify 上卡死本地 turn）。
+		// 发布方没有因为对端卡住而阻塞（内联阻塞 Notify 会卡死本地 turn）。
 	case <-time.After(time.Second):
 		t.Fatal("PublishEvent blocked on a stalled peer subscriber; a local turn would stall")
 	}
@@ -195,7 +195,7 @@ func TestPullPeerSession_GivenBufferedLiveFrameAndStalledNotify_ThenPublicationL
 		t.Fatal("catch-up never attempted the buffered live frame")
 	}
 
-	// 交付卡在对端的网络写（锁内、RED）时，本地 turn 再发布一条事件。
+	// 交付卡在对端的网络写时，本地 turn 再发布一条事件。
 	published := make(chan struct{})
 	go func() {
 		publishPeerDurableFrame(t, deps.svc, 41, 94, "live-during-stall")
@@ -261,7 +261,7 @@ func TestPeerSessionLive_GivenWorkerStalledOnEarlierFrame_ThenPullDoesNotDeliver
 }
 
 // Given 对端首次 attach 正在读整条转录(读库很慢),When 同一会话的本地 turn 逐 token
-// 发布预览帧,Then 发布在限时内返回 —— 读转录不能占着 publication 锁(spec 要求 10)。
+// 发布预览帧,Then 发布在限时内返回 —— 读转录不能占着 publication 锁。
 func TestAttachPeerSession_GivenTranscriptReadInFlight_ThenSameSessionPublishEventDoesNotWait(t *testing.T) {
 	deps := setupPeerSessionTest(t)
 	ctx := context.Background()

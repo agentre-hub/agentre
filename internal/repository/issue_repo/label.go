@@ -46,14 +46,14 @@ func (r *labelRepo) Create(ctx context.Context, l *issue_entity.Label) error {
 		l.Createtime = now
 	}
 	l.Updatetime = now
-	// 同步标识在行创建时就地生成，未登录期间也照常写入（R1/R12a）。
+	// 同步标识在行创建时就地生成，未登录期间也照常写入。
 	l.EnsureSyncID()
 	return db.Ctx(ctx).Create(l).Error
 }
 
 func (r *labelRepo) Update(ctx context.Context, l *issue_entity.Label) error {
 	l.Updatetime = time.Now().UnixMilli()
-	// 还没有标识的行在下一次落库时补齐（JIT），已有标识的行原样保留（R1）。
+	// 还没有标识的行在下一次落库时补齐（JIT），已有标识的行原样保留。
 	l.EnsureSyncID()
 	return db.Ctx(ctx).Model(&issue_entity.Label{}).
 		Where("id = ? AND status = ?", l.ID, consts.ACTIVE).
@@ -120,24 +120,24 @@ type IssueLabelRepo interface {
 	SetLabels(ctx context.Context, issueID int64, labelIDs []int64) error
 	ListByIssue(ctx context.Context, issueID int64) ([]int64, error)
 	// ListRowsByIssue 返回一条任务当前的全部关联行（整行，带同步元数据）。摘掉一个
-	// 标签是硬删，墓碑只能凭那一行**自己的**同步标识上行（R6）——只回 label_id 的
+	// 标签是硬删，墓碑只能凭那一行**自己的**同步标识上行——只回 label_id 的
 	// ListByIssue 拿不出标识，SetLabels 之前必须先用它看清现状。
 	ListRowsByIssue(ctx context.Context, issueID int64) ([]*issue_entity.IssueLabel, error)
 	ListByIssues(ctx context.Context, issueIDs []int64) (map[int64][]int64, error)
 	// ListRowsByLabel 返回一个标签当前挂在的全部关联行（整行，带同步元数据）。
 	// 与 ListRowsByIssue 对称、同一条理由：删一个标签时被摘掉的每一条关联行要凭
-	// 那一行**自己的**同步标识落墓碑（R6），DeleteByLabel 只回一个 error，拿不出
+	// 那一行**自己的**同步标识落墓碑，DeleteByLabel 只回一个 error，拿不出
 	// 标识——所以快照必须在它之前取。
 	ListRowsByLabel(ctx context.Context, labelID int64) ([]*issue_entity.IssueLabel, error)
 	// DeleteByLabel 把一个标签从全部任务上摘掉（软删标签时的爆炸半径落点）。
 	DeleteByLabel(ctx context.Context, labelID int64) error
 	// CountByLabel 「被 N 个任务使用」：只数还在的任务（issues.status = ACTIVE）。
 	CountByLabel(ctx context.Context) (map[int64]int64, error)
-	// UpsertFromSync 按同步标识落地一条下行来的关联行，沿用它自己的同步标识（R1）。
+	// UpsertFromSync 按同步标识落地一条下行来的关联行，沿用它自己的同步标识。
 	// 同一对 (issue, label) 上已经有行时只把标识对上——联合主键上硬插会撞，而两端
 	// 各自给同一件事挂标签本来就会带着两个不同的标识落在同一个自然键上。
 	UpsertFromSync(ctx context.Context, row *issue_entity.IssueLabel) error
-	// DeleteBySyncID 按同步标识删掉一条关联行（墓碑到达，R6）。关联表是联合主键，
+	// DeleteBySyncID 按同步标识删掉一条关联行（墓碑到达）。关联表是联合主键，
 	// 本地 ID 在另一台机器上指向完全不同的两行，指认不了它。
 	DeleteBySyncID(ctx context.Context, syncID string) error
 }
@@ -153,8 +153,8 @@ type issueLabelRepo struct{}
 // SetLabels 用一次事务把 issue 的标签关联对齐到 labelIDs：**只动真正变化的行**。
 //
 // 整批删掉再重建看着更省事，代价是每个幸存的关联行都会拿到一个新的同步标识——
-// 标识终身不变（R1），换一次就等于在账号里丢下一个孤儿旧对象、再堆一个重复的新
-// 对象。摘掉的那些行由 service 凭它们自己的标识落墓碑（R6），所以这里的删除范围
+// 标识终身不变，换一次就等于在账号里丢下一个孤儿旧对象、再堆一个重复的新
+// 对象。摘掉的那些行由 service 凭它们自己的标识落墓碑，所以这里的删除范围
 // 必须精确到「被摘掉的标签」。
 func (r *issueLabelRepo) SetLabels(ctx context.Context, issueID int64, labelIDs []int64) error {
 	labelIDs = uniqueInt64s(labelIDs)
@@ -187,7 +187,7 @@ func (r *issueLabelRepo) SetLabels(ctx context.Context, issueID int64, labelIDs 
 				continue // 幸存行原样留着，连同它那个标识
 			}
 			row := issue_entity.IssueLabel{IssueID: issueID, LabelID: id}
-			// 关联行自己也是同步对象，建行时就地生成标识（R1）。
+			// 关联行自己也是同步对象，建行时就地生成标识。
 			row.EnsureSyncID()
 			rows = append(rows, row)
 		}
@@ -244,7 +244,7 @@ func (r *issueLabelRepo) UpsertFromSync(ctx context.Context, row *issue_entity.I
 	}
 	// 自然键就是身份：同一对 (issue, label) 已经有行时只把标识对上，不再插一
 	// 行——联合主键上硬插会撞。ON CONFLICT 把「先查一次现状、再决定 Create 还是
-	// Update」的两条语句收成一条（要求 17）。
+	// Update」的两条语句收成一条。
 	return db.Ctx(ctx).Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "issue_id"}, {Name: "label_id"}},
 		DoUpdates: clause.AssignmentColumns([]string{"sync_id"}),

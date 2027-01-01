@@ -73,7 +73,7 @@ guard                               (本 module 自己的守卫测试)
 | `eventkind` | `RuntimeEventNotification` 每条 oneof 分支的转录判别值,从 descriptor 读 |
 | `protocolversion` | 协议自己声明的版本号(`(agentre.wire.protocol_version)` 文件选项),从 descriptor 读 |
 | `relayenvelope` | 中继通道信封(2 字节长度 + 通道 ID + 载荷)的唯一实现与唯一一套校验 |
-| `wirelimits` | 载荷预算。整条链路共用一个数,三处曾经不同源,后果是超限打掉**整条物理连接** |
+| `wirelimits` | 载荷预算。整条链路共用一个数;不同源的话,超限会打掉**整条物理连接** |
 | `turnstate` | 一轮执行怎么收的场 |
 | `devicefp` | 设备指纹四个角色(承载者/发起方/最后写者/待授权客户端)各一个定义类型,混用即编译错误 |
 | `goldenvectors` | **二进制**金向量:一批由 Go 真实 marshaler 写出的帧 + 各自的期望字段值。Swift 侧对着它对拍,Go 侧再把 Swift 编回来的字节解回来比 |
@@ -149,11 +149,10 @@ WIRE_GOLDEN_WRITE=1 go test ./internal/pkg/agentruntime/runtimes/remote/wire/ -r
 协议版本号的主人也在这里:它写在 `.proto` 的 `(agentre.wire.protocol_version)` 文件
 选项上,和 schema 同住。两侧都从 descriptor 读同一格 —— Go 走 `protocolversion.Protocol()`,
 TS 走 `src/protocol-version.ts` —— 谁 import 这个 module 谁就拿到了版本号,不必解析
-任何文件。它从前住在 `frontend/packages/agentre-wire/package.json` 的 `version` 里,
-于是两个仓库的 Go 各自复述一份,各自靠一条解析文件的守卫钉住自己看得见的那个来源。
+任何文件。
 
 抬版本就是改 `.proto` 上那一格再重新生成。`package.json` 的 `version` 仍要跟着改
-(它是个真的 npm 包,消费方按它 pin),但它现在是**复述**,由
+(它是个真的 npm 包,消费方按它 pin),但它是**复述**,由
 `src/__tests__/protocol-version.test.ts` 钉住。
 
 **兼容判据是相等**:两端的 `protocol_version` 逐字相同才握得上手,没有区间可谈,也没有

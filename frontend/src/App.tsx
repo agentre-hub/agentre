@@ -445,9 +445,8 @@ function App() {
           store,切回来时 ChatPanel 能从 store 还原完整流式状态。*/}
           <ChatStreamsHost />
           <TurnCompleteNotifier />
-          {/* 多端同步落地什么就刷什么：项目树没有推送通道，此前靠项目页那条 1 秒
-          轮询兜着，轮询随单一会话索引一起删掉了。挂在根上，因为左栏的数据源
-          与当前路由无关。*/}
+          {/* 多端同步落地什么就刷什么：项目树没有推送通道，也没有轮询兜着。
+          挂在根上，因为左栏的数据源与当前路由无关。*/}
           <SyncAppliedHost />
           {/* 账号还没有引擎配置时，按本机已装的 CLI 自动建好。*/}
           <EngineAutoAddHost />
@@ -466,10 +465,6 @@ function App() {
               <Route path="/issues" element={<IssuesPage />} />
               <Route path="/reviews/*" element={<ReviewsPage />} />
               <Route path="/automations" element={<AutomationsPage />} />
-              <Route
-                path="/hooks"
-                element={<Navigate to="/automations" replace />}
-              />
               <Route path="/memory" element={<MemoryPage />} />
               <Route path="/plugins/:pluginSyncId?" element={<PluginsPage />} />
               <Route path="/apps" element={<AppsPage />} />

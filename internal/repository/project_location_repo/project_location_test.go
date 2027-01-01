@@ -157,7 +157,7 @@ func TestProjectLocationRepo_Delete_GivenMissingRow_IsNoop(t *testing.T) {
 }
 
 // TestProjectLocationRepo_ReassignProject 见 SessionRepo.ReassignProject 的同名
-// 用例：WHERE 里只能有 project_id，软删的路径记录也得跟着改挂（R11a）。
+// 用例：WHERE 里只能有 project_id，软删的路径记录也得跟着改挂。
 func TestProjectLocationRepo_ReassignProject(t *testing.T) {
 	ctx, mock, repo := setupProjectLocationRepo(t)
 	mock.ExpectBegin()

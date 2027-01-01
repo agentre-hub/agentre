@@ -16,7 +16,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
-// session_dispatch.go 记录「会话 A 把任务派给会话 B」(spec 2026-11-24 决策 21):agrctl send
+// session_dispatch.go 记录「会话 A 把任务派给会话 B」:agrctl send
 // (带不带 --wait、隔离与否)与 agent 派发都登记一行,随被派发方那一轮的生命周期推进状态,
 // 并按会话双向查询(派发我的 / 我派发的)。自引入起记录,不回填历史。
 

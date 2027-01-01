@@ -8,7 +8,7 @@ import type {
 import { autoAddEngineProfiles } from "./auto-add";
 import { cliScanRows } from "./scan";
 
-// 规格 2026-12-18：汇总各设备结果 → 判断建哪些 → 逐份创建。
+// 汇总各设备结果 → 判断建哪些 → 逐份创建。
 
 const name = (type: string) => `${type} name`;
 

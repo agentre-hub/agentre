@@ -158,7 +158,7 @@ func TestDiscoverCommands(t *testing.T) {
 // TestDiscover_FindsCLIOutsideProcessPath 与 claudeskill 同一根问题:从 Finder /
 // Dock 起的 app bundle 只继承 launchd 的最小 PATH,codex 常装在 ~/.local/bin、
 // Homebrew、volta 之类的目录里。裸名字交给 exec 查的是本进程 PATH,查不到就被
-// 软降级成空发现,插件技能整段消失。跑 CLI 的那条路(cliprocess → clienv)早就补齐
+// 软降级成空发现,插件技能整段消失。跑 CLI 的那条路(cliprocess → clienv)补齐
 // 了 PATH,发现这条路必须同源。
 func TestDiscover_FindsCLIOutsideProcessPath(t *testing.T) {
 	Convey("Given the CLI lives in a user tool dir that a GUI-launched app's PATH does not contain", t, func() {

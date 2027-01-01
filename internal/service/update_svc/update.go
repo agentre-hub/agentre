@@ -51,8 +51,7 @@ const (
 	ChannelNightly = "nightly"
 
 	// ChecksumFetchError 校验文件获取失败的错误前缀，agentred 侧用它标出这一类失败。
-	// 桌面端不再带它：那个前缀原先只为让前端弹「跳过校验继续」，出口删掉后它在界面
-	// 上只是一段机器噪声。
+	// 桌面端不带它：那个前缀在界面上只是一段机器噪声。
 	ChecksumFetchError = "CHECKSUM_FETCH_FAILED:"
 )
 
@@ -317,9 +316,8 @@ type releaseSources struct {
 	checksumBaseURL string
 }
 
-// defaultReleaseSources 是生产来路，供 agentred 复用（agentred.go:241,283）——它的
-// fetchRelease 字段解析 Beta 时保留回落到最新非 nightly 发布的旧行为，decision 11
-// 要求 agentred 不按渠道拆分。
+// defaultReleaseSources 是生产来路，供 agentred 复用——它的
+// fetchRelease 字段解析 Beta 时回落到最新非 nightly 发布，不按渠道拆分。
 func defaultReleaseSources() releaseSources {
 	return releaseSources{
 		fetchRelease:    fetchRelease,
@@ -351,7 +349,7 @@ func checkForUpdateForChannel(channel paths.Channel, mirrorPrefix string) (*Upda
 // 覆盖。
 func checkForUpdateForChannelWithFetch(channel paths.Channel, mirrorPrefix string,
 	fetch func(paths.Channel) (*ReleaseInfo, error)) (*UpdateInfo, error) {
-	// Dev 没有发布（决定 9）：连一次请求都不发，不靠 fetch 内部的哨兵兜底。
+	// Dev 没有发布：连一次请求都不发，不靠 fetch 内部的哨兵兜底。
 	if channel == paths.ChannelDev {
 		return nil, errDevNoRelease
 	}
@@ -496,7 +494,7 @@ func desktopBundleFileName(channel paths.Channel) string {
 //
 // 校验是无条件的：取不到权威校验和就不装，没有「跳过校验继续」的入参。
 func downloadAndUpdateForChannel(channel paths.Channel, mirrorPrefix string, onProgress func(downloaded, total int64)) error {
-	// Dev 没有发布（决定 9）：不选中任何 release，更不会走到选包这一步。
+	// Dev 没有发布：不选中任何 release，更不会走到选包这一步。
 	if channel == paths.ChannelDev {
 		return errDevNoRelease
 	}
@@ -577,8 +575,7 @@ func downloadAndUpdateForChannel(channel paths.Channel, mirrorPrefix string, onP
 		logger.Default().Warn("close temp file", zap.Error(err))
 	}
 
-	// 校验 SHA256。清单一定在手上（取不到已经在上面失败），所以这里不再有
-	// 「没有清单就跳过比对」的分支。
+	// 校验 SHA256。清单一定在手上（取不到已经在上面失败）。
 	actualHash := hex.EncodeToString(hasher.Sum(nil))
 	expectedHash, ok := checksums[assetName]
 	if !ok {

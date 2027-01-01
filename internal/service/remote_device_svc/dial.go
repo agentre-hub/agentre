@@ -91,7 +91,7 @@ func (realDial) Open(ctx context.Context, args ConnectArgs) (client.ProtobufConn
 
 // OpenAccount 与 Open 一样是长连接语义，但出示账号凭据走 auth.account：本机对
 // 这台 daemon 没有配对时的直连握手。daemon 只用缓存的公钥与吊销列表本地判定，
-// 整个握手是一次 RPC、零网络往返（R3）——server 不可达也照常接受。
+// 整个握手是一次 RPC、零网络往返——server 不可达也照常接受。
 // 握手成功后按返回的 instanceUUID 复核 TOFU 指纹，避免把「另一台 daemon」当成
 // 本地登记的那台缓存进 ConnPool。
 func (realDial) OpenAccount(ctx context.Context, args AccountArgs) (client.ProtobufConnection, error) {
@@ -155,7 +155,7 @@ func (realDial) OpenDirect(ctx context.Context, args DirectArgs) (client.Protobu
 //
 // 凭据只在 TLS 握手成功之后才发出：证书与固定值不一致时 BuildTLSConfig 的校验在握手里
 // 就失败，DialProtobuf 连 WebSocket 升级都不会发。这是一次普通的连接失败，**不是**
-// ErrTOFUMismatch——IP 变了、证书换了都长这样（D16），不该拉响 TOFU 告警。
+// ErrTOFUMismatch——IP 变了、证书换了都长这样，不该拉响 TOFU 告警。
 func openDirectAt(ctx context.Context, address string, tlsCfg *tls.Config, args DirectArgs) (client.ProtobufConnection, error) {
 	u, err := url.Parse(address)
 	if err != nil {
@@ -275,7 +275,7 @@ func translateConnectRPCError(err error) error {
 //
 // -32007 (account server unreachable) deliberately passes through untouched:
 // the credential was never rejected, so it must neither trigger a credential
-// refresh nor read as "retrying is pointless" (spec H3).
+// refresh nor read as "retrying is pointless".
 func translateAccountRPCError(err error) error {
 	if protocolErr := translateProtocolError(err); protocolErr != err {
 		return protocolErr

@@ -380,7 +380,7 @@ describe("工具窗行为", () => {
     });
   });
 
-  describe("窄宽度下照常停靠（2026-11-28 去掉窄窗口规则）", () => {
+  describe("窄宽度下照常停靠", () => {
     function showBothRight() {
       act(() => layout().show("directory"));
     }

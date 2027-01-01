@@ -192,7 +192,7 @@ describe("⌘K command group builders", () => {
     ).toBe("nav.projects");
   });
 
-  it("Given new and appearance groups, Then they carry the spec commands and shortcuts", () => {
+  it("Given new and appearance groups, Then they carry the expected commands and shortcuts", () => {
     const newGroup = buildNewGroup({ t: tZh });
     expect(newGroup.items.map((i) => i.label)).toEqual([
       "新建对话",

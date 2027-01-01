@@ -14,7 +14,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 )
 
-// 读路径的取数形态(spec 2026-08-27 决策 6):元数据全量 + 块按需取。
+// 读路径的取数形态:元数据全量 + 块按需取。
 //
 // 这三组用例守的是「前端能看到的信息集合不缩水」——**不是**历史截断:每一条消息的
 // 元数据(轮次、token 计数、错误、时间)照旧全量下发,缩掉的只是窗口外那些消息的正文,
@@ -77,7 +77,7 @@ func TestLoadSession_MetadataFullBlocksWindowed(t *testing.T) {
 }
 
 // TestLoadSession_ShortSessionLoadsEverything:消息数不到窗口时一次全取,BlocksLoaded
-// 全真 —— 绝大多数会话的观感与改动前逐字一致。
+// 全真。
 func TestLoadSession_ShortSessionLoadsEverything(t *testing.T) {
 	m := setupChatTest(t)
 	ctx := context.Background()
@@ -97,7 +97,7 @@ func TestLoadSession_ShortSessionLoadsEverything(t *testing.T) {
 	}
 }
 
-// seqMessagesDesc 造 ListMetaBefore 的返回形态(要求 12):`seq < beforeSeq` 的最多
+// seqMessagesDesc 造 ListMetaBefore 的返回形态:`seq < beforeSeq` 的最多
 // limit 条消息元数据,按 seq **降序**排列 —— 调用方拿到手后自己反转成正序、按
 // len(结果) > 请求的窗口大小判断 HasMore。seq 从 1 起,candidates 用尽就提前收尾,
 // 模拟真实表里「没有更早的了」。
@@ -113,9 +113,8 @@ func seqMessagesDesc(sessionID int64, beforeSeq, limit int) []*chat_entity.Messa
 }
 
 // TestLoadMessageBlocks 向上滚动:取回 beforeSeq 之前的最后一段正文,并说明还有没有
-// 更早的一段可取。取数走 ListMetaBefore 的 SQL 侧 keyset(要求 12)—— 服务层传
-// limit+1 探测是否还有更早的,不再靠 ListMeta 读回整条会话再在内存里切片;
-// 窗口内容与 HasMore 的观感必须与切片时代逐字一致。
+// 更早的一段可取。取数走 ListMetaBefore 的 SQL 侧 keyset —— 服务层传
+// limit+1 探测是否还有更早的,不读回整条会话再在内存里切片。
 func TestLoadMessageBlocks(t *testing.T) {
 	t.Run("取回给定 seq 之前的一段,并报告还有更早的", func(t *testing.T) {
 		m := setupChatTest(t)
@@ -190,7 +189,7 @@ func TestLoadMessageBlocks(t *testing.T) {
 // TestLoadSessionBlocksByType 派生视图的取数:整条会话的元数据 + 只有点名类型的块。
 // 后台任务面板要的是带 subagent 元数据的 tool_use 卡,而 subagent 累计态是**独立的
 // subagent_state 块**(投影时预扫合入 tool_use)——少取这一类,面板就会把所有后台任务
-// 判成不存在,正是决策 6 说的「静默算错」。
+// 判成不存在,正是「静默算错」。
 func TestLoadSessionBlocksByType(t *testing.T) {
 	t.Run("tool_use 连带取 subagent_state,投影后合成一张带 subagent 的卡", func(t *testing.T) {
 		m := setupChatTest(t)

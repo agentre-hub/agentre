@@ -237,7 +237,7 @@ func TestAutomationAdapter_LoadGivenAnEmptyExecutionDevice_ThenItSendsThisMachin
 	})
 }
 
-// TestAutomationAdapter_RefsBlockOnEveryReferencedObject R2a：项目 / Agent / 引擎
+// TestAutomationAdapter_RefsBlockOnEveryReferencedObject：项目 / Agent / 引擎
 // 配置解析不出时这一行暂缓落地，绝不写悬空引用。
 func TestAutomationAdapter_RefsBlockOnEveryReferencedObject(t *testing.T) {
 	refs := automationAdapter{}.refs(&inbound{Kind: syncwire.KindAutomation, Payload: []byte(

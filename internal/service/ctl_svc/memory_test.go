@@ -19,7 +19,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
 
-// 会话里 agent 的记忆命令（spec「Agent 读写记忆」、决策 6/7/10）：会话级 token 绑定
+// 会话里 agent 的记忆命令：会话级 token 绑定
 // (agent 7, session 42)；agent 7 在部门 2，部门 2 的上级是部门 1；会话在项目 9。
 
 var (
@@ -315,7 +315,7 @@ func TestMemory_GivenGetThenFullEntryOrNotFoundOutsideTheSession(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, rec.Code)
 }
 
-// ---- 非会话调用方：沿用现有规则（spec「Agent 读写记忆」前提） ----
+// ---- 非会话调用方：沿用现有规则 ----
 //
 // 握手 token：终端里的人直接执行，外部调用方在桌面端审批；两者都以用户身份写，看得到
 // 所有层。层没有会话可以推断，必须写明。

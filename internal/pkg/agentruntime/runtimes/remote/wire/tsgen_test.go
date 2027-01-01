@@ -1,10 +1,9 @@
 // tsgen_test.go 把 wire.go 生成成浏览器侧的 TypeScript 编解码。
 //
-// 为什么要生成:wire 协议此前有两份实现 —— Go 侧的 wire.go 与浏览器侧一份逐字段
-// 手抄的 wire.ts。手抄本没有任何机械保证覆盖了 Go 会发出的全部字段:codec 刻意
-// 保留未知字段(设计本身正确),所以 Go 新增字段后往返测试
-// 照样绿,新字段被当未知键原样带过,在 TS 侧静默消失。让 wire.go 成为唯一真理、
-// TS 侧单向生成,手写副本归零,就没有东西可漂。
+// 为什么要生成:浏览器侧逐字段手抄一份的话,没有任何机械保证它覆盖了 Go 会发出的
+// 全部字段 —— codec 刻意保留未知字段(设计本身正确),所以 Go 新增字段后往返测试
+// 照样绿,新字段被当未知键原样带过,在 TS 侧静默消失。wire.go 是唯一真理、
+// TS 侧单向生成,就没有东西可漂。
 //
 // 为什么用反射而不是 AST 类型解析:JSON 字段名、omitempty、指针可选性的实际行为
 // 由 encoding/json 决定,反射拿到的就是运行时真实语义;而 reflect.Type.PkgPath()
@@ -610,9 +609,9 @@ var blockTypeCycleBound = []string{"plan"}
 //   - scanBlockTypeRegistrations() —— AST 扫本仓的注册点。唯一能看见
 //     **没链接进来**的本仓块类型的途径(见 blockTypeCycleBound)。
 //
-// 词表本身不再手抄一份清单 —— 这与 tsRootTypes / tsConstDecls / tsEventKindDecls
+// 词表本身不手抄清单 —— 这与 tsRootTypes / tsConstDecls / tsEventKindDecls
 // 刻意不同。那三份的值必须由 Go 侧的具名标识符提供(TS 常量名要跟着 Go 名走),
-// 手抄清单加上 AST 完整性守卫是当时唯一的形态;而块类型的 TS 常量名是从判别值
+// 手抄清单加上 AST 完整性守卫是唯一的形态;而块类型的 TS 常量名是从判别值
 // 本身推出来的(tsBlockTypeConstName),清单里没有任何一格需要人来填,凡是能被
 // 手抄错的东西都不存在。
 func blockTypeVocabulary(t *testing.T) []string {
@@ -1123,7 +1122,7 @@ func collectEventKindDecls(file *ast.File, out *eventKindDecls) {
 // + 值 + 文档注释。
 //
 // 读**值**而不只是名字,是为了让清单里「TS 名字 ↔ Go 名字」的配对也被钉住:名字对
-// 得上而配错了常量,渲染出来的数字就是别的族的,而那正是这套码要防的事故形态。
+// 得上而配错了常量,渲染出来的数字就是别的族的。
 type rpcErrorCodeDecls struct {
 	names  []string
 	values map[string]int32
@@ -1669,8 +1668,8 @@ func untypedStringConst(gd *ast.GenDecl, s ast.Spec) (string, chatBlockTypeDecl,
 // 常量名(按出现序,可能重复)。
 //
 // 扫的是**构造动作**而不是常量声明 —— 与 scanBlockTypeRegistrations 同一条思路:
-// 声明了却没人往 ChatBlock 里写的常量不是词表成员,而写进去了却没有常量的值更是
-// 本轮要消灭的那种漂移。两条要求一并在这里钉死:
+// 声明了却没人往 ChatBlock 里写的常量不是词表成员,而写进去了却没有常量的值
+// 就是漂移。两条要求一并在这里钉死:
 //
 //   - 每个 ChatBlock 复合字面量都必须显式给 Type —— 漏了会发出 type:"" 的块,
 //     消费方的 switch 静默落进 default;
@@ -1878,9 +1877,7 @@ const _: never = kind,「Go 新增了一个 kind」就成了消费方的编译�
 // renderTSLimits 把 wire 的尺寸预算写成 TS 常量。
 //
 // 值直接取 Go 常量本身(不是文本解析):产物因此不可能与真源漂移,而
-// TestGeneratedTSFresh 逐字节比对把这件事变成机械保证。这正是规格
-// 2026-09-07-attachment-render-and-send-budget 决策 6 要的 —— 那个常量恰恰是
-// 漂移过的那一个,手抄一份等于再犯一次。
+// TestGeneratedTSFresh 逐字节比对把这件事变成机械保证。
 //
 // 两处产物都写:agentre-wire 给 wire 编解码的消费方,agentre-ui 给 composer ——
 // 后者装不了前者(理由见 tsUIEventKindBoundary),所以它必须有自己的一份。
@@ -2056,7 +2053,7 @@ func tsChatBlockTypeBoundary() []string {
 		" * (text / thinking / plan …)是投影恰好没改名,不是同一个真理。",
 		" *",
 		" * 真理边界画在「Go 发得出什么」:本词表 = chat_svc 的投影能写进 ChatBlock.type",
-		" * 的全部取值,一格不多、一格不少。前端的 TranscriptBlock.type 今天比它多一格",
+		" * 的全部取值,一格不多、一格不少。前端的 TranscriptBlock.type 比它多一格",
 		" * \"raw\" —— 那是 peer-transcript.ts 自产的降级形态(认不出的 peer 事件帧原样",
 		" * JSON 塞进去),Go 从不发它,它的真理本来就该留在产它的那一侧。所以消费方收窄时",
 		" * **不要**直接拿 ChatBlockType 当 TranscriptBlock.type 的类型,而应写成",
@@ -2081,7 +2078,7 @@ const _: never = type,「Go 的投影新增了一个视图块类型」就成了�
 // renderTSChatBlockTypes 渲染视图块类型词表产物:逐条常量(带 Go 文档注释)+ 一个联合类型。
 //
 // 与 block-types.gen.ts 的一处不同:那份的判别值来自运行时注册表,拿不到声明处的
-// 文档注释,索性一条都不带;这一份是 AST 读源码,每一格的注释都在,照搬过来。
+// 文档注释,索性一条都不带;这一份是 AST 读源码,每一格的注释都在,一并带上。
 func renderTSChatBlockTypes(vocab []chatBlockTypeDecl) string {
 	lines := tsGenHeader(
 		"视图块类型词表:chat_svc.ChatBlock 的 type 判别值的全部取值。",
@@ -2527,7 +2524,7 @@ func TestTSGenCoversWirePackage(t *testing.T) {
 	// 别名,它们由 tsRPCErrorDecls() 从真理源生成,不再登记在 tsConstDecls() 里。
 	// 所以这里问的是「本包导出的常量有没有**某一份**产物导出它」,两个方向各查一次:
 	//
-	//   本包 → 产物:新加一个 wire 常量却没人生成它,变红(原来那条断言的全部价值)。
+	//   本包 → 产物:新加一个 wire 常量却没人生成它,变红。
 	//   产物 → 本包:tsConstDecls() 登记了一个本包没有的名字,变红。
 	//
 	// 别名恰好被 rpcerror 那张表以同名覆盖,这是顺带的一道名字守卫:哪天有人把
@@ -2553,10 +2550,9 @@ func TestTSGenCoversWirePackage(t *testing.T) {
 // TestTSGenCoversEventKinds 完整性守卫:agentruntime 声明的 EventKind 常量必须
 // 全部在 tsEventKindDecls() 里。
 //
-// 这条守卫就是把词表纳入生成的全部意义所在。此前 Go 侧加一个 kind,浏览器侧
-// **没有任何信号** —— EventFrame.Event 是 json.RawMessage,往返测试照样绿,消费方
-// 那份手抄的 kind 常量该不该多一条,从来没有人被问到过。有了它,Go 侧加常量这里
-// 直接变红,「这个 kind 该不该有真正的渲染」才成为一个必须有人回答的问题。
+// 这条守卫就是把词表纳入生成的全部意义所在。没有它,Go 侧加一个 kind,浏览器侧
+// **没有任何信号** —— EventFrame.Event 是 json.RawMessage,往返测试照样绿。
+// 有了它,Go 侧加常量这里
 //
 // 扫的是整个 agentruntime 包目录而不是 runner.go 一个文件:词表本来就分散在
 // 多个文件里(event_wire.go 补登过 EventContextWindowUpdated),盯死单个文件
@@ -2576,11 +2572,11 @@ func TestTSGenCoversEventKinds(t *testing.T) {
 // TestTSGenCoversRPCErrorCodes 完整性守卫:pkg/wire/rpcerror 声明的每个错误码都必须
 // 抵达 constants.gen.ts。
 //
-// 为什么要单独一条:错误码的唯一主人是 pkg/wire/rpcerror,而本生成器此前只看得见
-// **本 wire 包**的导出常量,所以只有本包起了别名的那两族(runtime.* / project.*)
-// 到得了浏览器。remotefs.* 与 workspacefs.* 从来没有别名,于是消费方(agentre-server
-// 的 remotefs.ts / filePreviewPorts.ts / relayClient.ts)只能手抄魔数 —— 而手抄的那份
-// 不会因为这边加了码就变红,正是这套生成机制要消灭的形态。
+// 为什么要单独一条:错误码的唯一主人是 pkg/wire/rpcerror,而另一条守卫只看得见
+// **本 wire 包**的导出常量,只有本包起了别名的那两族(runtime.* / project.*)在内。
+// remotefs.* 与 workspacefs.* 没有别名,漏了它们消费方(agentre-server
+// 的 remotefs.ts / filePreviewPorts.ts / relayClient.ts)就只能手抄魔数 —— 而手抄的那份
+// 不会因为这边加了码就变红。
 //
 // 守卫分三段,缺一段就有漏码的路径:
 //
@@ -2699,7 +2695,7 @@ func TestTSGenCoversHostContractMethods(t *testing.T) {
 // TestHostAnsweredKeysDropsKnownGaps —— KnownGaps() 记下的缺口不得出现在产物里。
 //
 // 产物名叫「答得出的方法」,而缺口的定义正是「该答而答不出」:留着它,消费方会以为
-// 那颗按钮打得通。今天 KnownGaps() 是空的,所以这一条用合成契约来立 —— 等某天真有人
+// 那颗按钮打得通。KnownGaps() 可以是空的,所以这一条用合成契约来立 —— 等某天真有人
 // 欠一条时才发现产物在替它撒谎,就晚了。
 func TestHostAnsweredKeysDropsKnownGaps(t *testing.T) {
 	contract := hostContract{

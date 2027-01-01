@@ -18,13 +18,12 @@ import (
 // When  数一数开轮这一刻发给对端的帧里有几条 user_message;
 // Then  只该有一条,而且是**持久帧** —— 用户那句话在这条会话上只说了一次。
 //
-// 桌面端做宿主时从前发两条:publishPeerMessageFrames 把用户那一行作为持久帧发出去,
-// 紧接着又 publishPeerEvent 一条同样内容的 user_message **预览帧**(R18 的发起方
-// 标记)。拿帧重建转录的那两个面(浏览器控制台、桌面端 Peer Tab)对每条 user_message
-// 都新建一条用户消息、不去重,于是同一句话画出两条;预览那条还挂在预览尾巴上,要等
-// 下一个持久帧才消失 —— 助手思考的整段时间里它就那么并排杵着。
+// publishPeerMessageFrames 已经把用户那一行作为持久帧发出去,不能再发一条同样内容的
+// user_message **预览帧**。拿帧重建转录的那两个面(浏览器控制台、桌面端 Peer Tab)对每条
+// user_message 都新建一条用户消息、不去重,同一句话会画出两条;预览那条还挂在预览尾巴上,
+// 要等下一个持久帧才消失。
 //
-// agentred 做宿主时是同一个毛病、同一条修法,那一侧钉在
+// agentred 做宿主时的同一条规则钉在
 // TestRuntime_Run_GivenPeerSubmittedTurn_ThenTheUserMessageGoesOutExactlyOnce。
 func TestEmitTurnStarted_GivenPeerSubmittedTurn_ThenTheUserMessageGoesOutExactlyOnce(t *testing.T) {
 	deps := setupPeerSessionTest(t)

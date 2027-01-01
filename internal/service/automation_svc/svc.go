@@ -21,7 +21,7 @@ const (
 	// readPlaceholder 是密钥值在界面上的占位：读出来是它，交回去表示「保留已存的值」。
 	readPlaceholder = "********"
 	defaultTimezone = "Asia/Shanghai"
-	// runTimeout / runMaxOutputBytes 是数据源脚本的一次执行上限（spec「数据源脚本」）。
+	// runTimeout / runMaxOutputBytes 是数据源脚本的一次执行上限。
 	runTimeout        = 30 * time.Second
 	runMaxOutputBytes = 256 * 1024
 )
@@ -176,7 +176,7 @@ type viewContext struct {
 }
 
 // loadViewContext 取本机视角；withDevices 为 true 且登录着时同时取账号里的桌面端清单
-// （未登录时不发这次请求：R12「未登录 = 什么都不存在」）。
+// （未登录时不发这次请求）。
 func (s *automationSvc) loadViewContext(ctx context.Context, withDevices bool) (*viewContext, error) {
 	if s.identity == nil {
 		logger.Ctx(ctx).Error("automation_svc.loadViewContext: DeviceIdentity is not configured")

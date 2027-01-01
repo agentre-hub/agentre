@@ -88,12 +88,10 @@ func TestSessionCatchup_List_ReportsLatestSeqFromTheDurableFrames(t *testing.T) 
 	assert.Zero(t, got.Sessions[1].LatestSeq, "还没发过通知的会话报 0")
 }
 
-// TestSessionCatchup_List_ComputesLatestSeqsOnlyForThePage 覆盖要求 8:一次分页请求
-// 只对**返回页内的**会话求最新 seq,而不是这个对端全部会话。此前的 LatestSeqByPeer
-// 会把这个对端重新 ListByPeer 一遍(offset=0/limit=0 = 全表)再逐条投影整段转录求
-// seq —— 与请求的 limit 完全无关,是清单分页时最大的一次白读。端口上已经没有
-// LatestSeqByPeer;逐行的 LatestSeq 在严格 mock 上没有期望,调用到即失败,天然钉死
-// 「只有这一次调用、只带这一页」。
+// TestSessionCatchup_List_ComputesLatestSeqsOnlyForThePage 钉住:一次分页请求
+// 只对**返回页内的**会话求最新 seq,而不是这个对端全部会话 —— 求 seq 要逐条投影整段转录,
+// 扫全部是清单分页时最大的一次白读。逐行的 LatestSeq 在严格 mock 上没有期望,调用到即失败,
+// 天然钉死「只有这一次调用、只带这一页」。
 func TestSessionCatchup_List_ComputesLatestSeqsOnlyForThePage(t *testing.T) {
 	ctx, sessions, durable, h := setupCatchupTest(t, bareRT{})
 	page := []handlers.SessionRecord{
@@ -212,8 +210,7 @@ func accountConnContext(t *testing.T, accountID string) context.Context {
 }
 
 // TestSessionCatchup_List_AccountWide_ComputesLatestSeqsOnlyForThePage 覆盖账号级
-// 分支同一条纪律(要求 8):此前 accountWide 分支在循环里逐行现叫 LatestSeq,条数
-// 与本页大小成正比但仍是 N 次调用;重构后两个分支统一走一次 LatestSeqs、只带这一页。
+// 分支同一条纪律:两个分支统一走一次 LatestSeqs、只带这一页,不在循环里逐行叫 LatestSeq。
 func TestSessionCatchup_List_AccountWide_ComputesLatestSeqsOnlyForThePage(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	t.Cleanup(ctrl.Finish)
@@ -242,7 +239,7 @@ func TestSessionCatchup_List_AccountWide_ComputesLatestSeqsOnlyForThePage(t *tes
 	assert.Equal(t, int64(5), got.Total)
 }
 
-// TestSessionCatchup_List_ReturnsTitleAgentSyncIDAndProviderSessionID 覆盖 R7 + 决策 8
+// TestSessionCatchup_List_ReturnsTitleAgentSyncIDAndProviderSessionID 覆盖
 // 的回传:daemon 落库的标题、Agent 同步标识与 provider_session_id 随 session.list 回到
 // 客户端;字段没报时如实留空(空串,不猜、不填占位名)。
 func TestSessionCatchup_List_ReturnsTitleAgentSyncIDAndProviderSessionID(t *testing.T) {
@@ -272,9 +269,9 @@ func TestSessionCatchup_List_ReturnsTitleAgentSyncIDAndProviderSessionID(t *test
 	assert.Empty(t, got.Sessions[1].ProviderSessionId, "没报 provider_session_id 时 session.list 如实留空")
 }
 
-// TestSessionCatchup_List_ReportsLastActivity 覆盖 R5 的「最后活动时间」:会话行的
+// TestSessionCatchup_List_ReportsLastActivity 覆盖「最后活动时间」:会话行的
 // updated_at 随 session.list 回传,客户端据此在列表行上显示最后活动时间。没有它,
-// R5 要求的四项里就少一项,而 R13 的「机器 · 时间」只能退回到别的时间来源。
+// 「机器 · 时间」只能退回到别的时间来源。
 func TestSessionCatchup_List_ReportsLastActivity(t *testing.T) {
 	ctx, sessions, durable, h := setupCatchupTest(t, bareRT{})
 	sessions.EXPECT().List(gomock.Any(), devicefp.Initiator(""), handlers.SessionListFilter{}, 0, 0).Return([]handlers.SessionRecord{
@@ -292,7 +289,7 @@ func TestSessionCatchup_List_ReportsLastActivity(t *testing.T) {
 	assert.Zero(t, got.Sessions[1].LastMessageAt, "没有活动时间的会话如实留 0")
 }
 
-// TestSessionCatchup_List_WaitingForInputIsOverlaidLive 覆盖 R11:「是否正在等待
+// TestSessionCatchup_List_WaitingForInputIsOverlaidLive:「是否正在等待
 // 输入」由实时 waiter 状态叠加计算,永不落库 —— 落库的标志会活过 daemon 重启,变成
 // 一个没人能回答的问题。同一份会话行,backend 有阻塞 waiter 时为真,没有时为假。
 func TestSessionCatchup_List_WaitingForInputIsOverlaidLive(t *testing.T) {
@@ -321,7 +318,7 @@ func TestSessionCatchup_List_WaitingForInputIsOverlaidLive(t *testing.T) {
 	assert.False(t, got2.Sessions[0].WaitingForInput)
 }
 
-// TestSessionCatchup_List_BackendWithoutApprovalProtocol_NotWaiting 覆盖 R7 的
+// TestSessionCatchup_List_BackendWithoutApprovalProtocol_NotWaiting 覆盖
 // 回落:未实现审批协议的 backend(WaiterLister 断言失败)在清单里报「不在等待」,
 // 而不是让整个清单查询报错 —— 一个 backend 不支持枚举不该让客户端连清单都拿不到。
 func TestSessionCatchup_List_BackendWithoutApprovalProtocol_NotWaiting(t *testing.T) {
@@ -420,8 +417,8 @@ func TestSessionCatchup_List_RejectsABadCursor(t *testing.T) {
 
 // ── 会话计数 ────────────────────────────────────────────────────────────────
 //
-// 设备卡片要的是三个数(有多少条 / 在跑几条 / 几条在等你),此前它是把整台机器的
-// session.list 拉过去在浏览器里数出来的 —— 为三个数搬一台机器的摘要。
+// 设备卡片要的是三个数(有多少条 / 在跑几条 / 几条在等你),不该为此把整台机器的
+// session.list 拉到浏览器里数 —— 为三个数搬一台机器的摘要。
 
 // TestSessionCatchup_Counts_AnswersWithoutListingEverything 覆盖计数不走清单:
 // 总数走 COUNT,运行中那几条按生命周期取(本来就是小集合),「在等你」在这几条上现问
@@ -558,7 +555,7 @@ func TestSessionCatchup_Pull_KeepsAnUnreportedCreatetimeZero(t *testing.T) {
 // TestSessionCatchup_Pull_ReportsTheSurvivingFloor 覆盖老前缀不在了的那一半:一页补齐
 // 除了内容,还要交出这条会话此刻**现存最老**的 seq。
 //
-// agentred 自己已经不回收日志(规格 2026-08-18 决策 8),但库可能被从外部恢复或截断,
+// agentred 自己不回收日志,但库可能被从外部恢复或截断,
 // 游标正落在消失了的那一段里。不报下界,它拉到的每一页第一条都比 游标+1 大,只能当成
 // 跳号丢弃、再拉一次同一页 —— 游标永远推不动,此后连实时通知也全被判成跳号,会话没有
 // 错误、没有跳号地冻住。报了它,客户端就知道那截尾巴是真的没有了,复位游标接着补。
@@ -626,8 +623,8 @@ func TestSessionCatchup_Pull_CursorPastNewestSeq_EmptyPageKeepsCursor(t *testing
 	assert.False(t, got.HasMore)
 }
 
-// TestSessionCatchup_Pull_LimitIsClampedToTheDaemonCap 覆盖单次返回条数上限
-// (规格「增量拉取」明写 daemon 对单次返回条数设上限):客户端报的 limit 超过上限时
+// TestSessionCatchup_Pull_LimitIsClampedToTheDaemonCap 覆盖单次返回条数上限:
+// 客户端报的 limit 超过上限时
 // 按上限截断,报 0 / 负数时用默认值。没有上限时一次几万条的日志会把一帧 WS 撑爆。
 func TestSessionCatchup_Pull_LimitIsClampedToTheDaemonCap(t *testing.T) {
 	t.Run("超过上限按上限", func(t *testing.T) {
@@ -655,11 +652,11 @@ func TestSessionCatchup_Pull_LimitIsClampedToTheDaemonCap(t *testing.T) {
 	})
 }
 
-// ── 待决策查询(R7)────────────────────────────────────────────────────────
+// ── 待决策查询────────────────────────────────────────────────────────
 
-// TestSessionCatchup_PendingWaiters_ResolvesBackendFromThePersistedRow 覆盖 R7 的
+// TestSessionCatchup_PendingWaiters_ResolvesBackendFromThePersistedRow 覆盖
 // 重连场景:待决策查询按**库里的会话行**解 backend,而不是按某条连接的内存会话表 ——
-// 重连后的新连接内存里一条会话都没有,按内存解会永远返回空快照,而 R9 不给 waiter
+// 重连后的新连接内存里一条会话都没有,按内存解会永远返回空快照,而 waiter 不设
 // 设过期,断连期间产生的审批会永久挂死。
 func TestSessionCatchup_PendingWaiters_ResolvesBackendFromThePersistedRow(t *testing.T) {
 	want := agentruntime.WaiterSnapshot{
@@ -681,7 +678,7 @@ func TestSessionCatchup_PendingWaiters_ResolvesBackendFromThePersistedRow(t *tes
 	assert.Equal(t, protowire.WaiterSnapshotToProto(want).GetAskUserQuestions(), got.GetAskUserQuestions())
 }
 
-// TestSessionCatchup_PendingWaiters_UnknownSession_EmptyNoError 覆盖 R16 的读侧
+// TestSessionCatchup_PendingWaiters_UnknownSession_EmptyNoError 覆盖读侧
 // 边界:会话不属于调用方(或根本不存在)时返回空快照而非报错,也绝不去问 backend ——
 // 报错会让客户端在正常的「这条会话不在这台 daemon 上」时误判为故障。
 func TestSessionCatchup_PendingWaiters_UnknownSession_EmptyNoError(t *testing.T) {
@@ -698,15 +695,11 @@ func TestSessionCatchup_PendingWaiters_UnknownSession_EmptyNoError(t *testing.T)
 }
 
 // TestSessionCatchup_PendingWaiters_InterruptedSession_NeverConsultsTheBackend
-// 覆盖 R10 与 R16 交叉的那条边:中断态会话的那一轮子进程随上一个 daemon 进程消亡了,
-// 所以它**不可能**有活的 waiter —— 此刻 backend 内存里挂在同一个原始会话 id 下的
-// waiter 必然属于**别的对端**那条正在跑的同号会话(会话 id 是各客户端本地自增的,
-// 必然重号,而 backend 的 waiter 只按会话 id 定位、不带对端)。把它交出去等于把别人
-// 的审批载荷(工具名 + 原样 input)泄漏给一个只要配过对就能问的设备,而且对方还能照着
-// requestID 替人回答。
+// 中断态会话的那一轮子进程随上一个 daemon 进程消亡了,所以它**不可能**有活的 waiter,
+// 任何答案都只会是别人的。把它交出去等于把别人的审批载荷(工具名 + 原样 input)泄漏给
+// 一个只要配过对就能问的设备,而且对方还能照着 requestID 替人回答。
 //
-// 清单侧的 waitingForInput 已经这么做了(中断态直接报 false);本方法当时漏了同一条
-// 守卫,于是同一个 handler 家族对「这条中断态会话在等输入吗」给出两个答案。
+// 清单侧的 waitingForInput 同样对中断态直接报 false,两处必须给出同一个答案。
 func TestSessionCatchup_PendingWaiters_InterruptedSession_NeverConsultsTheBackend(t *testing.T) {
 	blocked := &fullRT{pendingWaiters: agentruntime.WaiterSnapshot{
 		ToolPermissions: []agentruntime.PendingToolPermission{
@@ -727,7 +720,7 @@ func TestSessionCatchup_PendingWaiters_InterruptedSession_NeverConsultsTheBacken
 }
 
 // TestSessionCatchup_PendingWaiters_BackendWithoutApprovalProtocol_EmptyNoError
-// 覆盖 R7 的「未实现者返回空列表而非报错」。
+// 覆盖「未实现者返回空列表而非报错」。
 func TestSessionCatchup_PendingWaiters_BackendWithoutApprovalProtocol_EmptyNoError(t *testing.T) {
 	ctx, sessions, _, h := setupCatchupTest(t, bareRT{})
 	sessions.EXPECT().Find(gomock.Any(), devicefp.Initiator(""), convID(5)).Return(&handlers.SessionRecord{
@@ -760,7 +753,7 @@ func TestSessionCatchup_Attach_ReturnsBackendAndHighWaterMark(t *testing.T) {
 	assert.Equal(t, int64(42), got.LatestSeq)
 }
 
-// TestSessionCatchup_Attach_UnknownSession_ErrSessionNotFound 覆盖 R16 的写侧边界:
+// TestSessionCatchup_Attach_UnknownSession_ErrSessionNotFound 覆盖写侧边界:
 // 接管一条不属于调用方的会话必须被拒 —— 接管会改变通知的推送目标,允许跨对端接管等于
 // 把别人的会话事件流引到自己的连接上。
 func TestSessionCatchup_Attach_UnknownSession_ErrSessionNotFound(t *testing.T) {
@@ -771,7 +764,7 @@ func TestSessionCatchup_Attach_UnknownSession_ErrSessionNotFound(t *testing.T) {
 	require.ErrorIs(t, err, agentruntime.ErrSessionNotFound)
 }
 
-// TestSessionCatchup_Attach_InterruptedSession_CannotBeResumed 覆盖 R10 的
+// TestSessionCatchup_Attach_InterruptedSession_CannotBeResumed 覆盖
 // 「不可续跑」:daemon 重启把会话标成中断后,它的历史仍可拉取,但接管必须被拒 ——
 // 那条会话的子进程随上一个 daemon 进程消亡了,接管它等于把实时流指向一个永远不会
 // 再产出任何东西的会话,客户端会无限期等下去。
@@ -821,8 +814,8 @@ func TestSessionCatchup_List_ReportsSessionModelTarget(t *testing.T) {
 
 // TestSessionCatchup_List_ReturnsProjectSyncID 覆盖「项目归属随清单回传」。
 //
-// 服务端此前只能按 (指纹, cwd) 反推 agentred 会话的项目;日活跃统计走的是一条不上
-// 行任何路径的纯计数通道,反推那条路在那里用不了。项目因此在发起时就落了库,这里
+// 日活跃统计走的是一条不上行任何路径的纯计数通道,服务端按 (指纹, cwd) 反推项目那条路
+// 在那里用不了。项目因此在发起时就落库,这里
 // 守它确实回得去 —— 落了库却不回传,等于没落。
 //
 // 没落过这一列时如实留空:空 = 发起方没报,不是「未知待推导」。
@@ -847,9 +840,9 @@ func TestSessionCatchup_List_ReturnsProjectSyncID(t *testing.T) {
 
 // ── 清单的关键词收窄 ────────────────────────────────────────────────────────
 //
-// session.list 此前整份回传这台机器上的会话。对端(浏览器的机器轴、桌面端的机器组)
-// 要的往往只是其中几条,整份拉回去再筛既费带宽,也把无关会话的标题送了出去。关键词
-// 因此下推到存储:handler 只负责把它原样带过去,不在内存里过一遍。
+// 对端(浏览器的机器轴、桌面端的机器组)要的往往只是其中几条,整份拉回去再筛既费带宽,
+// 也把无关会话的标题送了出去。关键词因此下推到存储:handler 只负责把它原样带过去,
+// 不在内存里过一遍。
 
 func TestSessionCatchup_List_PushesKeywordDownToTheStore(t *testing.T) {
 	ctx, sessions, durable, h := setupCatchupTest(t, bareRT{})
@@ -866,7 +859,7 @@ func TestSessionCatchup_List_PushesKeywordDownToTheStore(t *testing.T) {
 }
 
 // TestSessionCatchup_List_ReportsSessionReasoningEffort 覆盖「会话级思考力度随清单
-// 回传」(规格 2026-09-01「跨宿主:agentred 与 agentre-server」):浏览器在列表与重开
+// 回传」:浏览器在列表与重开
 // 时显示的是这台机器记下的那一档。
 //
 // 与 ProviderKey/ModelKey 同一条路、同一个位置:这一格只供显示,执行路径不读它 ——
@@ -897,10 +890,9 @@ func TestSessionCatchup_List_ReportsSessionReasoningEffort(t *testing.T) {
 
 // ── 清单的点名收窄 ──────────────────────────────────────────────────────────
 //
-// 调用方常常已经知道自己要哪几条(详情页要一条摘要、账号要它保存过的那些)。此前
-// agentred 这一侧压根不认识这个字段:请求带着点名进来,daemon 照旧把整台机器的会话
-// 全部回过去,由调用方在内存里 find —— 一台机器上可能有几千条对话,那正是这一格
-// 存在的理由要消灭的白读。
+// 调用方常常已经知道自己要哪几条(详情页要一条摘要、账号要它保存过的那些)。点名必须在
+// agentred 这一侧收窄:一台机器上可能有几千条对话,全部回过去由调用方在内存里 find
+// 就是白读。
 
 // Given 存储里有 A/B/C 三条会话, When 请求点名 B, Then 只回 B —— 且点名是**下推
 // 到存储**的(mock 按收到的 filter 匹配),不是取回整份再在内存里筛。

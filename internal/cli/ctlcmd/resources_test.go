@@ -325,7 +325,7 @@ func TestCreate_GivenDepartmentWithReferencesWhenCreatedThenResolvedIDsAndCreate
 	}
 }
 
-// 执行目标随旧执行模型取消（spec 2026-11-25 决策 15）：agent 不再有 --backend，给了是用法错误。
+// agent 没有 --backend，给了是用法错误。
 func TestCreate_GivenTheRemovedBackendFlagThenUsageErrorAndNoWrite(t *testing.T) {
 	f, srv := newFakeExecutor(t, tok)
 	r := runWith([]string{"create", "agent", "--name", "helper", "--backend", "codex-main"}, envFor(srv, tok), term{})
@@ -670,7 +670,7 @@ func TestEngine_GivenConfigOfItsTypeThenSentAsConfigJSON(t *testing.T) {
 	}
 }
 
-// 规格「用户能新建一个 Antigravity 后端」：agrctl 认得 antigravity 这个类型，create 与
+// agrctl 认得 antigravity 这个类型，create 与
 // list --type 都不报未知类型。
 func TestEngine_GivenAntigravityTypeThenCreatedAndFilterable(t *testing.T) {
 	f, srv := newFakeExecutor(t, tok)
@@ -1026,7 +1026,7 @@ func TestHelp_GivenEngineTypeThenItsConfigFieldsOnly(t *testing.T) {
 	}
 }
 
-// openclaw 的帮助不再有 token：引擎配置不带凭据，凭据属于设备。
+// openclaw 的帮助没有 token：引擎配置不带凭据，凭据属于设备。
 func TestHelp_GivenOpenClawThenNoTokenFlagButTheDeviceOwnsCredentials(t *testing.T) {
 	t.Setenv("AGENTRE_DATA_DIR", t.TempDir())
 	r := runWith([]string{"help", "engine", "openclaw"}, noEnv, term{})
@@ -1042,7 +1042,7 @@ func TestHelp_GivenTypeNeedingProviderThenExampleCarriesIt(t *testing.T) {
 	for typ, wants := range map[string][]string{
 		"builtin": {"--provider "},
 		"piagent": {"--provider ", "--model "},
-		// antigravity 必须绑定 gemini 供应商（规格「建后端：必须绑定一个 gemini 供应商」）。
+		// antigravity 必须绑定 gemini 供应商。
 		"antigravity": {"--provider "},
 	} {
 		r := runWith([]string{"help", "engine", typ}, noEnv, term{})
@@ -1065,8 +1065,8 @@ func TestHelp_GivenUnknownResourceOrTypeThenUsageError(t *testing.T) {
 
 // pinnedThemeColors 钉住 internal/model/entity/department_entity/department.go 与
 // internal/model/entity/project_entity/project.go 里各自未导出的 allowedColors（两者是同一份
-// agent-1…agent-16 / neutral 集合）（F2 修正：agrctl help department/project 的示例曾给出
-// --color blue / --color green，被服务层的「主题色不合法」拒绝）。这两个 entity 包都没有导出
+// agent-1…agent-16 / neutral 集合）：agrctl help department/project 的示例若给出
+// --color blue / --color green，会被服务层的「主题色不合法」拒绝。这两个 entity 包都没有导出
 // 访问器，且都在 internal/cli/ctlcmd/ 的范围之外，所以这里按文档值另外钉一份，而不是引用它们。
 var pinnedThemeColors = map[string]bool{
 	"agent-1": true, "agent-2": true, "agent-3": true, "agent-4": true, "agent-5": true,
@@ -1076,7 +1076,7 @@ var pinnedThemeColors = map[string]bool{
 }
 
 // help department / project 的示例必须只用服务层实际接受的颜色，--color 的说明要写出合法取值
-// （运行期验证 F2：agrctl update department/project … --color blue/green 被拒绝）。
+// （agrctl update department/project … --color blue/green 会被拒绝）。
 func TestHelp_GivenDepartmentOrProjectThenColorExamplesAndFlagDescriptionAreValid(t *testing.T) {
 	for _, resource := range []string{"department", "project"} {
 		t.Run(resource, func(t *testing.T) {
@@ -1118,7 +1118,7 @@ func TestHelp_GivenDepartmentOrProjectThenColorExamplesAndFlagDescriptionAreVali
 	}
 }
 
-// ─── spec-axis regressions ─────────────────────────────────────────────
+// ─── 资源命令的其它边界 ─────────────────────────────────────────────
 
 // 歧义提示里的示例命令必须能直接改用：候选的完整路径本身仍有歧义时换一个候选，都不行才用 id。
 func TestGet_GivenTopLevelNameAlsoNestedThenExampleUsesUniqueLocator(t *testing.T) {
@@ -1214,7 +1214,7 @@ func TestGet_GivenProviderThenBaseURLFieldNamedLikeItsFlag(t *testing.T) {
 	}
 }
 
-// CLI 路径覆盖不在本 spec 范围内：没有 --cli-path。
+// agrctl 不管 CLI 路径覆盖：没有 --cli-path。
 func TestEngine_GivenCLIPathFlagThenUnknownFlag(t *testing.T) {
 	f, srv := newFakeExecutor(t, tok)
 	for _, args := range [][]string{

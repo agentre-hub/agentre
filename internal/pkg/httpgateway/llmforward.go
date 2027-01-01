@@ -26,10 +26,10 @@ type ProviderLookup interface {
 
 // ModelLookup 是 ProviderLookup 的可选扩展：能按稳定 model_key 解析真实 Model 记录。
 //
-// 桌面端注入的 llm_provider_repo.LLMProvider() 天然实现它，因此本地网关能在请求时
-// 解析 provider-default 的当前默认模型 / fixed-model 的指定模型（决策 8/9：provider-default
-// 必须本轮解析当前默认）。旧实现（daemon 侧 state-backed lookup）未实现时，网关退化为
-// 不重写 body —— 由 CLI 侧 --model 已带解析结果兜底；daemon 的模型解析能力由远端任务补齐。
+// 桌面端的 llm_provider_repo.LLMProvider() 与 daemon 的 ProviderLookup 都实现它，因此
+// 本地网关能在请求时解析 provider-default 的当前默认模型 / fixed-model 的指定模型
+// （provider-default 必须本轮解析当前默认）。注入的 lookup 未实现时，网关退化为
+// 不重写 body —— 由 CLI 侧 --model 已带解析结果兜底。
 type ModelLookup interface {
 	FindModelByKey(ctx context.Context, modelKey string) (*llm_provider_model_entity.LLMProviderModel, error)
 }
@@ -268,8 +268,8 @@ func (f *Forwarder) resolveProvider(
 // resolveModelID 解析 token target 对应的真实 ModelID（供 body 模型改写）。
 //
 //   - target.ModelKey 非空（fixed-model）：按指定 model_key 解析；
-//   - target.ModelKey 空（provider-default）：按 Provider 当前默认模型解析（决策 9：
-//     必须本轮解析当前默认，不能沿用旧快照）；
+//   - target.ModelKey 空（provider-default）：按 Provider 当前默认模型解析（必须本轮解析当前默认，
+//     不能沿用旧快照）；
 //   - 解析不到/模型停用 → error（网关 502，不静默降级）。
 //
 // lookup 没实现 ModelLookup 时返回空串：不重写 body，由 CLI --model 兜底。

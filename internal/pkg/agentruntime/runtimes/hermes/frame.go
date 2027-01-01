@@ -36,7 +36,7 @@ var routedServerRequests = map[string]bool{
 }
 
 // Reverse-request methods Hermes may send that carry no card in Agentre yet
-// (spec 2026-09-17 "Unsupported Hermes requests", design decision 4). Each one
+// (design decision 4). Each one
 // is answered immediately on the read loop with the contract's {"value": ""}
 // instead of -32601, and separately handed to the turn (as EventUnsupportedRequest,
 // method only — never params) so it can leave a transcript notice; the table
@@ -144,7 +144,7 @@ func (e *unansweredError) Unwrap() error { return e.err }
 // transport. It owns the request id sequence, the pending-response map, event
 // decoding, reverse-request answering and the close signal; a transport only
 // feeds it newline-delimited frames and supplies a serialized writer
-// (WebSocket text frames today).
+// (WebSocket text frames).
 //
 // Keeping the codec separate is what lets the WS client reuse the exact pairing
 // and event semantics of the protocol instead of reimplementing them.
@@ -321,8 +321,7 @@ func (c *rpcConn) routeServerRequest(frame rpcFrame) error {
 		if id == "" {
 			return nil
 		}
-		// An unrecognized request still leaves a transcript notice (spec
-		// 2026-09-17 "Unsupported Hermes requests"); like the known-unsupported
+		// An unrecognized request still leaves a transcript notice; like the known-unsupported
 		// path, only the method travels, never the params.
 		return c.queueUnsupportedNotice(frame.Method)
 	}
@@ -356,8 +355,7 @@ func (c *rpcConn) routeTurnRequest(frame rpcFrame, id string) error {
 // queues a turn-ordered EventUnsupportedRequest carrying only the method name
 // so the turn can leave a transcript notice. frame.Params is deliberately
 // never read here: sudo/secret/vault.* carry a password, secret value or
-// unlock code that must never reach an event, the transcript or a log line
-// (spec 2026-09-17 "Unsupported Hermes requests").
+// unlock code that must never reach an event, the transcript or a log line.
 func (c *rpcConn) answerUnsupportedRequest(frame rpcFrame) error {
 	_ = c.writeResponse(frame.ID, unsupportedRequestResult, nil)
 	return c.queueUnsupportedNotice(frame.Method)

@@ -60,7 +60,7 @@ type AgentItem struct {
 	// agent_svc.EffectiveEngine 同一条链）；无处可用时为 nil。组织索引行尾读它。
 	EffectiveEngine *EffectiveEngineView `json:"effectiveEngine"`
 	// ModelOverride 成员在生效引擎配置上**生效**的模型覆盖；没设、覆盖不适用或它指向的固定模型
-	// 已失效（spec 2026-12-10「不适用的判定」）时为 nil。组织索引行尾在引擎配置名后接它的型号。
+	// 已失效时为 nil。组织索引行尾在引擎配置名后接它的型号。
 	ModelOverride *AgentModelOverrideView `json:"modelOverride"`
 	Createtime    int64                   `json:"createtime"`
 	Updatetime    int64                   `json:"updatetime"`

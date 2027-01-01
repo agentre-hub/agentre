@@ -7,10 +7,10 @@ import (
 	"go.uber.org/zap"
 )
 
-// ClearAccountDirect 见 svc.go 上的接口注释（D10 桌面端登出）。
+// ClearAccountDirect 见 svc.go 上的接口注释（桌面端登出）。
 //
 // 为什么不是 Delete：这些行描述的机器仍然在账号里（下一次账号握手会再下发/再
-// 收编）；DiscardAdoptedDevices 处理的是纯收编行的删除，这里是另一半——曾经直连
+// 收编）；DiscardAdoptedDevices 处理的是纯收编行的删除，这里是另一半——直连
 // 过的账号行退回同一种"只有中转路径"的形状，而不是先删后重建（重建会让面板闪一下、
 // 连接池换一个新 entry）。
 func (s *service) ClearAccountDirect(ctx context.Context) (int, error) {

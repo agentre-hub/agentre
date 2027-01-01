@@ -301,7 +301,7 @@ func doJSON(cmd *cobra.Command, client loginHTTPDoer, method, endpoint, token st
 
 // fetchAccountID asks the account server whose freshly issued device token this
 // is (GET /v1/auth/me). The token is opaque: nothing about the account can be
-// read from it locally (spec H5).
+// read from it locally.
 func fetchAccountID(cmd *cobra.Command, client loginHTTPDoer, serverURL, accessToken string) (string, error) {
 	req, err := http.NewRequestWithContext(cmd.Context(), http.MethodGet, serverURL+"/v1/auth/me", nil)
 	if err != nil {

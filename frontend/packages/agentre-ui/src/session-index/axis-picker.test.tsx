@@ -7,7 +7,7 @@ import { agentreUiResources } from "../i18n";
 import { AxisPicker } from "./axis-picker";
 import type { IndexAxis } from "./axis-groups";
 
-/** 桌面端只 offer 三档（没有机器轴），server 控制台四档全给（决策 17）。 */
+/** 桌面端只 offer 三档（没有机器轴），server 控制台四档全给。 */
 const DESKTOP_AXES: IndexAxis[] = ["project", "agent", "time"];
 const SERVER_AXES: IndexAxis[] = ["project", "agent", "time", "machine"];
 
@@ -59,7 +59,7 @@ describe("AxisPicker", () => {
     ).toEqual(["Project", "Agent", "Time", "Machine"]);
   });
 
-  it("288px 那一行只放当前值，「分组」二字不上行（决策 3）", () => {
+  it("288px 那一行只放当前值，「分组」二字不上行", () => {
     render(<AxisPicker value="agent" axes={DESKTOP_AXES} onChange={vi.fn()} />);
 
     // 带上标签这一行就会把「未读 N」chip 挤到第二行；可发现性交给 title，
@@ -71,7 +71,7 @@ describe("AxisPicker", () => {
     );
   });
 
-  it("菜单里有「分组方式」这个标题 —— 那里不在 288px 的行上，决策 3 不与它为难", async () => {
+  it("菜单里有「分组方式」这个标题 —— 那里不在 288px 的行上，放得下", async () => {
     const user = setupUser();
     render(
       <AxisPicker value="project" axes={DESKTOP_AXES} onChange={vi.fn()} />,
@@ -84,7 +84,7 @@ describe("AxisPicker", () => {
     );
   });
 
-  it("两个语种里的档名都不带「分组」二字，解释的活儿交给 title（决策 3）", () => {
+  it("两个语种里的档名都不带「分组」二字，解释的活儿交给 title", () => {
     for (const bundle of Object.values(agentreUiResources)) {
       const axis = bundle.sessionIndex.axis;
       for (const label of [axis.project, axis.agent, axis.time, axis.machine]) {
@@ -96,7 +96,7 @@ describe("AxisPicker", () => {
   });
 
   it("光键盘也走得完：开菜单、方向键挪、回车选中", async () => {
-    // 这是「用 radix 的菜单而不是自己摞几个按钮」换来的东西 —— 手搓的那版看起来
+    // 这是「用 radix 的菜单而不是自己摞几个按钮」换来的东西 —— 手搓的看起来
     // 一样，按方向键没反应。
     const user = setupUser();
     const onChange = vi.fn();

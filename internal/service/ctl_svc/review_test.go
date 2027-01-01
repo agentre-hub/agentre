@@ -1001,7 +1001,7 @@ func TestReview_ApprovalPolicy_MergeAndCloseRequireApproval(t *testing.T) {
 		assert.Equal(t, "not_approved", resp.GetReviewAction().GetRefusal().GetCode())
 	})
 
-	// 规格「推送失败则不创建审阅并返回原因」「拒绝原因与界面一致」：带参数的错误码不能在 agrctl 里丢掉原因
+	// 带参数的错误码不能在 agrctl 里丢掉原因
 	t.Run("push failure refusal keeps its cause", func(t *testing.T) {
 		rev := &fakeReviewGateway{err: i18n.NewError(context.Background(), code.ReviewPushFailed, "remote rejected: quota")}
 		h, _, _ := newReviewTestHandler(rev, newFakeAttachmentGateway())

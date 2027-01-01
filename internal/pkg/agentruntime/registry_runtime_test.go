@@ -15,10 +15,9 @@ import (
 	_ "github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/piagent"
 )
 
-// TestRuntimeFor_AllSubpackagesRegistered 钉死 Plan C Session 3k 的注册契约:
+// TestRuntimeFor_AllSubpackagesRegistered 钉死注册契约:
 // 本地 runtime 子包 init() 都把自己登记到了 agentruntime.RuntimeFor 表。
-// 这是后续 chat_svc.selectRunner 切换到新表的前置条件 —— 任意子包漏 init,
-// 切换后 selectRunner 会拿 nil 然后 502。
+// 任意子包漏 init,chat_svc.selectRunner 会拿 nil 然后 502。
 //
 // remote runtime 不参与全局注册(它是 session-instanced,由 chat_svc 按
 // device 现起);因此不在断言里。

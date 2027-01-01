@@ -33,7 +33,7 @@ func (d *fakeDaemon) pinnedPEM() string {
 	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: d.srv.Certificate().Raw}))
 }
 
-// strangerCert 是另一张自签证书:同一地址上换了证书的 agentred(D16)、或者 IP 变了之后
+// strangerCert 是另一张自签证书:同一地址上换了证书的 agentred、或者 IP 变了之后
 // 占着这个地址的别的机器。
 func strangerCert(t *testing.T) *tls.Certificate {
 	t.Helper()
@@ -111,7 +111,7 @@ func isTOFUAlarm(err error) bool {
 	return errors.Is(err, remote_device_svc.ErrTOFUMismatch) || strings.Contains(err.Error(), "tofu mismatch")
 }
 
-// D7:证书与固定值一致之后,本地直连凭据经一次 auth.direct 发出;交回赢下的地址。
+// 证书与固定值一致之后,本地直连凭据经一次 auth.direct 发出;交回赢下的地址。
 func TestRealDial_OpenDirect_GivenThePinnedCertMatches_ThenPresentsTheCredentialOnceOverAuthDirect(t *testing.T) {
 	Convey("pinned cert matches: one auth.direct carrying the credential, winning address returned", t, func() {
 		d := newTLSFakeDaemon(t, "uuid-1", nil, nil)
@@ -133,7 +133,7 @@ func TestRealDial_OpenDirect_GivenThePinnedCertMatches_ThenPresentsTheCredential
 	})
 }
 
-// D16:地址上的证书与固定值不一致 —— TLS 就地失败,凭据一个字节都不发出去,也不是 TOFU 告警。
+// 地址上的证书与固定值不一致 —— TLS 就地失败,凭据一个字节都不发出去,也不是 TOFU 告警。
 func TestRealDial_OpenDirect_GivenTheCertDiffersFromThePin_ThenFailsWithoutSendingTheCredentialOrRaisingTOFU(t *testing.T) {
 	Convey("cert differs from the pin: connection failure, no RPC reaches the server, no TOFU", t, func() {
 		d := newTLSFakeDaemon(t, "uuid-1", nil, strangerCert(t))
@@ -149,7 +149,7 @@ func TestRealDial_OpenDirect_GivenTheCertDiffersFromThePin_ThenFailsWithoutSendi
 	})
 }
 
-// D7 + D16:一个地址证书不符、另一个一致 —— 一致的那个赢,不符的那个依旧没收到任何东西。
+// 一个地址证书不符、另一个一致 —— 一致的那个赢,不符的那个依旧没收到任何东西。
 func TestRealDial_OpenDirect_GivenOneAddressPinsWrongAndAnotherMatches_ThenTheMatchingAddressWins(t *testing.T) {
 	Convey("mixed addresses: the pinned one wins, the other never receives the credential", t, func() {
 		wrong := newTLSFakeDaemon(t, "uuid-1", nil, strangerCert(t))
@@ -164,7 +164,7 @@ func TestRealDial_OpenDirect_GivenOneAddressPinsWrongAndAnotherMatches_ThenTheMa
 	})
 }
 
-// D7「对保存的全部地址并发尝试」:排在前面的地址路由得到却不应答,后面的地址照样马上连上
+// 排在前面的地址路由得到却不应答,后面的地址照样马上连上
 // —— 逐个尝试的实现会卡到前一个超时为止。
 func TestRealDial_OpenDirect_GivenAnAddressThatNeverAnswers_ThenAnotherAddressWinsWithoutWaitingForIt(t *testing.T) {
 	Convey("a silent first address does not hold back a reachable second one", t, func() {
@@ -181,7 +181,7 @@ func TestRealDial_OpenDirect_GivenAnAddressThatNeverAnswers_ThenAnotherAddressWi
 	})
 }
 
-// D17/D18:所有地址都失败 —— 一次普通的连接失败,各地址原因都在,不是未授权也不是 TOFU。
+// 所有地址都失败 —— 一次普通的连接失败,各地址原因都在,不是未授权也不是 TOFU。
 func TestRealDial_OpenDirect_GivenEveryAddressFails_ThenFailsAsAConnectionFailure(t *testing.T) {
 	Convey("all addresses fail: plain connection failure naming each address", t, func() {
 		wrong := newTLSFakeDaemon(t, "uuid-1", nil, strangerCert(t))
@@ -220,7 +220,7 @@ func TestRealDial_OpenDirect_GivenAPlainWsAddress_ThenNeverSendsTheCredential(t 
 	})
 }
 
-// H3(直连一侧):agentred 答 -32007 —— 不是「凭据被拒」,不能折成 ErrUnauthorized,
+// 直连一侧:agentred 答 -32007 —— 不是「凭据被拒」,不能折成 ErrUnauthorized,
 // 原码保留给调用方判「可重试」。
 func TestRealDial_GivenTheDaemonCannotReachTheAccountServer_ThenTheFailureIsNotUnauthorized(t *testing.T) {
 	unreachable := &rpcerror.Error{Code: rpcerror.CodeAccountServerUnreachable, Message: "Account server unreachable"}
@@ -259,7 +259,7 @@ func TestRealDial_OpenDirect_GivenTheDaemonRejectsTheCredential_ThenMapsToUnauth
 	})
 }
 
-// 与今天的 TOFU 复核同一条:证书对得上、应答的实例却不是本地登记的那台 → ErrTOFUMismatch。
+// 与 TOFU 复核同一条:证书对得上、应答的实例却不是本地登记的那台 → ErrTOFUMismatch。
 func TestRealDial_OpenDirect_GivenTheAnsweringDaemonIsNotThePinnedOne_ThenTOFUMismatch(t *testing.T) {
 	Convey("auth.direct answered by another instance → ErrTOFUMismatch", t, func() {
 		d := newTLSFakeDaemon(t, "uuid-other", nil, nil)

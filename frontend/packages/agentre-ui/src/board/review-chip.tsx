@@ -6,7 +6,7 @@ import { StatusIcon } from "../review/bits";
 import type { ReviewSummary } from "../review/types";
 
 /**
- * 卡片上那颗「审阅」小签（规格 2026-12-10「看板」）。
+ * 卡片上那颗「审阅」小签。
  *
  * 文案、图标与状态色**一律从 `src/review` 借**（`StatusIcon` 就是列表 / 详情页头上
  * 那一枚）：同一句话、同一个颜色在两处各写一份，迟早说出两个样子。

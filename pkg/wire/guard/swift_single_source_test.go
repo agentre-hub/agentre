@@ -29,8 +29,7 @@ func repoRoot(t *testing.T) string {
 //
 // 与 Go 侧「全工作区只有一份 wire.pb.go」同一条纪律,理由也一样:两份生成代码在编译期
 // 同时合法,漂移只在两端同时上线时才暴露。Swift 侧尤其容易长出第二份 —— 消费方是另一个
-// 仓库的 SwiftPM target,"先在本仓拷一份用着"比钉 revision 省事得多,而那正是 agentre-server
-// 当年把 wire.pb.go 拷坏过的那条路。
+// 仓库的 SwiftPM target,"先在本仓拷一份用着"比钉 revision 省事得多。
 func TestRepositoryShipsOneGeneratedWireSwiftCopy(t *testing.T) {
 	t.Parallel()
 
@@ -81,8 +80,7 @@ func TestRepositoryShipsOneGeneratedWireSwiftCopy(t *testing.T) {
 // TestGeneratedSwiftDirectoryHoldsOnlyGeneratedFiles 守住那个目录里没有手写文件。
 //
 // buf.gen.yaml 带 clean: true —— 每次 `buf generate` 先清空全部 out: 目录。往里放一个
-// 手写的扩展或辅助文件,它会在下一次重新生成时无声消失,而删除发生在别人的机器上、
-// 别的任务里,现场早就不在了。
+// 手写的扩展或辅助文件,它会在下一次重新生成时无声消失,而删除往往发生在别人的机器上。
 func TestGeneratedSwiftDirectoryHoldsOnlyGeneratedFiles(t *testing.T) {
 	t.Parallel()
 

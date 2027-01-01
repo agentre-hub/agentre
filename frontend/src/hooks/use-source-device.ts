@@ -4,7 +4,7 @@ import { useDeviceListStore } from "@/stores/device-list-store";
 
 import { RemoteDeviceFingerprint } from "../../wailsjs/go/app/App";
 
-// useLocalDeviceFingerprint 交出本机设备指纹(R17 本机判定)。指纹是 keychain 里
+// useLocalDeviceFingerprint 交出本机设备指纹(本机判定)。指纹是 keychain 里
 // 的稳定值,模块级缓存一次 Wails 调用,进程内不再重复请求;组件用它计算
 // sourceByMessageId(本机发出的用户消息不进来源表)。
 let localFingerprintPromise: Promise<string> | null = null;

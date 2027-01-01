@@ -257,7 +257,7 @@ describe("IssuesPage", () => {
     await waitFor(() => expect(appMocks.IssueList).toHaveBeenCalledTimes(2));
   });
 
-  // S5：写失败说中文事实 + 对应出口；机器原话只在折叠的「详情」里。
+  // 写失败说中文事实 + 对应出口；机器原话只在折叠的「详情」里。
   it("Given a move whose task is gone, When it fails, Then the alert states the fact and offers a refresh", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     appMocks.IssueMove.mockRejectedValue("agentre-code:18200 Task missing");
@@ -504,7 +504,7 @@ describe("IssuesPage", () => {
     );
   });
 
-  // 规格 2026-12-10「看板任务」+ 决策 4：任务没选引擎配置、或选的正是成员生效的那份时，
+  // 任务没选引擎配置、或选的正是成员生效的那份时，
   // 模型胶囊「跟随 Agent」是成员覆盖后的模型；改用另一份引擎配置就是那份配置自己的模型。
   it("Given a member whose model is overridden, When the task follows the member's engine or picks another one, Then the model pill follows the override only on the member's engine", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });

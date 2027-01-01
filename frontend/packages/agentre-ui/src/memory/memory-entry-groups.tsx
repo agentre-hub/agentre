@@ -8,7 +8,7 @@ import { MemoryRow } from "./memory-row";
 import type { MemoryEntryGroupsProps, MemoryEntryView } from "./types";
 
 /**
- * 一个归属下的条目分组（spec「记忆页 · 分组」）：正常条目（置顶在前）；「超出预算，
+ * 一个归属下的条目分组：正常条目（置顶在前）；「超出预算，
  * 本次不带」单独成组并变淡；「已归档」单独成组、默认收起；agent 归属最后是「继承的」，
  * 按来源层列出条数，点开跳到那一层。空组不画。
  */

@@ -1,4 +1,4 @@
-// W9：Agent 后端清单读失败时不出「还没有后端」空态（会诱导重复新建），原位说明 + 重试。
+// Agent 后端清单读失败时不出「还没有后端」空态（会诱导重复新建），原位说明 + 重试。
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -40,7 +40,7 @@ const failThenOk = () =>
     .mockRejectedValueOnce(new Error("request timed out after 15000ms"))
     .mockResolvedValue([backend]);
 
-describe("EngineProfilesPanel 读失败（W9）", () => {
+describe("EngineProfilesPanel 读失败", () => {
   it("清单读失败：不出空态与「添加第一个」，原位说明 + 重试，重试后出清单", async () => {
     const user = userEvent.setup();
     const listEngineProfiles = failThenOk();

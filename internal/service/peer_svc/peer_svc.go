@@ -27,7 +27,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 )
 
-// freshConversationID 为「在对端桌面端上新建一条对话」铸号(决策 1:发起端铸,
+// freshConversationID 为「在对端桌面端上新建一条对话」铸号(发起端铸,
 // 对端从不发号)。对端按「本机查无这条对话」判定新建,见 chat_svc.runFreshPeerSession。
 // v7 全局唯一,从此不必再靠一个大随机数去躲开对端的自增主键。
 func freshConversationID() (string, error) {
@@ -99,7 +99,7 @@ func (s *service) selfFingerprint() (devicefp.Carrier, error) {
 
 // ensureConn 取（或建）到一台远端桌面端的常驻连接。新建时挂上事件订阅：对端把
 // attached 会话的 canonical 帧推回时，经 Emitter 按会话路由给前端。连接断掉后从表里
-// 摘除，下次 Attach 重新拨号（断连重连语义，R11）。
+// 摘除，下次 Attach 重新拨号（断连重连语义）。
 func (s *service) ensureConn(ctx context.Context, fingerprint devicefp.Carrier) (*connEntry, error) {
 	s.mu.Lock()
 	if e, ok := s.conns[fingerprint]; ok {

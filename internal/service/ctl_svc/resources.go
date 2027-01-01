@@ -272,7 +272,7 @@ func (h *ctlHandler) writeResourceErr(w http.ResponseWriter, r *http.Request, er
 		// 设备（本机、当前那台的指纹、不点名都不需要清单）。
 		writeErr(w, http.StatusServiceUnavailable, err.Error())
 	default:
-		// 服务层的拒绝原样透出（spec「Command surface」）。
+		// 服务层的拒绝原样透出。
 		logger.Ctx(r.Context()).Warn("ctl_svc.serveResources: request failed", zap.Error(err))
 		writeErr(w, http.StatusInternalServerError, err.Error())
 	}

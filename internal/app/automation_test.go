@@ -12,8 +12,7 @@ import (
 )
 
 // Given 自动化调度器还在跑 When 退出 Then 调度器与它的会话跟随器在 agent 被结束之前停掉：
-// 跟随器看到调度上下文已取消就不写终态，运行记录留在未收尾，交给下次启动按会话实际状态恢复
-// （spec「桌面端重启」）。
+// 跟随器看到调度上下文已取消就不写终态，运行记录留在未收尾，交给下次启动按会话实际状态恢复。
 func TestShutdown_StopsTheAutomationSchedulerBeforeAgents(t *testing.T) {
 	var mu sync.Mutex
 	var order []string

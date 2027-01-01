@@ -12,7 +12,7 @@ import { listEngineProfileCLIModels } from "../cli-models-port";
 import { useModelTargetCatalog } from "../model-target-picker/catalog";
 
 /**
- * 卡下沿「模型」一行要的目录（规格 2026-12-10「成员详情『执行』栏」）：生效配置绑供应商时读
+ * 卡下沿「模型」一行要的目录：生效配置绑供应商时读
  * 该供应商（外加不适用的旧覆盖所指的那家，只为写出它的名字）的模型；走 CLI 登录时读这份
  * 配置的 CLI 模型目录。目录按本机查，与引擎配置编辑框同一口径。
  */

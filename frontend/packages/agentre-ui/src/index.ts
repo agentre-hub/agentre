@@ -32,14 +32,14 @@ export {
   resolveModelBrand,
 } from "./engine/ai-brand-logo";
 // 设备的端口转发小节：桌面端设备行下的子块与控制台设备卡展开区渲染同一份行与
-// 同一份新增表单(规格「控制台界面」:两个宿主各自只接数据与动作)。
+// 同一份新增表单(两个宿主各自只接数据与动作)。
 export { PortForwardSection } from "./port-forward/port-forward-section";
 export type {
   PortForwardCreateInput,
   PortForwardMappingView,
 } from "./port-forward/port-forward-section";
 // 目标的纯呈现/校验：行上「环回只显示端口」与新增表单的即时反馈校验，两处共用
-// 同一份判定，权威判定恒在设备侧(规格「映射与目标」决策 8)。
+// 同一份判定，权威判定恒在设备侧。
 export {
   formatPortForwardTarget,
   isExplicitHttpsTarget,
@@ -334,9 +334,9 @@ export { StatusDot } from "./ui/status-dot";
 export { StatusMark } from "./ui/status-mark";
 export type { StatusMarkState } from "./ui/status-mark";
 // ── 会话索引 ───────────────────────────────────────────────────────────────
-// 行、分组容器，以及**轴投影本身**（规格 2026-08-18「共享包承载什么」把它收了
-// 进来：组怎么分、怎么排、兜底组摆在哪只该有一份实现）。留在宿主的是各端的取数与
-// 装配，以及**可选轴清单**——桌面端三档、server 控制台四档（决策 17）。
+// 行、分组容器，以及**轴投影本身**（组怎么分、怎么排、兜底组摆在哪只该有一份实现）。
+// 留在宿主的是各端的取数与
+// 装配，以及**可选轴清单**——桌面端三档、server 控制台四档。
 export { SessionGroup } from "./session-index/session-group";
 // 组的展开偏好。宿主要把某一组打开（刚在它下面建了东西、得让人看见）就写这里，
 // 挂着的组会跟着动。
@@ -398,7 +398,7 @@ export type {
   ScopeTab,
   ScopeValue,
 } from "./session-index/scope-list";
-// 导入本地会话（规格 2026-08-26）：入口条目、候选列表、转录预览与对话框都归包，
+// 导入本地会话：入口条目、候选列表、转录预览与对话框都归包，
 // 宿主只提供 ports（发现 / 预览 / 写入 / 打开会话）。
 export { ImportLocalSessionMenu } from "./session-import/import-menu";
 export { ImportSessionDialog } from "./session-import/import-dialog";
@@ -409,7 +409,7 @@ export type {
   ImportPreviewResult,
   SessionImportPorts,
 } from "./session-import/ports";
-// 批量清理对话历史（规格 2026-11-12）：条件 / 预览 / 确认 / 重试整段归包，宿主只提供 ports。
+// 批量清理对话历史：条件 / 预览 / 确认 / 重试整段归包，宿主只提供 ports。
 export { SessionCleanupSection } from "./session-cleanup/session-cleanup-section";
 export type { SessionCleanupSectionProps } from "./session-cleanup/session-cleanup-section";
 export type {
@@ -603,7 +603,7 @@ export {
   AGRCTL_ASYNC_KIND,
   isAsyncAgrctl,
 } from "./transcript/canonical-tool/agrctl";
-// 工作根的显示名：该行、浮窗与预览标签共用一份（AGENTS.md 约束 6）。
+// 工作根的显示名：该行、浮窗与预览标签共用一份。
 export { pathBasename } from "./lib/work-root-path";
 export type { PlanActionStream } from "./transcript/canonical-tool/props";
 // 消息行装配:把行模型装成带外壳(头像/名字/时间戳/元信息)的一条消息。
@@ -616,7 +616,7 @@ export {
   TranscriptRowView,
 } from "./transcript/transcript-row-view";
 export type { TranscriptRenderContextValue } from "./transcript/transcript-row-view";
-// 一轮失败的分类与那句事实：失败卡与宿主的出错通知共用这一个匹配点（spec C3）。
+// 一轮失败的分类与那句事实：失败卡与宿主的出错通知共用这一个匹配点。
 export {
   classifyTurnFailure,
   turnFailureFact,
@@ -648,7 +648,7 @@ export {
   TranscriptCardHeader,
   TranscriptPill,
 } from "./transcript/transcript-card";
-// 变更清单卡的纯展示部分（T5）：桌面端全局审批弹窗（非会话内的外部调用，T6）复用同一份
+// 变更清单卡的纯展示部分：桌面端全局审批弹窗（非会话内的外部调用）复用同一份
 // 渲染，只是外壳换成 DialogShell 而不是 TranscriptCard——只导出这个宿主无关的切片，
 // toolKey=ctl 会话内卡片（CtlApprovalCard）本身仍是包内私有。
 export {
@@ -749,8 +749,8 @@ export type {
   TerminalUnsubscribe,
 } from "./terminal/transport";
 // ── 组织面：部门轴索引 + 主区三栏详情 ─────────────────────────────────────
-// 规格 2026-08-18「server 端的组织管理面」要求两端「索引与详情同形、同一批共享
-// 组件」。所以进来的是**只吃 props** 的那一层：索引投影、落点判据、行与组头、
+// 两端索引与详情同形、同一批共享组件。所以进来的是**只吃 props** 的那一层：
+// 索引投影、落点判据、行与组头、
 // 归属下拉、工具清单。留在宿主的是取数、拖拽传感器与它们的 DnD 装配、
 // store，以及身份怎么画（头像 / 图标注册表，经 slot 注入）。
 export {
@@ -823,7 +823,7 @@ export { OrgInsertLine } from "./org/org-insert-line";
 export { OrgPlacementField } from "./org/org-placement-field";
 export type { OrgPlacement } from "./org/org-placement-field";
 export { OrgToolList } from "./org/org-tool-list";
-// 成员「执行」栏与部门「成员默认引擎」（规格 2026-11-25「成员与部门」）：引擎卡与选择弹层、
+// 成员「执行」栏与部门「成员默认引擎」：引擎卡与选择弹层、
 // 「在哪跑」约束、「现在能跑在」、技能授权芯片。取数与写入都归宿主。
 export {
   OrgEngineField,
@@ -834,7 +834,7 @@ export type {
   OrgEngineFollow,
   OrgEngineProfileOption,
 } from "./org/org-engine-field";
-// 引擎卡下沿的「模型」「力度」两行（规格 2026-12-10「成员的模型与思考力度」）。
+// 引擎卡下沿的「模型」「力度」两行。
 export { OrgMemberModelStrip } from "./org/org-member-model-strip";
 export type {
   OrgMemberModelOverride,
@@ -847,12 +847,11 @@ export { OrgMemberAvailability } from "./org/org-member-availability";
 export type { OrgAvailabilityState } from "./org/org-member-availability";
 export { OrgSkillGrants, buildOrgSkillChips } from "./org/org-skill-grants";
 
-// 主题:三态 + 存储端口 + 切换按钮。两个宿主原本各写一份,而 `.dark` 变体本来就
-// 由本包的 tokens.css 定义 —— 契约在包里、实现在宿主的倒挂到此为止。
+// 主题:三态 + 存储端口 + 切换按钮,与 `.dark` 变体(tokens.css)同住本包。
 export { ThemeProvider, ThemeToggle, useTheme } from "./theme";
 export type { AppTheme, AppThemePreference } from "./theme";
 // 图标词表:key 是持久化的 avatar_icon 列值,两个宿主必须同一份;
-// `iconNode` 把 key 解成画好的节点,两端不再各写一份(选择器仍是宿主各画各的)。
+// `iconNode` 把 key 解成画好的节点(选择器仍是宿主各画各的)。
 export {
   ICON_VOCABULARY,
   hasIcon,
@@ -1180,7 +1179,7 @@ export type {
 
 // ── 两层隔离框（插件页面与网页应用）────────────────────────────────────
 // 外层与内层均以 sandbox="allow-scripts allow-forms" 与严格 CSP 隔离，
-// 经 MCP Apps (2026-01-26) JSON-RPC 2.0 协议与宿主通信。
+// 经 MCP Apps JSON-RPC 2.0 协议与宿主通信。
 export { SandboxFrame } from "./sandbox/sandbox-frame";
 export { OpenLinkConfirmDialog } from "./sandbox/open-link-confirm-dialog";
 export type { OpenLinkConfirmDialogProps } from "./sandbox/open-link-confirm-dialog";

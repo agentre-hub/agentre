@@ -22,7 +22,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/workspace_fs_svc"
 )
 
-// 本文件钉住 spec 2026-11-24-chat-right-toolwindows「识别信号」:工具事件一到就更新会话
+// 本文件钉住 AI 位置的识别信号:工具事件一到就更新会话
 // 的 AI 当前位置并认领、推送工作根变化;子代理只参与认领;重开会话取最后一个带位置记录
 // 的工具块;ExitWorktree 选择删除时撤销那个根。会话固定是 7(stubMessages 的会话)。
 
@@ -118,7 +118,7 @@ func TestObserveToolEvent_PushesOncePerChangeNotPerEvent(t *testing.T) {
 	assert.Equal(t, locRepo, location(t, svc))
 }
 
-// 决策 16:子代理的位置变化只参与认领,不移动主会话的 AI 当前位置;同一目录不重复认领。
+// 子代理的位置变化只参与认领,不移动主会话的 AI 当前位置;同一目录不重复认领。
 func TestObserveToolEvent_SubagentClaimsButDoesNotMoveLocation(t *testing.T) {
 	svc, port, rec := newLocationSvc(t, cwdMsg(t, 1, "c0", locRepo, ""))
 	ctx := context.Background()
@@ -194,7 +194,7 @@ func TestObserveToolEvent_WorktreeAddInPlainCommandTextIsClaimed(t *testing.T) {
 	}
 }
 
-// 问题 7:写入目标是认领候选,相对路径按该调用的所在目录补全(不是会话工作目录、不跳过)。
+// 写入目标是认领候选,相对路径按该调用的所在目录补全(不是会话工作目录、不跳过)。
 func TestObserveToolEvent_RelativeWriteAnchoredAtCallCwd(t *testing.T) {
 	svc, port, _ := newLocationSvc(t, cwdMsg(t, 1, "c0", locRepo+"/sub", ""))
 	ctx := context.Background()

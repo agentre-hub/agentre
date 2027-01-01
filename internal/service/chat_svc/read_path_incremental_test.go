@@ -15,10 +15,10 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 )
 
-// 收尾 reload 改增量(spec 2026-11-05 决策 4):前端带上手上最大的消息版本
+// 收尾 reload 改增量:前端带上手上最大的消息版本
 // (SinceVersion),后端只交回版本更新的消息;每条消息带自己的版本,响应带本会话当前
 // 的最大版本(下一次的游标)与当前全部消息 id(删除 / 截断由此可见)。
-// SinceVersion 为 0 时与改动前逐字一致。
+// SinceVersion 为 0 时是全量读。
 
 func messageIDs(msgs []chat_svc.ChatMessage) []int64 {
 	out := make([]int64, 0, len(msgs))

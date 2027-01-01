@@ -174,8 +174,8 @@ func (p *modelCapturingProvider) Model() string {
 }
 
 // TestResolveCLIProbeModel 锁住「Test 连通性下发的模型」与 chat-path ccBuildClientOpts
-// 同优先级,避免 Test 与实际 chat run 漂移（agent-backend.md §2.3 不变量）：
-// provider/gateway 模型(deps.Model)→ claudecode 后端 DefaultModel → ""(CLI 默认)。
+// 同优先级,避免 Test 与实际 chat run 漂移：provider/gateway 模型(deps.Model)→ claudecode 后端
+// DefaultModel → ""(CLI 默认)。
 func TestResolveCLIProbeModel(t *testing.T) {
 	cc := func(model string) *engine_profile_entity.Backend {
 		return &engine_profile_entity.Backend{
@@ -217,10 +217,9 @@ func TestResolveCLIProbeModel(t *testing.T) {
 }
 
 func TestBuiltinProber_PassesProviderModelToAgent(t *testing.T) {
-	// 现象：用户在前端点「测试连接」200ms 就完成、对应 LLM 后台看不到调用。
-	// 根因之一：builtinProber 调 coding.New(ctx, prov, cwd) 没传 coding.WithModel(p.Model)，
-	// 父 agent 的 model 字段是空字符串；anthropic / openai 收到空 model 字段会直接 400 而不
-	// 计入正常调用记录。该测试通过 fake provider 捕获 agent loop 实际派发的
+	// builtinProber 调 coding.New(ctx, prov, cwd) 时必须传 coding.WithModel(p.Model)：
+	// 否则父 agent 的 model 字段是空字符串，anthropic / openai 收到空 model 字段会直接 400
+	// 而不计入正常调用记录。该测试通过 fake provider 捕获 agent loop 实际派发的
 	// CompletionRequest.Model，验证它必须等于 LLMProvider.Model。
 	t.Run("把 LLMProvider.Model 传到底层 agent 的 ChatStream req.Model", func(t *testing.T) {
 		ctx := context.Background()
@@ -482,11 +481,10 @@ func TestBuildCodexEnv(t *testing.T) {
 	})
 }
 
-// TestEffectiveLLMForProbe 钉死 Test 连通性与 chat run 的装配同源（agent-backend.md
-// §2.3 不变量）：探测用配置经共享构造口 agentruntime.NewEffectiveLLMConfig 装配，因此
+// TestEffectiveLLMForProbe 钉死 Test 连通性与 chat run 的装配同源：
+// 探测用配置经共享构造口 agentruntime.NewEffectiveLLMConfig 装配，因此
 // Mode 由本轮请求的 ModelKey 决定（backend 钉了固定模型 → fixed-model），且模型元数据
-// ContextWindow / MaxOutput 一并带上 —— prober 从前手写这段并把 Mode 恒定写成
-// provider-default。
+// ContextWindow / MaxOutput 一并带上。
 func TestEffectiveLLMForProbe(t *testing.T) {
 	newProvider := func() *llm_provider_entity.LLMProvider {
 		return &llm_provider_entity.LLMProvider{

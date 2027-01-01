@@ -130,8 +130,7 @@ func TestActivityRollup_UnknownZoneFallsBackToUTC(t *testing.T) {
 // 再传一遍。下界是闭区间(当天的计数还会变)。
 func TestActivityRollup_SinceDayNarrowsTheAnswer(t *testing.T) {
 	ctx, sessions, h := setupActivityTest(t)
-	// 下界进的是查询:窗口外那条(08-20)根本不该被读回来 —— 此前它是读回来之后
-	// 在内存里被丢掉的。
+	// 下界进的是查询:窗口外那条(08-20)根本不该被读回来,而不是读回来之后在内存里丢掉。
 	sessions.EXPECT().ListCreatedSince(gomock.Any(), atUTC(t, "2026-08-28 00:00")).Return([]handlers.SessionRecord{
 		{PeerSessionID: convID(2), AgentSyncID: "a1", Createtime: atUTC(t, "2026-08-28 10:00"), LastMessageAt: atUTC(t, "2026-08-28 10:00")},
 	}, nil)

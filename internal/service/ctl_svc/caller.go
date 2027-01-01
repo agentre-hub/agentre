@@ -10,7 +10,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
 
-// CallerClass 是执行者认定的调用方类别（spec「Routing and approval」），决定写操作走哪条
+// CallerClass 是执行者认定的调用方类别，决定写操作走哪条
 // 审批路径。
 type CallerClass int
 
@@ -88,7 +88,7 @@ func (h *ctlHandler) authenticate(r *http.Request) (credential, bool) {
 }
 
 // sessionRoutes 是会话级 token 能调用的端点（白名单：新端点默认不对会话开放）。
-// stop、answer-permission、answer 不在其中——AI 不能停会话，也不能批准自己（Hard invariant 2）。
+// stop、answer-permission、answer 不在其中——AI 不能停会话，也不能批准自己。
 // send 对自己所在的会话另有拒绝（serveSend）；wait / tail 只读，任何可见会话都行。
 var sessionRoutes = map[string]bool{
 	"agents":    true,

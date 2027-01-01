@@ -18,12 +18,11 @@ import (
 // Then  只 emit 一发清 chip 的 StreamSteerConsumed(不带任何消息行),这一轮的
 //
 //	assistant 一动不动 —— 落库归宿主发来的持久帧,在这里再落一次就是同一段写两遍
-//	(spec 2026-09-07-host-transcript-user-input 决策 2;规格 2026-09-05 的两级帧
-//	划分:预览帧不进转录)。
+//	(预览帧不进转录)。
 //
 // 这里刻意不接库:守卫一旦被拿掉,这条预览帧就会一路走到 persistConsumedSteers 去落库
 // 并当场炸在没有库的 db.Ctx 上 —— 用例因此真的分得出有没有守卫,而不是两种情况下都
-// 绿着(实测:去掉守卫即红)。
+// 绿着。
 // 自主续轮那一路的同一条守卫另有用例
 // (TestDriveAutonomousTurn_PreviewSteerConsumedRendersButDoesNotPersist)。
 func TestTurnRun_PreviewSteerConsumed_ClearsTheChipWithoutSegmenting(t *testing.T) {

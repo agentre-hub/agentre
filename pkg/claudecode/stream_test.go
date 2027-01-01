@@ -167,9 +167,9 @@ func TestStream_SubagentNestingAndTaskEvents(t *testing.T) {
 	assert.Contains(t, outerResult.Tool.Response, "Raw output")
 }
 
-// TestStream_SubagentModelEvent 验证 R2：parent_tool_use_id 非空 + message.model 非空
+// TestStream_SubagentModelEvent：parent_tool_use_id 非空 + message.model 非空
 // 的 subagent 内部帧产出 EventSubagentModel；主 agent 自己的帧（m1，parent 为空）即便
-// 带 message.model（"claude-opus-5"）也绝不产出该事件——隔离不变量（R5）不能因为新事件
+// 带 message.model（"claude-opus-5"）也绝不产出该事件——隔离不变量不能因为新事件
 // 类型回退。fixture 里的 m2 帧对应真 CLI 2.1.220 抓帧第 12 帧的形状。
 func TestStream_SubagentModelEvent(t *testing.T) {
 	events, _ := collectAll(t, "testdata/stream_subagent.jsonl")
@@ -187,14 +187,12 @@ func TestStream_SubagentModelEvent(t *testing.T) {
 	assert.Equal(t, "sess-sa", ev.SessionID)
 }
 
-// TestStream_MainAgentFrameModelDoesNotEmitSubagentModel 验证 R5 在 frameDecoder 路径上
+// TestStream_MainAgentFrameModelDoesNotEmitSubagentModel 在 frameDecoder 路径上
 // 独立成立：主 agent 帧（parent_tool_use_id 为空）即便带 message.model，也绝不能产出
-// EventSubagentModel。必须扫描未经 Kind 过滤的原始 events——TestStream_SubagentModelEvent
-// 曾经在过滤后的 modelEvents 上做同样的断言，那个检查只在已知只有一个
-// EventSubagentModel 元素时才会执行，一旦主 agent 帧真的泄漏出第二个 EventSubagentModel，
-// 上面的 require.Len 会先失败并终止测试，那条断言永远执行不到，形同虚设。
-// 镜像 session_test.go 的 TestSession_MainAgentFrameModelDoesNotEmitSubagentModel（那条
-// 测试本来就直接扫未过滤的 events，session.parseLine 路径没有这个问题）。
+// EventSubagentModel。必须扫描未经 Kind 过滤的原始 events：在过滤后的 modelEvents 上做
+// 同样的断言形同虚设 —— 主 agent 帧真的泄漏出第二个 EventSubagentModel 时，
+// require.Len 会先失败并终止测试，那条断言永远执行不到。
+// 镜像 session_test.go 的 TestSession_MainAgentFrameModelDoesNotEmitSubagentModel。
 func TestStream_MainAgentFrameModelDoesNotEmitSubagentModel(t *testing.T) {
 	line := `{"type":"system","subtype":"init","session_id":"s"}` + "\n" +
 		`{"type":"assistant","message":{"id":"m1","model":"claude-opus-5","content":[{"type":"tool_use","id":"toolu-parent","name":"Agent","input":{"description":"probe"}}]}}` + "\n" +
@@ -802,14 +800,12 @@ func TestStream_APIErrorMessageFrameBecomesEventError(t *testing.T) {
 
 // TestStream_ApiErrorMessage_SnakeCaseFlag 钉住 CLI 实测帧形。
 //
-// 现场（agentred 0.1.0/82ae872 + Claude Code 2.1.224，上游网关 403）抓到的 stdout
+// Claude Code 2.1.224（上游网关 403）抓到的 stdout
 // 里，合成 API 错误帧顶层打的是 **snake_case** 的 `is_api_error_message`，不是
 // rawFrame 上写着的 `isApiErrorMessage`——后者只在 CLI 自己的 `~/.claude/projects/
 // *.jsonl` 里还是驼峰（两份序列化器，各走各的）。标志解不出来，这一帧就当普通模型
-// 正文走，"API Error: ..." 既不成 EventError、也不成 stopErr。
-//
-// 用户侧的症状：一轮跑起来又安静结束，转录里只有自己刚说的那句话，一个字的解释都
-// 没有（agentred 日志：totalEvents=1 kinds=map[UserMessage:1] hasStopErr=false）。
+// 正文走，"API Error: ..." 既不成 EventError、也不成 stopErr：一轮跑起来又安静结束，
+// 转录里只有自己刚说的那句话，一个字的解释都没有。
 func TestStream_ApiErrorMessage_SnakeCaseFlag(t *testing.T) {
 	line := `{"type":"assistant","message":{"id":"m1","model":"<synthetic>","role":"assistant","content":[{"type":"text","text":"Failed to authenticate. API Error: 403"}]},"parent_tool_use_id":null,"session_id":"sess-403","error":"authentication_failed","is_api_error_message":true}` + "\n"
 
@@ -828,12 +824,12 @@ func TestStream_ApiErrorMessage_SnakeCaseFlag(t *testing.T) {
 
 // TestStream_ResultIsError 钉住 result 帧那一半。
 //
-// 同一次现场里，终态帧是 `{"subtype":"success","is_error":true,"result":"Failed to
+// 同一份抓包里，终态帧是 `{"subtype":"success","is_error":true,"result":"Failed to
 // authenticate. API Error: 403 ...","terminal_reason":"api_error"}`——subtype 说
-// success，is_error 说不是。`is_error` 在 rawFrame 上根本没有对应字段（同名的那个
-// 在 rawContentBlock 上，是工具结果的），于是这一轮以一个干净的 EventDone 收场。
+// success，is_error 说不是。`is_error` 在 rawFrame 上没有对应字段（同名的那个
+// 在 rawContentBlock 上，是工具结果的）时，这一轮会以一个干净的 EventDone 收场。
 //
-// 这是**第二道**没兜住的地方：就算上面那条错误帧因为别的原因没解出来，终态帧自己
+// 这是**第二道**兜底：就算上面那条错误帧因为别的原因没解出来，终态帧自己
 // 也说了这一轮是错的，不该翻成一个成功的 Done。
 func TestStream_ResultIsError(t *testing.T) {
 	line := `{"type":"result","subtype":"success","is_error":true,"terminal_reason":"api_error","api_error_status":403,"result":"Failed to authenticate. API Error: 403","session_id":"sess-403"}` + "\n"
@@ -855,7 +851,7 @@ func TestStream_ResultIsError(t *testing.T) {
 	assert.Contains(t, errEvent.Err.Error(), "403")
 }
 
-// modelFallbackFrame 是 CLI 2.1.354 stdout 上真实的安全拦截切换帧(sess-5728),只留用得到的字段。
+// modelFallbackFrame 是 CLI 2.1.354 stdout 上真实的安全拦截切换帧,只留用得到的字段。
 const modelFallbackFrame = `{"type":"system","subtype":"model_refusal_fallback","trigger":"refusal","direction":"retry","scope":"session","original_model":"claude-opus-5-6","fallback_model":"claude-opus-4-8","api_refusal_category":"cyber","content":"Switched to Opus 4.8.","session_id":"s"}`
 
 // Given CLI 在一轮中途因安全拦截换了模型, When 解码这一轮,

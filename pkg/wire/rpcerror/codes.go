@@ -116,9 +116,9 @@ const (
 // ── portforward.* ──────────────────────────────────────────────────────
 //
 // 「访问设备上某个已声明目标」那一族。段位取 -32078..-32070,前面两个
-// 十位段都避开:-3205x 今天被 project.* 与桌面仓 internal/pkg/transcriptimport/wire
-// 各占一次(见本文件开头的盲区那段);-3206x 则是 transcriptimport.* 搬进本包后
-// 拿到的段位。往这两段里塞新码等于给一次已知撞号再加一层。-32079 还空着。
+// 十位段都避开:-3205x 被 project.* 与桌面仓 internal/pkg/transcriptimport/wire
+// 各占一次(见本文件开头的盲区那段);-3206x 是 transcriptimport.*
+// 的段位。往这两段里塞新码等于给一次已知撞号再加一层。-32079 还空着。
 //
 // 这几个码的分辨率是产品要求而不是洁癖:「等那台机器回来」「去把服务起起来」
 // 「那个端口压根没被声明出来」是用户要做的三件不同的事,折进一个笼统失败就等于
@@ -137,8 +137,8 @@ const (
 	//
 	// 它与下面的 CodePortForwardNameResolution、CodePortForwardTLSVerification 这三个
 	// 码的 Details 是一条 PortForwardMapping(只填 id 与 target):那条被拒的声明与它
-	// 规范化后的目标。宿主手上只有映射 id,失败页却要把话说到具体的目标上
-	// (spec 2026-09-21「失败的呈现」)。Details 可以缺席,宿主此时不点名目标。
+	// 规范化后的目标。宿主手上只有映射 id,失败页却要把话说到具体的目标上。Details 可以缺席,宿主此时
+	// 不点名目标。
 	CodePortForwardNoListener = -32072
 	// CodePortForwardStreamNotFound:write / close / ack 指向的流不存在 —— 它已经
 	// 收尾,或从没 open 过。与「设备拒绝了这次 open」必须分得开:前者是调用方的
@@ -156,7 +156,7 @@ const (
 	CodePortForwardInvalidPort = -32075
 	// CodePortForwardInvalidTarget:新增声明时目标写法不合法——路径、查询串、
 	// 用户信息、http(s) 以外的协议、端口越界、主机为空,六种理由报同一个码。目标
-	// 现在是一整条字符串而不是一个数字,拒绝的理由不再只有「端口越界」这一种,
+	// 是一整条字符串而不是一个数字,拒绝的理由不止「端口越界」这一种,
 	// 折成一个码好过让调用方对六种输入错误分别猜。
 	CodePortForwardInvalidTarget = -32076
 	// CodePortForwardNameResolution:目标的主机名在那台设备上解析不出来。主机名

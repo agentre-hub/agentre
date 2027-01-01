@@ -21,10 +21,9 @@ import (
 )
 
 // TestResidentRelay_GivenTwoMachinesBorrowedThenReleased_ThenTheUnderlyingSocketStaysExactlyOne
-// 是决策 13 的核心可观测结果:观察 N 台机器的对话时,桌面端持有的物理 WebSocket
-// 总数恒为 1——不管此刻借了几台机器、借完又都还回去了没有。旧实现(client.DialRelayProtobuf
-// 每次都独立拨号+握手)下,借两台机器就是两条物理连接,这条测试在那份实现上必然是
-// 2 而不是 1,RED。
+// 钉死:观察 N 台机器的对话时,桌面端持有的物理 WebSocket
+// 总数恒为 1——不管此刻借了几台机器、借完又都还回去了没有。每次借用都独立
+// 拨号+握手的话,借两台机器就是两条物理连接。
 //
 // 同时钉住"空闲宽限只管普通通道"那半句:两个 Lease 都 Close 之后(模拟 ConnPool 的
 // idle 收回),物理连接数不倒退到 0——它是常驻的,不随最后一个借用者离开而关闭。
@@ -79,8 +78,7 @@ func TestResidentRelay_GivenTwoMachinesBorrowedThenReleased_ThenTheUnderlyingSoc
 
 // TestResidentRelay_GivenAccountSignalSubscription_WhenBorrowingAMachine_ThenSharesTheSameSocket
 // 钉死账号信号(DialAccountChannel)与普通通道(DialDaemonRelay)共用同一条物理连接
-// ——决策 13 说的"信号通道即永不释放的使用方,与普通通道共用同一条连接",不是两条
-// 各自常驻的连接。
+// ——信号通道即永不释放的使用方,不是两条各自常驻的连接。
 func TestResidentRelay_GivenAccountSignalSubscription_WhenBorrowingAMachine_ThenSharesTheSameSocket(t *testing.T) {
 	Convey("账号信号订阅与借用一台机器共用同一条物理连接", t, func() {
 		var upgrades atomic.Int32
@@ -115,8 +113,8 @@ func TestResidentRelay_GivenAccountSignalSubscription_WhenBorrowingAMachine_Then
 		So(err, ShouldBeNil)
 		So(signals, ShouldNotBeNil)
 
-		// 规格「常驻与空闲宽限的冲突要裁决」明说的那个数字:**零台机器在线**时
-		// socket 总数仍然是 1,不是 0 —— 信号通道自己就是一个永不释放的使用方。
+		// **零台机器在线**时 socket 总数仍然是 1,不是 0 —— 信号通道自己就是一个永不释放的使用
+		// 方。
 		// 这一条必须断在借用任何机器**之前**:放在后面,「1」既可能是信号那一路撑
 		// 起来的,也可能是借用那一次拨出来的,两种实现都过得去。
 		waitForUpgrades(t, &upgrades, 1)

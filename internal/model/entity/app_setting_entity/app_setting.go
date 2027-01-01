@@ -28,11 +28,11 @@ const (
 	KeySkippedUpdateVersion = "update.skipped_version"
 
 	// KeyDeviceLocalFirst 「在这台电脑上，本机始终排第一」（"true"/"false"）；缺省开启。
-	// 只存在这台桌面端上，不随账号同步（spec 2026-11-25 决策 5）。
+	// 只存在这台桌面端上，不随账号同步。
 	KeyDeviceLocalFirst = "device.local_first"
 
 	// KeyConsoleTerminalAllowed 是否允许控制台在这台电脑上开终端（"true"/"false"）；缺省不允许。
-	// 只存本机、不参与同步。由「设置 → 设备」的开关写入（spec 2026-12-22-app-panels 决策 13）。
+	// 只存本机、不参与同步。由「设置 → 设备」的开关写入。
 	KeyConsoleTerminalAllowed = "device.console_terminal"
 
 	// KeyDebugLogging 是否开启 debug 级别日志（"true"/"false"）；缺省关闭。
@@ -51,7 +51,7 @@ const (
 
 	// KeyTabsGroupNewByProject 新建对话的标签页是否插到同一顶层项目族最后一个标签页右侧
 	// （"true"/"false"）；缺省关闭——键不存在时由前端兜底。只存本机、不参与同步。
-	// 由「设置 → 外观 → 标签页」开关写入（spec 2026-11-17-group-new-tabs-by-project）。
+	// 由「设置 → 外观 → 标签页」开关写入。
 	KeyTabsGroupNewByProject = "tabs.group_new_by_project"
 
 	// KeyClaudeNativeMemory 是否保留 Claude Code 自带的 auto-memory（"true"/"false"）；
@@ -60,7 +60,7 @@ const (
 	KeyClaudeNativeMemory = "memory.claude_native"
 
 	// KeyUILanguage 界面当前语言（UILanguageZhCN / UILanguageEn），由前端在启动与切换
-	// 语言时上报；注入会话的记忆段落里的固定文字跟随它（spec 2026-11-11 决策 16）。
+	// 语言时上报；注入会话的记忆段落里的固定文字跟随它。
 	// 只存本机、不参与同步，不走 Update 的白名单（经 SetUILanguage 写）。
 	KeyUILanguage = "ui.language"
 

@@ -357,7 +357,7 @@ func TestIssueSvcDeleteLabel(t *testing.T) {
 	ctx, _, ml, mil, _, svc := setupBoard(t)
 	ml.EXPECT().Find(ctx, int64(9)).Return(&issue_entity.Label{ID: 9, Name: "wire"}, nil)
 	gomock.InOrder(
-		// 快照排在硬删之前：摘完之后就取不到那些关联行的同步标识了（R6 的墓碑靠它）。
+		// 快照排在硬删之前：摘完之后就取不到那些关联行的同步标识了（墓碑靠它）。
 		mil.EXPECT().ListRowsByLabel(ctx, int64(9)).Return(nil, nil),
 		mil.EXPECT().DeleteByLabel(ctx, int64(9)).Return(nil),
 		ml.EXPECT().Delete(ctx, int64(9)).Return(nil),

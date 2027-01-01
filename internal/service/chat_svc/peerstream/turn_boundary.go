@@ -16,8 +16,8 @@ type queuedNotification struct {
 //
 // 对端判「这一轮开始了 / 结束了」只认这几帧:浏览器控制台据终态帧放下停止键与三点,
 // server 的账号镜像据它们把那一行在 running 与 idle / failed 之间翻。agentred 在
-// handlers.RuntimeHandlers 里发它们,桌面端承载时此前一帧都不发 —— 派到桌面端跑的
-// 一轮在对端因此永远是「进行中」(2026-11-19 线上)。
+// handlers.RuntimeHandlers 里发它们;桌面端承载时同样要发,否则派到桌面端跑的一轮在
+// 对端永远是「进行中」。
 //
 // 它们与持久帧同排一条订阅者队列,而且排在 publishMu 下:一次正在取号的持久帧发布
 // 先完成入队,终态帧才排进去,对端不会先收场、再收到半截正文。

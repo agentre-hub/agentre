@@ -23,7 +23,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 )
 
-// 排队中与未发送的消息以执行端为准（规格 2026-12-24-shared-message-queue）：每次变化都发一份完整快照。
+// 排队中与未发送的消息以执行端为准：每次变化都发一份完整快照。
 
 // queueEvent 是界面收到的 chat:message-queue。
 type queueEvent struct {
@@ -128,7 +128,7 @@ func (rig *leftoverRig) steerFromPeer(t *testing.T, source chat_svc.PeerSessionS
 }
 
 // Given 会话正在跑，When 各处各发来一条，Then 每一条都按收下的先后出现在同一份快照里，来源正确。
-// 对话里的来源与以前一样：对端设备、应用与插件照标，agrctl 不标。
+// 对话里的来源标识：对端设备、应用与插件照标，agrctl 不标。
 func TestMessageQueue_ShowsEverySourceAndDeliversItsDetails(t *testing.T) {
 	reply := agentruntime.SurfaceReply{Surface: "tag:choice", Digest: "d"}
 	plugin := &agentruntime.TurnOrigin{Kind: "plugin", Name: "Telegram", Person: "Bob"}

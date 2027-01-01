@@ -416,7 +416,7 @@ func spyAllTypes(seen *engine_profile_entity.BackendType) map[engine_profile_ent
 }
 
 // registerPermissiveProviderRepo 给 dispatch 测试装一个「FindByKey 永远返回 nil」的 mock，
-// 防止万一旧的 bug 把执行流送到 builtinProber.Run（它会自己调 llm_provider_repo.FindByKey）
+// 防止执行流误送到 builtinProber.Run（它会自己调 llm_provider_repo.FindByKey）
 // 时把测试炸成 panic，让红色断言能干净地落到 dispatch 期望本身上。
 func registerPermissiveProviderRepo(t *testing.T) {
 	t.Helper()
@@ -586,7 +586,7 @@ func TestResolveCLIPath_GivenCanonicalFingerprint_UsesLocalPairedRowAtDispatch(t
 	assert.Equal(t, int64(7), fake.resolveDeviceID)
 }
 
-// 规格「引擎配置」:「测试连接」在一台能运行它的设备上执行:桌面端优先本机,本机不能运行时
+// 「测试连接」在一台能运行它的设备上执行:桌面端优先本机,本机不能运行时
 // 用派发规则选出的第一台。草稿没说在哪台设备上试时,按测试设备挑选口的结果路由。
 func TestTestEngineProfile_GivenNoDevice_ThenRunsOnThePickedTestDevice(t *testing.T) {
 	convey.Convey("测试连接在哪台设备上跑", t, func() {

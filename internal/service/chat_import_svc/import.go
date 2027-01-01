@@ -23,9 +23,9 @@ import (
 //
 // 顺序是刻意的,每一步都挡住一个"导完才发现不对"的坑:
 //  1. 先对上 agent 的后端与转录的后端 —— 选了一个 codex agent 去接 claude 会话时,
-//     CLI 那边根本不认识这个 id(spec「续跑」),必须在写任何一行之前拒掉。
+//     CLI 那边根本不认识这个 id,必须在写任何一行之前拒掉。
 //  2. 打开转录拿到 provider session id,再判重 —— 定位符不是 id,不打开就无从判重。
-//  3. 判重命中直接指回库里那条,连事务都不开(硬约束 4)。
+//  3. 判重命中直接指回库里那条,连事务都不开。
 //  4. 读转录 + 回放在事务外完成(慢 IO 不占 SQLite 写者锁),再用一个短事务把
 //     会话与全部消息一次写入:整条落库,或者一条都不留。
 func (s *chatImportSvc) Import(ctx context.Context, req *ImportRequest, onProgress ProgressFunc) (*ImportResponse, error) {
@@ -40,8 +40,7 @@ func (s *chatImportSvc) Import(ctx context.Context, req *ImportRequest, onProgre
 	if err := s.assertAgentMatchesBackend(ctx, agentID, backend); err != nil {
 		return nil, err
 	}
-	// 取消的抓手在这一笔的 ctx 上:回放与落库全程跑在它下面,取消即整笔回滚
-	// (spec「导入过程给出按轮计的进度,可取消」)。
+	// 取消的抓手在这一笔的 ctx 上:回放与落库全程跑在它下面,取消即整笔回滚。
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	defer s.registerRun(req.RequestID, cancel)()
@@ -66,9 +65,9 @@ func (s *chatImportSvc) Import(ctx context.Context, req *ImportRequest, onProgre
 		return s.alreadyImported(ctx, id, meta), nil
 	}
 
-	// 工作目录:转录里记的那个是首选(spec「续跑」),用户另选了目录就用他选的
+	// 工作目录:转录里记的那个是首选,用户另选了目录就用他选的
 	// ("选择新目录"那条出口)。目录已经不在、用户也没另选时**不钉**——钉一个不存在
-	// 的目录只会让下一轮起不来,空串是让解析按老规矩现算。
+	// 的目录只会让下一轮起不来,空串是让解析现算。
 	cwd := strings.TrimSpace(req.Cwd)
 	adopted := cwd != ""
 	if !adopted && s.dirExists(meta.Cwd) {
@@ -319,7 +318,7 @@ func (s *chatImportSvc) open(
 	return tr, nil
 }
 
-// importedSessionIDs 判重:以库里的 provider_session_id 为准(spec 决策 18)。
+// importedSessionIDs 判重:以库里的 provider_session_id 为准。
 func (s *chatImportSvc) importedSessionIDs(ctx context.Context, ids []string) (map[string]int64, error) {
 	got, err := s.sessions.ListIDsByProviderSessions(ctx, ids)
 	if err != nil {

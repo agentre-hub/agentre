@@ -59,7 +59,7 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
-describe("useProjectReorder save failure (S5)", () => {
+describe("useProjectReorder save failure", () => {
   it("Given the save is rejected, When a project is dropped, Then a toast says the order was restored and offers Retry instead of a sidebar error bar", async () => {
     appMocks.ProjectReorder.mockRejectedValue(
       "rpc error: code = Unavailable desc = connection refused",

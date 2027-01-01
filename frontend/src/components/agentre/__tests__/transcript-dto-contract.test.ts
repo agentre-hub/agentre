@@ -74,7 +74,7 @@ export type LocalCommandIsAssignable = Assert<
 >;
 
 /**
- * 两张审批卡（内置写工具审批 / OpenClaw 执行审批）已经搬进包，卡片的 prop 类型
+ * 两张审批卡（内置写工具审批 / OpenClaw 执行审批）住在包里，卡片的 prop 类型
  * 是包 DTO。宿主这侧两条审批数据由 store 产生（流事件 payload 与持久化 block
  * 共用一份类型），喂进卡片前必须仍然可赋值。
  *
@@ -110,7 +110,7 @@ export type ExecApprovalFieldsEmittedByHost = Assert<
 
 /**
  * 重试提示（连接失败重连的第 N 次尝试）由宿主的流 store 产生，随消息行装配
- * 一起搬进包后成了包 DTO。方向与上面几族一致：**宿主类型可赋值给包 DTO**。
+ * 成为包 DTO。方向与上面几族一致：**宿主类型可赋值给包 DTO**。
  */
 export type RetryNoticeIsAssignable = Assert<
   HostRetryNotice extends PackageRetryNotice ? true : false

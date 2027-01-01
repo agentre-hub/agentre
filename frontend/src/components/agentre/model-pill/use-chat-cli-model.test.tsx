@@ -137,7 +137,7 @@ describe("local session CLI models", () => {
     await waitFor(() =>
       expect(onFailed).toHaveBeenCalledWith(new Error(originalError)),
     );
-    // 原话只进宿主 toast 的折叠详情（A2），不当弹层正文。
+    // 原话只进宿主 toast 的折叠详情，不当弹层正文。
     expect(within(popover).queryByText(/not found/)).toBeNull();
     expect(pill).toHaveTextContent("Opus");
     expect(pill).not.toHaveTextContent("Denied model");

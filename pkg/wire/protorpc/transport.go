@@ -53,7 +53,7 @@ type websocketFrameConn struct {
 }
 
 // websocketKeepalive 是保活要用到的那几个方法。gorilla 的 *websocket.Conn 全都有;
-// 单元测试里的替身可以只实现读写,那时本层退化成没有保活的老行为(与既有测试兼容)。
+// 单元测试里的替身可以只实现读写,那时本层没有保活。
 type websocketKeepalive interface {
 	SetReadDeadline(time.Time) error
 	SetPongHandler(func(string) error)

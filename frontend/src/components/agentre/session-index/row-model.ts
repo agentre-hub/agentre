@@ -2,12 +2,8 @@
 //
 // 会话行投影的**宿主适配层**：store 里的事实 → 包认的输入。
 //
-// 合并前这份逻辑写了两遍（chat-page 的 agentSessionFromMeta 与 project-page 的
-// projectSessionToAgentSession，规格问题 2），两份的 trailingLabel 分支逐字相同，
-// 差异全在数据源与 untitled 文案上 —— 而正是那些差异让同一条会话在两个页面显示不同。
-//
-// 投影本身现在住在共享包里（`@agentre-hub/agentre-ui` 的 session-index/attention）：
-// agentre-server 问的是同一个问题，此前它各画了一份缩水的。留在这里的只有三件宿主
+// 投影本身住在共享包里（`@agentre-hub/agentre-ui` 的 session-index/attention），两端问的是
+// 同一个问题。留在这里的只有三件宿主
 // 独有的事：会话主键是 number、空标题的退化文案、以及本仓库那份相对时间格式化。
 import {
   indexRowFromMeta as indexRowFromMetaShared,

@@ -51,7 +51,7 @@ function decodeBase64(b64: string): Uint8Array<ArrayBuffer> {
 }
 
 /**
- * 画到 canvas 上导出 PNG。动图只剩第一帧（spec 决策 6 接受的代价）；
+ * 画到 canvas 上导出 PNG。动图只剩第一帧；
  * 解不出来的图在 `onerror` 处 reject。
  */
 function rasterizeWithCanvas(dataUrl: string): Promise<Blob> {
@@ -78,7 +78,7 @@ function rasterizeWithCanvas(dataUrl: string): Promise<Blob> {
 }
 
 /**
- * 把图转成剪贴板通用的 PNG（spec 决策 6）。已经是 base64 PNG 的直接解码，
+ * 把图转成剪贴板通用的 PNG。已经是 base64 PNG 的直接解码，
  * 字节原样；其余（JPEG / WebP / 非 base64）重编码。
  */
 export async function imageToPngBlob(

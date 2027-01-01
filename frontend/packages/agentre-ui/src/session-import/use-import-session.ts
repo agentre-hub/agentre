@@ -1,9 +1,9 @@
 /**
- * 导入对话框的全部状态与副作用（规格 2026-08-26）。
+ * 导入对话框的全部状态与副作用。
  *
  * 抽成一支 hook 是为了让 `import-dialog.tsx` 只剩「装配」：扫描/预览/续跑三条
  * 异步线各自带着自己的作废规矩（token、nonce、取消标记），混在 JSX 中间读不出
- * 哪一行在防哪一种竞态。**hook 的调用顺序就是原来的顺序**，一条都不许挪动。
+ * 哪一行在防哪一种竞态。**hook 的调用顺序**一条都不许挪动。
  */
 import * as React from "react";
 
@@ -38,7 +38,7 @@ function newRequestId(): string {
 const EMPTY_CANDIDATES: readonly ImportCandidateView[] = [];
 const EMPTY_ISSUES: readonly ImportScanIssue[] = [];
 
-/** 入口按自己那一维预填（决策 13）。四条轴各填各的，缺省就是不填。 */
+/** 入口按自己那一维预填。四条轴各填各的，缺省就是不填。 */
 export interface ImportDialogPrefill {
   /** 标题后半段：项目名 / 机器名 / Agent 名。空串就只有「导入本地会话」。 */
   scopeLabel?: string;
@@ -135,8 +135,8 @@ export function useImportSession({
   /** 用户自己按了取消：随后那次 reject 是他要的结果，不该再刷一条红字。 */
   const canceledRef = React.useRef(false);
   /**
-   * 「选择新目录」选中的那个目录 —— 这条会话去哪跑，不是候选列表的筛选条件
-   * （规格「续跑」的那条出口）。换一条候选就作废：它是跟着某一条会话选的。
+   * 「选择新目录」选中的那个目录 —— 这条会话去哪跑，不是候选列表的筛选条件。
+   * 换一条候选就作废：它是跟着某一条会话选的。
    */
   const [cwdOverride, setCwdOverride] = React.useState("");
   const [importError, setImportError] = React.useState<string | null>(null);
@@ -255,7 +255,7 @@ export function useImportSession({
   }, [open]);
 
   /**
-   * 只能选与该候选后端相同的 agent（规格「续跑」）：选一个 codex agent 去接一条
+   * 只能选与该候选后端相同的 agent：选一个 codex agent 去接一条
    * claude 会话，CLI 那边根本不认识这个 id。
    */
   const agentOptions = React.useMemo(() => {

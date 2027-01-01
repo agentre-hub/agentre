@@ -619,7 +619,7 @@ func (s *recordingSessions) Count(_ context.Context, peer devicefp.Initiator, _ 
 }
 
 // setLifecycle 直接摆一条会话行的生命周期状态。interrupted 只由 daemon 启动清扫
-// 写(R10),进程内没有触发点,只能这么造。
+// 写,进程内没有触发点,只能这么造。
 func (s *recordingSessions) setLifecycle(peer devicefp.Initiator, session, state string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -883,8 +883,7 @@ func TestRuntime_Run_GivenNoSuccessfulAccountSnapshot_WhenExecuting_ThenKeepsPai
 }
 
 // Given 一轮 runtime.run 带了引擎配置（以及单列的 CLI 路径），When 执行，Then 交给 runtime 的
-// 后端按引擎配置建（设置、同步身份、单列的 CLI 路径）—— spec 2026-11-25「开一轮的请求带引擎
-// 配置（而不是后端）」。
+// 后端按引擎配置建（设置、同步身份、单列的 CLI 路径）。
 func TestRuntime_Run_GivenEngineProfile_WhenExecuting_ThenBuildsTheTurnFromIt(t *testing.T) {
 	rt := &fullRT{}
 	ctx, notif, h := setupRuntimeTestWithCLIOverlay(t, rt, func(string) (string, bool) { return "", false })
@@ -1205,12 +1204,6 @@ func TestRuntime_Run_DefaultAgentreSkillPackForClaudeCode(t *testing.T) {
 			name:      "explicitly disabled agentre@agentre stays off",
 			backend:   engine_profile_entity.TypeClaudeCode,
 			requested: map[string]bool{"agentre@agentre": false},
-			want:      map[string]bool{"agentre@agentre": false},
-		},
-		{
-			name:      "legacy agrctl@agentre=false turns off agentre@agentre",
-			backend:   engine_profile_entity.TypeClaudeCode,
-			requested: map[string]bool{"agrctl@agentre": false},
 			want:      map[string]bool{"agentre@agentre": false},
 		},
 		{
@@ -1598,11 +1591,10 @@ func TestRuntime_Run_ForwardsAutonomousTurn(t *testing.T) {
 	assert.Equal(t, "claude-sonnet-4-6", autoDone.Model)
 }
 
-// R18 的「发起方标记」已经撤掉:用户那一句现在只以**持久帧**的身份出去一次
+// 用户那一句只以**持久帧**的身份出去一次
 // (见 TestRuntime_Run_GivenPeerSubmittedTurn_ThenTheUserMessageGoesOutExactlyOnce),
-// 提交方身份骑在那一行的正文里。所以带设备身份的一轮也不再往事件流开头插一条
-// user_message —— 没接转录出口的这一档因此一条 user_message 都不发,事件流与本机
-// 发送逐帧一致。
+// 提交方身份骑在那一行的正文里,带设备身份的一轮不往事件流开头插 user_message ——
+// 没接转录出口的这一档因此一条 user_message 都不发,事件流与本机发送逐帧一致。
 func TestRuntime_Run_GivenPeerSource_ThenNoUserMessageMarkerIsInjected(t *testing.T) {
 	rt := &fullRT{}
 	rt.runFn = func(_ context.Context) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
@@ -1767,7 +1759,7 @@ func TestRuntime_Run_UnknownBackendType_Errors(t *testing.T) {
 	require.Error(t, err)
 }
 
-// TestRuntime_Run_EffectiveKeyPreferredOverAgentBinding 钉死决策 9:wire 带的
+// TestRuntime_Run_EffectiveKeyPreferredOverAgentBinding: wire 带的
 // effectiveProviderKey(会话 provider_key 优先,chat_svc 组装)优先于 agent 绑定 ——
 // daemon 必须按 wire 的 key 自解,而不是只认 be.LLMProviderKey。
 func TestRuntime_Run_EffectiveKeyPreferredOverAgentBinding(t *testing.T) {
@@ -1802,9 +1794,9 @@ func TestRuntime_Run_EffectiveKeyPreferredOverAgentBinding(t *testing.T) {
 	assert.Equal(t, "session-key", rt.runReqs[0].req.Provider.ProviderKey, "远端必须按 wire effectiveProviderKey 自解")
 }
 
-// TestRuntime_Run_EffectiveKeyMissing_FallsBackToAgentBinding 钉死决策 9 回退:会话
+// TestRuntime_Run_EffectiveKeyMissing_FallsBackToAgentBinding 钉死回退:会话
 // provider_key 在 daemon 缺失 → 回退 agent 绑定执行,并在 ack 回传 providerFallbackKey
-// 信号,桌面端据此追加一条持久 notice(与本地 Q3 一致)。
+// 信号,桌面端据此追加一条持久 notice。
 func TestRuntime_Run_EffectiveKeyMissing_FallsBackToAgentBinding(t *testing.T) {
 	rt := &fullRT{}
 	rt.runFn = func(_ context.Context) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
@@ -1839,7 +1831,7 @@ func TestRuntime_Run_EffectiveKeyMissing_FallsBackToAgentBinding(t *testing.T) {
 	assert.Equal(t, "session-key", ack.GetProviderFallbackKey(), "回退必须回传信号供桌面端追加 notice")
 }
 
-// TestRuntime_Run_EffectiveKeyInactive_FallsBackToAgentBinding 钉死决策 9 回退的非
+// TestRuntime_Run_EffectiveKeyInactive_FallsBackToAgentBinding 钉死回退的非
 // active 分支:会话 provider_key 指向的供应商停用(IsActive=false)同样回退 agent 绑定
 // 并回传信号。
 func TestRuntime_Run_EffectiveKeyInactive_FallsBackToAgentBinding(t *testing.T) {
@@ -1879,7 +1871,7 @@ func TestRuntime_Run_EffectiveKeyInactive_FallsBackToAgentBinding(t *testing.T) 
 	assert.Equal(t, "session-key", ack.GetProviderFallbackKey())
 }
 
-// TestRuntime_Run_EffectiveKeyMissing_NoAgentBinding_FallsBackToCLILogin 钉死决策 9
+// TestRuntime_Run_EffectiveKeyMissing_NoAgentBinding_FallsBackToCLILogin 钉死回退的
 // 边界:会话 provider_key 在 daemon 缺失且 agent 未绑定任何供应商(CLI 登录态) →
 // 回退 CLI 登录态(provider=nil)并回传信号,不报错。
 func TestRuntime_Run_EffectiveKeyMissing_NoAgentBinding_FallsBackToCLILogin(t *testing.T) {
@@ -1929,11 +1921,10 @@ func TestRuntime_Run_ProviderLookupMissing_ReturnsProviderMissingCode(t *testing
 	assert.Contains(t, rpcErr.Message, "missing-key")
 }
 
-// TestRuntime_Run_EffectiveConfig_MatchesDesktopFieldForField 钉死 spec 的收敛判据：
-// 相同输入下 daemon 与桌面构造出的 EffectiveLLMConfig **逐字段相同**。两端从此共用
+// TestRuntime_Run_EffectiveConfig_MatchesDesktopFieldForField：
+// 相同输入下 daemon 与桌面构造出的 EffectiveLLMConfig **逐字段相同**。两端共用
 // agentruntime.NewEffectiveLLMConfig，桌面喂的是 llm_provider_svc.ResolveTarget 的解析
-// 结果、daemon 喂的是自家目录的解析结果，装配规则只有那一份 —— daemon 手写那份曾漏填
-// ContextWindow 与 MaxOutput。
+// 结果、daemon 喂的是自家目录的解析结果，装配规则只有那一份。
 func TestRuntime_Run_EffectiveConfig_MatchesDesktopFieldForField(t *testing.T) {
 	rt := &fullRT{}
 	rt.runFn = func(_ context.Context) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
@@ -2056,12 +2047,11 @@ func TestRuntime_Run_RuntimeReturnsErr_RevokesToken(t *testing.T) {
 	require.Error(t, err)
 }
 
-// TestRuntime_Run_WithProvider_ReusesPermanentTokenAcrossTurns pins the daemon
-// analog of the local "long session steer dies" fix: the gateway token is baked
-// into the persistent claude subprocess at spawn and reused across turns, so it
-// must be minted ONCE per session, be PERMANENT (ttl=0), and NEVER be revoked at
-// turn end. The old code minted a fresh time.Hour token every turn and revoked
-// it in fanout, leaving the reused subprocess holding a dead token from turn 2.
+// TestRuntime_Run_WithProvider_ReusesPermanentTokenAcrossTurns: the gateway token
+// is baked into the persistent claude subprocess at spawn and reused across turns,
+// so it must be minted ONCE per session, be PERMANENT (ttl=0), and NEVER be revoked
+// at turn end — a per-turn token would leave the reused subprocess holding a dead
+// one from turn 2.
 func TestRuntime_Run_WithProvider_ReusesPermanentTokenAcrossTurns(t *testing.T) {
 	rt := &fullRT{}
 	rt.runFn = func(_ context.Context) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
@@ -2107,7 +2097,7 @@ func TestRuntime_Run_WithProvider_ReusesPermanentTokenAcrossTurns(t *testing.T) 
 	assert.Equal(t, "sess-token", rt.runReqs[1].req.GatewayToken, "turn 2 must reuse the same permanent token")
 }
 
-// TestRuntime_Run_SessionTokenFollowsEffectiveProvider 钉死决策 3 + 12 的 daemon 侧：
+// TestRuntime_Run_SessionTokenFollowsEffectiveProvider：
 // daemon 自家网关的会话常驻 token 同样按 effective provider 签发；桌面端中途换了供应商
 // （下一轮 wire 带新的 effectiveProviderKey）时，只改这条既有 token 的路由目标 ——
 // token 字符串必须不变（它已烤进 daemon 本机 spawn 的 CLI 子进程 env）。
@@ -2273,7 +2263,7 @@ func (steerOnlyRT) Steer(context.Context, int64, agentruntime.SteerRequest) (age
 }
 
 // R: 插话的应答要把这条消息在执行端的句柄交回调用方 —— 调用方(浏览器)据此管理自己
-// 那份排队清单,并按 SteerConsumed.queuedId 把它清掉。此前应答是 wire.OK,调用方只能
+// 那份排队清单,并按 SteerConsumed.queuedId 把它清掉。只答 wire.OK 的话,调用方只能
 // 拿自己造的号去对,而桌面端托管的那条路上两个号根本不是同一个。
 func TestRuntime_Steer_ReturnsQueuedHandle(t *testing.T) {
 	rt := &fullRT{}
@@ -2449,7 +2439,7 @@ func newRuntimeHandlersOnWithQueue(t *testing.T, rt agentruntime.Runtime, queue 
 	return context.Background(), notif, h, live
 }
 
-// TestRuntime_Fanout_StampsSteerConsumedSource (R17):实时消费路径 —— fanout 把
+// TestRuntime_Fanout_StampsSteerConsumedSource:实时消费路径 —— fanout 把
 // Steer RPC 记下的提交方盖到 SteerConsumed 的每条 steer 上,并随密封 EventFrame 流出。
 func TestRuntime_Fanout_StampsSteerConsumedSource(t *testing.T) {
 	rt := &fullRT{}
@@ -2487,10 +2477,9 @@ func TestRuntime_Abort_Success(t *testing.T) {
 	assert.Equal(t, []int64{handlers.RuntimeSessionKey(convID(3))}, rt.abortCalls)
 }
 
-// TestRuntime_Abort_PassesTokenAndReturnsInterruptedTurnKind 钉死决策 1 的 daemon 侧:
+// TestRuntime_Abort_PassesTokenAndReturnsInterruptedTurnKind:
 // RuntimeHandlers.Abort 把 RuntimeAbortRequest.TurnToken 透传给 runtime 的 Abort,并把
-// 被中断轮的类型经 RuntimeAbortResponse.TurnKind 返给对端 —— spec 测试接缝「remote wire
-// + daemon handler:中断请求携带 token,daemon 侧透传并返回轮类型」。
+// 被中断轮的类型经 RuntimeAbortResponse.TurnKind 返给对端。
 func TestRuntime_Abort_PassesTokenAndReturnsInterruptedTurnKind(t *testing.T) {
 	rt := &fullRT{abortOutcome: agentruntime.AbortOutcome{TurnKind: agentruntime.TurnKindSubagentActivity}}
 	ctx, _, h, live := runtimeWithLiveSession(t, rt, 3)
@@ -2569,7 +2558,7 @@ func TestRuntime_SubmitToolPermission_Success(t *testing.T) {
 // ── 会话生命周期落库 ────────────────────────────────────────────────────────
 //
 // daemon_sessions 的一行 = 「这条会话是谁的、在跑什么、处于哪一步」。没有它,重连的
-// 客户端拿到的会话清单永远是空的,R10 的启动清扫也没有可扫的对象。
+// 客户端拿到的会话清单永远是空的,启动清扫也没有可扫的对象。
 
 // TestRuntime_Run_RecordsSessionRowThenMovesItToIdleAtTurnEnd 覆盖生命周期的主链:
 // runtime.run 起手时按 (对端, 会话) 建行并置 running(带上客户端展示要用的 agent id /
@@ -2602,7 +2591,7 @@ func TestRuntime_Run_RecordsSessionRowThenMovesItToIdleAtTurnEnd(t *testing.T) {
 	}}, sess.started(), "起手必须建行并置 running,带上客户端展示要用的元数据")
 }
 
-// TestRuntime_Run_PersistsTitleAgentSyncIDAndProviderSessionID 覆盖 R7 + 决策 8 的
+// TestRuntime_Run_PersistsTitleAgentSyncIDAndProviderSessionID 覆盖
 // 落库:每轮 runtime.run 起手时把会话标题、Agent 同步标识与 daemon 从 result 收回的
 // provider_session_id 一并写进那一行。
 func TestRuntime_Run_PersistsTitleAgentSyncIDAndProviderSessionID(t *testing.T) {
@@ -2661,9 +2650,8 @@ func TestRuntime_Run_ForwardsAgentSyncIDToRuntime(t *testing.T) {
 		"web 随手对话必须把协议里的 AgentSyncID 交给 runtime 解析兜底 cwd")
 }
 
-// TestRuntime_Run_ContinuationResolvesStoredProviderSessionID 覆盖决策 8:provider_session_id
-// 落库之后,续话不再需要调用方提供 —— 调用方空着字段发下一轮时,daemon 用自己落库的那
-// 份把它续上。
+// TestRuntime_Run_ContinuationResolvesStoredProviderSessionID:续话不需要调用方提供
+// provider_session_id —— 调用方空着字段发下一轮时,daemon 用自己落库的那份把它续上。
 func TestRuntime_Run_ContinuationResolvesStoredProviderSessionID(t *testing.T) {
 	rt := &fullRT{}
 	rt.runFn = func(_ context.Context) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
@@ -2684,7 +2672,7 @@ func TestRuntime_Run_ContinuationResolvesStoredProviderSessionID(t *testing.T) {
 	notif.waitTurnsDone(t, 1)
 	require.Len(t, rt.runReqs, 1)
 
-	// 第二轮:调用方不再提供 providerSessionID(决策 8)。
+	// 第二轮:调用方不再提供 providerSessionID。
 	_, err = h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(5), AgentId: 7, Cwd: "/work"})
 	require.NoError(t, err)
 	notif.waitTurnsDone(t, 2)
@@ -2693,8 +2681,8 @@ func TestRuntime_Run_ContinuationResolvesStoredProviderSessionID(t *testing.T) {
 		"续话不需要调用方提供 providerSessionID,daemon 拿自己落库的那份续上")
 }
 
-// TestRuntime_Run_FreshSessionSkipsStoredProviderSessionID 覆盖挂账修复:决策 8 把「空
-// RunParams.ProviderSessionID」重载成「用落库那份续话」,但 regenerate 与 provider 会话
+// TestRuntime_Run_FreshSessionSkipsStoredProviderSessionID:「空
+// RunParams.ProviderSessionID」表示「用落库那份续话」,但 regenerate 与 provider 会话
 // 失效恢复这两条路径的空字段本意是「起全新会话」。freshSession=true 显式声明这一轮不续
 // 任何落库的 provider_session_id —— daemon 必须把 ProviderSessionID 保持为空让 runtime
 // 新建,而不是拿落库的旧 id 顶掉(否则 regenerate 退化成续旧上下文、gone 恢复永远撞同
@@ -2833,7 +2821,7 @@ func TestRuntime_Run_AutonomousTurnMovesLifecycleBackToRunning(t *testing.T) {
 	assert.Equal(t, 2, countStep(steps, "finish:"+convID(5)), "自主续轮结束同样要落回 idle")
 }
 
-// ── SubmitAnswer / SubmitToolPermission idempotency (R8) ────────────────────
+// ── SubmitAnswer / SubmitToolPermission idempotency ────────────────────
 //
 // Neither call may ever surface an error for "already answered" or "session
 // gone" — a reconnected client cannot tell whether its previous submission
@@ -2865,7 +2853,7 @@ func TestRuntime_SubmitAnswer_WaiterAlreadyGone_IdempotentSuccess(t *testing.T) 
 }
 
 func TestRuntime_SubmitAnswer_SessionGone_IdempotentSuccess(t *testing.T) {
-	// No live session ever registered for this sid — the R10 "daemon
+	// No live session ever registered for this sid — the "daemon
 	// restarted, session marked interrupted" case reduces to this same
 	// resolveSession failure at the current (non-persistent) daemon.
 	ctx, _, _, _, h := setupRuntimeTest(t, &fullRT{})
@@ -2902,10 +2890,10 @@ func TestRuntime_SubmitToolPermission_SessionGone_IdempotentSuccess(t *testing.T
 	require.NoError(t, err)
 }
 
-// TestRuntime_Submit_BackendNotRegistered_IsNotFoldedIntoSuccess 覆盖 R8 幂等的
-// **边界**:会话是活的,但它的 backend 在本 daemon 上根本没注册(接线故障)。今天这条
-// 路径与「会话不在 / 已结束」共用 ErrNoActiveTurn,于是被一并折成成功 —— 一台接错线的
-// daemon 会把每一次决策提交都报成 OK,而没有任何 waiter 被回答,叠加 R9 的不设过期
+// TestRuntime_Submit_BackendNotRegistered_IsNotFoldedIntoSuccess 覆盖提交幂等的
+// **边界**:会话是活的,但它的 backend 在本 daemon 上根本没注册(接线故障)。这条
+// 路径与「会话不在 / 已结束」共用 ErrNoActiveTurn,但不能一并折成成功 —— 那样一台接错线的
+// daemon 会把每一次决策提交都报成 OK,而没有任何 waiter 被回答,决策又不设过期
 // = 会话永久挂死,且客户端与运维两边都看不到任何异常。
 //
 // 收窄必须**不改过线错误码**:另外 7 个控制 RPC(steer / abort / setPermissionMode
@@ -2922,7 +2910,7 @@ func TestRuntime_Submit_BackendNotRegistered_IsNotFoldedIntoSuccess(t *testing.T
 		unwire(h)
 
 		_, err := h.SubmitAnswer(ctx, &agentrewire.RuntimeSubmitAnswerRequest{ConversationId: convID(5), RequestId: "r-1"})
-		require.Error(t, err, "接线故障不是 R8 的幂等场景,不能报成 OK")
+		require.Error(t, err, "接线故障不是提交幂等的场景,不能报成 OK")
 		code, ok := wire.CodeForSentinel(err)
 		require.True(t, ok, "过线错误码必须仍然是既有 sentinel")
 		assert.Equal(t, wire.ErrCodeNoActiveTurn, code, "其它 7 个控制 RPC 的错误码一字未改")
@@ -2941,13 +2929,13 @@ func TestRuntime_Submit_BackendNotRegistered_IsNotFoldedIntoSuccess(t *testing.T
 	})
 }
 
-// TestRuntime_Submit_SessionOwnedByAnotherHandler 覆盖 R8 幂等的另一条**边界**:
+// TestRuntime_Submit_SessionOwnedByAnotherHandler 覆盖提交幂等的另一条**边界**:
 // 会话在本 daemon 上还在跑,但提交落到了一个从没拥有过它的 RuntimeHandlers 上。
 //
 // 生产上这不是「多客户端」才有的事:registry 是全局一份,每条新接入的连接都把 13 个
 // runtime.* 重新 Register 一遍(覆盖),而一台桌面端本来就同时握着 2-3 条连接(连接池
 // 租约 / 设备监视心跳 / 刷新探测)。折成成功的话,桌面端 callSession 的「重挂后重试」
-// 永不触发,客户端把「已送达」报给前端而没有任何 waiter 被回答 —— 叠加 R9 的不设过期
+// 永不触发,客户端把「已送达」报给前端而没有任何 waiter 被回答 —— 决策又不设过期,
 // 就是永久挂死。所以这一条必须如实报错,且错误码不变(callSession 只认 ErrNoActiveTurn)。
 func TestRuntime_Submit_SessionOwnedByAnotherHandler_IsNotFoldedIntoSuccess(t *testing.T) {
 	// live 会话:owner 起的那一轮不结束,会话行停在 running。
@@ -2995,7 +2983,7 @@ func TestRuntime_Submit_SessionOwnedByAnotherHandler_IsNotFoldedIntoSuccess(t *t
 		require.Len(t, rt.submitToolPermCalls, 1)
 	})
 
-	// 判别依据读不出来时维持 R8 的幂等:证不了会话还在跑,就不拿一个坏掉的库去换
+	// 判别依据读不出来时维持幂等:证不了会话还在跑,就不拿一个坏掉的库去换
 	// 用户面前一个假失败。
 	t.Run("lifecycle unreadable stays idempotent", func(t *testing.T) {
 		_, other, sess := newPair(t, 14)
@@ -3007,7 +2995,7 @@ func TestRuntime_Submit_SessionOwnedByAnotherHandler_IsNotFoldedIntoSuccess(t *t
 	})
 }
 
-// TestRuntime_Submit_SessionNoLongerRunning_StaysIdempotent 钉住 R8 本身:轮次确已
+// TestRuntime_Submit_SessionNoLongerRunning_StaysIdempotent 钉住幂等本身:轮次确已
 // 结束(idle)、或那一轮的子进程随上一个 daemon 进程消亡(interrupted)、或这条会话
 // 根本不在本 daemon 上(查无此行),提交一律照旧幂等返回成功 —— 重连的客户端分不清
 // 自己上一次提交到没到,报错会让它对着用户误报失败。
@@ -3046,13 +3034,13 @@ func TestRuntime_Submit_SessionNoLongerRunning_StaysIdempotent(t *testing.T) {
 // TestRuntime_Submit_DuringTurnTeardown_StaysIdempotent 钉住轮末那一瞬间:fanout 正在
 // 收尾 —— 这一轮已经结束,而生命周期行还没落回 idle —— 而一条决策提交恰好落在这里。
 //
-// 它必须仍按 R8 幂等成功。这一瞬间的「解不出会话」是本 daemon 自己的收尾顺序造成的,
+// 它必须仍幂等成功。这一瞬间的「解不出会话」是本 daemon 自己的收尾顺序造成的,
 // 不是「提交落到了一个从没拥有过这条会话的 handler」;报错等于给用户一个假失败。窗口
 // 也不是一闪而过:Finish 是一次同步的 SQLite 写,与流式落库抢锁时能拖到几十毫秒以上。
 //
 // 收尾顺序因此是:先把行落回 idle,再摘掉内存会话表 —— 两者之间落进来的提交解得出会话,
-// 照旧走到 backend,由「waiter 已经不在了」按 R8 折成成功。反过来(先摘表)那一瞬间的
-// 提交会看到「表里没有 + 行还在跑」,正是本轮新加的那条判别器判成真错误的形状。
+// 照旧走到 backend,由「waiter 已经不在了」折成成功。反过来(先摘表)那一瞬间的
+// 提交会看到「表里没有 + 行还在跑」,正是判别器判成真错误的形状。
 func TestRuntime_Submit_DuringTurnTeardown_StaysIdempotent(t *testing.T) {
 	rt := &fullRT{}
 	live := make(chan agentruntime.Event)
@@ -3074,10 +3062,10 @@ func TestRuntime_Submit_DuringTurnTeardown_StaysIdempotent(t *testing.T) {
 
 	_, err := h.SubmitToolPermission(context.Background(),
 		&agentrewire.RuntimeSubmitToolPermissionRequest{ConversationId: convID(31), RequestId: "p-1"})
-	assert.NoError(t, err, "轮末收尾中的提交按 R8 幂等成功,不能变成假失败")
+	assert.NoError(t, err, "轮末收尾中的提交幂等成功,不能变成假失败")
 	_, err = h.SubmitAnswer(context.Background(),
 		&agentrewire.RuntimeSubmitAnswerRequest{ConversationId: convID(31), RequestId: "r-1"})
-	assert.NoError(t, err, "轮末收尾中的提交按 R8 幂等成功,不能变成假失败")
+	assert.NoError(t, err, "轮末收尾中的提交幂等成功,不能变成假失败")
 }
 
 // TestRuntime_AllEventsRoundTripThroughNotify proves every sealed Event type
@@ -3135,7 +3123,7 @@ func TestRuntime_AllEventsRoundTripThroughNotify(t *testing.T) {
 // 会拒绝的错误实现:把推送端口在 runtime.run 期间静态捕获(重连后所有通知永远发往那条
 // 死连接)。
 //
-// 离线期间那几帧就此丢失,这是预览帧的定义(决策 4):同一段内容的事实此刻正被写进块表,
+// 离线期间那几帧就此丢失,这是预览帧的定义:同一段内容的事实此刻正被写进块表,
 // 对端重连后补齐读的是那一份,而不是这几帧。
 func TestRuntime_Run_OfflinePeerResumesPushingOnReconnect(t *testing.T) {
 	rt := &fullRT{}
@@ -4030,7 +4018,7 @@ func TestRuntime_PiAbortSettlementCannotTerminateOrNotifyForNewerGeneration(t *t
 	_, err = h.Run(ctx, params)
 	require.NoError(t, err)
 	// 同一条请求,只把 generation 换回旧的那个 —— 单独造一条而不是改 params:
-	// 请求现在是一条 protobuf 消息(指针),就地改会把 params 一起改掉。
+	// 请求是一条 protobuf 消息(指针),就地改会把 params 一起改掉。
 	staleParams := &agentrewire.RuntimeRunRequest{
 		EngineProfile:     params.GetEngineProfile(),
 		CliPath:           params.GetCliPath(),
@@ -4221,9 +4209,9 @@ func (*scriptedPreparedPiRT) Run(context.Context, agentruntime.RunRequest) (<-ch
 
 func (*blockingTerminalNotifier) Request(context.Context, string, any, any) error { return nil }
 
-// ── fixed-model（决策 11）────────────────────────────────────────────────────
+// ── fixed-model────────────────────────────────────────────────────
 
-// TestRuntime_Run_FixedModel_ResolvesSpecificModel 钉死决策 11 的 Run 侧 fixed-model：
+// TestRuntime_Run_FixedModel_ResolvesSpecificModel 钉死 Run 侧 fixed-model：
 // wire 同时携带 LLMProviderKey + LLMModelKey，daemon 必须精确解析该模型并装进
 // req.Effective（ModelID = 指定模型的 model id），而不是回落 Provider 默认模型。
 func TestRuntime_Run_FixedModel_ResolvesSpecificModel(t *testing.T) {
@@ -4305,7 +4293,7 @@ func TestRuntime_Run_FixedModel_BackendPinned(t *testing.T) {
 }
 
 // TestRuntime_Run_FixedModel_ModelMissing_Blocks 钉死「fixed-model 缺失/停用 → 下一轮
-// 严格阻止，绝不静默降级为 Provider 默认模型」（决策 7/11）。
+// 严格阻止，绝不静默降级为 Provider 默认模型」。
 func TestRuntime_Run_FixedModel_ModelMissing_Blocks(t *testing.T) {
 	rt := &fullRT{}
 	ctx, _, _, lookup, h := setupRuntimeTest(t, rt)
@@ -4333,7 +4321,7 @@ func TestRuntime_Run_FixedModel_ModelMissing_Blocks(t *testing.T) {
 }
 
 // TestRuntime_Run_FixedModel_ProviderMissing_Blocks 钉死 fixed-model 的 Provider
-// 缺失 → 严格阻止（不回退 agent 绑定、不降级）。与 provider-default 的 #39 回退形成
+// 缺失 → 严格阻止（不回退 agent 绑定、不降级）。与 provider-default 的回退形成
 // 对比：固定目标承载能力/成本/合规预期，静默换 Provider 同样危险。
 func TestRuntime_Run_FixedModel_ProviderMissing_Blocks(t *testing.T) {
 	rt := &fullRT{}
@@ -4400,8 +4388,8 @@ func TestRuntime_Goal_FixedModel_Resolves(t *testing.T) {
 	assert.Equal(t, "gpt-5-codex", req.Effective.ModelID)
 }
 
-// TestRuntime_Run_PinnedProviderDefault_NotDraggedByBackendFixedModel 钉死 spec 决策 1
-// 的远端半边：会话钉了 Provider 且选 provider-default（wire model key 为空）时，即使
+// TestRuntime_Run_PinnedProviderDefault_NotDraggedByBackendFixedModel：
+// 会话钉了 Provider 且选 provider-default（wire model key 为空）时，即使
 // backend 主绑定同家并固定了模型（be.LLMModelKey 非空），daemon 也必须解析 Provider
 // 当前默认模型（provider-default），绝不能被 backend 固定模型带偏成 fixed-model。
 // 会话是否钉住只有桌面端知道，wire 的 model key 已是解析结果，daemon 不得再自行派生。
@@ -4576,7 +4564,7 @@ func TestRuntime_Run_GivenSnapshotFixedModel_WhenSessionPinsProviderDefault_Then
 }
 
 // TestRuntime_Run_ProviderDefault_ResolvesDefaultModel 钉死 provider-default 在 daemon
-// 侧解析当前默认模型并装进 req.Effective（决策 8/11）：wire 不带 model key → 用
+// 侧解析当前默认模型并装进 req.Effective：wire 不带 model key → 用
 // Provider 的 DefaultModelKey 解析出默认模型 id。
 func TestRuntime_Run_ProviderDefault_ResolvesDefaultModel(t *testing.T) {
 	rt := &fullRT{}
@@ -4616,9 +4604,9 @@ func TestRuntime_Run_ProviderDefault_ResolvesDefaultModel(t *testing.T) {
 
 // TestRuntime_Run_PersistsProjectSyncID 覆盖「项目在会话发起那一刻就落库」。
 //
-// 此前 agentred 只存 cwd,服务端按 (指纹, cwd) 反推项目。日活跃统计走的是一条不上行
-// 任何路径的纯计数通道,反推那条路在那里用不了 —— 项目必须随起手的这一轮记下来,而
-// 且和 Title / AgentSyncID 同批幂等覆盖(会话可以换项目)。
+// 日活跃统计走的是一条不上行任何路径的纯计数通道,服务端按 (指纹, cwd) 反推项目那条路
+// 在那里用不了 —— 项目必须随起手的这一轮记下来,而且和 Title / AgentSyncID 同批幂等
+// 覆盖(会话可以换项目)。
 func TestRuntime_Run_PersistsProjectSyncID(t *testing.T) {
 	rt := &fullRT{}
 	rt.runFn = func(_ context.Context) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
@@ -4697,11 +4685,11 @@ func convID(n int64) string {
 	return fmt.Sprintf("00000000-0000-7000-8000-%012d", n)
 }
 
-// Given 线上给来的 conversation_id 不是一条对话身份（空串 / 旧的整数会话号），
+// Given 线上给来的 conversation_id 不是一条对话身份（空串 / 裸整数），
 // When 对端起一轮，Then runtime.run 与它的八个兄弟处理器一样在边界上拒掉。
 //
-// 只有 Run 漏了这道校验。放行的后果不是「这一轮失败」而是**串账**：身份键收缩到
-// conversation_id 之后，daemon_sessions 的主键就是它，空串于是成了一个人人都能写的
+// 放行的后果不是「这一轮失败」而是**串账**：daemon_sessions 的主键就是
+// conversation_id，空串于是成了一个人人都能写的
 // 合法主键——每个这么发的对端都落在同一行上，转录也共用同一串帧编号，
 // 谁也读不回自己的转录。
 func TestRuntime_Run_GivenAConversationIDThatIsNotOne_ThenItIsRejectedAtTheBoundary(t *testing.T) {
@@ -4724,11 +4712,11 @@ func TestRuntime_Run_GivenAConversationIDThatIsNotOne_ThenItIsRejectedAtTheBound
 	}
 }
 
-// TestRuntime_Run_ReasoningEffortRunParamWinsOverBackendPayload 钉死规格决策 5 的
+// TestRuntime_Run_ReasoningEffortRunParamWinsOverBackendPayload 钉死
 // 取值优先级:本轮有效思考力度作为**独立 run 参数**过线(浏览器发的是空壳引擎配置,
 // 塞进负载里那条路上恒为空),非空即胜过 backend 负载上那一格。
 //
-// 落点是本轮 backend 副本:decision 3 把「有效力度」合成在唯一那个边界上,下游
+// 落点是本轮 backend 副本:「有效力度」合成在唯一那个边界上,下游
 // launchIdentity / 各 runtime 的 session 构造一字不改就同时拿到它。
 func TestRuntime_Run_ReasoningEffortRunParamWinsOverBackendPayload(t *testing.T) {
 	rt := &fullRT{}
@@ -4757,8 +4745,8 @@ func TestRuntime_Run_ReasoningEffortRunParamWinsOverBackendPayload(t *testing.T)
 		"run 参数非空必须胜过 backend 负载上那一格")
 }
 
-// TestRuntime_Run_ReasoningEffortFallsBackToBackendPayload 钉死同一条决策的另一半
-// (硬不变量 6):run 参数**缺省不等于「用户选了默认」**。缺省(空串 / 全空白)时回落
+// TestRuntime_Run_ReasoningEffortFallsBackToBackendPayload 钉死优先级的另一半:
+// run 参数**缺省不等于「用户选了默认」**。缺省(空串 / 全空白)时回落
 // backend 负载上那一格,不能把这一轮拍成空档。
 func TestRuntime_Run_ReasoningEffortFallsBackToBackendPayload(t *testing.T) {
 	for _, runParam := range []string{"", "   "} {
@@ -4794,9 +4782,8 @@ func TestRuntime_Run_ReasoningEffortFallsBackToBackendPayload(t *testing.T) {
 // TestRuntime_Run_AnnouncesTheTurnStart: 客户端要的这一轮开始时,daemon 发一条
 // runtime.turnStarted,而且它排在这一轮任何一条事件之前。
 //
-// 自主续轮那一路一直有开始通知,客户端发起的这一路此前没有。缺的这一半是看得见的:
-// 不是自己发起这一轮的订阅者(账号镜像、第二台桌面端、手机)只看得到轮次**结束**,
-// 于是整轮里都把这条对话显示成闲着,等它跑完了才承认它刚才忙过。
+// 不是自己发起这一轮的订阅者(账号镜像、第二台桌面端、手机)没有这一帧就只看得到轮次
+// **结束**,于是整轮里都把这条对话显示成闲着,等它跑完了才承认它刚才忙过。
 //
 // 次序与自主续轮那一路同规:先把会话行标成 running(startSession),再发这一帧 ——
 // 收到它的一方立刻去查清单必须已经看到 running。
@@ -4837,11 +4824,9 @@ func TestRuntime_Run_AnnouncesTheTurnStart(t *testing.T) {
 
 // Given 一轮执行以故障收场;When 它扇出终态帧;Then 会话行落的是 failed 而不是 idle。
 //
-// 此前无论 StopErr 有没有值,轮末一律 Finish 落 idle:agentred 从**不记录**「上一轮
-// 跑挂了」这件事。于是控制台的会话列表里,一条报错收场的对话和一条正常跑完的对话
-// 长得一模一样 —— 转录里画得出错误卡(那是从终态帧上现翻的),列表里一点都看不出来。
-//
-// 桌面端一侧一直是记的(chat_svc 的 AgentStatus = "error"),两端因此各说各的。
+// 轮末一律 Finish 落 idle 的话,「上一轮跑挂了」就没有记录:控制台的会话列表里,一条报错
+// 收场的对话和一条正常跑完的对话长得一模一样 —— 转录里画得出错误卡(那是从终态帧上现翻
+// 的),列表里一点都看不出来。桌面端一侧同样记(chat_svc 的 AgentStatus = "error")。
 func TestRuntime_Run_TurnFailure_LandsFailedLifecycle(t *testing.T) {
 	rt := &fullRT{}
 	rt.runFn = func(_ context.Context) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
@@ -4933,11 +4918,10 @@ func TestRuntime_Run_AfterFailure_SessionRunsAgain(t *testing.T) {
 
 // TestRuntime_Run_GivenTranscriptStarted_ThenAckCarriesUserMessageHighestFrameSeq
 // —— agentred 接受一轮时必须把「这一轮用户消息的最高持久帧号」放进应答:发起方据它
-// 把游标推进到「我已经持有的内容」,补齐于是不再重放它自己写下的那条用户消息
-// (spec 2026-09-07 决策 1)。
+// 把游标推进到「我已经持有的内容」,补齐于是不再重放它自己写下的那条用户消息。
 //
-// 这条同时钉住一个时序:今天用户行的落库与取号发生在 `go h.fanout(...)` 里,而 ack
-// 在那之前就返回了 —— 应答要带上这个号,取号就必须提前到 Run 的同步段。
+// 这条同时钉住一个时序:ack 在 `go h.fanout(...)` 之前就返回,应答要带上这个号,
+// 用户行的落库与取号就必须在 Run 的同步段完成。
 func TestRuntime_Run_GivenTranscriptStarted_ThenAckCarriesUserMessageHighestFrameSeq(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	t.Cleanup(ctrl.Finish)
@@ -4997,8 +4981,7 @@ func TestRuntime_Run_GivenTranscriptStarted_ThenAckCarriesUserMessageHighestFram
 
 // 带附件的一条用户消息占不止一帧。应答要把这一段的**闭区间**都交回去:发起方拿最低号
 // 比闸门(它与游标之间不许有洞)、拿最高号定落点。只回最高号时闸门再也不成立,带附件
-// 的那一轮于是退回补齐重放自己提问的老毛病
-// (spec 2026-09-07-host-transcript-user-input 决策 4)。
+// 的那一轮于是退回补齐重放自己提问的老毛病。
 func TestRuntime_Run_GivenUserMessageSpansSeveralFrames_ThenAckCarriesBothEndsOfTheRange(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	t.Cleanup(ctrl.Finish)
@@ -5059,11 +5042,10 @@ func TestRuntime_Run_GivenUserMessageSpansSeveralFrames_ThenAckCarriesBothEndsOf
 // When  数一数这条会话上出去的事件帧里有几条 user_message;
 // Then  只该有一条 —— 用户那句话在这条会话上只说了一次。
 //
-// 从 3e6f2ced 起 agentred 把用户那一行作为**持久帧**当场发布(beginTranscript →
-// publishDurable),而 R18 的发起方标记(fanout → emitPrelude)照旧又发了一条同样内容的
-// **预览帧**。拿帧重建转录的那两个面(浏览器控制台、桌面端 Peer Tab)对 user_message
-// 一律 pushUserMessage、没有去重,于是同一句话画出两条:持久那条进转录,预览那条进
-// 预览尾巴,而尾巴要等下一个持久帧才清 —— 整个思考阶段它就那么并排挂着。
+// 用户那一行已经作为**持久帧**当场发布(beginTranscript → publishDurable),再发一条同样
+// 内容的**预览帧**就重了。拿帧重建转录的那两个面(浏览器控制台、桌面端 Peer Tab)对
+// user_message 一律 pushUserMessage、没有去重,于是同一句话画出两条:持久那条进转录,
+// 预览那条进预览尾巴,而尾巴要等下一个持久帧才清 —— 整个思考阶段它就那么并排挂着。
 func TestRuntime_Run_GivenPeerSubmittedTurn_ThenTheUserMessageGoesOutExactlyOnce(t *testing.T) {
 	// fanout 的收尾日志落在终态帧**之后**。不等它,这条 goroutine 会活过本用例,与下一条
 	// 用例换全局 logger 的那一下撞上(与 runtime_adopt_test.go 同一条纪律)。
@@ -5142,7 +5124,7 @@ func TestRuntime_Run_GivenPeerSubmittedTurn_ThenTheUserMessageGoesOutExactlyOnce
 	got := userFrames()
 	require.Len(t, got, 1, "同一句话只该发一条 user_message 帧,得到 %d 条", len(got))
 	assert.False(t, got[0].Preview, "留下的那条必须是持久帧:预览帧不进转录,也不参与补齐")
-	// 「谁发的」现在骑在用户那一行里,由上面 StartTurn 那条 EXPECT 钉住转发;真的盖进
+	// 「谁发的」骑在用户那一行里,由上面 StartTurn 那条 EXPECT 钉住转发;真的盖进
 	// 块正文由 TestDaemon_StartTurn_StampsTheSubmittingPeerOntoTheUserRow 在真库上验。
 }
 
@@ -5150,9 +5132,8 @@ func TestRuntime_Run_GivenPeerSubmittedTurn_ThenTheUserMessageGoesOutExactlyOnce
 // When  这一轮继续跑;
 // Then  那条插话要留在待分段队列里、下一个时机重试 —— 落库失败不该把用户打的字吃掉。
 //
-// 此前 flushPendingSteers 在调 SegmentTurn **之前**就把 pendingSteers 清空了,失败分支
-// 只记一条日志:那一段插话此后既不在库里、也不在队列里,谁也找不回来。它与
-// 「轮末不落」是同一类漏(2026-09-05 不变量 1),只是触发条件是一次写失败。
+// flushPendingSteers 不能在 SegmentTurn 成功**之前**清空 pendingSteers:那样失败的那一段
+// 插话既不在库里、也不在队列里,谁也找不回来。
 func TestRuntime_Run_GivenSegmentTurnFails_ThenTheSteerIsRetriedNotDropped(t *testing.T) {
 	captured := captureRuntimeLogs(t)
 	ctrl := gomock.NewController(t)

@@ -4,7 +4,7 @@ import "github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 
 // ShouldCheckpointAfter 回答「这一帧之后要不要把在途那一轮的正文 checkpoint 一次」。
 //
-// 在途那一轮抗崩溃靠的就是它,不另立 WAL(决策 5):宿主在轮中消失时,checkpoint 过的
+// 在途那一轮抗崩溃靠的就是它,不另立 WAL:宿主在轮中消失时,checkpoint 过的
 // 块留在库里,没 checkpoint 的尾巴丢失。选中的这几种事件是「一段内容已经定稿」的那些
 // 时刻 —— 工具往返收口、待决策的提出与作答、计划更新、
 // 模型降级(提示要在长长的后半轮里就看得见);逐 token 的增量不在其中,按它们

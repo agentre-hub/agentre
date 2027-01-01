@@ -273,9 +273,9 @@ describe("DirectoryPanel 目录页", () => {
     expect(listDirMock).not.toHaveBeenCalled();
   });
 
-  // R10: 本机未配置路径不复用 WorkspaceFsNoCwd 那句笼统提示，专用空态给出可以
+  // 本机未配置路径不复用 WorkspaceFsNoCwd 那句笼统提示，专用空态给出可以
   // 就地指定路径的入口，指定成功后回调让调用方重新 LoadSession。
-  it("shows the R10 local-path-missing state instead of the generic no-cwd copy, and specifying a path calls ProjectSetLocalPath + onCwdSpecified", async () => {
+  it("shows the local-path-missing state instead of the generic no-cwd copy, and specifying a path calls ProjectSetLocalPath + onCwdSpecified", async () => {
     selectDirectoryMock.mockResolvedValue("/Users/me/Code/agentre-hub");
     setLocalPathMock.mockResolvedValue({ id: 9, localPathMissing: false });
     const onCwdSpecified = vi.fn();
@@ -444,7 +444,7 @@ describe("DirectoryPanel 目录页", () => {
     expect(screen.queryByText("app.go")).toBeNull();
   });
 
-  // 决策 13：目录与 Git 两个模式的数据都是快照，「当前会话轮次结束」是「文件可能
+  // 目录与 Git 两个模式的数据都是快照，「当前会话轮次结束」是「文件可能
   // 变了」的唯一强信号，两个模式都要在那时自动重拉（没有手动刷新按钮可以补救）。
   it("refetches the loaded levels when the current session's turn ends", async () => {
     listDirMock.mockImplementation((_id: number, relPath: string) =>

@@ -169,7 +169,7 @@ describe("PortForwardSection", () => {
     ).not.toBeInTheDocument();
   });
 
-  // 表单挪进了共享包(规格「控制台界面」):「新增映射」不再直接触发宿主回调,
+  // 表单挪进了共享包:「新增映射」不再直接触发宿主回调,
   // 而是打开包内自己的表单;宿主回调要等表单提交才跑(见 create form 用例组)。
   it("Given the create entry, When it is activated, Then the form opens instead of calling the host directly", async () => {
     const user = userEvent.setup();
@@ -193,7 +193,7 @@ describe("PortForwardSection", () => {
     );
   });
 
-  // 决策 12：地址本身只提供复制,「打开」是行上独立的动作 —— 两件事挤在同一个
+  // 地址本身只提供复制,「打开」是行上独立的动作 —— 两件事挤在同一个
   // 元素上会让复制变成误触。
   it("Given a mapping with an address, When copy and open are used, Then they are separate actions reporting the same mapping", async () => {
     const user = userEvent.setup();
@@ -245,7 +245,7 @@ describe("PortForwardSection", () => {
     ).toBeInTheDocument();
   });
 
-  // 规格「控制台界面」:环回目标只显示端口,其余显示规范化后的完整目标。
+  // 环回目标只显示端口,其余显示规范化后的完整目标。
   it("Given a loopback target, When the row renders, Then only the port shows", () => {
     renderSection({
       mappings: [
@@ -267,8 +267,8 @@ describe("PortForwardSection", () => {
 });
 
 describe("PortForwardSection create form", () => {
-  // 规格「映射与目标」+「控制台界面」:表单只认三种写法,https-only 的「忽略证书
-  // 错误」勾选框,以及三种写法都要能提交成功。判定的权威在设备侧(决策 8),这里的
+  // 表单只认三种写法,https-only 的「忽略证书
+  // 错误」勾选框,以及三种写法都要能提交成功。判定的权威在设备侧,这里的
   // 客户端校验只挡明显不成形的输入。
   function open() {
     return {

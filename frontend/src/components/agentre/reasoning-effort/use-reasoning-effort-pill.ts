@@ -14,8 +14,7 @@ import {
 export interface UseReasoningEffortPillOptions {
   /**
    * >0 = 已有会话:选择立即持久化(调用 SetChatSessionReasoningEffort);0 / undefined =
-   * 新建会话:纯瞬态,与 ProviderPill 在同一场景下的既有做法一致(spec 2026-09-01
-   * 「新建会话」)。
+   * 新建会话:纯瞬态,与 ProviderPill 在同一场景下的既有做法一致。
    */
   sessionId?: number;
   /**
@@ -45,15 +44,13 @@ export interface UseReasoningEffortPillReturn {
 }
 
 /**
- * useReasoningEffortPill:composer 底栏「思考力度」控件的宿主状态
- * (spec 2026-09-01「会话级思考力度的选择与生效」)。
+ * useReasoningEffortPill:composer 底栏「思考力度」控件的宿主状态。
  *
  * 数据流:
  *  - 新建会话(sessionId<=0)还没有 session 行:选择只存本地 state,不发 IPC——随
  *    首条消息一并落库是发送路径自己的事,不归这个 hook。
  *  - 已有会话(sessionId>0):选中一项立即调 SetChatSessionReasoningEffort 持久化
- *    (乐观更新);失败则回滚到上一档并把原因放进 error,不吞错误
- *   (spec「失败与恢复」)。成功后调 onSwitched()。
+ *    (乐观更新);失败则回滚到上一档并把原因放进 error,不吞错误。成功后调 onSwitched()。
  */
 export function useReasoningEffortPill({
   sessionId,
@@ -93,7 +90,7 @@ export function useReasoningEffortPill({
         })
         .catch((e: unknown) => {
           console.error("[reasoning-effort-pill] switch failed", e);
-          // 写库失败:回滚到上一档,toast 说清现在仍是哪一档(spec 2026-11-10 A2)。
+          // 写库失败:回滚到上一档,toast 说清现在仍是哪一档。
           // 「哪一档」与控件脸上的有效档位同一规则:会话值 → 后端配置 → 默认。
           setValue(previous);
           setError(pillLastSwitchFailedText());

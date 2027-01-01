@@ -32,7 +32,7 @@ type WatcherConfig struct {
 	Backoff     BackoffConfig
 }
 
-// DefaultWatcherConfig 是生产默认值(spec §4)。
+// DefaultWatcherConfig 是生产默认值。
 func DefaultWatcherConfig() WatcherConfig {
 	return WatcherConfig{
 		HeartbeatInterval: 5 * time.Second,
@@ -184,7 +184,7 @@ func (w *Watcher) dialOnce(ctx context.Context) (client.ProtobufConnection, *pai
 		token, tokenErr := w.keychain.Get(keychainTokenAccount(w.deviceID))
 		switch {
 		case row.IsAccountDirect():
-			// 这一槽里是本地直连凭据(task 8),不是配对令牌。缺了它只是少了直连这条路
+			// 这一槽里是本地直连凭据,不是配对令牌。缺了它只是少了直连这条路
 			// ——中转照样能探活、并在账号握手里重新下发——所以不判未授权。
 			args.AccountDirect = true
 			args.DirectURLs = row.DirectURLs()
@@ -252,7 +252,7 @@ func (w *Watcher) heartbeat(ctx context.Context, c client.ProtobufConnection, ro
 }
 
 // recordHealth 把一次成功心跳的应答翻成缓存里的三样东西:provider 目录、
-// daemon 自报的构建标识(决策 4 的版本号 + 短 commit),以及它跑在什么系统上。recorder 为 nil 时是
+// daemon 自报的构建标识(版本号 + 短 commit),以及它跑在什么系统上。recorder 为 nil 时是
 // no-op —— 单测里不关心缓存的用例就传 nil。
 func recordHealth(recorder ProviderRecorder, deviceID int64, res *agentrewire.HealthPingResponse) {
 	if recorder == nil {
@@ -268,7 +268,7 @@ func recordHealth(recorder ProviderRecorder, deviceID int64, res *agentrewire.He
 	}
 	recorder.RecordDeviceProviders(deviceID, providers)
 	// 短 commit 为空串是有意义的取值(非发布构建),照记不误:漏掉它,本地构建的机器
-	// 会被当成发布构建劝升(决策 5)。
+	// 会被当成发布构建劝升。
 	recorder.RecordDeviceBuild(deviceID, res.GetDaemonVersion(), res.GetDaemonCommit())
 	recorder.RecordDeviceOS(deviceID, res.GetOs())
 }

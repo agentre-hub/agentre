@@ -8,7 +8,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/claudecode"
 )
 
-// AI 当前位置(spec 2026-11-24-chat-right-toolwindows「识别信号」,决策 15–17)。
+// AI 当前位置。
 //
 // Claude Code 的位置信号都在执行侧:init 帧的目录(启动 / 恢复)、EnterWorktree 结果的
 // worktreePath、ExitWorktree 结果的 restoredCwd、PostToolUse hook 输入的 cwd(覆盖

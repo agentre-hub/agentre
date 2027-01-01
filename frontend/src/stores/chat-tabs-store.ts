@@ -98,7 +98,7 @@ type State = {
   /** 最近关闭的可恢复对话标签栈（栈顶在数组末尾），上限 20，仅内存不持久化。 */
   closedTabs: ClosedTabEntry[];
   /**
-   * 分叉成功新开的那条会话要把输入框接上焦点（spec 2026-12-04「分叉流程」3）。
+   * 分叉成功新开的那条会话要把输入框接上焦点。
    * 一次性请求：该会话的 ChatPanel 挂载时交给 Composer 的 autoFocusOnMount 并消费掉，
    * 此后从侧栏打开 / 切到这条会话都不再抢焦点（续聊已有会话不打断鼠标交互）。
    */
@@ -149,7 +149,7 @@ type Actions = {
     deviceName?: string,
   ) => void;
   attachTerminal: (args: { terminalId: string; command?: string }) => void;
-  /** 打开一枚远端桌面会话 Peer Tab（R19）。指纹 + 远端会话 id 唯一标识一枚 Tab，
+  /** 打开一枚远端桌面会话 Peer Tab。指纹 + 远端会话 id 唯一标识一枚 Tab，
    *  已打开时只切到它（不重复开）。关闭只 detach，不删除对端会话。 */
   openPeerTab: (args: {
     fingerprint: string;
@@ -166,9 +166,9 @@ export const __setNextIdFactoryForTesting = (fn: () => string) => {
   nextId = fn;
 };
 
-// 新建对话标签页的插入位置端口（spec 2026-11-17-group-new-tabs-by-project）。
+// 新建对话标签页的插入位置端口。
 // 本 store 不认识设置、会话 meta 与项目树；由 new-tab-placement-wiring 在启动时装上。
-// 未装时（或卸下后）追加到最右，即今天的行为。返回值会被夹到 [0, tabs.length]。
+// 未装时（或卸下后）追加到最右。返回值会被夹到 [0, tabs.length]。
 export type NewTabPlacement = (tabs: ChatTab[], projectId: number) => number;
 let newTabPlacement: NewTabPlacement | null = null;
 export const setNewTabPlacement = (fn: NewTabPlacement | null) => {

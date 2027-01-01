@@ -21,7 +21,7 @@ import (
 // 指纹：这一行不能带着空执行设备上行，否则别的设备会把它读成「谁都能跑」。
 var errAutomationExecutionDeviceUnknown = errors.New("sync: automation has no execution device and this machine has no fingerprint")
 
-// automationAdapter 同步自动化定义（规格 2026-12-10-automation「同步范围」）。
+// automationAdapter 同步自动化定义。
 //
 // 同步的是定义本身；数据源 state、去重记录、下次 / 上次检查时间与运行记录都只活
 // 在执行设备上。密钥类环境变量的值同样只存在执行设备上——上行把它们裁剪成
@@ -137,7 +137,7 @@ func localAutomationFingerprint(ctx context.Context) (devicefp.Carrier, error) {
 	return row.DeviceFingerprint, nil
 }
 
-// refs 三个引用都是阻塞的（R2a）：项目 / Agent / 引擎配置必须先在本机有行，否则
+// refs 三个引用都是阻塞的：项目 / Agent / 引擎配置必须先在本机有行，否则
 // 写下去就是悬空引用。空引用（未选项目 / 跟随 Agent / 跟随默认）不参与解析。
 func (automationAdapter) refs(in *inbound) []ref {
 	var p syncwire.AutomationPayload

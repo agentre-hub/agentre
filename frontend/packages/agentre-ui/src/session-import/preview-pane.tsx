@@ -1,12 +1,12 @@
 /**
- * 导入对话框的右栏：真实转录预览（规格「预览」，决策 14 / 11 / 16）。
+ * 导入对话框的右栏：真实转录预览。
  *
  * **不另造渲染器**：预览拿到的 `messages` 已经是后端投影好的块，与真实回放/重载
  * 同一条投影，所以直接喂进既有的 `buildSettledTranscriptRows` → `TranscriptRowView`
  * 渲染链。另写一个「预览专用」的简化渲染器等于第二套语义 —— 用户在预览里看到的
  * 工具卡会和导进去之后的不一样，而预览的全部意义正是「当场证明这条真解得出来」。
  *
- * 缺口在这里说一次（G1，决策 11）：导入**前**、决策点上。转录内那一行灰字（G3）
+ * 缺口在这里说一次：导入**前**、决策点上。转录内那一行灰字
  * 由后端写成 `notice` 块，随 `messages` 一起来，不需要这里再做什么。
  */
 import * as React from "react";
@@ -245,7 +245,7 @@ export function PreviewPane({ state, onOpenImported }: PreviewPaneProps) {
 
         {state.kind === "ready" ? (
           <>
-            {/* cwd 不存在：降级为只读导入（决策 16）。说清后果，不假装能跑。 */}
+            {/* cwd 不存在：降级为只读导入。说清后果，不假装能跑。 */}
             {state.result.meta.cwdExists ? null : (
               <div
                 data-testid="import-cwd-missing"
@@ -263,7 +263,7 @@ export function PreviewPane({ state, onOpenImported }: PreviewPaneProps) {
               </div>
             )}
 
-            {/* G1：缺口在导入**前**说一次，决策权还在用户手里。 */}
+            {/* 缺口在导入**前**说一次，决策权还在用户手里。 */}
             {state.result.meta.gaps.length > 0 ? (
               <ul
                 data-testid="import-preview-gaps"

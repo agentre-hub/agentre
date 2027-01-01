@@ -23,7 +23,7 @@ func errCode(t *testing.T, err error) int {
 	return httpErr.Code
 }
 
-// 校验规则（spec「自动化的组成」）：名称、Agent、提示词必填；定时开启时 cron 与
+// 校验规则：名称、Agent、提示词必填；定时开启时 cron 与
 // 时区必须可用；数据源开启时解释器在允许列表内且脚本非空。关闭的部分不参与校验。
 func TestAutomationCheck(t *testing.T) {
 	ctx := context.Background()
@@ -95,9 +95,9 @@ func TestAutomationCheck(t *testing.T) {
 	assert.Equal(t, code.AutomationNotFound, errCode(t, nilAutomation.Check(ctx)))
 }
 
-// NextRun 在自动化时区下从「现在」往后算，不补跑（spec 决策 11）；关闭定时为 0。
+// NextRun 在自动化时区下从「现在」往后算，不补跑；关闭定时为 0。
 func TestAutomationNextRun(t *testing.T) {
-	// 2026-12-10 00:00:00 UTC = 08:00 Asia/Shanghai。
+	// 00:00 UTC = 08:00 Asia/Shanghai。
 	now := time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC).UnixMilli()
 	a := &automation_entity.Automation{
 		ScheduleEnabled:  1,
@@ -125,7 +125,7 @@ func TestAutomationNextRun(t *testing.T) {
 	assert.Zero(t, a.NextRun(now), "永不触发的 cron 不安排下次运行")
 }
 
-// 运行状态词表（spec「一次运行」）：终态与活跃（排队中 / 运行中 / 等你处理）互斥。
+// 运行状态词表：终态与活跃（排队中 / 运行中 / 等你处理）互斥。
 func TestRunStatusHelpers(t *testing.T) {
 	terminal := []string{
 		automation_entity.RunStatusCompleted, automation_entity.RunStatusFailed,
@@ -149,7 +149,7 @@ func TestRunStatusHelpers(t *testing.T) {
 	assert.False(t, automation_entity.IsActiveRunStatus(""), "未知状态不算活跃")
 }
 
-// 触发来源词表与 spec / 跨端契约一致。
+// 触发来源词表与跨端契约一致。
 func TestTriggerSources(t *testing.T) {
 	for _, source := range []string{
 		automation_entity.TriggerSchedule, automation_entity.TriggerManual,
@@ -160,11 +160,11 @@ func TestTriggerSources(t *testing.T) {
 	assert.False(t, automation_entity.IsKnownTriggerSource("timer"))
 }
 
-// 模板三变量与 spec「提示词模板」逐条一致：列表、可选的 payload 代码块、条目数、
-// 自动化时区下的日期；未知变量原样保留，替换结果不再被扫描。
+// 模板三变量：列表、可选的 payload 代码块、条目数、自动化时区下的日期；未知变量原样保留，替换
+// 结果不再被扫描。
 func TestRenderPrompt(t *testing.T) {
 	tz := "Asia/Shanghai"
-	// 2026-12-09 16:30 UTC = 2026-12-10 00:30 Asia/Shanghai。
+	// 30 UTC = 2026-12-10 00:30 Asia/Shanghai。
 	triggerAt := time.Date(2026, 12, 9, 16, 30, 0, 0, time.UTC).UnixMilli()
 
 	out := automation_entity.RenderPrompt("items:{{items}} count:{{itemCount}} date:{{date}}", nil, triggerAt, tz)

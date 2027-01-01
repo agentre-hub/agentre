@@ -51,10 +51,9 @@ import {
 import { ModelTargetPicker, type PickerProvider } from "./model-target-picker";
 import type { HermesAuthProviderView } from "./ports";
 
-// 六档词表是全工作区唯一的思考力度词表（spec 2026-09-01 决策 2）：claudecode / codex /
-// piagent / builtin 四个支持力度的后端在编辑器里呈现同一张表，不再按后端裁剪——本机
-// 实测 codex-cli 对 max 不做本地枚举校验、原样透传，此前对 codex 隐藏 max 的前提已
-// 不成立（「三后端下发档位的收敛」）。
+// 六档词表是全工作区唯一的思考力度词表：claudecode / codex /
+// piagent / builtin 四个支持力度的后端在编辑器里呈现同一张表，不按后端裁剪——本机
+// 实测 codex-cli 对 max 不做本地枚举校验、原样透传。
 const REASONING_EFFORTS_FULL: ReasoningEffortValue[] = [
   "",
   "low",
@@ -290,7 +289,7 @@ export function ModelBindingSection({
     >
       {/* 区块标题就是这项配置的唯一标题，下面的 Picker 直接是它的第一项，不再重复一遍
           字段名 —— 「分级路由 / 自定义模型从属于主绑定」也由区块嵌套自己讲清楚，不另起
-          一段说明（mockup ?view=backend 的区块头就只有标题）。 */}
+          一段说明。 */}
       <div className="flex min-w-0 items-center gap-1.5">
         <h3 className="text-xs font-semibold">
           {t("engineProfiles.binding.label")}
@@ -904,8 +903,7 @@ export function ApprovalField({
 
 // ReasoningEffortField shadcn Select 把"思考力度"以六档（默认 + low/medium/high/xhigh/max）
 // 暴露给用户，四个支持力度的后端呈现同一张表（调用方按 type !== "openclaw" 门控是否
-// 渲染这颗字段，本组件自己不再按后端裁剪选项——spec 2026-09-01「三后端下发档位的
-// 收敛」)。
+// 渲染这颗字段，本组件自己不再按后端裁剪选项)。
 //
 // Select 不接受空字符串作为 SelectItem value，所以把 "" 映射为字面量 "default"，
 // 在 onValueChange 回传时再翻译回 ""，与后端枚举对齐。
@@ -969,8 +967,8 @@ export function ReasoningEffortField({
 // 沙箱逃生口）。此处展示提示 + 一键补上这个键。
 //
 // `canAddIsSandbox` 问的是「宿主能不能**补这一个键**」，不是「能不能编辑整张 env
-// 表」——两者从前是同一颗开关（`canEditEnvJSON`），于是浏览器宿主连这条提示都看不到。
-// 它们必须分开：env_json 不下发浏览器（agentre-server 的 R19），整表编辑器在那一侧
+// 表」——两者是不同的开关（后者是 `canEditEnvJSON`）：
+// env_json 不下发浏览器，整表编辑器在那一侧
 // 永远开不了（拿不到现有的表，保存就会把用户自填的键连同密钥一起抹掉），但补一个
 // 固定键是它做得到的——由服务端合并，见宿主的 addIsSandbox port。
 export function DefaultPermissionModeField({

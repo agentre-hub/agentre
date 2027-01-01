@@ -7,9 +7,9 @@ import (
 	"gorm.io/gorm"
 )
 
-// TxRunner 把一次合并的全部读写收进一个原子单元：要么整体落库，要么一步都不留
-// （R11a 合并、spec 2026-09-11 要求 4）。抽成端口是因为服务单测不连库——真实现走
-// db.Ctx(ctx).Transaction，单测顶一个记录提交 / 回滚的假实现（同 chat_import_svc）。
+// TxRunner 把一次合并的全部读写收进一个原子单元：要么整体落库，要么一步都不留。
+// 抽成端口是因为服务单测不连库——真实现走 db.Ctx(ctx).Transaction，单测顶一个记录提交 / 回滚的
+// 假实现（同 chat_import_svc）。
 type TxRunner interface {
 	RunInTx(ctx context.Context, fn func(ctx context.Context) error) error
 }

@@ -22,11 +22,11 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 )
 
-// subagent_card_test.go 钉住 serveSend 与子代理卡端口(SubagentCards)之间的契约
-// (spec 2026-10-27 / 2026-12-04「Binding」):会话 token 新建子会话的 send 一律登记并绑定,
+// subagent_card_test.go 钉住 serveSend 与子代理卡端口(SubagentCards)之间的契约:会话 token 新建子会
+// 话的 send 一律登记并绑定,
 // 带不带 --wait 都绑(异步的卡片带 Async);登记先于起轮,绑定以起轮成功为准,--wait 的收尾
 // 先于响应写出,异步的收尾在响应之后跟着子轮;其余情况(握手 token、--session 续写)一律
-// 不碰端口并记 info 日志;send 的请求、响应、状态码与「断开即停止子会话」都与今天逐字相同。
+// 不碰端口并记 info 日志;send 的请求、响应、状态码与「断开即停止子会话」都不受影响。
 
 // fakeCards 记下 serveSend 对端口的每一次调用。
 type fakeCards struct {

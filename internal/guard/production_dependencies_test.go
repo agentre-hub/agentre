@@ -36,7 +36,7 @@ func TestProductionEntrypointsExcludeE2EDependenciesAndBuildTags(t *testing.T) {
 			t.Fatalf("go list ./cmd/agrctl: %v\n%s", err, out)
 		}
 		if offenders := agrctlForbiddenDeps(string(out)); len(offenders) > 0 {
-			t.Fatalf("agrctl must stay a slim client (spec 2026-11-25 agrctl account peer); it reaches %v", offenders)
+			t.Fatalf("agrctl must stay a slim client; it reaches %v", offenders)
 		}
 	})
 

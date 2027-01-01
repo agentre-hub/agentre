@@ -43,7 +43,7 @@ type serverMessageError struct {
 func (e *serverMessageError) Error() string { return e.se.Message }
 func (e *serverMessageError) Unwrap() error { return e.se }
 
-// Call 发一次 Ctl* 请求。执行者的拒绝消息原样透出（spec：服务层的拒绝原样展示）。
+// Call 发一次 Ctl* 请求。执行者的拒绝消息原样透出（服务层的拒绝原样展示）。
 func (c *ResourceCatalog) Call(ctx context.Context, req *agentrewire.CtlRequest) (*agentrewire.CtlResponse, error) {
 	body, err := protojson.Marshal(req)
 	if err != nil {

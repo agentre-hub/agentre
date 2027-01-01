@@ -22,7 +22,7 @@ export type GuideStepRailProps = {
   disabled?: boolean;
   /** 省略即不可收起——宿主没有可回退的地方（列表为空）时就是这种。 */
   onDismiss?: () => void;
-  /** 触屏档：只画 01 ✓ 02 ✓ 03 这样的序号徽标条。省略即与今天一致。 */
+  /** 触屏档：只画 01 ✓ 02 ✓ 03 这样的序号徽标条。省略即桌面档。 */
   compact?: boolean;
 };
 

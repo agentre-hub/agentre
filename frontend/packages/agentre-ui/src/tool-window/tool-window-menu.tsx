@@ -40,7 +40,7 @@ type Props = {
 } & Omit<React.ComponentProps<typeof DropdownMenuContent>, "children">;
 
 /**
- * 工具窗的 ⋯ 菜单（spec「⋯ 菜单」），图标右键弹出的也是这一份：视图模式与移到
+ * 工具窗的 ⋯ 菜单，图标右键弹出的也是这一份：视图模式与移到
  * （当前项打勾）、最大化、隐藏、恢复默认布局。
  */
 export function ToolWindowMenuContent({ id, items, ...contentProps }: Props) {

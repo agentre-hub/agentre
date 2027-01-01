@@ -23,7 +23,7 @@ const loadBlocksByType = LoadChatSessionBlocksByType as ReturnType<
 >;
 
 // respondWith 造一份 LoadSession 响应:一条正在跑的远端会话(activeStream 非空 ——
-// R4 之后断连不再终结会话,turn goroutine 活着,重挂的前端照旧拿得到流名),
+// 断连不终结会话,turn goroutine 活着,重挂的前端照旧拿得到流名),
 // 外加后端随响应同步返回的 connectionState。
 function respondWith(opts: {
   sessionId: number;
@@ -60,14 +60,14 @@ function respondWith(opts: {
   });
 }
 
-// ─── R13:整页重载后仍在重连的会话立刻是断连形态 ─────────────────────────────
+// ─── 整页重载后仍在重连的会话立刻是断连形态 ─────────────────────────────────
 //
 // 连接态的推送流 chat:conn:<sid> 只在跃迁时发一帧,而前端要在 LoadSession 返回
 // ActiveStream **之后**才订阅它 —— 整页重载落在退避窗口中间时,那一帧早已发过,
 // 补发也会落在订阅建立之前。所以连接态必须随 LoadSession 响应同步回来,由这里播种。
 // 不播种的后果不是少一个提示,而是用户在整个退避窗口里只看到普通打字指示器,
-// 分不清"agent 在想"与"网断了"(R13 明说这是本改动新引入的困惑)。
-describe("useChatSession 播种连接态 (R13)", () => {
+// 分不清"agent 在想"与"网断了"。
+describe("useChatSession 播种连接态", () => {
   beforeEach(() => {
     loadChatSession.mockReset();
     useChatStreamsStore.setState({ streams: new Map() });
@@ -126,8 +126,7 @@ describe("useChatSession 播种连接态 (R13)", () => {
 //
 // 会话详情一落,面板就不再画骨架(骨架只在「还没有会话、也没有消息」时出现)。
 // 窗口外消息的派生视图块要再点查一次,这次点查在真实大库上要几秒 —— 若详情先落、
-// 消息后落,中间这几秒转录区既没有骨架也没有内容,只剩头部(2026-11-09 用户报
-// 「切 tab 过去空白几秒才正常」,真 WKWebView 截帧复现)。
+// 消息后落,中间这几秒转录区既没有骨架也没有内容,只剩头部。
 describe("useChatSession 首次打开:会话详情不先于消息落下", () => {
   const SID = 77;
 

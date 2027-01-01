@@ -6,7 +6,7 @@
 // server 的 user_id，换一套 server 之后本机会把 B 的 1 号用户认成 A 的 1 号用户，
 // 上一个账号的行因此照常上行到新 server 里去。
 //
-// 所以 sync_account_id 存的不再是 server 的 user_id，而是本表的主键：本机给
+// 所以 sync_account_id 存的不是 server 的 user_id，而是本表的主键：本机给
 // (server 地址, 远端用户主键) 这一对分配的代理键。同一对永远拿到同一个键，不同对
 // 永远不同。server 侧一无所知，这是纯本地的一层身份。
 package sync_account_entity

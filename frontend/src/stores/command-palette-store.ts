@@ -5,7 +5,7 @@ export type PaletteMode = "find" | "new-chat" | "commands";
 type State = {
   open: boolean;
   mode: PaletteMode;
-  // 历史入口（如 session-index、ShortcutsProvider 的 ⌘N）仍传 openWith("> ")；
+  // 有的入口（如 ShortcutsProvider 的 ⌘N）传 openWith("> ")；
   // 面板打开或切换模式时消费一次并立刻清零，避免残留串进下一次打开。
   initialQuery: string;
 };

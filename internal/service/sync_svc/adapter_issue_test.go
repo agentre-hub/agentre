@@ -46,7 +46,7 @@ func indexOfSyncKind(kind string) int {
 
 // TestSyncKinds_GivenTheBoard_PlacesEveryReferencedKindFirst 看板并入同步组：三个
 // 新对象类型都在 syncKinds 里，且顺序满足「被引用者在前」——label → issue →
-// issue_label，任务本身还排在它引用的项目 / Agent / backend 之后。认领（R12a）与
+// issue_label，任务本身还排在它引用的项目 / Agent / backend 之后。认领与
 // 每一处遍历全部类型的地方都按这个顺序走，父行因此先入队、先落地。
 func TestSyncKinds_GivenTheBoard_PlacesEveryReferencedKindFirst(t *testing.T) {
 	adapters := defaultAdapters(nil)
@@ -69,7 +69,7 @@ func TestSyncKinds_GivenTheBoard_PlacesEveryReferencedKindFirst(t *testing.T) {
 
 // ── 标签 ────────────────────────────────────────────────────────────────────
 
-// TestLabelAdapter_LoadCarriesOnlyTheCatalogFields 标签载荷就是规格那三个键：
+// TestLabelAdapter_LoadCarriesOnlyTheCatalogFields 标签载荷只有三个键：
 // name / tone / status，没有本地自增 ID。
 func TestLabelAdapter_LoadCarriesOnlyTheCatalogFields(t *testing.T) {
 	ctrl := gomock.NewController(t)
@@ -100,7 +100,7 @@ func TestLabelAdapter_LoadCarriesOnlyTheCatalogFields(t *testing.T) {
 }
 
 // TestLabelAdapter_ApplyCreatesWithTheIncomingSyncID 下行的新标签沿用源端的同步
-// 标识（R1：标识终身不变）。
+// 标识（标识终身不变）。
 func TestLabelAdapter_ApplyCreatesWithTheIncomingSyncID(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
@@ -179,7 +179,7 @@ func TestLabelAdapter_RemoveSoftDeletesAndDetachesFromTasks(t *testing.T) {
 
 // ── 任务 ────────────────────────────────────────────────────────────────────
 
-// TestIssueAdapter_LoadTranslatesEveryLocalIDIntoASyncIdentifier R2：任务的项目、
+// TestIssueAdapter_LoadTranslatesEveryLocalIDIntoASyncIdentifier：任务的项目、
 // 执行 Agent 与机器在载荷里全是同步标识；本机自增 ID、会话 ID 与运行态一律不上行。
 func TestIssueAdapter_LoadTranslatesEveryLocalIDIntoASyncIdentifier(t *testing.T) {
 	ctrl := gomock.NewController(t)
@@ -238,7 +238,7 @@ func TestIssueAdapter_LoadTranslatesEveryLocalIDIntoASyncIdentifier(t *testing.T
 	assert.NoError(t, syncwire.GuardPayload(syncwire.KindIssue, out.Payload))
 }
 
-// TestIssueAdapter_RefsBlockOnEveryReferencedObject R2a：任务的三个跨机引用都要
+// TestIssueAdapter_RefsBlockOnEveryReferencedObject：任务的三个跨机引用都要
 // 先解析出来，解析不出这一行暂缓落地，绝不写悬空引用。
 func TestIssueAdapter_RefsBlockOnEveryReferencedObject(t *testing.T) {
 	refs := issueAdapter{}.refs(&inbound{Kind: syncwire.KindIssue, Payload: []byte(
@@ -348,7 +348,7 @@ func TestIssueAdapter_ApplyGivenTheDevice_ThenTheExplicitValueWins(t *testing.T)
 	}
 }
 
-// TestIssueAdapter_RemoveSoftDeletes 墓碑到达：任务在本机软删（R6）。
+// TestIssueAdapter_RemoveSoftDeletes 墓碑到达：任务在本机软删。
 func TestIssueAdapter_RemoveSoftDeletes(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
@@ -497,7 +497,7 @@ func TestIssueLabelAdapter_ApplyKeepsTheIncomingSyncID(t *testing.T) {
 	assert.Equal(t, int64(9), landed.LabelID)
 }
 
-// TestIssueLabelAdapter_ApplyGivenAnUnresolvedSide_Defers R2a：任务或标签还没到，
+// TestIssueLabelAdapter_ApplyGivenAnUnresolvedSide_Defers：任务或标签还没到，
 // 这一行暂缓落地，绝不写一条指向不存在行的关联。
 func TestIssueLabelAdapter_ApplyGivenAnUnresolvedSide_Defers(t *testing.T) {
 	ctrl := gomock.NewController(t)
@@ -528,14 +528,14 @@ func TestIssueLabelAdapter_RemoveDeletesBySyncID(t *testing.T) {
 // TestPull_GivenAnIssueLabelPointingAtNothing_StillCompletesTheRound 孤儿关联行到达
 // 时不许卡住整轮下行。
 //
-// 规格 2026-09-04 之后，本端发起的删除**会**把关联行的墓碑一起下发（任务走
-// issueAdapter.children，标签走 issue_svc.DeleteLabel 的删前快照），所以孤儿不再从
-// 这里产生。但它仍然可能到达：删除与关联行乱序，或者引用目标缺失的损坏数据。
+// 本端发起的删除会把关联行的墓碑一起下发（任务走 issueAdapter.children，标签走
+// issue_svc.DeleteLabel 的删前快照），所以孤儿不从这里产生。但它仍然可能到达：删除与关联行乱
+// 序，或者引用目标缺失的损坏数据。
 // 落不了地时必须被**跳过**——一条落不了地的行如果让整轮下行报错，一个孤儿就能把此后
-// 每一轮、每一种对象类型全部卡死，正是表名白名单那一类的故障形状。
+// 每一轮、每一种对象类型全部卡死。
 //
 // 这里让一条两个引用都解析不出的 issue_label 混在两条正常项目之间，断言这一轮照常
-// 走完：前后两条都落了地、游标照常推进，孤儿那一条进暂缓队列（R2a），30 天后被
+// 走完：前后两条都落了地、游标照常推进，孤儿那一条进暂缓队列，30 天后被
 // gcDeferred 当成引用丢失清掉。
 func TestPull_GivenAnIssueLabelPointingAtNothing_StillCompletesTheRound(t *testing.T) {
 	h := newHarness(t, true)
@@ -561,14 +561,14 @@ func TestPull_GivenAnIssueLabelPointingAtNothing_StillCompletesTheRound(t *testi
 	assert.Equal(t, int64(3), st.Cursor, "游标照常推进，下一轮不会再从同一页重来")
 	require.Len(t, h.inbound.rows, 1)
 	assert.Equal(t, "link-orphan", h.inbound.rows[0].EntitySyncID,
-		"关联行把两端都声明成阻塞引用，解析不出时按 R2a 暂缓而不是报错")
+		"关联行把两端都声明成阻塞引用，解析不出时暂缓而不是报错")
 	assert.Empty(t, h.svc.getLastErr(), "这一轮是干净的，同步状态里不该留一句错误")
 }
 
-// TestIssueAdapter_ChildrenReturnsItsLinkRows 规格 2026-09-04：删一个任务时，它挂着的
-// 每一条关联行一并落墓碑（R6）。此前三个看板适配器都用 baseAdapter 的空 children，
-// 于是 server 与别的机器上留下一批指向已删任务的活关联行——新设备全量拉取时它们的
-// 两个引用都解析不出，按 R2a 暂缓 30 天后以「引用丢失」进「没能同步的改动」。
+// TestIssueAdapter_ChildrenReturnsItsLinkRows 删一个任务时，它挂着的
+// 每一条关联行一并落墓碑。否则 server 与别的机器上会留下一批指向已删任务的活关联行
+// ——新设备全量拉取时它们的两个引用都解析不出，暂缓 30 天后以「引用丢失」进「没能同步的改
+// 动」。
 //
 // 墓碑凭**关联行自己的**同步标识上行：关联表是联合主键，本地 ID 在另一台机器上指向
 // 完全不同的两行。

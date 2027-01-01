@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { ModelTargetPicker } from "../../index";
 
-// A2（spec 2026-11-10「输入框药丸切换失败」）：切换失败不顶替供应商列表，失败句在
+// 切换失败不顶替供应商列表，失败句在
 // 列表下方一行、destructive 色；只有目录拉取失败才顶替列表，同样 destructive 色。
 const CATALOG = [
   {

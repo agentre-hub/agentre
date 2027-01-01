@@ -1,5 +1,5 @@
 /**
- * 桌面端「Agentre 托管」项目设置的 Wails 调用封装（规格 2026-12-10「Git 托管」）。
+ * 桌面端「Agentre 托管」项目设置的 Wails 调用封装。
  *
  * 沿用 `update-api.ts` 的直接调用方式（`window.go.app.App.*`），与 wailsjs 生成的绑定
  * 实现完全一致，不依赖重新跑 `wails generate` 才出现的声明文件。

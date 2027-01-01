@@ -1,15 +1,12 @@
 // frontend/src/components/agentre/peer/peer-transcript.ts
 //
-// Peer Tab 的**帧来源**（R19 / R8）：对端桌面端经 peer_svc 推来的 canonical 事件帧
+// Peer Tab 的**帧来源**：对端桌面端经 peer_svc 推来的 canonical 事件帧
 // （wire EventFrame 同形，带 fingerprint / conversationId / seq）在这里去重、累积，归约本身
 // 交给共享包的 `reduceFrames`。
 //
-// 归约为什么不在这里：同一套 28 种 wire 事件的归约此前两个宿主各写了一份，更完整的
-// 那份在 agentre-server（归约到共享 TranscriptMessage/TranscriptBlock，含 canonical
-// 工具卡 / plan / exec-approval / compact 边界）。本文件从前只认五种块，其余一律落自造
-// 的 `raw` —— 而共享包的行模型根本没有 `raw` 这一档，那些块最终渲染成一行
-// `(debug) unimplemented block type: raw`，载荷连看都看不到。实现已搬进包
-// （packages/agentre-ui/src/transcript/frames.ts），两侧此后只保留各自的帧来源：
+// 归约（28 种 wire 事件 → 共享 TranscriptMessage/TranscriptBlock，含 canonical 工具卡 /
+// plan / exec-approval / compact 边界）住在包里
+// （packages/agentre-ui/src/transcript/frames.ts），两个宿主只保留各自的帧来源：
 // 本文件是 peer_svc 的 Wails 事件，agentre-server 那侧是它的 relay socket。
 //
 // 本文件因此只剩三件宿主自己的事：

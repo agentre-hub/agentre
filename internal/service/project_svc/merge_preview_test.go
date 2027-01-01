@@ -12,7 +12,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 )
 
-// 本文件锁住 S4「项目合并结果预览」：MergePreview 只读地告诉前端，真的合并时哪一行
+// 本文件锁住「项目合并结果预览」：MergePreview 只读地告诉前端，真的合并时哪一行
 // 留下、哪一行消失——判据与 Merge 是同一份 chooseMergeWinner，与用户选的方向无关。
 // 预览里每一边带名称、父路径（根 → 直接父级的名称链）与是否账号侧已认领，用来分清
 // 不同父项目下的同名项目。

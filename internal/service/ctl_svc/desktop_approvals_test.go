@@ -156,7 +156,7 @@ func TestDesktopApprovalQueue_ConcurrentChangesNeverEndOnAStaleSnapshot(t *testi
 	// 等 r1 的推送卡住之后再让 r2 入队。
 	<-emitter.entered
 	go func() { defer wg.Done(); _, _ = q.Enqueue(context.Background(), testApproval("r2", "b")) }()
-	select { // 旧实现里 r2 的快照此刻已经先推出去了；修好后它要排在 r1 之后。
+	select { // r2 的快照不能先推出去，它要排在 r1 之后。
 	case <-emitter.recorded:
 	case <-time.After(200 * time.Millisecond):
 	}

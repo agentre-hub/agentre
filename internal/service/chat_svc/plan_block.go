@@ -1,7 +1,7 @@
 // PlanBlock 是 plan 工具的持久化形式 —— 落库走 dispatcher_adapters.planWriterAdapter,
 // 读回则在 toChatMessage 里用 planBlockToChatBlock 投影成 ChatBlock + canonical.PlanUpdate
 // 让前端 TaskProgressBar/PlanCard 消费。formatPlanText / planStatusMarker 提供 Markdown 兜底文本,
-// 用在没有显式 text 字段的旧 plan 写入。
+// 用在只有步骤、没有 text 的计划。
 package chat_svc
 
 import (

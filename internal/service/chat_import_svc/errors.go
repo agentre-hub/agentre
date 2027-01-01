@@ -28,7 +28,7 @@ var ErrAgentNotFound = errors.New("chat_import_svc: agent not found for sync id"
 
 // failed 把一个内部错误翻成带原因的用户可见错误,并记一条日志。
 //
-// 隐私红线(spec「隐私」):日志只记数量、耗时、失败原因与不透明标识 —— 后端类型、
+// 隐私红线:日志只记数量、耗时、失败原因与不透明标识 —— 后端类型、
 // 定位符、会话 id 可以记,消息正文 / 工具入参 / 文件内容一概不记。
 func failed(ctx context.Context, c int, cause error, fields ...zap.Field) error {
 	if cause != nil {
@@ -51,7 +51,7 @@ func unixMilli(t time.Time) int64 {
 
 // codeOf 把远端三态如实翻成各自的话,而不是笼统的"操作失败":
 // 「升级 agentred」「这台机器此刻连不上」「这台机器上没有这个后端的档案」是三条
-// 不同的出路,混成一句用户就无从下手(spec「远端」)。
+// 不同的出路,混成一句用户就无从下手。
 func codeOf(err error) int {
 	if c, ok := remoteCodeOf(err); ok {
 		return c

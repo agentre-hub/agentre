@@ -1,6 +1,6 @@
 // Package port_forward_repo 提供「设备端口转发映射」的持久化访问：新增、列举、
 // 启停、删除，以及按目标的点查。两个宿主（桌面端 / agentred）各自一个
-// SQLite 库，按 db.Ctx(ctx) 写，共用同一份实现（决策 1，与 transcript_repo 同一条
+// SQLite 库，按 db.Ctx(ctx) 写，共用同一份实现（与 transcript_repo 同一条
 // 路子）。
 //
 // 「目标（规范化后的协议、主机、端口）在一台设备下唯一」由库上的 UNIQUE 索引兜底
@@ -32,13 +32,13 @@ type PortForwardRepo interface {
 	Get(ctx context.Context, id int64) (*port_forward_entity.PortForward, error)
 
 	// FindByTarget 按规范化目标点查这台设备上的声明，不存在返回 (nil, nil)。新增
-	// 前的应用层唯一性提示走它——目标（而不再是裸端口）才是这台设备下的唯一性
-	// 判据（规格「映射与目标」一节）。
+	// 前的应用层唯一性提示走它——目标（而不是裸端口）才是这台设备下的唯一性
+	// 判据。
 	FindByTarget(ctx context.Context, target string) (*port_forward_entity.PortForward, error)
 
 	// List 列出这台设备上的全部映射，按 id 升序（声明顺序）。不按来源收窄——
-	// 规格「任何一个有权连上这台设备的客户端都能列举...改动落在那台设备上，
-	// 另一个客户端下次列举就看得到」。
+	// 任何一个有权连上这台设备的客户端都能列举，改动落在那台设备上，
+	// 另一个客户端下次列举就看得到。
 	List(ctx context.Context) ([]*port_forward_entity.PortForward, error)
 
 	// SetEnabled 启停一条映射，返回受影响行数（0 = 没有这一行）。声明本身保留，

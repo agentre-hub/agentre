@@ -60,12 +60,12 @@ func TestProjectSvcCreate_Happy(t *testing.T) {
 	})
 }
 
-// 空路径建得出来，且这一行落成「本机未配置路径」（R10）。
+// 空路径建得出来，且这一行落成「本机未配置路径」。
 //
-// 规格 2026-08-22 决策 9：路径不必填，两端一套校验。web 上建项目的人可能一台机器
+// 路径不必填，两端一套校验。web 上建项目的人可能一台机器
 // 都没在线，挡住他等于把「只有 agentred 也能管理」堵在第一步；桌面端跟着获得
-// 「先建起来、回头再配」这条路。此前这一支必被 Check 拒——它在
-// LocalPathMissing 为 false 时要求 Path 非空，而 Create 从不置这一位。
+// 「先建起来、回头再配」这条路。Check 在 LocalPathMissing 为 false 时要求 Path 非空，所以
+// Create 必须置这一位。
 func TestProjectSvcCreate_EmptyPath_MarksLocalPathMissing(t *testing.T) {
 	ctx, mp, _, _, svc := setupProjectSvc(t)
 	mp.EXPECT().FindByName(ctx, int64(0), "Agentre").Return(nil, nil)
@@ -99,7 +99,7 @@ func TestProjectSvcCreate_BlankPath_MarksLocalPathMissing(t *testing.T) {
 	assert.True(t, got.LocalPathMissing)
 }
 
-// 填了路径就照旧校验它存在——决策 9 放宽的是「必填」，不是「填了也不查」。
+// 填了路径就照旧校验它存在——放宽的是「必填」，不是「填了也不查」。
 func TestProjectSvcCreate_NonEmptyPathStillChecked(t *testing.T) {
 	// 路径守卫排在重名检查之前，所以这里一个 repo 调用都到不了。
 	ctx, _, _, _, svc := setupProjectSvc(t)
@@ -212,8 +212,6 @@ func TestProjectSvcDelete_Success(t *testing.T) {
 // 不修的话：这些会话在「按项目」的索引里凭空消失（那个项目行没了），在「按 Agent」
 // 的索引里却还在 —— 合并成单一会话索引之后，同一条会话在两档分组之间时有时无。
 // 修在 producer（这里），不在索引侧加「查不到项目就归到随手对话」的兜底。
-//
-// 规格：docs/specs/2026-08-16-unified-chat-index.md 的 R7。
 func TestProjectSvcDelete_ReassignsSurvivingSessionsToFree(t *testing.T) {
 	ctx, mp, _, ms, svc := setupProjectSvc(t)
 	mp.EXPECT().List(ctx).Return([]*project_entity.Project{{ID: 7, Status: consts.ACTIVE}}, nil)

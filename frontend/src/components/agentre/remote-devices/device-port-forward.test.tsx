@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 
 // wailsjs/ 是 gitignore 的生成物,这里按它生成出来的真实形状打桩:
 // List 交回一批 MappingView(没有 address —— 那条地址是 Open 绑上监听之后才有的),
-// Open 交回一条 http://127.0.0.1:<端口>。2026-09-21 起 MappingView 还带着
+// Open 交回一条 http://127.0.0.1:<端口>。MappingView 还带着
 // `target`(设备规范化后的目标,总是带端口),Open 只按映射 id 拨、不再收端口。
 const appMocks = vi.hoisted(() => ({
   PortForwardList: vi.fn(),
@@ -117,7 +117,7 @@ describe("DevicePortForward", () => {
     expect(
       screen.queryByRole("button", { name: "Add mapping" }),
     ).not.toBeInTheDocument();
-    // 首屏就够不着时列表是**空的**(规格订正 358986f5):这一次列举一行都没读到,
+    // 首屏就够不着时列表是**空的**:这一次列举一行都没读到,
     // 不该照旧列出些什么。下一条用例钉的是另一半——先列举成功、再撞上离线,那时候
     // 已列出的行要整行留着。
     expect(rows()).toHaveLength(0);
@@ -136,7 +136,7 @@ describe("DevicePortForward", () => {
     render(<DevicePortForward deviceId={DEVICE_ID} offline={false} />);
     expect(await screen.findByText("5173")).toBeInTheDocument();
 
-    // 规格「三种非常态」:离线时那一行整行保留、只是打不开——启停与删除照常画。
+    // 离线时那一行整行保留、只是打不开——启停与删除照常画。
     appMocks.PortForwardSetEnabled.mockRejectedValue(coded(21000, "offline"));
     await userEvent.click(
       screen.getByRole("switch", { name: "Enable mapping" }),
@@ -410,7 +410,7 @@ describe("DevicePortForward", () => {
     expect(rows()[0]).toHaveTextContent("3000");
   });
 
-  // 规格「控制台界面」:目标是 https 时才出现「忽略证书错误」勾选框,勾了就该照原样
+  // 目标是 https 时才出现「忽略证书错误」勾选框,勾了就该照原样
   // 过桥给 PortForwardCreate 的 insecure 位。
   it("新增一条 https 目标的映射并勾选忽略证书错误:insecure 位照原样过桥", async () => {
     appMocks.PortForwardList.mockResolvedValue([]);
@@ -476,9 +476,8 @@ describe("DevicePortForward", () => {
     // 打到了 PortForwardCreate 上,第二次撞上设备侧的 -32076(INVALID_TARGET)。
     await userEvent.click(screen.getByRole("button", { name: "Add" }));
 
-    // 这句现在只有一个出处:共享包 `agentre-ui` 的 `portForward.add.invalidTarget`
-    // (规格「映射与目标」决策 15)——表单即时校验与设备 -32076 回绝说的是同一句,
-    // 不再是宿主 `remote.json` 自己那句英文。
+    // 这句只有一个出处:共享包 `agentre-ui` 的 `portForward.add.invalidTarget`
+    // ——表单即时校验与设备 -32076 回绝说的是同一句。
     await waitFor(() => {
       expect(screen.getByTestId("port-forward-add-error")).toHaveTextContent(
         "Enter a port, host:port, or http(s)://host[:port].",

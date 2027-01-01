@@ -3,7 +3,7 @@ import { create } from "zustand";
 import { readSessionRoot } from "./session-root-store";
 
 /**
- * 会话终端工具窗里的一个终端标签（spec「终端工具窗」）。
+ * 会话终端工具窗里的一个终端标签。
  *
  * 状态按会话分开存、而不是挂在某个组件上：终端进程的寿命必须长于工具窗的显示——
  * 隐藏工具窗、切到别的会话都不结束进程，只有关掉标签（或进程自己退出）才结束。

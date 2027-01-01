@@ -13,7 +13,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// 规格决策 14:供应商「谁能连到」——派发和供应商测试都遵守它。这台桌面端不在「只有这些
+// 供应商「谁能连到」——派发和供应商测试都遵守它。这台桌面端不在「只有这些
 // 设备」里时,测试不从这里发出,直接报「<供应商> 连不到这台设备」;在范围内照常测。
 func TestTestConnection_RespectsProviderReach(t *testing.T) {
 	saved := func(t *testing.T, devices ...devicefp.Carrier) *llm_provider_entity.LLMProvider {

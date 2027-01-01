@@ -18,8 +18,8 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/ctldoc"
 )
 
-// 变更清单由执行者对照当前数据自己算（spec 决策 7）：客户端给的只是「要改成什么」。
-// 引用其它资源的字段写成对方的名字；密钥只标记「已写入」，从不带值（Hard invariant 1）。
+// 变更清单由执行者对照当前数据自己算：客户端给的只是「要改成什么」。
+// 引用其它资源的字段写成对方的名字；密钥只标记「已写入」，从不带值。
 
 // refFields 是各类资源里引用其它资源的字段。
 var refFields = map[agentrewire.CtlKind]map[string]agentrewire.CtlKind{
@@ -172,7 +172,7 @@ func (n *namer) refName(kind agentrewire.CtlKind, id int64) string {
 	return docMessage(it).Get(docMessage(it).Descriptor().Fields().ByName("name")).String()
 }
 
-// label 是资源在变更清单里的名字；模型写成 提供方/ModelID（spec 决策 9）。
+// label 是资源在变更清单里的名字；模型写成 提供方/ModelID。
 func (n *namer) label(r *agentrewire.CtlResource) string {
 	if m := r.GetModel(); m != nil {
 		return n.refName(agentrewire.CtlKind_CTL_KIND_PROVIDER, m.GetProviderId()) + "/" + m.GetModelId()

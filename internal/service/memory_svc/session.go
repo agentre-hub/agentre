@@ -11,7 +11,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 )
 
-// 会话里的 AI 写入者（agrctl 记忆命令）的范围。决策 7 的两条硬规则在服务边界上把关：
+// 会话里的 AI 写入者（agrctl 记忆命令）的范围。两条硬规则在服务边界上把关：
 // AI 只能写它所属的层——也就是本会话看得到的层；AI 的删除是归档（Delete 不收写入者，
 // 只给用户用）。用户写入不受这里的限制。
 

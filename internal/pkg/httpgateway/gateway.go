@@ -17,7 +17,6 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
-	"github.com/agentre-hub/agentre/internal/pkg/claudecodehook"
 )
 
 // stateRunning / stateStopped Gateway 当前生命周期阶段。
@@ -77,7 +76,7 @@ func (g *Gateway) buildMux() *http.ServeMux {
 	mux.HandleFunc(RouteOpenAIResponses, g.forwarder.OpenAIResponsesHandler())
 	mux.HandleFunc(RouteOpenAIChat, g.forwarder.OpenAIChatHandler())
 	mux.HandleFunc(RouteGemini, g.forwarder.GeminiHandler())
-	mux.HandleFunc(RouteHookInbox, g.serveHookInbox)
+	mux.HandleFunc(RouteHookLocation, g.serveHookLocation)
 	mux.HandleFunc(RouteMCPPrefix, g.serveMCP)
 	mux.HandleFunc(RouteCtlPrefix, g.serveCtl)
 	return mux
@@ -258,19 +257,15 @@ func (g *Gateway) URL() string {
 }
 
 // HookLocations returns the book of per-tool directories the PostToolUse hook
-// reports on /hook/v1/inbox; the claudecode runtime takes from it.
+// reports on /hook/v1/location; the claudecode runtime takes from it.
 func (g *Gateway) HookLocations() *HookLocations { return g.hookLocs }
 
-// serveHookInbox is the GET /hook/v1/inbox handler that the agrctl claudecode
+// serveHookLocation is the GET /hook/v1/location handler that the agrctl claudecode
 // hook subcommand calls after every tool. It records where the tool left the AI
 // (tool_use_id + cwd, plus agent_id when a subagent ran the tool) in
 // HookLocations. Token-guarded by the same TokenRegistry that LLM forwarding
 // uses, so any token issued for the active backend is sufficient.
-//
-// The path and the answer keep the shape an already installed agrctl knows: it
-// used to fetch queued user messages here, and injects whatever the answer
-// lists. The CLI queues those itself now, so the list is always empty.
-func (g *Gateway) serveHookInbox(w http.ResponseWriter, r *http.Request) {
+func (g *Gateway) serveHookLocation(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -281,20 +276,18 @@ func (g *Gateway) serveHookInbox(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, ok := g.tokens.Resolve(tok); !ok {
-		logger.Ctx(r.Context()).Debug("httpgateway.serveHookInbox: invalid token (hook reached gateway but auth failed)")
+		logger.Ctx(r.Context()).Debug("httpgateway.serveHookLocation: invalid token (hook reached gateway but auth failed)")
 		http.Error(w, "invalid token", http.StatusUnauthorized)
 		return
 	}
 	q := r.URL.Query()
-	sid := strings.TrimPrefix(q.Get("session_id"), claudecodehook.LocationSessionPrefix)
+	sid := q.Get("session_id")
 	if sid == "" {
-		logger.Ctx(r.Context()).Debug("httpgateway.serveHookInbox: missing session_id")
+		logger.Ctx(r.Context()).Debug("httpgateway.serveHookLocation: missing session_id")
 		http.Error(w, "missing session_id", http.StatusBadRequest)
 		return
 	}
 	g.hookLocs.Record(sid, q.Get("tool_use_id"), q.Get("cwd"), q.Get("agent_id"))
-	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write([]byte(`{"messages":[]}`))
 }
 
 // RegisterMCP 注册 MCP 服务 prefix → handler。prefix 必须以 "/mcp/" 开头。
@@ -331,9 +324,9 @@ func (g *Gateway) IssueToken(ctx context.Context, backend *engine_profile_entity
 }
 
 // IssueTokenFor 与 IssueToken 同形，但 token 路由到显式传入的 ModelTarget
-// （providerKey + modelKey，spec 决策 3/9）：chat flow 传本轮的 effective target
+// （providerKey + modelKey）：chat flow 传本轮的 effective target
 // （会话 provider_key/model_key > agent 绑定），于是「会话换了 target」不必换 backend、
-// 也不必污染 agent 绑定就能改上游。providerKey 为空 = CLI 登录态（只供 hook inbox）。
+// 也不必污染 agent 绑定就能改上游。providerKey 为空 = CLI 登录态（只供 hook 上报位置）。
 func (g *Gateway) IssueTokenFor(
 	_ context.Context, backend *engine_profile_entity.Backend, providerKey, modelKey string, ttl time.Duration,
 ) (string, error) {

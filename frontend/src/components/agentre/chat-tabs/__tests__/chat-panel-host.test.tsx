@@ -371,7 +371,7 @@ describe("ChatPanelHost", () => {
     expect(screen.getByText("new agent Eng")).toBeInTheDocument();
   });
 
-  it("ChatPanel 触发 onSidebarShouldReload 同步刷新 chat-agents + 索引已加载的 scope (修复新建会话不进左栏)", () => {
+  it("ChatPanel 触发 onSidebarShouldReload 同步刷新 chat-agents + 索引已加载的 scope (新建会话要进左栏)", () => {
     const chatReload = vi
       .spyOn(useChatAgentsStore.getState(), "reload")
       .mockResolvedValue();

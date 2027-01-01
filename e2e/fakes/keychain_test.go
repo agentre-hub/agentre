@@ -14,8 +14,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/keychain"
 )
 
-// e2e keychain 边界(docs/specs/2026-08-12-agentred-service-runtime-fixes.md「E2E
-// keychain 初始化与安全边界」):AGENTRE_KEYCHAIN_DIR 必须在 bootstrap 装配 Server /
+// e2e keychain 边界:AGENTRE_KEYCHAIN_DIR 必须在 bootstrap 装配 Server /
 // Remote Device 之前生效,让 Server Add、ConnPool、watcher 与 e2e seeding 共享同一个
 // file backend;失败则启动直接终止,绝不回退生产 system keychain。keychain 的选择在
 // bootstrap(internal/bootstrap/keychain.go,不带 build tag)完成,这里验证它与 fakes

@@ -288,7 +288,7 @@ function useChatActions({
     setSendInFlight(true);
     // 调用点都是 void doSend(...) fire-and-forget；这里必须自吞错误成 notice，
     // 否则 RPC 失败时 UI 完全无声（用户在 composer 干瞪眼）。doEnqueue 的 fallback
-    // 也走这里，set notice 后不 rethrow，正好顶替 doEnqueue 原本的 setNotice。
+    // 也走这里，set notice 后不 rethrow，doEnqueue 因此不必再 setNotice。
     try {
       // 派到另一台桌面端：空会话态且派发选中的是另一台桌面端（kind=desktop）时，新建
       // 会话走 peer RunFresh（对端真实会话 id 回传），不走本地 Send。agentred 与本机不变。
@@ -338,7 +338,7 @@ function useChatActions({
           permissionModeOverride ??
           (isModeSwitchable ? permissionModeValue : ""),
         // 新建会话首发前预选：瞬态 ModelTarget 随 SendRequest.ProviderKey/ModelKey 透传,
-        // 与 Session 一同落库（spec 2026-08-11「新建与已有会话流程」）。已有会话后端忽略
+        // 与 Session 一同落库。已有会话后端忽略
         // 该字段（改 target 走 SetChatSessionModelTarget）。
         ...(targetSessionId === 0 && cliModelMode
           ? { cliModelMode, cliModel: cliModel ?? "" }
@@ -346,7 +346,7 @@ function useChatActions({
         ...(targetSessionId === 0 && providerKey
           ? { providerKey, modelKey }
           : {}),
-        // 草稿态选中的思考力度：同一条规则（spec 2026-09-01「新建会话」），随首条
+        // 草稿态选中的思考力度：同一条规则，随首条
         // 消息与 Session 一同落库。空串 = 跟随后端配置，不必发（后端缺省即空）；
         // 已有会话由后端忽略（改档位走 SetChatSessionReasoningEffort）。
         ...(targetSessionId === 0 && reasoningEffort

@@ -15,7 +15,7 @@ type AgentLookup interface {
 }
 
 // EngineLookup 成员生效的引擎配置（成员 › 部门链 › 账号默认）；都没有回 nil。技能包 ID
-// 按它的运行时区分，授权也按它校验（spec 2026-11-25 决策 9）。
+// 按它的运行时区分，授权也按它校验。
 type EngineLookup interface {
 	Effective(ctx context.Context, agentID int64) (*engine_profile_entity.EngineProfile, error)
 }
@@ -26,7 +26,7 @@ type Placement interface {
 	MemberDevices(ctx context.Context, agentID int64) ([]Device, error)
 }
 
-// CLIPaths 本机某运行时的 CLI 路径覆盖（按（运行时类型, 设备）存，决策 13）；空 = 自动探测。
+// CLIPaths 本机某运行时的 CLI 路径覆盖（按（运行时类型, 设备）存）；空 = 自动探测。
 type CLIPaths interface {
 	LocalCLIPath(ctx context.Context, runtimeType string) (string, error)
 }

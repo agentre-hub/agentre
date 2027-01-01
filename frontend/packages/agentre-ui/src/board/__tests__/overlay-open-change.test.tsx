@@ -1,4 +1,4 @@
-// 手机 PWA 整修（D1）：宿主用自己的历史层让系统返回键关浮层，所以包内四块浮层都要
+// 手机 PWA 整修：宿主用自己的历史层让系统返回键关浮层，所以包内四块浮层都要
 // 能「说出开合」并「被外部关掉」。全部可选；不传时与桌面一致。
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -20,7 +20,7 @@ beforeAll(() => {
 const ports = { onMove: vi.fn(), onEdit: vi.fn(), onDelete: vi.fn() };
 const card = { id: 7, stage: "todo" as const, title: "写文档" };
 
-describe("D1 看板筛选弹层", () => {
+describe("看板筛选弹层", () => {
   const bar = (over: Partial<React.ComponentProps<typeof BoardFilterBar>>) => (
     <BoardFilterBar
       query={EMPTY_BOARD_QUERY}
@@ -65,7 +65,7 @@ describe("D1 看板筛选弹层", () => {
   });
 });
 
-describe("D1 项目范围弹层", () => {
+describe("项目范围弹层", () => {
   const picker = (
     over: Partial<React.ComponentProps<typeof ProjectScopePicker>>,
   ) => (
@@ -103,7 +103,7 @@ describe("D1 项目范围弹层", () => {
   });
 });
 
-describe("D1 卡片菜单", () => {
+describe("卡片菜单", () => {
   it("触屏档：菜单开合回调，menuOpen={false} 关掉已开的菜单", async () => {
     const onMenuOpenChange = vi.fn();
     const user = userEvent.setup();
@@ -181,7 +181,7 @@ describe("D1 卡片菜单", () => {
   });
 });
 
-describe("D1 任务 ⋯ 菜单", () => {
+describe("任务 ⋯ 菜单", () => {
   const form = (
     over: Partial<React.ComponentProps<typeof TaskFormShell>> = {},
   ) => (

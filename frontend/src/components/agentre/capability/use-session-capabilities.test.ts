@@ -40,7 +40,7 @@ describe("useSessionCapabilities", () => {
     );
   });
 
-  // 会话思考力度选择器按这一位渲染或整颗不渲染(spec 2026-09-01 决策 6),所以
+  // 会话思考力度选择器按这一位渲染或整颗不渲染,所以
   // "reasoning_effort" 必须是这条查询认识的能力名,而不是被 Capability 联合类型挡在
   // 外面的字符串。
   it("surfaces reasoning_effort for a supporting backend and withholds it for openclaw", async () => {

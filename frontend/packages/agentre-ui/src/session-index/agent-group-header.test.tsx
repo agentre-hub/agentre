@@ -112,7 +112,7 @@ describe("AgentGroupHeader", () => {
     ).not.toBeInTheDocument();
   });
 
-  describe("组头也画 Agent 的完整身份（决策 17）", () => {
+  describe("组头也画 Agent 的完整身份", () => {
     const renderWithIdentity = (identity: {
       avatarIcon?: string;
       avatarDataUrl?: string;

@@ -163,7 +163,7 @@ func TestLLMProviderRepo_DeleteWithModels(t *testing.T) {
 	convey.Convey("DeleteWithModels", t, func() {
 		ctx, mock, repo := setupLLMProviderRepoTest(t)
 
-		convey.Convey("Provider 与其 Models 在同一事务内原子软删除（spec：无引用 Provider 的删除事务同时移除其 Models）", func() {
+		convey.Convey("Provider 与其 Models 在同一事务内原子软删除（无引用 Provider 的删除事务同时移除其 Models）", func() {
 			mock.ExpectQuery("SELECT `provider_key` FROM `llm_providers` WHERE id = \\?").
 				WillReturnRows(sqlmock.NewRows([]string{"provider_key"}).AddRow("pk"))
 			mock.ExpectBegin()
@@ -408,8 +408,8 @@ func modelRowsWithTimes() *sqlmock.Rows {
 	})
 }
 
-// TestLLMProviderRepo_UpsertFromSync 覆盖 Problem 4：下行更新已存在的供应商 / 模型行
-// 时，UpsertFromSync 此前用 tx.Save 整行覆盖，把 createtime 与六列同步元数据（含
+// TestLLMProviderRepo_UpsertFromSync：下行更新已存在的供应商 / 模型行时，
+// UpsertFromSync 不能把 createtime 与六列同步元数据（含
 // sync_version，恢复流程借它当上行基版本）写成 0。断言直接读调用方传入的 p / model
 // 指针——它们就是最终交给 tx.Save 的那份值，比逐列匹配 UPDATE 的 SQL 参数更不脆弱、
 // 且同样精确地锚住「写库的到底是什么」这个观察点。
@@ -462,7 +462,7 @@ func TestLLMProviderRepo_UpsertFromSync(t *testing.T) {
 			assert.Equal(t, int64(1000), p.Createtime, "createtime 保留原值，不被下行覆盖成 0")
 			assert.GreaterOrEqual(t, p.Updatetime, before, "updatetime 记为本次落地时刻")
 			assert.Equal(t, int64(7), p.SyncAccountID, "同步元数据保留原值")
-			assert.Equal(t, int64(42), p.SyncVersion, "sync_version 保留原值——恢复流程拿它当上行基版本（Problem 4）")
+			assert.Equal(t, int64(42), p.SyncVersion, "sync_version 保留原值——恢复流程拿它当上行基版本")
 			assert.Equal(t, int64(2000), p.SyncUpdatedAt)
 			assert.EqualValues(t, "device-a", p.SyncOriginFingerprint)
 			assert.Equal(t, int64(0), p.SyncDeletedAt)
@@ -600,7 +600,7 @@ func TestLLMProviderRepo_UpdateModel(t *testing.T) {
 
 		convey.Convey("model_key 不可变：UPDATE 不包含 model_key 列", func() {
 			// 枚举 GORM Save+Omit(model_key) 的 SET 列，逐字不含 model_key —— 一旦
-			// 实现把 model_key 写进 UPDATE，这条 regex 匹配不到 → RED。
+			// 实现把 model_key 写进 UPDATE，这条 regex 就匹配不到。
 			mock.ExpectBegin()
 			mock.ExpectExec("UPDATE `llm_provider_models` SET "+
 				"`provider_id`=\\?,`model_id`=\\?,`name`=\\?,`context_window`=\\?,`max_output`=\\?,"+

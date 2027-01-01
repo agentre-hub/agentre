@@ -147,7 +147,7 @@ function fields(
 }
 
 describe("buildEngineProfileDraft default model", () => {
-  // spec 2026-10-26 决策 7：CLI 登录态下三种 CLI 都能存一个默认模型，codex 用自己的
+  // CLI 登录态下三种 CLI 都能存一个默认模型，codex 用自己的
   // 模型 id、pi 用 "provider/id"；绑定供应商期间该值保留但被忽略。
   it("Given a codex backend, When a CLI model is chosen, Then defaultModel is kept (trimmed) instead of cleared", () => {
     expect(

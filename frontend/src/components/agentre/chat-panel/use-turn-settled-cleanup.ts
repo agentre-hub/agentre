@@ -33,8 +33,7 @@ export function useTurnSettledCleanup({
   reloadSession: () => Promise<void>;
   onSidebarShouldReload?: () => void;
 }): void {
-  // 这条 store 订阅只喂本 hook:谁读 doneTick / lastDoneEvent 谁去订阅(组件原先在
-  // 自己身上订阅,抽出来之后那份订阅就没有第二个读者了)。
+  // 这条 store 订阅只喂本 hook:谁读 doneTick / lastDoneEvent 谁去订阅。
   //   每次 turn 结束(done/error/aborted/closed/steer_consumed)bumpDone 自增 doneTick,
   //   下面的 lastSeenDoneTickRef effect 据此触发 reload + 副作用。
   const liveStatus = useSessionStatusStore((s) =>
@@ -78,10 +77,9 @@ export function useTurnSettledCleanup({
       setMessages((prev) => applyTurnEnd(prev, ev));
       void reloadSession();
       if (turnEnded) onSidebarShouldReload?.();
-    } else if (ev.kind === "closed") {
-      // closed 单独出现(没先来 done/error)通常意味着 wails 端被关掉,不算 turn 结束,
-      // 不主动 reload 也不动 errorText —— 与旧版行为对齐。
     }
+    // closed 单独出现(没先来 done/error)通常意味着 wails 端被关掉,不算 turn 结束:
+    // 不主动 reload 也不动 errorText。
   }, [
     doneTick,
     lastDoneEvent,

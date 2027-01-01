@@ -16,12 +16,11 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
 
-// TestDescriptorMatchesImportPath 守的是「有人手工编辑生成文件」这一类事故。
+// TestDescriptorMatchesImportPath 守的是「有人手工编辑生成文件」这一类错误。
 //
 // wire.pb.go 的 rawDesc 是长度前缀的 protobuf 字节串，其中嵌着 go_package。对它做
 // 朴素的字符串替换（例如一次仓库改名 sed）会改动字符串却不改前面的长度字节，descriptor
 // 解析随即越界 panic —— 而这在编译期完全看不出来，`go build ./...` 照样是绿的。
-// agentre-server 的那份手工拷贝就是这样在 6f49fa6 里被改坏的。
 //
 // 断言取 descriptor 自己记录的 go_package，与生成包在运行期的真实 import path 比对：
 // 前者来自必须被成功解析的 rawDesc（因此覆盖了 panic 那一路），后者由 Go 工具链给出，
@@ -71,7 +70,7 @@ func TestForkSessionIsFieldThirtyThree(t *testing.T) {
 // 协议字段在二进制编码上看不出任何差别(号不变),编译期也抓不到——两端各自的生成
 // 代码都会照自己那份 .proto 编译通过,只有 JSON 名与 TS 产物会悄悄分家。
 //
-// 字段来自 docs/specs/2026-08-27-schema-overhaul.md 决策 16:会话「最后活动时刻」叫
+// 会话「最后活动时刻」叫
 // last_message_at(不叫 updated_at ——那个名字会被 GORM 当成行更新时刻自动改写)。
 func TestRenamedFieldsCarryTheAlignedNames(t *testing.T) {
 	t.Parallel()

@@ -39,7 +39,7 @@ type Endpoint struct {
 	baseFromHandshake bool
 	// codexSandbox 为 true 表示运行在断网的 Codex 沙箱里（环境里有
 	// CODEX_SANDBOX_NETWORK_DISABLED，codex 给每个断网的沙箱都注入，含 Linux）：它挡住
-	// 回环拨号，拨号失败时要说明这一点。不看 CODEX_SANDBOX=seatbelt：spec 决策 21 下
+	// 回环拨号，拨号失败时要说明这一点。不看 CODEX_SANDBOX=seatbelt：
 	// workspace-write 沙箱的网络是开的，macOS 上它照样在，那时拨不通与沙箱无关。在 Resolve
 	// 里取一次，dialFailure 不再读环境。
 	codexSandbox bool
@@ -73,7 +73,7 @@ func ResolveDesktop() (Endpoint, error) {
 const codexSandboxHint = "the Codex sandbox blocks the local Agentre gateway"
 
 // codexSandboxEngineProfileAdvice 是会话 token 由 Agentre 注入时（TokenFromEnv）跟在提示后的出口：
-// 按 spec 决策 21，带会话凭证、引擎配置的沙箱为 workspace-write 时 Agentre 会为 Codex 打开沙箱网络。
+// 带会话凭证、引擎配置的沙箱为 workspace-write 时 Agentre 会为 Codex 打开沙箱网络。
 // 没有会话 token 的 Codex 不是 Agentre 带凭证启动的，这条出口对它不成立。
 const codexSandboxEngineProfileAdvice = ": set the sandbox of this Agentre engine profile to workspace-write"
 

@@ -212,7 +212,7 @@ type ChatPanelProps = {
   newSessionSeed?: NewSessionSeed;
   /** 新会话首发成功后回调，父级用来同步 selectedSessionId/agentId。*/
   onSessionCreated?: (sessionId: number, agentId: number) => void;
-  /** 新建会话派到一台远端桌面端（R18）成功后回调，父级关掉新建 Tab 并打开 Peer Tab。*/
+  /** 新建会话派到一台远端桌面端成功后回调，父级关掉新建 Tab 并打开 Peer Tab。*/
   onPeerSessionCreated?: (peer: {
     fingerprint: string;
     // 派到远端桌面端的那条对话按 conversation_id 寻址，不是本机 chat_sessions.id。
@@ -271,7 +271,7 @@ function ChatPanel({
   const { queued: queuedItems, undelivered: undeliveredItems } =
     useMessageQueueView(sessionId);
   const [notice, setNotice] = React.useState<ChatPanelNotice | null>(null);
-  // 新会话「在哪台设备上跑」与「这次改用」的引擎配置（规格 2026-11-25「会话」）：只在空
+  // 新会话「在哪台设备上跑」与「这次改用」的引擎配置：只在空
   // 会话态生效的瞬态选择，随首发 Send 透传（SendRequest.ExecDevice / EngineProfileID）。
   // 看板任务的种子点名了就从它起手。每个 tab 独立的 ChatPanel 实例随 tab 重新挂载，不必
   // 手动按 agent / session 重置。
@@ -289,7 +289,7 @@ function ChatPanel({
   // 设备芯片的参数变了、新方案还没回来：手里的派发结果是旧参数算的，先拦住发送。
   const [newSessionTargetPending, setNewSessionTargetPending] =
     React.useState(false);
-  // 新建对话页（规格 2026-12-23-home-redesign）：首发前的样子，发出后原地变成对话。
+  // 新建对话页：首发前的样子，发出后原地变成对话。
   const isNewConversation =
     !sessionId && Boolean(newSessionAgent || onNewSessionSelect);
   // 换了 Agent：换用的引擎配置与派发结果都是给上一个 Agent 的，不再成立；手动选的设备
@@ -342,7 +342,7 @@ function ChatPanel({
   useProviderChangeReload(reloadSession);
   // 面板真正在屏幕上可见：切到其它 Tab 或切离 /chat 路由（外层 display:none）时均为 false。
   const panelShown = usePanelShown();
-  // 编辑区分屏（spec「编辑区与文件」）：会话开着文件时对话 | 文件 两栏；文件占满时
+  // 编辑区分屏：会话开着文件时对话 | 文件 两栏；文件占满时
   // 内容页缩成左侧窄栏——头部让位、转录收起（不卸载），换成「最后一条用户消息 +
   // 正在执行的动作」，输入框还是原来那一个（同一个实例，草稿不丢）。
   const fileFull = useEditorSplit(session?.id ?? 0).layout === "file-full";
@@ -365,7 +365,7 @@ function ChatPanel({
         ?.focus(),
     [],
   );
-  // 分叉成功打开的新 tab 一进来就能打字（spec 2026-12-04「分叉流程」3）：chat-tabs
+  // 分叉成功打开的新 tab 一进来就能打字：chat-tabs
   // store 给这条会话记过一条一次性的「打开后聚焦输入框」请求，本次挂载读一次就消费掉。
   // 用 state 初值而不是订阅，是因为请求只对“挂载这一下”有意义：之后 Composer 的
   // autoFocusOnMount 翻回去不该触发任何动作，重挂载（关掉再从侧栏打开）也不该再抢焦点。
@@ -577,14 +577,14 @@ function ChatPanel({
   // 一并关掉，不靠 JSX 里散落的 `caps?.has(...)` 各自记账。
   const composerCaps = deriveComposerCapabilities(caps, activeBackendType);
   const isModeSwitchable = composerCaps.canSetPermissionMode;
-  // reasoning_effort 能力位为假时(openclaw)整颗控件不渲染,不是置灰(spec 决策 6)。
+  // reasoning_effort 能力位为假时(openclaw)整颗控件不渲染,不是置灰。
   const supportsReasoningEffort = composerCaps.supportsReasoningEffort;
   const canStopBackgroundTask = composerCaps.canStopBackgroundTask;
   const supportsImageInput = composerCaps.supportsImageInput;
   const supportsCompactRPC = composerCaps.supportsCompact;
   const canSteer = composerCaps.canSteer;
   const canGenerateTitle = Boolean(caps?.has("generate_title"));
-  // 重新生成 / 编辑 / 分叉同属 fork_session 一组（spec 2026-12-04 决策 5/6）：
+  // 重新生成 / 编辑 / 分叉同属 fork_session 一组：
   // 不传处理函数，共享转录行就不画图标，ACP / Hermes / OpenClaw 会话不再出现
   // 点了才报错的按钮。
   const supportsForkSession = composerCaps.supportsForkSession;
@@ -741,7 +741,7 @@ function ChatPanel({
     },
     [sessionId, t],
   );
-  // 引擎配置（规格 2026-11-25「会话」）：新会话所用的那份（换用的，否则成员生效的）决定
+  // 引擎配置：新会话所用的那份（换用的，否则成员生效的）决定
   // 模型胶囊跟随谁、CLI 目录与权限预设；首发派到另一台桌面端时带它的账号级同步身份。
   // 模型胶囊弹层顶部的「引擎配置」一节在新会话里可换，第一轮发出后只读显示钉住的那份。
   const { profiles: engineProfiles, loaded: engineProfilesLoaded } =
@@ -827,9 +827,8 @@ function ChatPanel({
 
   // ProviderPill:composer 里的 LLM 供应商选择器。新建会话（sessionId===0）与已有
   // 会话共用同一颗 pill（同一组件、同一弹层、同一位置），差异只在数据来源与禁用
-  // 条件（规格 2026-08-10「已有会话切换 LLM 供应商」决策 10，取代 2026-08-09 决策 7
-  // 的「已有会话不渲染任何切换器」）：不可切换（openclaw / 无兼容供应商 / 加载中）
-  // 时 pill 常显但 disabled + tooltip 说明原因，不再隐藏。
+  // 条件：不可切换（openclaw / 无兼容供应商 / 加载中）
+  // 时 pill 常显但 disabled + tooltip 说明原因，不隐藏。
   // 新建会话的绑定供应商来自 newSessionAgent（尚无 session 行）；已有会话来自
   // ChatSessionDetail.agentProviderKey / agentModelKey / providerKey / modelKey。已有会话
   // 选中后立即持久化（SetChatSessionModelTarget），成功再 reloadSession() 把新追加的
@@ -852,8 +851,7 @@ function ChatPanel({
     sessionId > 0 ? session?.agentModelKey : draftBoundModelKey;
 
   const providerPill = useProviderPill({
-    // CLI 自带模型目录按会话钉住的引擎配置（新会话：所用的那份）在它那台设备上取
-    // （规格 2026-11-25「会话」）。
+    // CLI 自带模型目录按会话钉住的引擎配置（新会话：所用的那份）在它那台设备上取。
     engineProfileId:
       sessionId > 0 ? session?.engineProfileId : newSessionEngine?.id,
     engineSection,
@@ -891,8 +889,8 @@ function ChatPanel({
         },
   );
 
-  // ReasoningEffortPill:composer 底栏 trailing 侧的会话级思考力度控件(spec
-  // 2026-09-01 决策 6/9)。后端未声明 reasoning_effort 能力(openclaw)时
+  // ReasoningEffortPill:composer 底栏 trailing 侧的会话级思考力度控件。后端未声明 reasoning_effort
+  // 能力(openclaw)时
   // supportsReasoningEffort 为假,整颗控件不渲染,这里的 hook 调用本身不受影响
   // (React Hooks 规则:hook 无条件调用,渲染与否由下面的 JSX 条件控制)。
   //
@@ -1028,7 +1026,7 @@ function ChatPanel({
     cliModel: providerPill.cliModel,
     providerKey: providerPill.providerKey,
     modelKey: providerPill.modelKey,
-    // 草稿态选中的思考力度随首条消息与会话一同落库(spec 2026-09-01「新建会话」),
+    // 草稿态选中的思考力度随首条消息与会话一同落库,
     // 与上面那对瞬态 ModelTarget 同一条路;已有会话由后端忽略这一格。
     reasoningEffort: reasoningEffortPill.value,
     recordDraftTarget: providerPill.recordDraftTarget,
@@ -1371,7 +1369,7 @@ function ChatPanel({
             max={composerContextUsage.max}
           />
         ) : null}
-        {/* 紧邻提交键(决策 9):trailingControls 整体排在 ChatComposer
+        {/* 紧邻提交键:trailingControls 整体排在 ChatComposer
             的提交键之前,这里放在片段末尾让它成为 trailing 侧最靠右
             的一个。 */}
         {supportsReasoningEffort ? (
@@ -1523,7 +1521,7 @@ function ChatPanel({
 
   // ── 头部 ──
   // 头部在「已有会话 / 加载中 / 加载失败」三态都渲染，高度写死为两行标题的高度、内容
-  // 整块垂直居中：切 tab、标题长短都不再顶动版面（规格 2026-08-23 决策 2/3）。新建对话页
+  // 整块垂直居中：切 tab、标题长短都不再顶动版面。新建对话页
   // 没有头部：Agent、项目与设备就在输入框里。
   const liveSessionTitle = useSessionMetaStore((s) =>
     session ? s.metas.get(session.id)?.title : undefined,
@@ -1593,8 +1591,8 @@ function ChatPanel({
 
   const panel = (
     <TooltipProvider delayDuration={200}>
-      {/* Wails 事件订阅器现在挂在 App 顶层的 <ChatStreamsHost />,跨路由长存,
-          ChatPanel 这里只读 store 状态、不再自己订阅。 */}
+      {/* Wails 事件订阅器挂在 App 顶层的 <ChatStreamsHost />,跨路由长存,
+          ChatPanel 这里只读 store 状态、不自己订阅。 */}
 
       {showEmpty ? (
         (emptyState ?? null)
@@ -1726,7 +1724,7 @@ function ChatPanel({
                     data-testid="chat-transcript-scroll"
                     hidden={fileFull}
                     onScroll={handleTranscriptScroll}
-                    // 「下面还会变」由这一条 busy 说，骨架自己对读屏隐身（决策 9）。
+                    // 「下面还会变」由这一条 busy 说，骨架自己对读屏隐身。
                     aria-busy={awaitingTranscript}
                     className="transcript-fade-top min-h-0 flex-1 overflow-auto px-7 pt-6"
                   >
@@ -1820,12 +1818,12 @@ function ChatPanel({
                 )}
 
                 {/* ── 输入带 ──
-                    转录、通知、离线横幅、守卫、输入框共用同一条列（决策 5）：左右
+                    转录、通知、离线横幅、守卫、输入框共用同一条列：左右
                     内边距与转录同值，内容让出 28px 头像列 + gap-3 再封顶
                     --container-measure —— 输入框的第一个字符与消息正文的第一个字符
                     落在同一条竖线上。
-                    边界跟随贴底（决策 6）：贴底 = 一整片，没有渐隐；未贴底 = 一段向上
-                    渐隐把末行压掉一半，读作"下面还有"——不画分隔线（无边框改版）。
+                    边界跟随贴底：贴底 = 一整片，没有渐隐；未贴底 = 一段向上
+                    渐隐把末行压掉一半，读作"下面还有"——不画分隔线。
                     信号复用 showBackToBottom（与「回到底部」浮层同条件），零新状态。 */}
                 <div
                   data-testid="chat-composer-band"
@@ -1861,7 +1859,7 @@ function ChatPanel({
                     ) : null}
                     <UnsavedTurnNotice sessionId={sessionId} />
 
-                    {/* 会话所在设备已移除（spec 2026-11-30）：与下面的离线二选一。 */}
+                    {/* 会话所在设备已移除：与下面的离线二选一。 */}
                     {session && session.deviceID && session.deviceRemoved ? (
                       <MachineRemovedBanner
                         machineName={session.deviceName}
@@ -1878,7 +1876,7 @@ function ChatPanel({
                       />
                     ) : null}
 
-                    {/* 会话所在机器离线（R15b）：钉住的档在远端且当前离线，续轮不会改派——
+                    {/* 会话所在机器离线：钉住的档在远端且当前离线，续轮不会改派——
                   给一条走得通的路，而不是让用户对着卡死的输入框干等。 */}
                     {session &&
                     session.deviceID &&
@@ -1902,7 +1900,7 @@ function ChatPanel({
                     <ChatComposer
                       ref={composerRef}
                       sending={sendInFlight}
-                      // 已有会话的这一轮在跑时提交位让给停止键,Esc 也能停(C2)。
+                      // 已有会话的这一轮在跑时提交位让给停止键,Esc 也能停。
                       running={!!session && canStop}
                       runningDelivery={composerCaps.runningDelivery}
                       onStop={session ? handleComposerStop : undefined}
@@ -2040,7 +2038,7 @@ function ChatPanel({
       ? "remote"
       : "local"
     : undefined;
-  // 转录链接按会话已认领的工作根归属(spec「文件链接」),与标题栏胶囊同一份集合。
+  // 转录链接按会话已认领的工作根归属,与标题栏胶囊同一份集合。
   const claimedRoots = useSessionRoot(session?.id ?? 0).roots;
   const sessionCwd = session?.cwd ?? "";
   const linkRoots = React.useMemo(

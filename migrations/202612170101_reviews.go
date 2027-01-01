@@ -5,16 +5,13 @@ import (
 	"gorm.io/gorm"
 )
 
-// migration202612170101 建审阅模块的六张表：审阅、轮次动态、对话串、评论、清单标记与
-// 仅本地的附件缓存状态表（spec docs/specs/2026-12-10-local-branch-review.md）。
+// migration202612170101 建审阅：审阅、轮次动态、对话串、评论、清单标记，以及仅本地的附件缓存状态。
 //
-// 前五张表是账号级同步对象，六列 SyncMeta 与其余账号级表同名同型，同步标识的唯一
-// 索引必须是 `WHERE sync_id != ”` 的部分索引——本仓 DDL 的 sync_id 一律 not null
-// default ”，没有这一步多行空标识会互撞。
+// 前五张是账号级同步对象，同步标识的唯一索引必须是只收非空值的部分索引：
+// sync_id 一律 not null 且缺省为空串，否则多行空标识会互撞。
 //
-// reviews.id 就是桌面端本机编号 #N（与看板任务一致，只在这台机器上有意义、不进
-// 同步载荷）。业务状态列叫 review_status，与本表的本地可见性 status 区分开。
-// review_attachments 仅记录本机磁盘上的附件上传/重试与引用时刻，不同步。
+// reviews.id 就是桌面端本机编号 #N，只在这台机器上有意义、不进同步载荷。业务状态列叫
+// review_status，status 是本地可见性。review_attachments 只记本机磁盘上附件的上传 / 重试与引用时刻。
 func migration202612170101() *gormigrate.Migration {
 	return &gormigrate.Migration{
 		ID: "202612170101",

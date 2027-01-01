@@ -35,7 +35,7 @@ export interface PortForwardMappingView {
   id: string;
   /**
    * 设备规范化之后的目标，形如 `"http://127.0.0.1:3000"` 或
-   * `"https://192.168.1.5:8443"`——总是带着端口(规格「映射与目标」)。行上按
+   * `"https://192.168.1.5:8443"`——总是带着端口。行上按
    * `formatPortForwardTarget` 显示：环回目标只显示端口，其余显示完整目标。
    */
   target: string;
@@ -85,8 +85,8 @@ export interface PortForwardSectionProps {
   className?: string;
   /**
    * 新增映射：目标输入接受 `3000` / `host:port` / `http(s)://host[:port]` 三种
-   * 写法(规格「映射与目标」),https 目标才出现「忽略证书错误」勾选框。表单本身
-   * 是本组件唯一的实现(规格「控制台界面」),宿主只接这一个提交回调 —— resolve
+   * 写法,https 目标才出现「忽略证书错误」勾选框。表单本身
+   * 是本组件唯一的实现,宿主只接这一个提交回调 —— resolve
    * 关表单,reject 把 `error.message` 原样显示在表单里(判定权威恒在设备侧,拒绝
    * 理由由宿主翻成这条消息,包内不认业务码)。**缺席即不渲染新增入口**。
    */

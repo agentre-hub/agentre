@@ -16,7 +16,7 @@ describe("DeviceTag", () => {
     expect(screen.queryByRole("img", { name: "Offline" })).toBeNull();
   });
 
-  it("远端 offline: 离线图标(名「离线」) + deviceName, 不再写 offline 字样", () => {
+  it("远端 offline: 离线图标(名「离线」) + deviceName, 不写 offline 字样", () => {
     const { container } = render(
       <DeviceTag deviceId="7" deviceName="mac-mini" online={false} />,
     );
@@ -37,7 +37,7 @@ describe("DeviceTag", () => {
     expect(container.firstElementChild).toHaveTextContent(/^mac-mini · 2h$/);
   });
 
-  // spec 2026-11-30「会话所在设备已移除」：这一档不能写成离线——那会让人对着一条
+  // 这一档不能写成离线——那会让人对着一条
   // 永远等不回来的机器等。名字由调用方给（后端答出的最后一个名称，没有时指纹前 12 位），
   // 悬停给全指纹。
   it("已移除: 只显示名字, 不说离线, 也不挂离线图标", () => {

@@ -2,8 +2,7 @@ import { initialOf } from "../session-index/glyph";
 import { AgentAvatar, type AgentAvatarSize } from "../ui/agent-avatar";
 
 /**
- * 部门的身份记号：预设 ▸ 图标 ▸ 部门名首字，画在部门主题色上（规格 2026-11-02
- * 「预置头像」的优先级表）。
+ * 部门的身份记号：预设 ▸ 图标 ▸ 部门名首字，画在部门主题色上。
  *
  * 三档与 Agent / 项目那两枚同源，直接复用 `AgentAvatar` —— 尺寸、圆角、可及名与
  * 「预设整格画图、不叠色底」都在那一层实现好了，这里只补一条部门自己的规则：兜底

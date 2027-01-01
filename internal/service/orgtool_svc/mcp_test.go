@@ -18,7 +18,7 @@ import (
 )
 
 // newTestSvc 构造一个全新的 orgtoolSvc(避免 Default() 单例跨测试串台),只接 AgentLookup
-// 与 OrgQuery —— 本任务读路径只用到这两个依赖。
+// 与 OrgQuery —— 读路径只用到这两个依赖。
 func newTestSvc(lookup AgentLookup, query OrgQuery) *orgtoolSvc {
 	s := newOrgtoolSvc()
 	s.RegisterDeps(query, nil, nil, lookup, nil)

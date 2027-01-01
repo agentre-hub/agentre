@@ -5,15 +5,21 @@ import (
 	"gorm.io/gorm"
 )
 
-// migration202612150101 新增插件、市场来源、网页应用、本机程序应用、应用/插件会话关联五张表，
-// 并为 agents 增加 ui_enabled 开关列（存量默认开启）。
+// migration202612150101 建插件与应用：市场来源、插件、预装记录、网页应用、本机程序应用，以及应用 /
+// 插件与会话的关联。
+//
+// plugins：device_state_json 只属于这台设备、不进同步；claimed_at 是用户最近一次安装或启用它的
+// 时间，几个插件接管同一项内容时据此决定由谁显示；auto_grant 与 excluded_agent_sync_ids_json
+// 表达「新建的成员自动可用，除了这几个」。
+//
+// plugin_preinstalls：随产品附带的插件每台设备只预装一次，删掉插件不删这条记录。
+//
+// web_apps 的 panel_json 与 shareable 抄自清单：网页应用装好后不留目录，只能随行保存。
 func migration202612150101() *gormigrate.Migration {
 	return &gormigrate.Migration{
 		ID: "202612150101",
 		Migrate: func(tx *gorm.DB) error {
 			for _, stmt := range []string{
-				`ALTER TABLE agents ADD COLUMN ui_enabled BOOLEAN NOT NULL DEFAULT 1`,
-
 				`CREATE TABLE plugin_sources (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	name TEXT NOT NULL,
@@ -48,6 +54,10 @@ func migration202612150101() *gormigrate.Migration {
 	link_json TEXT NOT NULL DEFAULT '',
 	local_only BOOLEAN NOT NULL DEFAULT 0,
 	local_dir TEXT NOT NULL DEFAULT '',
+	auto_grant BOOLEAN NOT NULL DEFAULT 0,
+	excluded_agent_sync_ids_json TEXT NOT NULL DEFAULT '[]',
+	device_state_json TEXT NOT NULL DEFAULT '{}',
+	claimed_at BIGINT NOT NULL DEFAULT 0,
 	status INTEGER NOT NULL DEFAULT 1,
 	createtime BIGINT NOT NULL DEFAULT 0,
 	updatetime BIGINT NOT NULL DEFAULT 0,
@@ -61,12 +71,21 @@ func migration202612150101() *gormigrate.Migration {
 				`CREATE UNIQUE INDEX uniq_plugins_key_active ON plugins(key) WHERE status = 1`,
 				`CREATE UNIQUE INDEX uniq_plugins_sync_id ON plugins(sync_id) WHERE sync_id != ''`,
 
+				`CREATE TABLE plugin_preinstalls (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	plugin_key TEXT NOT NULL,
+	createtime BIGINT NOT NULL DEFAULT 0
+)`,
+				`CREATE UNIQUE INDEX uniq_plugin_preinstalls_key ON plugin_preinstalls(plugin_key)`,
+
 				`CREATE TABLE web_apps (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	name TEXT NOT NULL,
 	icon TEXT NOT NULL DEFAULT '',
 	html TEXT NOT NULL DEFAULT '',
 	origin_conversation_id TEXT NOT NULL DEFAULT '',
+	panel_json TEXT NOT NULL DEFAULT '',
+	shareable BOOLEAN NOT NULL DEFAULT 1,
 	status INTEGER NOT NULL DEFAULT 1,
 	createtime BIGINT NOT NULL DEFAULT 0,
 	updatetime BIGINT NOT NULL DEFAULT 0,

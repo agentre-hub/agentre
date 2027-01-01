@@ -19,7 +19,7 @@ import (
 // EventTurnEnd / EventDone / EventCancelled / EventCompacted / EventToolDelta /
 // EventMessageEnd / EventRetry 当前都不翻译:
 //   - TurnEnd / Done:由 Run() 把 ev.Usage / StopErr 写回 *RunResult,不下发独立事件。
-//   - Retry:builtin 不在 chat_svc 透传重试(spec §3 没要求;cago retry 仍生效,
+//   - Retry:builtin 不在 chat_svc 透传重试(cago retry 仍生效,
 //     UI 不显示)。
 //   - 其它细粒度:builtin 不下发。
 func translate(ev agent.Event) []agentruntime.Event {

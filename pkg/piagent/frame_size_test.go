@@ -13,7 +13,7 @@ import (
 )
 
 func TestStreamAcceptsValidSessionMetadataFrameLargerThanFourMiB(t *testing.T) {
-	// Given a supported image makes get_entries metadata exceed the old 4 MiB scanner cap,
+	// Given a supported image makes get_entries metadata exceed a 4 MiB scanner cap,
 	// When Pi returns that otherwise valid frame,
 	// Then the turn starts and anchor tracking continues normally.
 	imageData := strings.Repeat("A", 5*1024*1024)
@@ -42,7 +42,7 @@ func TestStreamScalesAnchorMetadataBeyondThreeImageHeavyTurns(t *testing.T) {
 	// Given a valid session within Agentre's supported image limits (4 × 5 MiB
 	// images per turn) has accumulated four image-heavy turns,
 	// When the pre/post-turn get_entries frames carry every accumulated image,
-	// Then framing/parsing scales past the old fixed cap and the exact post-turn
+	// Then framing/parsing scales past any fixed cap and the exact post-turn
 	// user entry is still extracted instead of silently losing the anchor.
 	const (
 		turns         = 4
@@ -173,7 +173,7 @@ func (r *repeatingByteReader) Read(p []byte) (int, error) {
 func TestTextAcceptsLargeRPCFrame(t *testing.T) {
 	// Pi repeats the accumulated partial assistant message on message_update
 	// frames. A large tool-call patch can therefore make one valid JSONL frame
-	// exceed the historical 4 MiB scanner limit.
+	// exceed a 4 MiB scanner limit.
 	largePartial := strings.Repeat("x", 5<<20)
 	script := strings.Join([]string{
 		`{"type":"response","command":"prompt","success":true}`,

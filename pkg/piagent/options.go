@@ -34,9 +34,6 @@ func WithCwd(path string) Option { return func(c *Client) { c.cwd = path } }
 // WithNoSession 使用 Pi 的临时 Session 模式（--no-session），不持久化 JSONL。
 func WithNoSession() Option { return func(c *Client) { c.noSession = true } }
 
-// WithSessionDir 设置 Pi session JSONL 的存储目录（--session-dir），独立于 cwd。
-func WithSessionDir(path string) Option { return func(c *Client) { c.sessionDir = path } }
-
 // WithSession 设置要恢复的 Pi session 文件路径或原生 ID（--session）。
 func WithSession(pathOrID string) Option { return func(c *Client) { c.session = pathOrID } }
 

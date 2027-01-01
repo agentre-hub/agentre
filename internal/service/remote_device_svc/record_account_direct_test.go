@@ -22,7 +22,7 @@ func validDelivery() remote_device_svc.AccountDirectDelivery {
 	}
 }
 
-// D6：从没见过的一台机器,账号下发直连内容,新建一行「来自账号的直连」——地址位是
+// 从没见过的一台机器,账号下发直连内容,新建一行「来自账号的直连」——地址位是
 // 下发列表的第一个（没直连成功过时的默认），全部地址落进 DirectURLsJSON，
 // TLS 是 pin-cert，凭据进 keychain,来源标记为 account。
 func TestRecordAccountDirect_NewRow(t *testing.T) {
@@ -53,7 +53,7 @@ func TestRecordAccountDirect_NewRow(t *testing.T) {
 	})
 }
 
-// D6 再下发：已有一行账号直连（比如证书轮换、地址变化，见 D16），新内容整体覆盖
+// 再下发：已有一行账号直连（比如证书轮换、地址变化），新内容整体覆盖
 // 旧的地址列表/地址位/证书，行不重建。
 func TestRecordAccountDirect_RedeliveryUpdatesExistingRow(t *testing.T) {
 	Convey("a second delivery to the same fingerprint updates the existing row in place", t, func() {
@@ -77,14 +77,14 @@ func TestRecordAccountDirect_RedeliveryUpdatesExistingRow(t *testing.T) {
 	})
 }
 
-// D6「地址位显示最近一次直连成功的那个地址」：这一行上次经直连连上的是第二个地址
+// 这一行上次经直连连上的是第二个地址
 // （RecordDirectSuccess 把地址位写成了它）。之后中转赢下竞速、账号握手再下发同一批
 // 地址时，地址位不能被打回列表的第一个——它仍在下发列表里，就仍是最近一次成功的地址。
 func TestRecordAccountDirect_RedeliveryKeepsLastDirectSuccessAddress(t *testing.T) {
 	Convey("a re-delivery that still lists the last successful direct address keeps it in the address slot", t, func() {
 		repo, _, kc, w, svc := setupSvc(t)
 		repo.EXPECT().ListDeleted(gomock.Any()).Return(nil, nil)
-		// 证书换过（D16），所以这次下发确实要写库——地址位就在这次写入里被观察到。
+		// 证书换过，所以这次下发确实要写库——地址位就在这次写入里被观察到。
 		existing := &paired_agentred_entity.PairedAgentred{
 			ID: 11, Name: "devbox", DaemonFingerprint: "sha256:abc",
 			URL: "wss://b:7456/rpc", TLSMode: "pin-cert", TLSCertPEM: "OLD-PEM",
@@ -102,7 +102,7 @@ func TestRecordAccountDirect_RedeliveryKeepsLastDirectSuccessAddress(t *testing.
 	})
 }
 
-// D6：账号收编来的纯中转行（IsRelayOnly，没有 LAN 地址）第一次收到直连下发时同样是
+// 账号收编来的纯中转行（IsRelayOnly，没有 LAN 地址）第一次收到直连下发时同样是
 // 「升级」这一行，而不是新建——否则同一台机器会在面板上变成两台。
 func TestRecordAccountDirect_UpgradesRelayOnlyRow(t *testing.T) {
 	Convey("a relay-only adopted row is upgraded in place, not duplicated", t, func() {
@@ -122,7 +122,7 @@ func TestRecordAccountDirect_UpgradesRelayOnlyRow(t *testing.T) {
 	})
 }
 
-// D14 的另一半：这一行已经是本机自己 LAN 配对来的（手动，非 relay-only、非
+// 这一行已经是本机自己 LAN 配对来的（手动，非 relay-only、非
 // account-direct），账号下发的内容不该覆盖它——手动配对永远赢。
 func TestRecordAccountDirect_ManuallyPairedRowWins(t *testing.T) {
 	Convey("delivery for an already manually-paired fingerprint is a no-op", t, func() {
@@ -140,7 +140,7 @@ func TestRecordAccountDirect_ManuallyPairedRowWins(t *testing.T) {
 	})
 }
 
-// D15：用户在本机移除过这台机器（软删行留在 ListDeleted 里），后续账号下发不得
+// 用户在本机移除过这台机器（软删行留在 ListDeleted 里），后续账号下发不得
 // 把它悄悄收回来——同 AdoptAccountDevices 的墓碑判据。
 func TestRecordAccountDirect_TombstonedFingerprintIsRefused(t *testing.T) {
 	Convey("a fingerprint the user removed does not get re-recorded", t, func() {
@@ -259,7 +259,7 @@ func TestRecordAccountDirect_RejectsIncompleteDelivery(t *testing.T) {
 	})
 }
 
-// D6：设备面板地址位显示最近一次直连成功的地址。
+// 设备面板地址位显示最近一次直连成功的地址。
 func TestRecordDirectSuccess(t *testing.T) {
 	Convey("updates the address slot when the address is in the row's delivered list", t, func() {
 		repo, _, _, _, svc := setupSvc(t)

@@ -19,8 +19,8 @@ describe("compareVersions", () => {
   });
 
   // 预发布段按 `.` 分节比，数字节按数值比：字面比法会把 beta.10 排在 beta.2 之前，
-  // 于是一台跑 beta.2 的机器在 beta.10 已经发布之后被判成「已是最新」——正是决策 19
-  // 不许发生的那种「借一个结论冒充另一个」。
+  // 于是一台跑 beta.2 的机器在 beta.10 已经发布之后被判成「已是最新」—— 借一个结论
+  // 冒充另一个。
   it("orders pre-release counters numerically", () => {
     expect(compareVersions("0.6.0-beta.2", "0.6.0-beta.10")).toBeLessThan(0);
     expect(compareVersions("0.6.0-beta.10", "0.6.0-beta.2")).toBeGreaterThan(0);
@@ -64,7 +64,7 @@ describe("agentredVersionState", () => {
     });
   });
 
-  // 决策 19：拿不到最新版信息与「已是最新」必须分得开，两者都不出徽标，
+  // 拿不到最新版信息与「已是最新」必须分得开，两者都不出徽标，
   // 但前者不许借「没有徽标」冒充已是最新。
   it("keeps 'latest unknown' apart from 'already current'", () => {
     expect(agentredVersionState({ ...release, latest: "" })).toEqual({
@@ -73,7 +73,7 @@ describe("agentredVersionState", () => {
     });
   });
 
-  // 决策 5：未注入版本的构建自称 1.0.0，比任何 0.x 正式版都「新」——
+  // 未注入版本的构建自称 1.0.0，比任何 0.x 正式版都「新」——
   // 短 commit 为空是唯一判据，缺了它就会把本地构建判成最新、把正式版判成过期。
   it("treats an empty short commit as a development build and never nudges it", () => {
     expect(
@@ -164,8 +164,8 @@ describe("latestKnownVersion", () => {
     ).toBe("0.7.0");
   });
 
-  // 桌面端自己不是发布构建时它的版本号不可比（决策 5 的同一道闸）：
-  // 没有检查结果就如实回空串，界面据此什么都不说（决策 19）。
+  // 桌面端自己不是发布构建时它的版本号不可比：
+  // 没有检查结果就如实回空串，界面据此什么都不说。
   it("reports nothing when neither source is usable", () => {
     expect(latestKnownVersion("", { version: "dev", commit: "" })).toBe("");
     expect(latestKnownVersion("", { version: "1.0.0", commit: "" })).toBe("");

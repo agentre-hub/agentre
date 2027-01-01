@@ -9,9 +9,9 @@ import (
 )
 
 // guardedDeclarations 是「事件 → 块」的累积与「块 → 帧」的投影在本仓唯一被允许出现
-// 声明的函数签名（复用边界，决策 2：「同一段内容在两个宿主上必须由同一行代码写进库、
-// 由同一行代码折成帧；若某处出现第二份块拆分、第二份 checkpoint 差分或第二份投影，
-// 即视为回归」）。
+// 声明的函数签名（复用边界：同一段内容在两个宿主上必须由同一行代码写进库、
+// 由同一行代码折成帧；某处出现第二份块拆分、第二份 checkpoint 差分或第二份投影，
+// 即视为回归）。
 //
 // 两个宿主（桌面端 chat_svc / agentred）共用 internal/pkg/transcript 这一份，任何地方
 // 重新声明同名函数都意味着有人在别处另起了一份，而不是调用这一份 —— 而漏同步的表现
@@ -34,8 +34,7 @@ var guardedDeclarations = map[string]string{
 	"func EventForStoredBlock(":        "internal/pkg/transcript/projection.go",
 	"case \"permission_mode_change\":": "internal/pkg/transcript/projection.go",
 	// 帧的**位置**(哪条消息的哪个块的第几帧)：编号挂靠的就是它，两个宿主必须由
-	// 同一行代码算出来。第二份位置计算 = 同一段内容在两台机器上拿到两套编号，而
-	// 那正是规格 2026-09-05 问题 B 要消灭的东西。
+	// 同一行代码算出来。第二份位置计算 = 同一段内容在两台机器上拿到两套编号。
 	"func ProjectKeyedMessage(":  "internal/pkg/transcript/keyed.go",
 	"func ProjectKeyedMessages(": "internal/pkg/transcript/keyed.go",
 	// 单块投影必须清掉消息级派生的那几格、并砍掉尾部的派生帧；抄一份这两个私有

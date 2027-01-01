@@ -127,9 +127,9 @@ func (r *sessionReleaseRecorder) Released() []int64 {
 // Given 一条会话在本机还留着跨轮常驻的 CLI 子进程, When 这条会话被删除, Then 那个
 // 子进程要跟着放掉。
 //
-// 删除从前只动库(会话行 + 转录),子进程留在 CLISessionPool 里:它只能等 8 条
+// 只动库(会话行 + 转录)的话,子进程留在 CLISessionPool 里:它只能等 8 条
 // idle 上限把自己挤出去,否则一直活到 daemon 退出 —— 而会话已经不存在了,再也没有
-// 任何一轮会用到它。桌面端删会话时是放的(chat_svc.Delete),daemon 这一侧缺了。
+// 任何一轮会用到它。桌面端删会话时同样会放(chat_svc.Delete)。
 func TestSessionDelete_GivenPooledCLISession_WhenDeleted_ThenTheSubprocessIsReleased(t *testing.T) {
 	recorder := &sessionReleaseRecorder{}
 	defer agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, recorder)()
@@ -181,7 +181,7 @@ func pairedConnContext(t *testing.T) context.Context {
 
 // Given 账号鉴权的调用方(server)删除时没点名发起端, When 这条对话是另一台桌面发起
 // 的, Then 按对话找到它的主人,转录与会话行都对那个对端删掉 —— 按调用方自己的指纹收窄
-// 会删 0 行却报成功,server 就把这台机器记成「已删除」(决策 16 / 问题 7)。
+// 会删 0 行却报成功,server 就把这台机器记成「已删除」。
 func TestSessionDelete_GivenAccountCallerWithoutInitiator_ThenDeletesTheOwnersConversation(t *testing.T) {
 	_, sessions, transcriptPurge, h := setupSessionDeleteTest(t, func() string { return "acct-1" })
 	sessions.EXPECT().OwnerOf(gomock.Any(), convID(7)).Return(devicefp.Initiator("fp-desktop"), true, nil)
@@ -231,7 +231,7 @@ func TestSessionDelete_GivenAccountCallerNamingAnInitiator_ThenDeletesForThatPee
 }
 
 // Given 局域网配对的桌面(没有账号)删除时没点名发起端, When 这条对话是别的对端发起的,
-// Then 删除仍按它自己的指纹收窄、不去找主人 —— 配对身份只能删自己发起的对话(决策 16);
+// Then 删除仍按它自己的指纹收窄、不去找主人 —— 配对身份只能删自己发起的对话;
 // 那条对话主人的常驻子进程(以及 pi 此刻在飞的那一轮)也原样不动:释放广播只按对话号
 // 折算的进程内键走、不分对端,删 0 行时照发就等于让配对身份打断别人的会话。
 func TestSessionDelete_GivenPairedCallerWithoutInitiator_ThenStaysScopedToItsOwnPeer(t *testing.T) {

@@ -40,7 +40,7 @@ var userHomeDir = os.UserHomeDir
 // OpenPath 用系统默认应用打开 path。
 // path 必须是绝对路径或 "~" / "~/…" 家目录形式；包含 ".." 时拒绝（防御性，AI 输出基本不会有）。
 // 末尾 :line[:col] / :start-end 后缀会被剥离 —— macOS open / xdg-open 不识别这种语法。
-// 行号未来若要支持，由"编辑器 URL scheme"设置项接管（见 spec 未来工作）。
+// 行号未来若要支持，由"编辑器 URL scheme"设置项接管。
 //
 // 路径在本机不存在时不调起系统应用，而是在应答里带回 Unavailable=OpenPathNotFound：
 // 远端会话的文件在另一台机器上，照直交给 `open` 只会得到一句系统原话。Wails 边界只过

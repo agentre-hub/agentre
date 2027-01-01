@@ -3,7 +3,7 @@ import { create } from "zustand";
 import type { SettingsPageId } from "@/components/agentre/settings/pages";
 
 /**
- * 设置对话框的开关与当前子页（规格 2026-10-15「设置对话框」）。
+ * 设置对话框的开关与当前子页。
  *
  * 设置不再是 `/settings` 路由，而是浮在当前页面上的模态框：图标栏齿轮、⌘, / Ctrl+,、
  * 命令面板以及各处「去设置」深链都从这里打开它，所以放在 store 里而不是 React context，

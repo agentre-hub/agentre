@@ -73,9 +73,9 @@ function walkSourceFiles(dir: string, out: string[] = []): string[] {
 }
 
 /**
- * 走 AST 而不是正则扫文本。第一版用的是正则，结果把 `i18n/index.ts` 注释里
- * 举例用的 `` `t("...")` `` 当成了真 key —— 一个会报假 key 的守卫比没有守卫更糟。
- * 改成只认**真正的 `t(...)` 调用节点上的字符串字面量实参**：注释和文档示例
+ * 走 AST 而不是正则扫文本：正则会把 `i18n/index.ts` 注释里
+ * 举例用的 `` `t("...")` `` 当成真 key —— 一个会报假 key 的守卫比没有守卫更糟。
+ * 只认**真正的 `t(...)` 调用节点上的字符串字面量实参**：注释和文档示例
  * 天然不在 AST 里，也不需要靠"剥注释"那类会带来假阴性的启发式。
  *
  * 只认字面量 key —— 模板串 / 变量拼出来的 key 静态查不了，交给用例覆盖。
@@ -290,7 +290,7 @@ function createHostInstance(language: string) {
     lng: language,
     resources: {
       "zh-CN": {
-        // 宿主自己的 common 里存在同名 key 路径：搬迁期间宿主与包各有一份，
+        // 宿主自己的 common 里存在同名 key 路径：宿主与包各有一份，
         // 这两条断言就是在证明它们互不覆盖。
         common: { codeBlock: { copyDone: "宿主的已复制代码" } },
         [AGENTRE_UI_NAMESPACE]: agentreUiResources["zh-CN"],
@@ -398,9 +398,8 @@ describe("agentre-ui locale bundles", () => {
    * 包里每一条静态 `t("…")` 都必须在两份 bundle 里都有对应文案。
    *
    * 宿主那侧的同类守卫（`src/__tests__/i18n.test.ts` 的
-   * `collectStaticCommonI18nKeys`）**只扫 `src`**，扫不到这里，所以组件从
-   * `src/` 搬进包时，只要漏搬了 key，桌面端反而看不出来 —— 宿主的 common
-   * 命名空间里旧 key 还在，`useTranslation()` 照样取得到。等到 agentre-server
+   * `collectStaticCommonI18nKeys`）**只扫 `src`**，扫不到这里：包里漏了 key 而宿主的
+   * common 命名空间里恰好有同名 key 时，桌面端看不出来。等到 agentre-server
    * 装上这个包（它只有包自带的 bundle），界面才会成片显示原始 key。
    *
    * 这条守卫把那个延迟到消费方才暴露的失败拉回本仓库。
@@ -446,10 +445,10 @@ describe("agentre-ui locale bundles", () => {
   /**
    * 语言包是**交给宿主 i18next 实例**的原料，不是取文案的入口。
    *
-   * 曾经有人在包内自建过一个 `{ t: (key) => …reduce(…, agentreUiResources.en) }`
+   * 不能在包内自建一个 `{ t: (key) => …reduce(…, agentreUiResources.en) }`
    * 的影子对象充当 `t`：它编译得过、单测全绿、en 界面上看起来也对，代价是中文
    * 界面冒出英文，而且没有插值 —— `{{message}}` 会原样打给用户。这条守卫盯的就是
-   * 那个入口，而不是它当时造成的那一处文案。
+   * 那个入口。
    */
   it("Given package production sources, When bundle reads are inspected, Then only the i18n barrel touches a single language bundle", () => {
     const sourceRoot = join(locatePackageRoot(), "src");
@@ -505,7 +504,7 @@ describe("useUiTranslation", () => {
     },
   );
 
-  // 2026-11-20 手机审计：中文写成「1 agents 使用中」，英文单数也是 agents。
+  // 中文不能写成「1 agents 使用中」，英文单数也不能是 agents。
   it.each([
     ["en", 1, "1 agent in use"],
     ["en", 3, "3 agents in use"],

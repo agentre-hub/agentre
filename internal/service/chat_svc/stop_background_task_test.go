@@ -76,9 +76,9 @@ func expectStopBgBackend(m *chatMocks, sessionID int64) {
 		&engine_profile_entity.EngineProfile{ID: 3, Type: string(engine_profile_entity.TypeClaudeCode), Status: consts.ACTIVE}, nil)
 }
 
-// TestStopBackgroundTask_NoOverlayButRuntimeKnowsTask 钉死缺陷现场(sess-3797:20 个
-// tool_use 完全没有 subagent_state overlay):库里查不到 overlay 时,仍要向 runtime 反查
-// 出 CLI task_id 并真的把子任务停掉,而不是「返回成功但什么都没停」。
+// TestStopBackgroundTask_NoOverlayButRuntimeKnowsTask 钉死:tool_use 没有 subagent_state
+// overlay、库里查不到时,仍要向 runtime 反查出 CLI task_id 并真的把子任务停掉,而不是「返回成功
+// 但什么都没停」。
 func TestStopBackgroundTask_NoOverlayButRuntimeKnowsTask(t *testing.T) {
 	convey.Convey("Given 库里没有 subagent_state overlay,When 点停止且 runtime 认得该 tool_use,Then 用 runtime 的 task_id 下发 stop_task", t, func() {
 		m := setupChatTest(t)
@@ -151,7 +151,7 @@ func TestStopBackgroundTask_RuntimeTaskIDWinsOverOverlay(t *testing.T) {
 }
 
 // TestStopBackgroundTask_RunnerWithoutResolverFallsBackToOverlay 守住「runner 不实现
-// 新端口时行为与今天完全一致」:codex / builtin / remote 那几路仍按 overlay 的 task_id 停。
+// 该端口时照常可停」:codex / builtin / remote 那几路仍按 overlay 的 task_id 停。
 func TestStopBackgroundTask_RunnerWithoutResolverFallsBackToOverlay(t *testing.T) {
 	convey.Convey("Given runner 不实现反查端口,When overlay 里有 task_id,Then 仍按 overlay 下发 stop_task", t, func() {
 		m := setupChatTest(t)
@@ -259,7 +259,7 @@ func TestStopBackgroundTask_GivenNoViewer_ThenTheCanceledCardTakesANewDurableSeq
 	})
 }
 
-// 规格 2026-12-01「什么时候处理」→ 点「停止」而 agent 已经不在时:先按「任务的最终状态」把卡
+// 点「停止」而 agent 已经不在时:先按「任务的最终状态」把卡
 // 收尾,成功后再返回成功;落库失败返回错误;不查找也不结束任何 OS 进程。
 
 func stopGoneAgentRunner(t *testing.T, stopErr error) *resolveStopBgRunner {

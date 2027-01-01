@@ -1,5 +1,5 @@
 /**
- * turn-end.test.tsx — 开跑前就失败的一轮（spec 2026-11-30）在前端的契约。
+ * turn-end.test.tsx — 开跑前就失败的一轮在前端的契约。
  *
  * store 与 hook 全是真的：ChatStreamsHost、useChatSession、useAutonomousTurnEvents、
  * useTurnSettledCleanup、useChatActions、useMessageActions。只替身两样：

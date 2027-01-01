@@ -205,7 +205,7 @@ func TestReviewAdapter_RefsWaitsForTheProjectAndKeepsAgentAndIssueSoft(t *testin
 }
 
 // TestResolveRefs_GivenAnOptionalTargetThatHasNotArrived_DoesNotDefer 可选的引用解析
-// 不出时留成 0，不触发 R2a 的暂缓落地。
+// 不出时留成 0，不触发暂缓落地。
 func TestResolveRefs_GivenAnOptionalTargetThatHasNotArrived_DoesNotDefer(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
@@ -534,7 +534,7 @@ func TestReviewThreadAdapter_RoundTrip_ByteEqualJSON(t *testing.T) {
 }
 
 // TestReviewCommentAdapter_ApplyGivenTheThreadHasNotArrived_Defers 挂在对话串下的评论，
-// 对话串未落地时暂缓（R2a）。
+// 对话串未落地时暂缓。
 func TestReviewCommentAdapter_ApplyGivenTheThreadHasNotArrived_Defers(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	syncstate_repo.RegisterSyncState(mock_syncstate_repo.NewMockSyncStateRepo(ctrl))
@@ -871,7 +871,7 @@ func TestNotifyLocalChange_GivenADelete_RunsTheLocalCascadeEvenWhenLoggedOut(t *
 	})
 
 	assert.Equal(t, []string{"proj-1"}, cascade.cascaded)
-	assert.Empty(t, h.transport.pushed, "未登录不发请求（R12）")
+	assert.Empty(t, h.transport.pushed, "未登录不发请求")
 }
 
 // TestNotifyLocalChange_GivenALocalIssueDelete_QueuesAffectedReviewsForUpdate 本机删任务后受影响审阅入队更新。

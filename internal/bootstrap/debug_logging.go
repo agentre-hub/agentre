@@ -80,7 +80,7 @@ func SetDebugLogging(ctx context.Context, enabled bool) error {
 	return applyLogLevel(enabled)
 }
 
-// applyDebugLoggingOnBoot 在启动时按持久化的开关恢复日志级别（取代旧 AGENTRE_DEBUG 环境变量），
+// applyDebugLoggingOnBoot 在启动时按持久化的开关恢复日志级别，
 // 并统一换成 Agentre 的 30 MB 文件轮转配置。best-effort：读不到设置时按 info 重建，
 // 重建失败只 warn，不阻断启动。
 func applyDebugLoggingOnBoot(ctx context.Context) {

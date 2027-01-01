@@ -20,7 +20,7 @@ import (
 
 // fakeOutboundQueue 另记 writes:一次 Create / CreateMany / ReassignAccount 调用
 // 都算一条写语句(桌面端一条就是一次 BEGIN IMMEDIATE),给「认领 / 入队是一次批量
-// 写入」(要求 15)那几条断言用。
+// 写入」那几条断言用。
 type fakeOutboundQueue struct {
 	rows   []*syncqueue_entity.OutboundQueueItem
 	nextID int64
@@ -328,7 +328,7 @@ func (f *fakeLostChange) drop(ids map[int64]struct{}) {
 type fakeSyncState struct {
 	meta map[string]syncmeta_entity.SyncMeta
 	ids  map[string]int64
-	// unowned 按对象类型放「还没归属任何账号」的行（R12a），认领一次即清空；
+	// unowned 按对象类型放「还没归属任何账号」的行，认领一次即清空；
 	// claimedBy 记下它们被收进了哪个账号，供断言。
 	unowned   map[string][]syncstate_repo.ClaimedRow
 	claimedBy map[string]int64
@@ -353,9 +353,9 @@ func newFakeSyncState() *fakeSyncState {
 	}
 }
 
-// ClaimForAccount 收两类行：预置的「还没归属任何账号」的那些（R12a），以及
-// meta 里**属于别的账号**的存活行（规格 2026-09-04 决策 1）。后者的版本号一并清零
-// 并按 0 交回去当基版本（决策 2）——那是上一个账号那套序列里的坐标。
+// ClaimForAccount 收两类行：预置的「还没归属任何账号」的那些，以及
+// meta 里**属于别的账号**的存活行。后者的版本号一并清零
+// 并按 0 交回去当基版本——那是上一个账号那套序列里的坐标。
 func (f *fakeSyncState) ClaimForAccount(_ context.Context, kind string, accountID int64, _ ...string) ([]syncstate_repo.ClaimedRow, error) {
 	out := append([]syncstate_repo.ClaimedRow(nil), f.unowned[kind]...)
 	delete(f.unowned, kind)
@@ -373,7 +373,7 @@ func (f *fakeSyncState) ClaimForAccount(_ context.Context, kind string, accountI
 		if meta.SyncAccountID == 0 || meta.SyncAccountID == accountID {
 			continue
 		}
-		// 存活判据：本机已软删的行与墓碑不收——给一个账号推它从没有过的墓碑会按 R6
+		// 存活判据：本机已软删的行与墓碑不收——给一个账号推它从没有过的墓碑会
 		// 永久占掉那个同步标识。
 		if meta.SyncDeletedAt != 0 || f.softDeleted[key] {
 			continue
@@ -397,7 +397,7 @@ func (f *fakeSyncState) ClaimForAccount(_ context.Context, kind string, accountI
 // 账号之后，旧序列的版本号既比不了大小，也会把新序列的快照挡在版本守卫外面）。
 //
 // 软删行的版本号**不清**：那不是一个待重建的坐标，而是「server 见过这一行」这条
-// 事实本身，ListUnsyncedTombstones 靠它找出没送达的删除（R6 的本机兜底）。
+// 事实本身，ListUnsyncedTombstones 靠它找出没送达的删除。
 func (f *fakeSyncState) ResetVersions(_ context.Context, kind string) error {
 	for key, meta := range f.meta {
 		if !strings.HasPrefix(key, kind+":") {

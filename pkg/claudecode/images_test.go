@@ -65,7 +65,7 @@ func TestBuildUserFrame_TextOnlyUnchanged(t *testing.T) {
 	assert.Equal(t, "text", content[0]["type"])
 	assert.Equal(t, "hello", content[0]["text"])
 
-	// 空 prompt 也照发一个空 text block(旧实现 content 永远非空)。
+	// 空 prompt 也照发一个空 text block(content 永远非空)。
 	rawEmpty, err := buildUserFrame("", nil)
 	require.NoError(t, err)
 	emptyContent := decodeFrameContent(t, rawEmpty)

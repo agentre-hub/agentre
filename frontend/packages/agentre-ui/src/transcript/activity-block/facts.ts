@@ -37,7 +37,7 @@ export function canonicalOf(block?: TranscriptBlock): CanonicalDTO | undefined {
 }
 
 // PendingOutcome —— 一步没有 tool_result 时按什么归属报它。
-// 「没有标记 = 成功」只有在还没成功的步骤都带标记时才成立(spec 决策 10:只有
+// 「没有标记 = 成功」只有在还没成功的步骤都带标记时才成立(只有
 // 运行中 / 失败 / 待审批有标记),所以没有结果的一步一定要报点什么:
 //   - running:还在跑(转录里的默认 —— 结果随时可能到);
 //   - failed / canceled / unknown:所在的 run 已经终结,这一步始终没配到结果,

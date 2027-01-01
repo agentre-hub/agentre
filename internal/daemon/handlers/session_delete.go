@@ -5,7 +5,7 @@
 // 「看一眼不该改变任何东西」;删除是这条 wire 上**第一个破坏性方法**,越界的代价不再
 // 是「读到了不该读的」而是「删掉了别人的对话」。配对对端的范围判定因此照搬同一个入口
 // (ResolveSessionPeer),一个字都不放宽;唯一的例外是账号鉴权的调用方(server)没点名
-// 发起端时按对话删(决策 16,见 deleteScope)。
+// 发起端时按对话删(见 deleteScope)。
 package handlers
 
 import (
@@ -102,7 +102,7 @@ func (h *SessionDeleteHandlers) Delete(ctx context.Context, req *agentrewire.Ses
 //
 // 账号鉴权的调用方(server)没点名发起端时,按对话找到它的主人:server 的删除请求
 // 只带 conversation_id,而它的连接指纹从不出现在会话行上 —— 照配对对端那样解析成
-// 调用方自己,会删 0 行却报成功(决策 16)。账号调用方本来就能按账号列出全部对话
+// 调用方自己,会删 0 行却报成功。账号调用方本来就能按账号列出全部对话
 // (SessionCatchupHandlers.List),删除与之一致。配对对端仍走 ResolveSessionPeer:
 // 只能删自己发起的对话。
 func (h *SessionDeleteHandlers) deleteScope(ctx context.Context, originPeer devicefp.Initiator, conversationID string) (devicefp.Initiator, bool, error) {

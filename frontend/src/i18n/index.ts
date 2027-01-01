@@ -117,7 +117,7 @@ type WailsBindings = { go?: { app?: { App?: Record<string, unknown> } } };
 
 /**
  * 把界面语言报给后端（Wails 绑定 `App.SetUILanguage`）：注入会话的记忆段落里的
- * 固定文字跟随它（spec 2026-11-11 决策 16）。何时开始报见 startReportingLanguage。
+ * 固定文字跟随它。何时开始报见 startReportingLanguage。
  *
  * 走 `window.go` 而不是 import wailsjs：这个模块在测试 setup 里最先加载，测试把
  * wailsjs 换成了一份桩，不在桩里的绑定会让所有测试在导入时就挂掉。不在 Wails 宿主里

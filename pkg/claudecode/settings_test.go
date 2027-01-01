@@ -118,7 +118,7 @@ func TestClient_SettingsEnvironment(t *testing.T) {
 
 // The CLI applies settings env to its own process env, so a PATH written there replaces the
 // PATH clienv.BuildEnv resolved for the process: every Bash tool call then runs with the
-// GUI app's bare launchd PATH and loses Homebrew / ~/go/bin (sess-5328: "go: command not found").
+// GUI app's bare launchd PATH and loses Homebrew / ~/go/bin ("go: command not found").
 func TestClient_SettingsEnvironmentLeavesPathToProcess(t *testing.T) {
 	t.Run("Given a session env with PATH, when a stream runs, then the settings env omits PATH and the process env keeps it", func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

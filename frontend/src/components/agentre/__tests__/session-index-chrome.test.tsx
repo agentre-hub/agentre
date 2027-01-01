@@ -1,7 +1,6 @@
 // 统一会话索引的三件外壳：分组选择器 / 「随手对话」组头 / 行首 14px 槽位。
-// 每个 describe 里都带一条**决策守卫** —— 规格
-// 2026-08-16 的决策 3 / 4 / 6 各自有一句
-// 「不能有什么」，那句话是这些组件存在的理由，光测「渲染出来了」测不到。
+// 每个 describe 里都带一条**守卫**，各钉一句「不能有什么」—— 那句话是这些组件存在的
+// 理由，光测「渲染出来了」测不到。
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -9,7 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import enCommon from "@/i18n/locales/en";
 import zhCommon from "@/i18n/locales/zh-CN";
 
-// locale barrel 现在由 glob 现合成，导出类型退化成 Record<string, unknown>；
+// locale barrel 由 glob 现合成，导出类型退化成 Record<string, unknown>；
 // 这里按用例真正断言的那几个叶子 key 收一个窄型，不放松断言。
 type SessionIndexAxis = {
   title: string;

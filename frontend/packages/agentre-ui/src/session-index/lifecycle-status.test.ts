@@ -41,7 +41,7 @@ describe("lifecycleToAgentStatus", () => {
    *
    * `failed` 与 `interrupted` 在 wire 上是两件事（见 remote/wire 生命周期常量那一
    * 段）：前者是「上一轮的结局是错误」，后者是「这条会话此刻接不回实时流」。而
-   * daemon 每次启动都按 R10 把**全部非终态会话**整批标成 interrupted —— 把它算成
+   * daemon 每次启动都把**全部非终态会话**整批标成 interrupted —— 把它算成
    * 出错，重启一次两端的列表就整列红着，红色因此变廉价。
    */
   it("红只留给 failed：interrupted 是 daemon 重启后的常态，不是故障", () => {
@@ -51,7 +51,7 @@ describe("lifecycleToAgentStatus", () => {
     );
   });
 
-  it("idle 与不认识的旧状态一样归闲置——不猜，也不冒充成出错", () => {
+  it("idle 与不认识的状态一样归闲置——不猜，也不冒充成出错", () => {
     expect(lifecycleToAgentStatus({ lifecycleState: "idle" })).toBe("idle");
     expect(lifecycleToAgentStatus({ lifecycleState: "weird" })).toBe("idle");
     expect(lifecycleToAgentStatus({ lifecycleState: "" })).toBe("idle");

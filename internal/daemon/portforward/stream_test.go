@@ -36,7 +36,7 @@ import (
 //     损坏。所以断言是「拼起来与原始字节逐字相同」,而不是「大致收到了」。
 //   - 背压**不许靠阻塞**。生产者停的是「从本机 socket 读」这一件事,不是把通知顶在
 //     写锁上 —— protorpc 的写锁全连接互斥,顶住它等于让同一条连接上所有别的会话一起
-//     停(硬不变量 2)。
+//     停。
 //   - 升级路径上 Connection / Upgrade 必须**送得到上游**。逐跳头那张表默认剥掉
 //     Upgrade,照搬就会让 101 永远上不去。
 
@@ -348,7 +348,7 @@ func TestStreamBackpressure_GivenAConsumerThatDoesNotAck_WhenTheWindowFills_Then
 // Then 它们照常应答 —— 转发流的背压不许落在 Notify 上。
 //
 // protorpc 的写锁是全连接互斥、通知在读循环里同步派发:一条流把 Notify 顶住,顶死的是
-// 整条连接上所有别的会话(硬不变量 2)。所以生产者必须在**自己的 goroutine** 里发通知,
+// 整条连接上所有别的会话。所以生产者必须在**自己的 goroutine** 里发通知,
 // 且不许在发通知期间握着任何 open / close / ack 要用的锁。
 func TestStreamBackpressure_GivenANotifierThatNeverReturns_WhenOtherMethodsAreCalled_ThenTheyStillAnswer(t *testing.T) {
 	body := patternBody(1 << 20)

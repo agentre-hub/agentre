@@ -37,8 +37,8 @@ describe("sidebar-reload helpers", () => {
 
   describe("reloadSidebarSources", () => {
     it("Given the project tree was loaded, When the sidebar refreshes, Then the tree is refetched too", () => {
-      // F3：项目树**没有任何推送通道**（全仓 EventsOn 里没有项目变更），此前只靠
-      // 项目页那条 1 秒轮询兜着。轮询删掉后它必须挂在这个统一入口上，否则另一台
+      // 项目树**没有任何推送通道**（全仓 EventsOn 里没有项目变更），也没有轮询兜着。
+      // 它必须挂在这个统一入口上，否则另一台
       // 设备同步过来的项目要等一次别的交互才出现。
       setTreeLoaded(true);
       vi.spyOn(useChatAgentsStore.getState(), "reload").mockResolvedValue();

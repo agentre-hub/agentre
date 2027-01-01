@@ -68,7 +68,7 @@ describe("buildOrgIndex 「待配置」筛选", () => {
     expect(model.matchedAgents).toBe(0);
   });
 
-  it("不传这一维时行为与今天一致：全部可见（agentre-server 不传）", () => {
+  it("不传这一维时全部可见（agentre-server 不传）", () => {
     const model = buildOrgIndex({
       agents,
       departments,

@@ -11,7 +11,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
 
-// 供应商测试、模型发现与导入（spec「供应商测试与模型导入」）。账号模式在一台在线设备上执行
+// 供应商测试、模型发现与导入。账号模式在一台在线设备上执行
 // （base URL 可能只有设备访问得到），桌面与会话模式在本机桌面执行。导入是写：发现之后逐个
 // 走与 `create model` 相同的写路径，审批规则不变。
 

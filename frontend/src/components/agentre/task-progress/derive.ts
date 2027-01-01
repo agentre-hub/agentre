@@ -9,9 +9,8 @@ import type { chat_svc } from "../../../../wailsjs/go/models";
 // TaskUpdate / update_plan 后统一写在 canonical.PlanUpdate.steps 里)。
 // 没有任何 plan canonical → 返空。
 //
-// 历史 derive 逻辑(re-parse raw tool input + tool_result.meta.task.id 重建
-// claude/codex 各自的列表)已迁到 backend(claudecode task_aggregator + codex
-// translator),前端不再分支 runtime。
+// 各 runtime 的原始工具输入由 backend 归一(claudecode task_aggregator + codex
+// translator),前端不分支 runtime。
 export function deriveTaskProgress(
   messages: chat_svc.ChatMessage[],
   liveBlocks: ChatBlockData[],

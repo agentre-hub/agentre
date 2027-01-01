@@ -17,10 +17,10 @@ func TestClock_NoteVisibleTokenRecordsFirstTokenOnce(t *testing.T) {
 	})
 }
 
-// 现场 sess-3241:190.1s 的一轮报出 166.6s 的首 token —— 前 23 跳全是工具调用,
-// 一个字都没吐,而首 token 只认可见正文,于是"等首 token"的计时一路走到模型终于
-// 开口那一刻。前端因此把「首 token」渲染成一个不断增长的整轮耗时,tok/s 又被
-// waitingFirstToken 门控成不显示。
+// 首 token 只认可见正文的话,前 23 跳全是工具调用、一个字都没吐的一轮里,
+// "等首 token"的计时会一路走到模型终于
+// 开口那一刻(190.1s 的一轮报出 166.6s)。前端会把「首 token」渲染成一个不断增长的整轮耗时,
+// tok/s 又被 waitingFirstToken 门控成不显示。
 //
 // NoteOutputTokenAt 是这条口径的补齐:模型产出了输出 token(哪怕是工具入参这种
 // 看不见的),首 token 就该落地。它**只记表不动表** —— 分母的开/停由工具边界与
@@ -77,8 +77,8 @@ func TestClock_TokensPerSecExcludesToolGap(t *testing.T) {
 }
 
 // 分子是整轮所有内部 API call 的 output 之和，包含「一句话不吐、直接甩工具调用」
-// 那些跳。本口径下它们的耗时天然在分母里，两边对得上 —— 分母只数看得见文字的段
-// 才是 sess-3226 那个 3162 token ÷ 42ms = 75331 tok/s 的来路。
+// 那些跳。本口径下它们的耗时天然在分母里，两边对得上 —— 分母只数看得见文字的段,
+// 会算出 3162 token ÷ 42ms = 75331 tok/s。
 func TestClock_CountsHopsWithoutVisibleText(t *testing.T) {
 	Convey("没有可见文字的那一跳，耗时照样计入分母", t, func() {
 		c := &Clock{}

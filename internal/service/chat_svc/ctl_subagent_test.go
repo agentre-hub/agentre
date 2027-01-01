@@ -25,8 +25,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
 )
 
-// ctl_subagent_test.go 钉住 agrctl send --wait 的本机前台子代理卡(spec 2026-10-27
-// 「Binding」「Card lifecycle」):父轮(本机、进行中)的那条 shell 调用经 t.mu 原地升级成
+// ctl_subagent_test.go 钉住 agrctl send --wait 的本机前台子代理卡:父轮(本机、进行中)的那条 shell 调
+// 用经 t.mu 原地升级成
 // agrctl overlay;子会话的工具调用 / 结果实时镜像成嵌套步骤且只出现一次;进度、模型、
 // 用量跟着子会话走;终态在 Finish 返回时已经落定(serveSend 随后才写响应、shell 才拿到
 // 结果);一条 shell 调用只绑一个子会话;不能确定时一律不绑并记 info 日志。
@@ -51,7 +51,7 @@ func reviewBind() CtlSendBindRequest {
 	return CtlSendBindRequest{CallerSessionID: approvalSessionID, AgentName: "reviewer", Task: "审一下 PR 42"}
 }
 
-// asyncCommand / asyncBind 是不带 --wait 的异步 send(spec 2026-12-04):卡片 kind 是
+// asyncCommand / asyncBind 是不带 --wait 的异步 send:卡片 kind 是
 // agrctl_async,状态只归注入方。
 const asyncCommand = `agrctl send --agent reviewer "审一下 PR 42"`
 
@@ -940,7 +940,7 @@ func TestCtlSend_GivenPendingSend_WhenAnotherSendsCallToTheSameAgentArrives_Then
 	})
 }
 
-// ── 异步 send(不带 --wait)的卡片(spec 2026-12-04)────────────────────────────
+// ── 异步 send(不带 --wait)的卡片────────────────────────────
 
 func TestCtlSend_GivenLocalAsyncSend_WhenChildRuns_ThenTheCardIsAgrctlAsyncAndSettlesWithTheChild(t *testing.T) {
 	Convey("Given 本机父轮正在跑不带 --wait 的 `agrctl send` 的前台 Bash, 子会话先吐了一步才绑定", t, func() {

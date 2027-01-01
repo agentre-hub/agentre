@@ -156,8 +156,8 @@ func TestRun_NoEndpointConfigured(t *testing.T) {
 }
 
 func TestRun_AgentredHostWithoutSessionToken(t *testing.T) {
-	// spec「Routing and approval」表最后一行：agentred 主机、没有会话 token、也没有桌面握手
-	// 文件 → 退出码 1，Error: 前缀，说明只有 Agentre 派发的会话能用 agrctl，而不是桌面未运行。
+	// agentred 主机、没有会话 token、也没有桌面握手文件 → 退出码 1，Error: 前缀，说明只有
+	// Agentre 派发的会话能用 agrctl，而不是桌面未运行。
 	agentredDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(agentredDir, "state.json"), []byte(`{}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -180,8 +180,8 @@ func TestRun_AgentredHostWithoutSessionToken(t *testing.T) {
 	}
 }
 
-// TestRun_StaleHandshakeFileOnAgentredHost 覆盖 T27：agentred 主机上留着上一次桌面端的握手
-// 文件（desktop 曾经跑过、后来停了，文件从不删），但桌面已经不在跑了。连不上握手端点时
+// TestRun_StaleHandshakeFileOnAgentredHost 覆盖：agentred 主机上留着上一次桌面端的握手
+// 文件（桌面跑过又停了，文件从不删），但桌面已经不在跑了。连不上握手端点时
 // 该给出与「压根没有握手文件」一样的提示，而不是把拨号失败的原始错误甩给用户。
 func TestRun_StaleHandshakeFileOnAgentredHost(t *testing.T) {
 	agentredDir := t.TempDir()

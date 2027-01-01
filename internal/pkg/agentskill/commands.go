@@ -11,7 +11,7 @@ import (
 // CommandsQuery 是「合成一份可调用 skill 命令清单」要的全部输入。
 //
 // Installed 与 Authorized 分别由**两个不同的人**掌握,这是这个结构的形状由来:
-// 已装包只有那台机器答得出(枚举 CLI),而授权(R15e「一档一块」)存在组织架构库里,
+// 已装包只有那台机器答得出(枚举 CLI),而授权存在组织架构库里,
 // 执行端没有那个库。所以这个函数两样都收,谁掌握谁带进来。
 type CommandsQuery struct {
 	BackendType engine_profile_entity.BackendType

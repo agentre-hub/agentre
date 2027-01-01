@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { BackendLogo } from "./ai-brand-logo";
 
 // 后端类型选择器里每个类型都必须有真品牌 mark。漏登记时不会报错，只会静默退化成
-// 「灰底首字母」的 TextLogo——Hermes 就这么漏过一次，靠肉眼才看出来。新增后端类型
+// 「灰底首字母」的 TextLogo，靠肉眼才看得出来。新增后端类型
 // 时先往 assets/brands/ 放 mark 并登记进 backendBrands，这条测试会拦住漏登记的。
 const BACKEND_TYPES_WITH_BRAND = [
   "builtin",

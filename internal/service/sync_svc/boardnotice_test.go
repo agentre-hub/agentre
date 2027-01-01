@@ -11,8 +11,8 @@ import (
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
-// TestBoardJoinNotice_GivenTheBoardJoinsForTheFirstTime_IsPendingOnce 规格「首次
-// 上行的后果要说在前面」：两台机器各自积累的历史任务，首次同步后会合并出现在同一
+// TestBoardJoinNotice_GivenTheBoardJoinsForTheFirstTime_IsPendingOnce 首次
+// 上行的后果要说在前面：两台机器各自积累的历史任务，首次同步后会合并出现在同一
 // 个账号下，而且不可逆——所以桌面端在首次把看板并入同步时给一次说明，不是静默合并。
 //
 // 说完之后它永远不再出现：第二轮同步、第三轮同步都不再有待说明。

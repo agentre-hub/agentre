@@ -17,7 +17,7 @@ import type { OrgSelection } from "./types";
  * 索引里的一个组头 = 一个部门。
  *
  * 缩进只发生在这里（子部门缩在父部门里，`depth` 由部门链决定），组头上标出该部门
- * 的负责人。**空部门照常摆组头**（决策 13）—— 组里一行都没有并不代表这个部门不
+ * 的负责人。**空部门照常摆组头**—— 组里一行都没有并不代表这个部门不
  * 存在，藏起来用户就找不到往哪儿放人。
  *
  * 形态与行同族：**无底色的圆角块**，不是一条通栏灰带 —— 灰带把索引切成几段，而组
@@ -50,7 +50,7 @@ export type OrgGroupHeaderProps = {
   actions?: React.ReactNode;
   /**
    * 摘要档（手机）：负责人徽标、`actions` 都不画，右侧收成「N 人 ›」，整个组头是一个
-   * ≥44px 的可点控件。不传 = 与此前一致。
+   * ≥44px 的可点控件。
    */
   summary?: boolean;
 };
@@ -70,7 +70,7 @@ export function OrgGroupHeader({
 }: OrgGroupHeaderProps) {
   const { t } = useUiTranslation();
   // 解构而不是留着 `dragHandle.` 前缀：把它的 ref 挂到 ref= 上会让整个绑定对象被
-  // react-hooks/refs 视作 ref，之后连 attributes 都读不得（宿主那侧踩过同一条）。
+  // react-hooks/refs 视作 ref，之后连 attributes 都读不得。
   const {
     ref: handleRef,
     attributes: handleAttributes,

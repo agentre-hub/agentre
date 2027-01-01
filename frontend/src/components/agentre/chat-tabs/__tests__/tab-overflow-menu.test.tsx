@@ -134,7 +134,7 @@ describe("TabOverflowMenu", () => {
   });
 });
 
-// ─── 2026-08-23 对话页外壳收口 · 溢出菜单的状态点回归共享原语 ────────────────
+// ─── 溢出菜单的状态点走共享原语 ──────────────────────────────────────────────
 
 describe("TabOverflowMenu · 状态点来自共享 statusConfig", () => {
   beforeEach(() => {
@@ -142,7 +142,7 @@ describe("TabOverflowMenu · 状态点来自共享 statusConfig", () => {
     useSessionStatusStore.getState().__reset();
   });
 
-  it("Given 一条出错的会话, When 菜单展开, Then 那枚点用 bg-status-error —— 与其余状态记号同源，不再是菜单私有的 bg-destructive", async () => {
+  it("Given 一条出错的会话, When 菜单展开, Then 那枚点用 bg-status-error —— 与其余状态记号同源，不是菜单私有的 bg-destructive", async () => {
     const user = setupUser();
     useChatTabsStore.getState().openSessionInNewTab(505);
     useSessionStatusStore.getState().upsert(505, {

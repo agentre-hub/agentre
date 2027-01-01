@@ -13,7 +13,7 @@ import (
 //
 // CLISessionPool 是进程级单例:claudecode 与 codex 的 defaultRuntime 拿的是同一个
 // 实例。键要是不带后端命名空间,同号会话就会在池里互相顶掉 —— 后来的那条把前一条的
-// 子进程 Close 掉,而前一条还以为自己的会话活着。claudecode 从前用的正是裸会话 id。
+// 子进程 Close 掉,而前一条还以为自己的会话活着。
 func TestSessionPoolKey_GivenSameSessionOnTwoBackends_WhenKeying_ThenKeysDiffer(t *testing.T) {
 	claude := agentruntime.SessionPoolKey(engine_profile_entity.TypeClaudeCode, 42)
 	codex := agentruntime.SessionPoolKey(engine_profile_entity.TypeCodex, 42)

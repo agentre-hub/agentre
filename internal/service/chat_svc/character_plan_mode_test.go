@@ -9,7 +9,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
 )
 
-// §1.12 Plan mode 空 turn 兜底 — characterization test
+// Plan mode 空 turn 兜底 — characterization test
 //
 // 关键 pin: plan mode 下 LLM 可能空 turn(无 text / 无 tool_use)。chat.go 收尾时
 // 若 acc.Empty() 真则追加兜底文本 "Plan mode completed without executable changes.",

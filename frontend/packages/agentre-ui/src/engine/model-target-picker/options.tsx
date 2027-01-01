@@ -32,7 +32,7 @@ export type Option = {
   group?: string;
   groupType?: string;
   // disabledHint 不可选项的行内原因：模型停用 / 供应商停用。
-  // 有原因时它取代副行（mockup 的停用行是「模型名 / 原因」两行，不叠第三行）。
+  // 有原因时它取代副行（停用行是「模型名 / 原因」两行，不叠第三行）。
   disabledHint?: string;
   // fixed 行专属：contextWindow/maxOutput 供右侧展示（品牌标识由 sticky 组头承载，
   // 行内不再重复）。

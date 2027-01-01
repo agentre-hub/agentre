@@ -43,13 +43,13 @@ func sawExitEvent(evs []recordedEvent) bool {
 	return false
 }
 
-// TestService_Pump_ExitNotDroppedWhenDataChannelClosed reproduces the bug
-// where a PTY that has exited drops its exit event ~50% of the time. The
-// reaper buffers the exit value, then closes the data channel; Service.pump's
-// select then sees BOTH the closed Data() channel and the buffered Exit()
-// value as ready and picks randomly. When it picks the closed-data case it
-// returns silently — the frontend never receives terminal:<id>:exit, so the
-// terminal panel and toggle button stay stuck in the "open" state forever.
+// TestService_Pump_ExitNotDroppedWhenDataChannelClosed: a PTY that has exited
+// must always deliver its exit event. The reaper buffers the exit value, then
+// closes the data channel; Service.pump's select then sees BOTH the closed
+// Data() channel and the buffered Exit() value as ready and picks randomly.
+// If the closed-data case returned silently, the frontend would never receive
+// terminal:<id>:exit, and the terminal panel and toggle button would stay stuck
+// in the "open" state forever.
 func TestService_Pump_ExitNotDroppedWhenDataChannelClosed(t *testing.T) {
 	const iters = 80
 	dropped := 0

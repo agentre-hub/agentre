@@ -128,7 +128,7 @@ type EngineProfilesPanelProps = {
   // 编辑器整页档（手机）：宿主自己管列表页与编辑页之间的导航，面板一次只渲染其中
   // 一层——list 只有清单，「编辑 / 换绑 / 新建」不再开弹窗而是以目标调 onSelect；
   // editor 只有 selectedId 指向的那张整屏编辑页（"new" 为新建），✕ 与保存成功后以
-  // null 调 onSelect，目标不在清单里时同样以 null 调。不传 layer 时仍是今天的清单 +
+  // null 调 onSelect，目标不在清单里时同样以 null 调。不传 layer 时是清单 +
   // 编辑弹窗。
   layer?: "list" | "editor";
   selectedId?: EngineProfileEditorTarget | null;
@@ -738,7 +738,7 @@ function EngineProfileEditor({
   const [createDefaults] = React.useState(() =>
     editing ? null : newEngineProfileDefaults(initialType),
   );
-  // 新建时默认名就是运行时名（规格「引擎配置」）；切换类型时 handleTypeChange 同样跟着走。
+  // 新建时默认名就是运行时名；切换类型时 handleTypeChange 同样跟着走。
   const [name, setName] = React.useState(
     () => editing?.name ?? t(`engineProfiles.backendType.${initialType}.label`),
   );
@@ -818,7 +818,7 @@ function EngineProfileEditor({
   });
   const cliModels = useCLIModels({
     engineProfileId: editing?.id,
-    // CLI 自带模型段按 backendType 通用渲染（spec 2026-10-26 决策 7），不再只认 Claude Code。
+    // CLI 自带模型段按 backendType 通用渲染，不再只认 Claude Code。
     enabled: supportsCLIModel(type),
     listCLIModels,
     configurationChanged:
@@ -864,7 +864,7 @@ function EngineProfileEditor({
     setSaveResult(null);
     setType(nextType);
     // 没被用户敲过的名称跟着类型走，省掉一次手输。引擎配置不属于某台设备：默认名就是
-    // 运行时名（规格「引擎配置」）。
+    // 运行时名。
     if (!nameTouchedRef.current) {
       setName(t(`engineProfiles.backendType.${nextType}.label`));
     }
@@ -942,7 +942,7 @@ function EngineProfileEditor({
     credentialDeviceGateReason,
     t,
   );
-  // 打开编辑器时查一次本机上的凭据状态（spec 决策 7：状态不能靠同步字段猜）。
+  // 打开编辑器时查一次本机上的凭据状态（状态不能靠同步字段猜）。
   const credentialStatus = useEngineProfileCredentialStatus({
     type,
     syncId: editing?.syncId ?? "",

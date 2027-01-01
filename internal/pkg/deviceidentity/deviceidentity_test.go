@@ -58,7 +58,7 @@ func TestEnsure_GivenAnEmptyKeychain_ThenMintsACanonicalFingerprintAndKeepsIt(t 
 	}
 }
 
-// 已经有值就照原样用，不覆盖。这一条是「R5 决策 8：账号侧不得另生成指纹」的落点 ——
+// 已经有值就照原样用，不覆盖：账号侧不得另生成指纹 ——
 // LAN 配对先铸的指纹，账号登录必须复用，否则同一台机器在本地有两个身份。
 func TestEnsure_GivenAnExistingFingerprint_ThenReusesIt(t *testing.T) {
 	t.Parallel()

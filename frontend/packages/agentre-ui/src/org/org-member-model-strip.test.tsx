@@ -10,8 +10,8 @@ import {
   type OrgMemberModelStripProps,
 } from "./org-member-model-strip";
 
-// 成员详情「执行」栏引擎卡下沿的「模型」「力度」两行（规格 2026-12-10「成员详情『执行』
-// 栏」）：跟随 / 已覆盖 / CLI 来源 / 不适用 / 不显示 五种状态；每次选择只发回调，写入归宿主。
+// 成员详情「执行」栏引擎卡下沿的「模型」「力度」两行：跟随 / 已覆盖 / CLI 来源 / 不适用 / 不显示 五
+// 种状态；每次选择只发回调，写入归宿主。
 
 beforeAll(() => {
   // happy-dom 没有 scrollIntoView；弹层打开时会把活动项滚进可视区。

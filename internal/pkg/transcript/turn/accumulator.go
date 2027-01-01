@@ -1,13 +1,13 @@
 // Package turn 管理一轮 chat turn 的 block 累积与事件 dispatch。
 //
-// Accumulator 替代旧 chat_svc/chat.go turnBlockAccumulator:
+// Accumulator:
 //   - text/thinking 累在 buf,遇 AddToolUse/AddBlock flush 成块
 //   - thinking 按时间顺序穿插:每段(thinking→text)在 flush 时先落 thinking
 //     再落 text(与流序 thinking_delta...text_delta 一致),工具循环里后几轮的
 //     thinking 出现在对应 tool_result 之后,而不是全堆到 index 0。
-//   - 通过范型 Mutate[B](acc, key, func(*B)) 取代写死的 patchXxx 方法
+//   - 通过范型 Mutate[B](acc, key, func(*B)) 就地改块
 //
-// 与旧 acc 不同:Mutate 必须传 *B(指针),因为 mutate 语义就是 in-place patch;
+// Mutate 必须传 *B(指针),因为 mutate 语义就是 in-place patch;
 // addBlock 时传 cagoblocks.ContentBlock 接口指针或值都可,但若想被 Mutate 命中
 // 必须传 *B。
 package turn

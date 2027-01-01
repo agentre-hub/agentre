@@ -19,7 +19,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// 成员的执行设置（spec 2026-11-25「成员详情『执行』栏」）：引用一份引擎配置（不引用 =
+// 成员的执行设置：引用一份引擎配置（不引用 =
 // 跟随部门链）、「在哪跑」约束、按运行时校验的技能授权。三块各自自动保存，各有一个写口，
 // 都落到 agent_repo.UpdateEngineSettings 这一个窄写上。
 
@@ -48,7 +48,7 @@ func (s *agentSvc) GetMemberEngine(ctx context.Context, req *GetMemberEngineRequ
 // SetMemberEngine 换引用的引擎配置；0 = 跟随部门。技能授权原样保留：换到另一种运行时后
 // 它们显示为失效、由用户一键移除，而不是被这里静默清掉。
 //
-// 模型覆盖随新引擎的模型来源走（spec 2026-12-10 决策 7）：新生效的配置与覆盖来源对不上，
+// 模型覆盖随新引擎的模型来源走：新生效的配置与覆盖来源对不上，
 // 就清掉模型覆盖；对得上则保留。力度覆盖与来源无关，一律保留。
 func (s *agentSvc) SetMemberEngine(ctx context.Context, req *SetMemberEngineRequest) (*MemberEngineView, error) {
 	if req == nil || req.EngineProfileID < 0 {
@@ -97,7 +97,7 @@ func (s *agentSvc) dropInapplicableModelOverride(ctx context.Context, a *agent_e
 	return nil
 }
 
-// SetMemberModelOverride 设 / 清成员的模型覆盖（spec 2026-12-10）。Model 为 nil = 跟随
+// SetMemberModelOverride 设 / 清成员的模型覆盖。Model 为 nil = 跟随
 // 引擎配置。覆盖只能在生效配置的同一个模型来源里选：来源对不上、运行时不支持覆盖、固定
 // 模型不存在 / 已停用 / 不属于该供应商都拒绝；清掉不收任何条件（不改数据来源）。
 func (s *agentSvc) SetMemberModelOverride(ctx context.Context, req *SetMemberModelOverrideRequest) (*MemberEngineView, error) {
@@ -368,8 +368,8 @@ func memberModelOverrideDTO(m *syncwire.ModelOverride) *MemberModelOverrideDTO {
 	}
 }
 
-// validateMemberOverrideModel 校验供应商来源的固定模型（spec 2026-12-10「不适用的判定」
-// 末段与会话模型选择同一套处理）：模型要存在、启用、并且属于引擎配置绑的那家供应商。
+// validateMemberOverrideModel 校验供应商来源的固定模型（与会话模型选择
+// 同一套处理）：模型要存在、启用、并且属于引擎配置绑的那家供应商。
 // 「该供应商默认」（ModelKey 空）与 CLI 来源（自由文本，目录只在界面上）不在这里查。
 func (s *agentSvc) validateMemberOverrideModel(ctx context.Context, m *syncwire.ModelOverride) error {
 	if m.Source != syncwire.ModelOverrideSourceProvider || m.ModelKey == "" {

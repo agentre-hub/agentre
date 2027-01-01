@@ -22,8 +22,7 @@ import type { ctlskill } from "../../../wailsjs/go/models";
 
 import { toastFailure } from "./failure-toast";
 
-// 通用目录 ~/.agents/skills/agrctl 的读取方一览，来自 spec 的既有事实核实
-// （Problem 5）。产品名是专有名词，不进 i18n。
+// 通用目录 ~/.agents/skills/agrctl 的读取方一览。产品名是专有名词，不进 i18n。
 const UNIVERSAL_SKILL_HOSTS = [
   "Pi",
   "Codex",

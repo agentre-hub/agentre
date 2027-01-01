@@ -12,7 +12,7 @@ import type { FilePreviewPorts } from "./ports";
 import { edgeClasses } from "../lib/__testing__/edge-classes";
 
 /**
- * 预览面板搬进包之后的契约：**读取走注入的端口、状态走 props**，包内既不 import
+ * 预览面板的契约：**读取走注入的端口、状态走 props**，包内既不 import
  * Wails 绑定也不 import 宿主 store。这份用例把七个态逐个钉在面板自己渲染出来的
  * 东西上：四类内容各自渲染，`tooLarge` / `binary` / 文件不存在三种终态各出各自的
  * 说明且**不带动作按钮**，只有「对端离线」那一态给重试。
@@ -115,7 +115,7 @@ function lastEditor() {
   };
 }
 
-// 面板**不带容器**（spec 决策 3：容器是宿主的布局问题），所以这里抓的是面板根
+// 面板**不带容器**（容器是宿主的布局问题），所以这里抓的是面板根
 // 本身，而不是某个宿主才会给的 landmark。
 function panel() {
   return screen.findByTestId("file-preview-panel");
@@ -390,8 +390,8 @@ describe("FilePreviewPanel", () => {
 
 // ── 内容来自哪台机器 ────────────────────────────────────────────────────────
 
-// 控制台里预览的每一个文件都在**别人的机器**上（设计源 B1 的路径条右端画了一枚
-// 状态点 + 机器名）。桌面端的会话外壳已经带机器名，所以它不传 —— 不传就不渲染，
+// 控制台里预览的每一个文件都在**别人的机器**上，路径条右端画一枚
+// 状态点 + 机器名。桌面端的会话外壳已经带机器名，所以它不传 —— 不传就不渲染，
 // 与 previewFile 同一套能力探测约定。
 describe("路径条上的设备指示", () => {
   it("宿主给了机器名就画出来，并说明它此刻在不在线", async () => {
@@ -449,7 +449,7 @@ describe("路径条上的设备指示", () => {
   });
 });
 
-// ── HTML：渲染 / 源码 / 双栏（spec「HTML 预览」）────────────────────────────
+// ── HTML：渲染 / 源码 / 双栏────────────────────────────
 describe("FilePreviewPanel HTML", () => {
   const HTML = "<h1>Report</h1><script>1</script>";
 

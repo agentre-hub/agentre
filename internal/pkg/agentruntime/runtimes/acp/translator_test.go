@@ -30,7 +30,7 @@ func requireJSONEq(t *testing.T, want, got json.RawMessage) {
 	assert.JSONEq(t, string(want), string(got))
 }
 
-// TestTranslateChunks 覆盖 §3.7 的文本 / 思考 / 用户回放三行。
+// TestTranslateChunks 覆盖文本 / 思考 / 用户回放三行。
 func TestTranslateChunks(t *testing.T) {
 	Convey("Given the v1 translator", t, func() {
 		Convey("agent_message_chunk (text) becomes a TextDelta", func() {
@@ -317,7 +317,7 @@ func TestTranslateUsageAndUnknown(t *testing.T) {
 	})
 }
 
-// TestPlanStepStatusMapping 覆盖 §3.7 的 plan status 映射。
+// TestPlanStepStatusMapping 覆盖 plan status 映射。
 func TestPlanStepStatusMapping(t *testing.T) {
 	cases := map[acpsdk.PlanEntryStatus]canonical.PlanStepStatus{
 		acpsdk.PlanEntryStatusPending:       canonical.StepPending,

@@ -1,9 +1,8 @@
-// composer 底栏右侧那颗「思考力度」控件（spec 2026-09-01
-// 「会话级思考力度的选择与生效」）。桌面端与 agentre-server 各渲染一次，所以它在
+// composer 底栏右侧那颗「思考力度」控件。桌面端与 agentre-server 各渲染一次，所以它在
 // 包里，且只吃平坦入参：会话行上的值、后端配置的值、一个回调。写库、IPC、失败回滚
 // 都是宿主的事。
 //
-// 形态取自右侧既有的读数（决策 9）：与两个计量器同款的无填充、无描边、hover 才显
+// 形态取自右侧既有的读数：与两个计量器同款的无填充、无描边、hover 才显
 // 边框，只以一枚常驻 chevron 与手形指针把「可点」与那两个只读读数区分开——不是
 // ProviderPill 那身有填充有描边的 pill 外壳，一颗描边填充的控件插进底栏右侧那片
 // 安静区会把它打断。
@@ -24,8 +23,8 @@ import { BottomSheet } from "../ui/bottom-sheet";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 
 /**
- * 五个档位，从弱到强。序数是自明的，所以每行只有档位名，不配说明副行（决策 12）；
- * 强度由 heat-0…heat-4 色阶的一枚 8px 圆点承载（决策 10）。
+ * 五个档位，从弱到强。序数是自明的，所以每行只有档位名，不配说明副行；
+ * 强度由 heat-0…heat-4 色阶的一枚 8px 圆点承载。
  *
  * 四个支持该能力的后端呈现同一张表，不按后端裁剪。
  */
@@ -155,7 +154,7 @@ export function ReasoningEffortPicker({
   const list = (
     <>
       <div role="listbox" aria-label={t("reasoningEffortPicker.title")}>
-        {/* 「默认」是独立顶区而不是第六档（决策 11）：它表达的是「不设定」，
+        {/* 「默认」是独立顶区而不是第六档：它表达的是「不设定」，
               与五个档位不同类。 */}
         <div className="p-1.5 pb-0">
           <EffortRow

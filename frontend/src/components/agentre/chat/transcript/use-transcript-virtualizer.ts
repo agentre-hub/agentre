@@ -2,7 +2,7 @@
 //
 // 三件事都归这一处,因为它们共用同一批 ref,而且顺序耦合:
 //   1. 虚拟器本体 —— 估算高度(按消息末行补间距)、测量回调、overscan、以及
-//      `anchorTo:"end"` 的流式贴底(理由见下面配置里的注释,逐字搬来);
+//      `anchorTo:"end"` 的流式贴底(理由见下面配置里的注释);
 //   2. 两个滚动位置 ref(`lastScrollOffsetRef` / `restoreScrollOffsetRef`)——
 //      tab 隐藏期间记下位置、切回来还原,并在隐藏期把滚动位置判定冻结;
 //   3. 行级尾部跟随 —— anchorTo:"end" 只管「行 resize」,而新 tool 卡 / 指示器是

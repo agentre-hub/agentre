@@ -12,10 +12,10 @@ import (
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
-// R5 的「你的改动被谁覆盖了」现在多了一种来源：**服务端直写**。
+// 「你的改动被谁覆盖了」有一种来源：**服务端直写**。
 //
 // server 的组织管理面让浏览器直接建 / 改 / 删部门与 Agent，那些行的
-// origin_fingerprint 记空串（server 侧决策 21：不是任何一台机器推上来的）。冲突应答里
+// origin_fingerprint 记空串（不是任何一台机器推上来的）。冲突应答里
 // 的 OverwrittenOriginFingerprint 因此会是空串，而这一侧要把它如实说成
 // 「服务端（浏览器）」——原样留空则落到「不知道被谁覆盖」那一支，把一件确定的事
 // 说成未知。

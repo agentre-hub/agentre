@@ -23,7 +23,7 @@ func (c *CtlSessions) AnswerToolApproval(ctx context.Context, request *agentrewi
 	if err := c.answerAuth(ctx); err != nil {
 		return nil, err
 	}
-	kind, err := agenttool.ParseDecision(request.GetDecision(), request.GetAllow())
+	kind, err := agenttool.ParseDecision(request.GetDecision())
 	if err != nil {
 		return nil, &protorpc.Error{Code: protorpc.CodeInvalidParams, Message: err.Error()}
 	}

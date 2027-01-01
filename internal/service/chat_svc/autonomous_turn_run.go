@@ -29,7 +29,7 @@ import (
 // autonomousTurnRun 承载 driveAutonomousTurn 一轮自主续轮期间的全部可变状态。
 // 它**刻意不复用 turnRun**:两条路径的收尾
 // 语义不同(前台/全量 subagent 翻转、usage 覆盖口径、无 anchor / 无自动接续、多两发
-// 终态事件),合并会把历史上踩出来的差异抹平。
+// 终态事件),合并会把这些差异抹平。
 type autonomousTurnRun struct {
 	svc *chatSvc
 
@@ -73,7 +73,7 @@ type autonomousTurnRun struct {
 	// 是一条运行中的轮次:宿主为它发的逐 token 增量是预览帧(agentred 在
 	// forwardAutonomousTurn 里显式打 Preview),而 at.Events 上到达的是宿主实时发布
 	// 的持久帧。非 nil 时这一轮分工:预览帧负责呈现,持久帧负责转录。本机执行时它是
-	// nil,一条流两件事都干,与今天逐字一致。
+	// nil,一条流两件事都干。
 	previews <-chan agentruntime.Event
 	// previewAcc 是预览帧用完即弃的累加器:呈现要的那点上下文攒在它里面,它不落库。
 	previewAcc *turn.Accumulator
@@ -97,11 +97,11 @@ type autonomousTurnRun struct {
 // 只有补齐轮(TriggerCatchUp)这样做:远端父轮结束后 agentred 改写原消息里那张 agrctl 卡,
 // 变化的块以新 seq 的持久帧发来,桌面端没有在飞的轮就开出一条补齐轮 —— 这些帧全被写回
 // 更早那条消息(durableCards),这一轮自己什么都没有。先落行就是一行空 assistant、一条
-// 「补齐」分隔、一个停在 running 的会话(r2 报告 R5)。懒开靠持久帧那一路「先累积、后落行」
+// 「补齐」分隔、一个停在 running 的会话。懒开靠持久帧那一路「先累积、后落行」
 // 不产生宿主副作用,所以只在两级帧那一路(previews 非 nil;补齐只发生在远端执行)成立。
 //
 // 其余照旧立刻落行:真·自主续轮(background_task 等)是 CLI 真跑的一轮;带发起方标记的
-// 那一轮要先落用户行(R18);本地有派发时建下、还在飞的那一行时,补齐要立刻认领它
+// 那一轮要先落用户行;本地有派发时建下、还在飞的那一行时,补齐要立刻认领它
 // (adoptInFlightAssistant)。判不出有没有可认领的那一行时也照旧,失败处置归 open。
 //
 // 那一行属于本进程里一轮还没收尾的用户轮时不认领:它有主,那一轮自己会定稿它。远端先说完
@@ -146,12 +146,12 @@ func (t *autonomousTurnRun) open(ctx context.Context) bool {
 //
 // 必须赶在消费本轮事件之前:完成是这一轮的起因,而主代理可能就在这一轮里用 SendMessage
 // 把同一个任务又叫起来。拖到收尾再写,晚到的「完成」会盖掉恢复写下的 running,子代理
-// 还在跑、卡片却显示已完成(sess-5258)。agentred 的 forwardAutonomousTurn 是同一次序。
+// 还在跑、卡片却显示已完成。agentred 的 forwardAutonomousTurn 是同一次序。
 //
 // 派遣卡住在更早的消息里,过不了 per-turn accumulator,只能定向重写持久化态。与「完成帧
 // 落在别人的轮里」同一条路(落库 → 按实际翻到的那张卡镜像 → 收敛 bgRunning):SendMessage
-// 恢复的那一段带的是新 tool call,仓储要靠 task_id 找回原卡,界面也得按原卡的 id 翻
-// (sess-4198)。completedRef 为 nil(含 remote 不携带 CompletedTask 的情形)时跳过。
+// 恢复的那一段带的是新 tool call,仓储要靠 task_id 找回原卡,界面也得按原卡的 id 翻。
+// completedRef 为 nil(含 remote 不携带 CompletedTask 的情形)时跳过。
 func (t *autonomousTurnRun) settleCompletedTask(ctx context.Context) {
 	if t.completedRef == nil {
 		return
@@ -228,7 +228,7 @@ func (t *autonomousTurnRun) trigger() string {
 	return t.at.Trigger
 }
 
-// persistTurnMessages 事务建 assistant 行(R18 下先建 user 行)并把会话翻 running。
+// persistTurnMessages 事务建 assistant 行(带发起方标记时先建 user 行)并把会话翻 running。
 func (t *autonomousTurnRun) persistTurnMessages(ctx context.Context) error {
 	t.assistantMsg = &chat_entity.Message{
 		SessionID:         t.sessionID,
@@ -236,7 +236,7 @@ func (t *autonomousTurnRun) persistTurnMessages(ctx context.Context) error {
 		Role:              "assistant",
 		BlocksJSON:        "[]",
 		// 「这一轮是被什么起的」要跟着这一行落库:结构上非用户发起的轮不止一种,
-		// 而它们在转录里长得一模一样,前端要据此决定给用户看哪一句交代(sess-3797)。
+		// 而它们在转录里长得一模一样,前端要据此决定给用户看哪一句交代。
 		// 注意只写在**新建**的行上 —— 下面 adoptInFlightAssistant 认领的那一行属于
 		// 一次用户发起的轮(补齐重放只是把它跑完),它的来源仍然是「用户」。
 		TurnTrigger: t.trigger(),
@@ -248,7 +248,7 @@ func (t *autonomousTurnRun) persistTurnMessages(ctx context.Context) error {
 		txCtx := db.WithContextDB(ctx, tx)
 		// 补齐重放的一轮可能是**本端自己派发过**的那一轮:派发时这里已经建过一行
 		// assistant,断线期间宿主把它跑完了。续写那一行,不另起一行 —— 否则一个
-		// prompt 底下挂两个助手回合,其中一个空白无解释(spec 2026-09-07 决策 2)。
+		// prompt 底下挂两个助手回合,其中一个空白无解释。
 		adopted, err := t.adoptInFlightAssistant(txCtx)
 		if err != nil {
 			return err
@@ -263,12 +263,12 @@ func (t *autonomousTurnRun) persistTurnMessages(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		// R18:浏览器发起的一轮先落 user 行(seq 在 assistant 之前),转录顺序才正确。
+		// 浏览器发起的一轮先落 user 行(seq 在 assistant 之前),转录顺序才正确。
 		if len(t.opening) > 0 {
-			// R18/R21:来源标识必须**写进落库的 block data**,与 Send / consumed-steer
+			// 来源标识必须**写进落库的 block data**,与 Send / consumed-steer
 			// 几条同类路径同一个写点(steerUserMessage)。只把它挂在实时事件上的话,刷新 /
 			// 重开会话后转录读路径(toChatMessage)读不到来源,那行用户消息看起来像本机自己
-			// 打的字;下游 peer 补齐读同一批字段,同样拿不到。R22:本机发起(来源为空)时
+			// 打的字;下游 peer 补齐读同一批字段,同样拿不到。本机发起(来源为空)时
 			// 这里是 no-op,落库行逐字节不变。
 			t.opening = t.svc.withQueuedDetails(t.sessionID, t.opening)
 			if t.userMsg, err = t.svc.deliveredUserMessage(t.sess, t.be, t.opening); err != nil {
@@ -295,13 +295,13 @@ func (t *autonomousTurnRun) persistTurnMessages(ctx context.Context) error {
 }
 
 // adoptInFlightAssistant 认领本地那一行「派发时建下、还没定稿」的 assistant,让补齐
-// 续写它而不是另起一行(spec 2026-09-07「补齐与本地在飞的那一轮」的第 2 路)。
+// 续写它而不是另起一行。
 //
 // 三个前提缺一不可:
 //   - 这一轮是**补齐重放**(TriggerCatchUp)。真·自主续轮是后端自发的**新**一轮,
 //     把它塞进上一轮那一行会把两轮内容并成一条。
 //   - 重放的头一帧不是发起方标记(prelude 为 nil)。带标记的那一路是「别的对端在一条
-//     空闲会话上开了新一轮」(R18),本地本来就没有这一轮,该新建。
+//     空闲会话上开了新一轮」,本地本来就没有这一轮,该新建。
 //   - 本地最后那一行 assistant 既没定稿、也还没落过正文(见 assistantRowStillInFlight)。
 //     懒开的一轮在开轮时已经判过没有这样一行(opensLazily),落行时不再认领 —— 那时最后
 //     一行可能已经是之后另起的一轮。
@@ -331,12 +331,12 @@ func (t *autonomousTurnRun) adoptInFlightAssistant(ctx context.Context) (bool, e
 // 两条判据:
 //   - 收口那一发写下的那几格(模型 / 耗时 / 错误)都还空着。它们只在 finalize 里被写,
 //     有任何一格就说明这一轮已经给过用户交代 —— 补齐不得静默改写它,宁可多一个可
-//     解释的回合(spec 2026-09-07「补齐与本地在飞的那一轮」的失败分支)。
+//     解释的回合。
 //   - 正文块还是空的。补齐重放的只是**游标之后**那一截,而续写用的累加器从空起手:
 //     认领一行已经 checkpoint 过内容的消息,下一次 checkpoint 就会把整份正文换成那
-//     一截,断线前已落库的块就此消失 —— 那是硬不变量 1 的「漏」,比多一个回合更糟。
-//     派发后立刻离线的那一行本来就是空的(spec 2026-09-07 问题 4 的实测:role=assistant、
-//     **无块**、error_text 与 model 皆空),这一路要治的正是它。
+//     一截,断线前已落库的块就此消失 —— 比多一个回合更糟。派发后立刻离线的那一行
+//     本来就是空的(role=assistant、**无块**、error_text 与 model 皆空),这一路要治的
+//     正是它。
 func assistantRowStillInFlight(m *chat_entity.Message) bool {
 	if m == nil || m.Role != "assistant" ||
 		m.Model != "" || m.ErrorText != "" || m.DurationMs != 0 {
@@ -372,7 +372,7 @@ func (t *autonomousTurnRun) emitStarted(ctx context.Context) {
 		zap.Int64("sessionId", t.sessionID),
 		zap.Int64("assistantMsgId", t.assistantMsg.ID),
 		zap.String("trigger", t.at.Trigger))
-	// R18:浏览器发起的一轮,把刚落的 user 行随 started 事件带给前端(带来源标识)。
+	// 浏览器发起的一轮,把刚落的 user 行随 started 事件带给前端(带来源标识)。
 	var userEvents []ChatMessage
 	if t.userMsg != nil {
 		um, err := toChatMessage(t.userMsg)
@@ -382,8 +382,8 @@ func (t *autonomousTurnRun) emitStarted(ctx context.Context) {
 		} else {
 			um.SessionID = t.sessionID
 			// 来源标识不在这里手动覆盖:toChatMessage 已经从**落库的** block data 里读出
-			// 它(R17 同款投影,本机/未知为空前端就不渲染,名字缺失保持空由前端回退指纹
-			// R19)。手动覆盖会让实时事件即使在落库丢了来源时也照样正确,把「实时对、刷新
+			// 它(本机/未知为空前端就不渲染,名字缺失保持空由前端回退指纹)。
+			// 手动覆盖会让实时事件即使在落库丢了来源时也照样正确,把「实时对、刷新
 			// 就没了」这类分歧藏起来 —— 实时与重载因此共用同一个数据源。
 			userEvents = []ChatMessage{um}
 		}
@@ -538,8 +538,7 @@ func (t *autonomousTurnRun) consumeSteer(ctx context.Context, ev agentruntime.Ev
 		return false
 	}
 	t.svc.settleSteers(t.sessionID, sc.Steers)
-	// 预览帧只驱动呈现:落库归 at.Events 上的持久帧,理由与 turnRun 那一处同源
-	// (spec 2026-09-07-host-transcript-user-input 决策 2)。chip 仍在这一刻清掉 ——
+	// 预览帧只驱动呈现:落库归 at.Events 上的持久帧,理由与 turnRun 那一处同源。chip 仍在这一刻清掉 ——
 	// 它是呈现,不是转录。
 	if preview {
 		t.previewAcc = nil
@@ -556,7 +555,7 @@ func (t *autonomousTurnRun) consumeSteer(ctx context.Context, ev agentruntime.Ev
 
 // consumeEvents 消费本轮事件流直到 at.Events 关闭(首条已被上游先读走)。
 //
-// 远端执行那一路是**两级帧**(规格 2026-09-05「两级帧与补齐」):at.Events 上到的是
+// 远端执行那一路是**两级帧**:at.Events 上到的是
 // 宿主实时发布的持久帧,只累积、不呈现;逐 token 的呈现走预览流。两条流在这一个
 // goroutine 上消费 —— dispatcher 会动 turnCtx 与前端流,两个 goroutine 同时进去
 // 就是一场数据竞争。
@@ -776,8 +775,8 @@ func (t *autonomousTurnRun) finalize(ctx context.Context) {
 	// finalBlocks,不碰更早消息里的后台 bash 块(那条由 FlipSubagentStatus 定向翻转)。
 	//
 	// 但「本轮结束」不等于「任务结束」:正常收尾时后台任务本就活过这一轮 —— runtime 随后
-	// 会为它另开旁路活动轮继续收帧 —— 只能翻前台的,否则卡片显示「已停止」而任务还在跑
-	// (sess-3275)。轮被截断(StopErr)时同样只有前台的随这一轮结束;后台的交给跑它的进程:
+	// 会为它另开旁路活动轮继续收帧 —— 只能翻前台的,否则卡片显示「已停止」而任务还在跑。
+	// 轮被截断(StopErr)时同样只有前台的随这一轮结束;后台的交给跑它的进程:
 	// 它退出时按归属收尾,不知道是哪个进程的留到下次启动(见 SettleInterruptedTurnCards)。
 	if cutShort {
 		handlers.SettleInterruptedTurnCards(t.acc, finalBlocks)

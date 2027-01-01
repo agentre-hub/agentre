@@ -1,8 +1,7 @@
 // 命令面板本体:搜索框 + 分组结果 + 键盘导航,以及把选中项派发出去。
 //
 // 它渲染的那些零件都在这个目录下:search-row / source-group /
-// project-chip-picker / context-bar / footer。原先它们与本体挤在同一个文件里
-// (879 行,本体只占 236 行)。
+// project-chip-picker / context-bar / footer。
 
 import * as React from "react";
 import { Command as CommandPrimitive } from "cmdk";
@@ -116,8 +115,8 @@ export function CommandPalette(): React.ReactElement {
     selectedValueRef,
     inputRef,
   });
-  // 「新建对话」落在哪个项目里由这一条上下文决定 —— 不再由路由决定：
-  // 「项目」已经从一个页面退化成会话索引的一个分组轴，没有「项目路由」可判。
+  // 「新建对话」落在哪个项目里由这一条上下文决定 —— 不由路由决定：
+  // 「项目」是会话索引的一个分组轴，没有「项目路由」可判。
   const projectContext = useNewChatContextStore((s) => s.projectContext);
 
   // open 翻 true 或已打开状态下切换 mode 时：
@@ -342,7 +341,7 @@ export function CommandPalette(): React.ReactElement {
             }
           }}
           className={cn(
-            // 设计稿宽 640，垂直在 96px 顶部
+            // 宽 640，垂直在 96px 顶部
             "w-[640px] max-w-[92vw] translate-y-0 top-[96px] grid-rows-[auto_1fr_auto] gap-0 overflow-hidden rounded-xl bg-popover p-0 text-popover-foreground shadow-[0_8px_16px_rgba(10,10,10,0.15),0_24px_60px_rgba(10,10,10,0.25)]",
           )}
         >

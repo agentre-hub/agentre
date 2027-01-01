@@ -133,8 +133,8 @@ func (s *chatSvc) catchUpDevice(ctx context.Context, deviceID int64, sessions []
 	// 消费方必须在补齐**之前**接上:没人 drain 就会把通知读循环顶住,内容也永远进不了
 	// 转录。
 	//
-	// 重放交付的形状分两种(spec 2026-09-07「补齐与本地在飞的那一轮」):头一帧是带
-	// 他方设备身份的用户消息时(R18)落成「用户行 + assistant 行」;否则是一轮没有
+	// 重放交付的形状分两种:头一帧是带
+	// 他方设备身份的用户消息时落成「用户行 + assistant 行」;否则是一轮没有
 	// user 行的 assistant —— 而这一路里,若本地还留着派发那一轮时建下的在飞 assistant
 	// 行,补齐续写它而不是另起一行。
 	ready := make([]int64, 0, len(sessions))
@@ -191,7 +191,7 @@ func (s *chatSvc) releaseCatchUpRefs(deviceID int64, all, live []int64) {
 //
 // 这是启动期残留清理在远端会话那一半:bootstrap.ResetStaleActiveSessions 已经不碰远端
 // 会话了 —— 在连上 daemon 之前无从判断,一律翻 error 就是报假失败,而一条在桌面端离线
-// 期间一个字都没产出的会话不会被重放改写,那条假失败会永久留在界面上(R4:断连不终止
+// 期间一个字都没产出的会话不会被重放改写,那条假失败会永久留在界面上(断连不终止
 // 会话)。判据只能来自 daemon 交回的生命周期。
 //
 // 顺序上放在补齐之后是有意的:有内容可重放的会话由 driveAutonomousTurn 在重放收尾时写
@@ -231,9 +231,9 @@ func (s *chatSvc) failSessionsNotLiveOnDaemon(ctx context.Context, all, live []i
 // driveAutonomousTurn 已经会把一轮内容落成消息)。
 //
 // 两者**不是**同一种东西:自主续轮恒是一轮没有 user 行的 assistant,
-// 而补齐重放的一轮既可能带着发起方标记(R18,要落用户行),也可能正是本端自己派发过、
+// 而补齐重放的一轮既可能带着发起方标记(要落用户行),也可能正是本端自己派发过、
 // 本地已经建了一行 assistant 的那一轮(要续写那一行,见 adoptInFlightAssistant)。
-// 消费方据 Trigger 与本地状态分路,判据在 spec 2026-09-07「补齐与本地在飞的那一轮」。
+// 消费方据 Trigger 与本地状态分路。
 //
 // 解析不出后端就跳过这条会话:没有后端就没法落库,补齐它只会把内容重放进一个没人收的
 // channel。

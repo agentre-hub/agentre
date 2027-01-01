@@ -2,9 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import { avatarFromMeta, firstLetter } from "../session-avatar";
 
-// tokenToCssColor 已随颜色 token 词汇表搬进 @agentre-hub/agentre-ui，
-// 它的用例跟着去了 packages/agentre-ui/src/lib/agent-color.test.ts。
-
 describe("firstLetter", () => {
   it("取名字首字符", () => {
     expect(firstLetter("Claude")).toBe("C");

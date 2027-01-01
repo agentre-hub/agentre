@@ -117,7 +117,7 @@ export class SurfaceConversation {
     if (memory) memory.draft = undefined;
   }
 
-  /** 接管它的插件被停用、卸载或替换过的内容不再沿用旧记录，重新启用时按当时的版本显示。 */
+  /** 接管它的插件被停用、卸载或替换过的内容不沿用旧记录，重新启用时按当时的版本显示。 */
   forgetReleased(registry: SurfaceRegistry<SurfacePlugin>) {
     if (registry === this.registry) return;
     this.registry = registry;

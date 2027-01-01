@@ -12,7 +12,7 @@ import { TranscriptPortsProvider } from "../ports-context";
 
 import { ToolApprovalCard } from "./card";
 
-// toolKey="ctl" 卡片(方案 B「变更清单卡」,spec 决策 6)独立测试文件:覆盖
+// toolKey="ctl" 卡片(方案 B「变更清单卡」)独立测试文件:覆盖
 // ChangeRow 的字段前后值/密钥掩码/级联删除文案,以及各 status 的整卡渲染。
 // 路由分派(toolKey!=="ctl" 仍走旧 JSON 卡、畸形 toolInput 兜底)的用例留在
 // card.test.tsx,因为那正是 ToolApprovalCard 这个既有路由入口的职责。
@@ -207,7 +207,7 @@ describe("CtlApprovalCard (toolKey=ctl change-list card)", () => {
       expect(answerToolApproval).toHaveBeenCalledWith({
         sessionId: 7,
         requestId: "ctl-1",
-        allow: true,
+        decision: "once",
       });
     });
   });

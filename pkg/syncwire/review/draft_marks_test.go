@@ -50,7 +50,7 @@ func TestResolveDraftMarks(t *testing.T) {
 	}
 	assert.Equal(t, review.DraftMarkPublish, got["m-cur"])
 	assert.Equal(t, review.DraftMarkCarry, got["m-carry"])
-	// 规格「「要改」的条目在下一轮清掉标记」：上一轮没提交的「要改」草稿不带到新一轮
+	// 上一轮没提交的「要改」草稿不带到新一轮
 	assert.Equal(t, review.DraftMarkDiscard, got["m-changes-old"])
 	assert.Equal(t, review.DraftMarkDiscard, got["m-mod"])
 	assert.Equal(t, review.DraftMarkDiscard, got["m-rem"])

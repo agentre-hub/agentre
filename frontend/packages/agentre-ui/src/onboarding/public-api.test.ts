@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import * as pkg from "../index";
 
 /**
- * 引导这一面是跨仓契约（规格 2026-09-05：两端引导由同一份引导域渲染），而
+ * 引导这一面是跨仓契约（两端引导由同一份引导域渲染），而
  * `src/index.ts` 是这个包唯一的门 —— 没从 barrel 出去的东西，agentre-server 经
  * git 依赖根本看不见，且那个失败要等到对面 import 时才炸。
  *

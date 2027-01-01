@@ -2,7 +2,7 @@ package gitkit
 
 import "fmt"
 
-// 错误码常量，对应跨任务契约 C1 中的 Error.Code。
+// 错误码常量，即 Error.Code 的取值。
 const (
 	ErrCodeConflict       = "conflict"
 	ErrCodeBaseCheckedOut = "base_checked_out"

@@ -25,8 +25,7 @@ const invalidName = `sync-invalid-${runID}`;
 async function createProject(page: Page, name: string) {
   const path = join(process.env.AGENTRE_DATA_DIR!, "projects", name);
   mkdirSync(path, { recursive: true });
-  // 「项目」不再是一个导航项 —— 它是会话索引的一个分组维度（规格决策 1）。
-  // 新建项目降为侧栏 ＋ 旁边箭头里的次级项。
+  // 「项目」不是导航项，是会话索引的一个分组维度；新建项目在侧栏 ＋ 旁边箭头里。
   await page.getByTestId("new-more-button").click();
   await page.getByTestId("project-create-trigger").click();
   const dialog = page.getByRole("dialog");

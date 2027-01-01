@@ -101,7 +101,7 @@ function useMessageActions({
   const [pendingDeleteId, setPendingDeleteId] = React.useState<number | null>(
     null,
   );
-  // pendingRename 取代旧 window.prompt：null = 未弹窗；非空 = 显示 Dialog + Input。
+  // pendingRename：null = 未弹窗；非空 = 显示 Dialog + Input。
   // draft 跟随用户在 Input 里的输入；提交时调 RenameChatSession，关闭时清空。
   const [pendingRename, setPendingRename] =
     React.useState<PendingRename | null>(null);
@@ -147,8 +147,8 @@ function useMessageActions({
   }
 
   // 分叉不改写原对话：后端复制到这条回复为止的转录并开一条新会话，这里只负责把
-  // 新会话开成新 tab 并切过去，原 tab 留着不动。新 tab 一打开就把焦点交给它的输入框
-  // （spec 2026-12-04「分叉流程」3），失败不建 tab，错误提示写后端原因。
+  // 新会话开成新 tab 并切过去，原 tab 留着不动。新 tab 一打开就把焦点交给它的输入框，失败不建 tab，
+  // 错误提示写后端原因。
   async function confirmFork() {
     const messageId = pendingForkId;
     if (messageId == null || !sessionId) return;

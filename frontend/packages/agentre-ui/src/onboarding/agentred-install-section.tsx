@@ -17,7 +17,7 @@ export type AgentredInstallSectionProps = {
   onOsChange: (next: AgentredTargetOS) => void;
   installTestId?: string;
   installCopyTestId?: string;
-  /** 触屏档：chips 选择、只留一张安装命令卡。省略即与今天一致。 */
+  /** 触屏档：chips 选择、只留一张安装命令卡。省略即桌面档。 */
   compact?: boolean;
   /**
    * 紧凑档里装完紧接着要跑的那一条（如宿主的 `agentred login`）：并进同一张命令卡、

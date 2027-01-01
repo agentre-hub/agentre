@@ -10,7 +10,7 @@ import (
 // 日志出口。protorpc 是两端（桌面、agentred，以及 agentre-server 与 agrctl 这类消费方）
 // 共用的协议引擎，不绑任何宿主的日志框架：宿主在启动时用 SetLogger 交出它自己的
 // 「按 ctx 取 logger」（桌面与 agentred 交的是 cago 的 logger.Ctx，于是日志的去向、级别
-// 与 ctx 上的关联字段与此前一致）。ctx 上带着 WithLogger 放进去的 logger 时优先用它。
+// 与 ctx 上的关联字段都由宿主决定）。ctx 上带着 WithLogger 放进去的 logger 时优先用它。
 // 都没有时落到 zap 的全局 logger —— 默认是 no-op，瘦客户端因此什么也不写。
 
 type loggerKey struct{}

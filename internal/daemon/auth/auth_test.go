@@ -90,7 +90,7 @@ func setupDirectAuthTest(t *testing.T, kind string) (*AuthHandlers, *state.State
 	return ah, st, calls, endpoint
 }
 
-// D3:同账号的桌面端完成账号握手,应答带上地址、证书与为它签发的本地直连凭据;
+// 同账号的桌面端完成账号握手,应答带上地址、证书与为它签发的本地直连凭据;
 // agentred 把凭据记在这台桌面端的指纹名下,连同签发时的账号。
 func TestAuth_Account_GivenADesktopOfTheSameAccount_WhenTheDaemonHasARoutableAddress_ThenDeliversAddressesCertificateAndARecordedCredential(t *testing.T) {
 	ah, st, _, _ := setupDirectAuthTest(t, "desktop")
@@ -107,7 +107,7 @@ func TestAuth_Account_GivenADesktopOfTheSameAccount_WhenTheDaemonHasARoutableAdd
 		st.Snapshot().DirectCredentials)
 }
 
-// D4:同一台桌面端再次握手 —— 凭据沿用已有那一张,地址与证书取此刻的值。
+// 同一台桌面端再次握手 —— 凭据沿用已有那一张,地址与证书取此刻的值。
 func TestAuth_Account_GivenTheSameDesktopHandshakesAgain_ThenReusesItsCredentialWithTheCurrentAddressesAndCertificate(t *testing.T) {
 	ah, _, _, endpoint := setupDirectAuthTest(t, "desktop")
 	first, err := ah.HandleAccount(context.Background(), AccountParams{Credential: peerPresented})
@@ -125,7 +125,7 @@ func TestAuth_Account_GivenTheSameDesktopHandshakesAgain_ThenReusesItsCredential
 	assert.Equal(t, "cert-2", second.Direct.CertPEM)
 }
 
-// D3:浏览器票据、server 自用凭据与其它设备类型都不带下发内容,也不记任何凭据。
+// 浏览器票据、server 自用凭据与其它设备类型都不带下发内容,也不记任何凭据。
 func TestAuth_Account_GivenACredentialThatIsNotADesktops_ThenDeliversNothingAndRecordsNothing(t *testing.T) {
 	for _, kind := range []string{"relay_client", "server_mirror", "agentred"} {
 		t.Run(kind, func(t *testing.T) {
@@ -140,7 +140,7 @@ func TestAuth_Account_GivenACredentialThatIsNotADesktops_ThenDeliversNothingAndR
 	}
 }
 
-// D5:找不到可被他机访问的地址时不下发地址,也不签发凭据。
+// 找不到可被他机访问的地址时不下发地址,也不签发凭据。
 func TestAuth_Account_GivenNoRoutableAddress_WhenADesktopHandshakes_ThenDeliversNothingAndRecordsNothing(t *testing.T) {
 	ah, st, _, endpoint := setupDirectAuthTest(t, "desktop")
 	endpoint.urls = nil
@@ -160,7 +160,7 @@ func deliverDirectCredential(t *testing.T, ah *AuthHandlers) string {
 	return result.Direct.Credential
 }
 
-// D8:出示下发过的凭据,不访问 server 即得到那台桌面端的身份。
+// 出示下发过的凭据,不访问 server 即得到那台桌面端的身份。
 func TestAuth_Direct_GivenTheCredentialADesktopWasDelivered_WhenPresented_ThenAuthenticatesAsThatDesktopWithoutContactingTheServer(t *testing.T) {
 	ah, st, calls, _ := setupDirectAuthTest(t, "desktop")
 	credential := deliverDirectCredential(t, ah)
@@ -173,7 +173,7 @@ func TestAuth_Direct_GivenTheCredentialADesktopWasDelivered_WhenPresented_ThenAu
 	assert.Equal(t, before, calls.Load(), "auth.direct never asks the account server")
 }
 
-// D8:凭据不匹配以「凭据被拒」拒绝。
+// 凭据不匹配以「凭据被拒」拒绝。
 func TestAuth_Direct_GivenACredentialAgentredNeverIssued_WhenPresented_ThenRejectsAsCredentialRejected(t *testing.T) {
 	ah, _, _, _ := setupDirectAuthTest(t, "desktop")
 	credential := deliverDirectCredential(t, ah)
@@ -192,7 +192,7 @@ func TestAuth_Direct_GivenACredentialAgentredNeverIssued_WhenPresented_ThenRejec
 	}
 }
 
-// D8:凭据记录的账号不等于 agentred 当前登录的账号时拒绝。
+// 凭据记录的账号不等于 agentred 当前登录的账号时拒绝。
 func TestAuth_Direct_GivenTheRecordedAccountIsNotTheDaemonsAccount_WhenPresented_ThenRejectsAsCredentialRejected(t *testing.T) {
 	ah, st, _, _ := setupDirectAuthTest(t, "desktop")
 	st.Mutate(func(s *state.State) {
@@ -204,7 +204,7 @@ func TestAuth_Direct_GivenTheRecordedAccountIsNotTheDaemonsAccount_WhenPresented
 	assertRPCCode(t, err, rpcerror.CodeUnauthorized)
 }
 
-// D11:登出后、以及换到另一个账号后,签发过的凭据一律被拒。
+// 登出后、以及换到另一个账号后,签发过的凭据一律被拒。
 func TestAuth_Direct_GivenTheDaemonLoggedOutOrSwitchedAccounts_WhenAnIssuedCredentialIsPresented_ThenRejects(t *testing.T) {
 	ah, st, _, _ := setupDirectAuthTest(t, "desktop")
 	credential := deliverDirectCredential(t, ah)

@@ -4,7 +4,7 @@ import * as React from "react";
 // 项目侧调用方传 "project:N" 命名空间不冲突。
 export const SIDEBAR_EXPANDED_KEY_PREFIX = "agentre.agentExpanded.";
 
-// 写入会通知已经挂着的组：展开态此前只在挂载那一刻读一次，之后就是组件自己的
+// 写入会通知已经挂着的组：展开态只在挂载那一刻读一次的话，之后就是组件自己的
 // state，宿主想把某一组打开（刚在它下面建了个子项目）没有任何入口。
 const listeners = new Set<() => void>();
 

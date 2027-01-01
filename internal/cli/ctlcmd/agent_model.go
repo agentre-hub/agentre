@@ -13,7 +13,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
 
-// 成员的模型与思考力度覆盖（spec 2026-12-10「agrctl」）。覆盖只能在成员生效的那份引擎配置
+// 成员的模型与思考力度覆盖。覆盖只能在成员生效的那份引擎配置
 // 的同一个模型来源里选，运行时支不支持覆盖由共享规则 pkg/syncwire/dispatch 判定——与成员
 // 详情、执行者同一份规则。违反规则是用法错误（退出码 2），在发写请求之前就判；执行者仍会
 // 再校验一遍（例如模型已被停用）。
@@ -254,7 +254,7 @@ func (c *catalog) effectiveModel(e *agentrewire.CtlEngine, a *agentrewire.CtlAge
 }
 
 // cliDefaultValue 是跟随 CLI 默认时的那一项：执行者（账号模式下是 agrctl 自己）解析出的实际
-// 型号；解析不出时写 CLI default 与简短原因，执行者什么都没报（旧版本）时也照实说。
+// 型号；解析不出时写 CLI default 与简短原因，执行者什么都没报时也照实说。
 func cliDefaultValue(a *agentrewire.CtlAgent) string {
 	if m := a.GetCliDefaultModel(); m != "" {
 		return m + " (CLI default)"

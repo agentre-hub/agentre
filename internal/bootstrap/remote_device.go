@@ -28,7 +28,7 @@ func (a relayDialAdapter) Open(ctx context.Context, daemonFingerprint devicefp.C
 // (done inside initKeychain).
 //
 // 构造 device-shared ConnPool 一并注入 svc:idle=30s。注入 server_svc 作 relay
-// 路径后,Borrow 会并发直连+中转选路(R6)。app.Shutdown 通过
+// 路径后,Borrow 会并发直连+中转选路。app.Shutdown 通过
 // remote_device_svc.Default().Pool().Close() 平滑回收所有 entries(见
 // internal/app/app.go)。
 func InitRemoteDevice(_ context.Context) error {

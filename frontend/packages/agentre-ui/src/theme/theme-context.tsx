@@ -12,15 +12,14 @@ import type { ReactNode } from "react";
 /**
  * 主题的单一实现 —— 桌面端与浏览器宿主共用。
  *
- * 两边原本各写一份，三态（`light | dark | system`）、存储键 `agentre.theme`、
+ * 三态（`light | dark | system`）、存储键 `agentre.theme`、
  * `matchMedia("(prefers-color-scheme: dark)")` 订阅、往 `<html>` 上刷 class 与
- * `style.colorScheme` 全都逐字相同——`.dark` 变体本来就由本包的 tokens.css 定义，
- * 契约在包里而两份实现在宿主，是这次要消掉的倒挂。
+ * `style.colorScheme` 都在这里，与本包 tokens.css 里的 `.dark` 变体同一处归属。
  *
- * 合并时两处取了**超集**：
- *   - `addListener/removeListener` 兜底：桌面端有，浏览器那份没有。老 webview 上
+ * 两处容易被当成多余的：
+ *   - `addListener/removeListener` 兜底：老 webview 上
  *     `MediaQueryList` 只有旧接口，去掉它等于让那些机器不再跟随系统切换。
- *   - `document.documentElement.dataset.theme`：桌面端会写，浏览器那份不写。多写
+ *   - `document.documentElement.dataset.theme`：多写
  *     一个属性不改变任何一边的观感，少写会让依赖 `[data-theme]` 的样式失效。
  */
 

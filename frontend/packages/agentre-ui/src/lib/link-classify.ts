@@ -1,5 +1,5 @@
 /**
- * 会话的一个工作根（spec 2026-11-24-chat-right-toolwindows「文件链接」）。`primary`
+ * 会话的一个工作根。`primary`
  * 标出会话主根；`name` 是悬浮卡上的根名标签，缺省时用路径最后一段。
  */
 export type LinkRoot = { path: string; name?: string; primary?: boolean };
@@ -7,7 +7,7 @@ export type LinkRoot = { path: string; name?: string; primary?: boolean };
 /**
  * `cwd`：相对路径补全用的目录（「AI 当时所在目录」）。`roots`：宿主给出的已认领
  * 工作根；给了它，「内部」就改判为「落在某个根之内」，归属包含它的最深的根，
- * `relPath` 相对那个根。不给时与只传 cwd 字符串完全相同（今天的行为）。
+ * `relPath` 相对那个根。不给时与只传 cwd 字符串完全相同。
  */
 export type ClassifyLinkOptions = {
   cwd?: string;
@@ -176,7 +176,7 @@ function owningRoot(
 }
 
 /**
- * 这条路径归谁：给了根就归最深的根，没给就看在不在 cwd 之内（今天的口径）。
+ * 这条路径归谁：给了根就归最深的根，没给就看在不在 cwd 之内。
  * 家目录形式无法与 cwd / 根比较（它们是展开后的绝对路径），一律当作外部目标。
  */
 function ownerOf(

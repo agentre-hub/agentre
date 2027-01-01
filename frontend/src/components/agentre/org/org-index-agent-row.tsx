@@ -74,7 +74,7 @@ export function AgentRow({
             }
       }
       avatar={
-        // 索引这一枚是 18px（mockup `.av`）：32px 会把行高从 ≈28 顶到 ≥48，一屏
+        // 索引这一枚是 18px：32px 会把行高从 ≈28 顶到 ≥48，一屏
         // 少装一半的 Agent。详情里那枚仍是大的，两处不是同一个用途。
         <AgentAvatar
           name={agent.name}

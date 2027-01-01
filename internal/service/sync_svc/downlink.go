@@ -43,7 +43,7 @@ func (s *service) announce(ctx context.Context, landed appliedKinds) {
 	emit(kinds)
 }
 
-// pull 按本端游标增量下行（R3：30 秒一轮）。返回值见 pullFrom。
+// pull 按本端游标增量下行（30 秒一轮）。返回值见 pullFrom。
 func (s *service) pull(ctx context.Context, accountID int64) (bool, error) {
 	st, err := s.loadCursor(ctx, accountID)
 	if err != nil {
@@ -52,7 +52,7 @@ func (s *service) pull(ctx context.Context, accountID int64) (bool, error) {
 	return s.pullFrom(ctx, accountID, st.Cursor)
 }
 
-// pullFrom 从给定游标开始翻页下行；cursor = 0 就是一份全量快照（R6a 的重同步）。
+// pullFrom 从给定游标开始翻页下行；cursor = 0 就是一份全量快照（超窗口后的重同步）。
 //
 // 每一页落地完就推进游标：中途失败下次从这里继续，已经落地的行不会再来一遍
 // （即便来了也被版本守卫挡掉）。
@@ -117,7 +117,7 @@ func (s *service) pullPages(
 				}
 				// 单条隔离：一行落不了地不该把整页连同游标一起卡住，否则下一轮
 				// 从同一个游标拉回同一页、在同一行再断一次，那台机器从此收不到
-				// 任何下行。留进暂缓队列：下一轮照常重试，30 天等不到就按 R2a
+				// 任何下行。留进暂缓队列：下一轮照常重试，30 天等不到就
 				// 进「没能同步的改动」，一行也不会被悄悄丢掉（带密钥的行另有规矩，见 keyed.go）。
 				if derr := s.deferFailed(ctx, accountID, in, err); derr != nil {
 					return false, losses, derr
@@ -134,7 +134,7 @@ func (s *service) pullPages(
 		}); err != nil {
 			return false, losses, err
 		}
-		// 拉到**空页**才收工，而不是拉到 HasMore=false 就收工（R6a）。
+		// 拉到**空页**才收工，而不是拉到 HasMore=false 就收工。
 		//
 		// server 把「这一页一行都没有」当作「这台设备的游标已经站在账号序列的头上」，
 		// 并且只在那一刻刷新它的 last_sync_at；超窗口判定读的正是那个值。停在
@@ -152,14 +152,14 @@ func (s *service) pullPages(
 	return false, losses, nil
 }
 
-// naturalKeyed 是「账号内除同步标识之外还有一个自然键」的对象类型——今天只有
-// 路径记录（项目同步标识, agentred 指纹）（决策 26）。R4b 的合并落败判定要问它：
+// naturalKeyed 是「账号内除同步标识之外还有一个自然键」的对象类型——只有
+// 路径记录（项目同步标识, agentred 指纹）。合并落败判定要问它：
 // 这个自然键上现在站着的是哪一个同步标识。
 type naturalKeyed interface {
 	syncIDAtNaturalKey(ctx context.Context, in *inbound) (string, error)
 }
 
-// mergeLoss 是一条**可能**因自然键合并而被删掉的路径记录（R4b）。
+// mergeLoss 是一条**可能**因自然键合并而被删掉的路径记录。
 type mergeLoss struct {
 	kind          string
 	syncID        string
@@ -192,9 +192,9 @@ func (s *service) captureMergeLoss(ctx context.Context, in *inbound) (*mergeLoss
 	}, nil
 }
 
-// recordMergeLosses 落实 R4b 在**落败方**这一端的那一半：整轮下行结束后，如果那个
+// recordMergeLosses 落实自然键合并在**落败方**这一端的那一半：整轮下行结束后，如果那个
 // 自然键上站着的已经是**另一个**同步标识的活行，本端刚被删掉的这一份就是被合并
-// 掉的，按 R5 记一条「被覆盖」。
+// 掉的，记一条「被覆盖」。
 //
 // 判定放在整轮之后而不是逐条：server 一次合并写两行——墓碑拿较小版本、胜者拿较大
 // 版本，胜者可能落在下一页。自然键上没有别人站着就只是一次普通的远端删除，什么都
@@ -232,7 +232,7 @@ func (s *service) recordMergeLosses(ctx context.Context, accountID int64, losses
 	return nil
 }
 
-// gcLostChanges 「没能同步的改动」保留 30 天（R5、决策 5），到期回收。与暂缓行的
+// gcLostChanges 「没能同步的改动」保留 30 天，到期回收。与暂缓行的
 // 回收同一个窗口、同一个节奏——两者都是 30 天承诺的一半，缺哪一半那句承诺都不成立。
 //
 // 只读到期的行、一条语句删掉：列表里躺着的未到期记录一行都不读回来。
@@ -260,8 +260,8 @@ func (s *service) gcLostChanges(ctx context.Context, accountID int64) error {
 // applyInbound 落地一条下行项。
 //
 // 两道闸：**版本守卫**（本机已有同版本或更新的版本就不再落——重复投递只应用一次，
-// 任意到达顺序下结果相同，R4/R7）与**引用守卫**（引用目标还没到就暂缓落地，绝不写
-// 悬空引用，R2a）。引用守卫只管落地，不管删除——见下面 in.IsTombstone() 那一段。
+// 任意到达顺序下结果相同）与**引用守卫**（引用目标还没到就暂缓落地，绝不写
+// 悬空引用）。引用守卫只管落地，不管删除——见下面 in.IsTombstone() 那一段。
 // 返回值是「本机有没有真的因此改变」：版本守卫挡下的重复投递、无处可删的墓碑、
 // 等引用而暂缓的那些都是 false —— 界面据此决定要不要重拉，空转的轮次不该惊动它。
 func (s *service) applyInbound(ctx context.Context, accountID int64, in *inbound) (bool, error) {
@@ -348,7 +348,7 @@ func (s *service) land(ctx context.Context, accountID int64, in *inbound) (landi
 // 少了作废这一步就有一条永久的复活路径：成员关系、路径记录这类是硬删，行没了之后
 // SaveMeta 那条 `UPDATE … WHERE sync_id = ?` 命中 0 行，同步元数据落不下去，
 // 版本守卫对它们失忆；此后重放那份旧副本会把删掉的行原样建回来，而游标早已
-// 越过这两版，谁也不会再纠正它（R6：删除不被复活）。
+// 越过这两版，谁也不会再纠正它（删除不被复活）。
 //
 // 作废排在删除成功**之后**：重放里的墓碑自己就躺在队列里，先作废再删，删失败时这条
 // 删除就没了。下行里删失败的那一条由 deferFailed 换掉旧副本，旧副本同样留不下来。
@@ -357,7 +357,7 @@ func (s *service) landTombstone(
 ) (landing, string, error) {
 	if !found {
 		// 本机从来没有这一行：墓碑没有可删的东西，也不必为它等引用目标到达
-		// ——把删除挂进暂缓队列只会白等 30 天（R2a/R6）。
+		// ——把删除挂进暂缓队列只会白等 30 天。
 		return landingUnchanged, "", s.release(ctx, accountID, in)
 	}
 	if carriesKey(in.Kind) {
@@ -368,7 +368,7 @@ func (s *service) landTombstone(
 	// 删除不过引用守卫：adapter.remove 只按同步标识找本机那一行，一个引用也
 	// 不写（resolved 它根本不收）。让它等引用目标到达，等于本机没配对那台
 	// agentred 时一条 backend 的墓碑要在暂缓队列里空等 30 天再被当成「引用
-	// 丢失」丢掉——那一行在本机永远删不掉，而 R6 说删除必须到达各端。
+	// 丢失」丢掉——那一行在本机永远删不掉，而删除必须到达各端。
 	if err := ad.remove(ctx, in); err != nil {
 		return landingUnchanged, "", err
 	}
@@ -386,13 +386,13 @@ func (s *service) saveInboundMeta(ctx context.Context, accountID int64, in *inbo
 		SyncVersion:           in.Version,
 		SyncUpdatedAt:         in.UpdatedAt,
 		SyncOriginFingerprint: in.OriginFingerprint,
-		// 删除时刻由发起端记下、随下行原样到达（决策 20）：server 不再把墓碑压成布尔，
+		// 删除时刻由发起端记下、随下行原样到达：server 不把墓碑压成布尔，
 		// 本端也就不必在落地时另编一个「现在」。
 		SyncDeletedAt: in.DeletedAt,
 	})
 }
 
-// defer_ 把一条暂缓落地的行存进入站队列（R2a）：保留 30 天，等引用目标到达后完成。
+// defer_ 把一条暂缓落地的行存进入站队列：保留 30 天，等引用目标到达后完成。
 // 同一个同步标识只留最新的一份，收到时间保留最早一次的：30 天窗口从「第一次等不到」
 // 开始算（ReplaceForEntity 在同一个事务里完成这三件事）。
 // missing identifies the deferred reference for debug logging; replay retries all rows.
@@ -475,7 +475,7 @@ func (s *service) replayDeferred(ctx context.Context, accountID int64, landed ap
 
 // deferFailed 把一条落不了地的下行行留进暂缓队列，让整页的其余部分继续。
 //
-// 不是「丢掉」：下一轮 replayDeferred 照常重试，30 天还落不了地就按 R2a 进
+// 不是「丢掉」：下一轮 replayDeferred 照常重试，30 天还落不了地就进
 // 「没能同步的改动」——用户看得见，一行也没有被悄悄吞掉。带密钥的行只留标记、由
 // retryHeld 重新取正文，也不按 30 天回收（见 keyed.go）。
 func (s *service) deferFailed(ctx context.Context, accountID int64, in *inbound, cause error) error {
@@ -485,8 +485,8 @@ func (s *service) deferFailed(ctx context.Context, accountID int64, in *inbound,
 	return s.defer_(ctx, accountID, in, "")
 }
 
-// gcDeferred 超过 30 天仍然等不到引用目标的行整行丢弃，并以「引用丢失」进 R5 的
-// 列表（R2a）。
+// gcDeferred 超过 30 天仍然等不到引用目标的行整行丢弃，并以「引用丢失」进
+// 「没能同步的改动」列表。
 //
 // 只读到期的行；丢失记录与出队交给仓储在一个事务里同进同退（DiscardToLostChanges）：
 // 记录落不下去时一行都不出队，下一轮整批再来——一行也不会被悄悄丢掉；出队失败时
@@ -514,7 +514,7 @@ func (s *service) gcDeferred(ctx context.Context, accountID int64) error {
 		}
 		// 入站队列存的是整个 inbound 信封；列表要展示与恢复的是**正文**，恢复走的
 		// 又是 adapter.apply——把信封喂给它只会解出一个空对象。这里拆一次信封，
-		// 顺带留住不在正文里的那两项自然键（R5a）。
+		// 顺带留住不在正文里的那两项自然键。
 		var env inbound
 		if err := json.Unmarshal([]byte(row.PayloadJSON), &env); err == nil {
 			lost.PayloadJSON = string(env.Payload)
@@ -541,7 +541,7 @@ func (s *service) gcDeferred(ctx context.Context, accountID int64) error {
 
 // watchAccountChannel 把账号级实时通道（中继连接上的保留信号通道）接成
 // 30 秒轮询之外的**第二个**下行触发源。通道上只流信号「这个账号的同步版本推进了」，
-// 不流对象内容，因此收到之后照常走 SyncOnce（规格「实时通道只送信号，不送数据」）。
+// 不流对象内容，因此收到之后照常走 SyncOnce。
 //
 // 这条通道的设计前提就是它可以不可靠：
 //

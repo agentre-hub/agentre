@@ -21,8 +21,8 @@ import {
 } from "./index";
 import { messageFromError } from "../engine-profiles-utils";
 
-// DefaultModelTarget 一次「把某模型设为供应商默认模型」的确认请求。spec 2026-08-11
-// 「Provider management」：修改 Provider 默认模型前，界面先展示将动态影响的
+// DefaultModelTarget 一次「把某模型设为供应商默认模型」的确认请求。修改 Provider 默认模型前，界面先
+// 展示将动态影响的
 // 引擎配置 / Session / Route 数量并二次确认；保存不改写这些引用、不批量插入会话
 // notice —— 默认变化自下一轮起被 provider-default 动态跟随。
 export type DefaultModelTarget = { provider: Provider; model: Model };

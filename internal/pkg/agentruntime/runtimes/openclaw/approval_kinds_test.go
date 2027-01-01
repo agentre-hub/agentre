@@ -297,7 +297,7 @@ func TestRuntimeReconnectReconcilesAllThreeApprovalKinds(t *testing.T) {
 	assert.True(t, ok)
 }
 
-// TestApprovalPresentationCarriesWarningAndScope 覆盖 spec「呈现」:exec 显示命令与
+// TestApprovalPresentationCarriesWarningAndScope:exec 显示命令与
 // 警告(网关 warningText),exec / plugin 的 scope(ApprovalScope:message-send /
 // payment / external-post / standing-grant)落到动作类别及其范围字段。
 func TestApprovalPresentationCarriesWarningAndScope(t *testing.T) {

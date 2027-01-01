@@ -78,7 +78,7 @@ func TestPool_Borrow_ConcurrentColdBorrows_DialOnce(t *testing.T) {
 			}()
 		}
 		<-entered
-		// 给第二次借用一个进入拨号的机会:旧实现会在这里拨第二次。
+		// 给第二次借用一个进入拨号的机会:没有合并的话会在这里拨第二次。
 		select {
 		case <-entered:
 		case <-time.After(200 * time.Millisecond):

@@ -25,7 +25,7 @@ const directRunLeaseLifetime = 24 * time.Hour
 // desktopProviderLeases hands this desktop's own provider keys (from the
 // keychain-backed provider repository) to a direct run as leases, so an
 // agentred that cannot lease from the account server — not logged in, or the
-// server unreachable — still runs the turn (规格「凭据 › agentred：按需租用」).
+// server unreachable — still runs the turn.
 type desktopProviderLeases struct {
 	now func() time.Time
 }

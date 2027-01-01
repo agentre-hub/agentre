@@ -55,8 +55,8 @@ const VITE_BIN_NAMES = new Set(["vite", "vite.js", "vite.mjs", "vite.cjs"]);
  * 一个进程是不是**本 checkout 的** vite dev server。
  *
  * 判据是「命令行里有一个 token,解析之后是落在 `<repoRoot>/frontend/` 里的 vite 可执行
- * 文件」,而不是「命令行里出现了 vite 这三个字母」:后者(旧判据
- * `pkill -f "<repoRoot>/frontend.*vite"`)必然命中同一个 checkout 里正在跑的 `vitest`,
+ * 文件」,而不是「命令行里出现了 vite 这三个字母」:后者
+ * (`pkill -f "<repoRoot>/frontend.*vite"`)必然命中同一个 checkout 里正在跑的 `vitest`,
  * 因为 vitest 的命令行长成
  * `node <repoRoot>/frontend/node_modules/.bin/../vitest/vitest.mjs`,于是每一次
  * `verify-down` 都会顺手打死别人的 `pnpm test`。

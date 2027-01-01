@@ -26,7 +26,7 @@ func TestOperationFailedWithCause_ErrorCarriesCause(t *testing.T) {
 		err.Error())
 }
 
-// cause 为 nil 时退化成原来的通用错误,行为与改动前完全一致。
+// cause 为 nil 时退化成通用错误。
 func TestOperationFailedWithCause_NilCauseDegrades(t *testing.T) {
 	err := operationFailedWithCause(context.Background(), nil)
 
@@ -34,7 +34,6 @@ func TestOperationFailedWithCause_NilCauseDegrades(t *testing.T) {
 }
 
 // 契约测试:errors.Is 能穿透到 cause。
-// 注:原消费者 orch_svc 已随编排移除删除,这里锁的是 Go 错误包装的通用契约,不是回归护栏。
 func TestOperationFailedWithCause_UnwrapsToCause(t *testing.T) {
 	sentinel := errors.New("database is locked (5) (SQLITE_BUSY)")
 
@@ -53,8 +52,7 @@ func TestOperationFailedWithCause_AsHTTPError(t *testing.T) {
 }
 
 // cause 存在时:恰好记一行 Error 级别日志,message 为固定串。
-// 曾经翻过车——某调用点残留手写 logger,导致同一错误被记两遍,靠人眼复审才抓到;
-// 这条测试就是补那道护栏。
+// 调用点再残留手写 logger,同一错误就会被记两遍。
 func TestOperationFailedWithCause_LogsExactlyOneEntry(t *testing.T) {
 	core, logs := observer.New(zapcore.ErrorLevel)
 	ctx := logger.WithContextLogger(context.Background(), zap.New(core))

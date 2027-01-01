@@ -9,7 +9,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 
-// spec 2026-11-25「设置 › 设备页」：这台电脑、其它桌面端与 agentred 同列（不含 cli），列表
+// 这台电脑、其它桌面端与 agentred 同列（不含 cli），列表
 // 顺序即账号设备顺序、可拖动；「在这台电脑上，本机始终排第一」开着时本机固定第一、不可
 // 拖动；展开一行看设备情况与刷新；可编辑标签、按运行时的 CLI 路径与这台电脑的项目路径；
 // 未登录账号时只有这台电脑与已配对的 agentred。
@@ -336,7 +336,7 @@ describe("RemoteDevicesPanel device page", () => {
     ).toBeInTheDocument();
   });
 
-  // spec「设备页」：每行显示类型与版本、系统。未登录账号时没有账号清单那一行，本机的版本与
+  // 每行显示类型与版本、系统。未登录账号时没有账号清单那一行，本机的版本与
   // 系统取自这台桌面端自己（与登录时自报给 server 的同一种写法：GOOS/GOARCH）。
   it("shows this computer's version and OS while logged out", async () => {
     renderPanel();
@@ -531,7 +531,7 @@ describe("RemoteDevicesPanel device page", () => {
       deviceFingerprint: "fp-studio",
       cliPath: "C:/codex.exe",
     });
-    // 规格「设备页」：展开一行有「刷新」——别的桌面端也一样，经账号中继让它立即重探并上报。
+    // 展开一行有「刷新」——别的桌面端也一样，经账号中继让它立即重探并上报。
     await user.click(detail.getByRole("button", { name: "Refresh" }));
     await waitFor(() =>
       expect(RefreshDeviceFacts).toHaveBeenCalledWith("fp-studio"),

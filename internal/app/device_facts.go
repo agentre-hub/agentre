@@ -6,7 +6,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// 设备情况(spec 2026-11-25「设备与设备情况上报」):设备自己探测、自己上报的只读事实。
+// 设备情况:设备自己探测、自己上报的只读事实。
 
 // ListDeviceFacts 列出参与派发的设备(本机与已配对的 agentred)各自已知的最后一份情况
 // 与它的采集时间;读不到的设备标为够不着。

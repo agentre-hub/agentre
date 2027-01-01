@@ -11,7 +11,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 )
 
-// TokenTarget 是 token 的可变路由目标（spec：ProviderKey + ModelKey）。
+// TokenTarget 是 token 的可变路由目标（ProviderKey + ModelKey）。
 //
 //   - ProviderKey 非空且 ModelKey 空 → provider-default：每轮由 Gateway 解析 Provider 当前默认模型；
 //   - 两个 key 都非空 → fixed-model：解析指定 Model 记录（由后续任务扩展）。
@@ -80,12 +80,12 @@ var errInvalidBackend = errors.New("httpgateway: invalid backend for token issue
 // ttl <= 0 时视为永久（chat flow 长 token 用；TestEngineProfile 传 60s）。
 //
 // providerKey 是这条 token 的**主供应商**，由调用方按自己的口径给出：chat flow 传本轮
-// 的 effective provider（会话 provider_key > agent 绑定，spec 决策 2/3），backend 自测 /
+// 的 effective provider（会话 provider_key > agent 绑定），backend 自测 /
 // 探针传 backend 自身绑定。registry 不再自己从 backend 派生 —— 各处各读各的正是「会话
 // 选了供应商却打到 agent 绑定那家」的成因。
 //
 // providerKey == ""（CLI 登录模式，没绑 provider）也允许发 token：
-// 这种 token 在 /hook/v1/inbox 上正常用（gateway handler 只 Resolve 不看
+// 这种 token 在 /hook/v1/location 上正常用（gateway handler 只 Resolve 不看
 // provider），LLM 转发端点会因 ResolveModel→"" 找不到 provider 自然 502，
 // 互不干扰。**不允许**会让 hook 子进程在 CLI 登录模式下永远拿不到 token，
 // 排队消息没法 mid-turn 注入。
@@ -141,11 +141,11 @@ func (r *TokenRegistry) Resolve(token string) (TokenEntry, bool) {
 }
 
 // SetTokenTarget 把既有 token 的主路由目标改成 providerKey + modelKey
-// （ModelTarget 契约，spec 2026-08-11 决策 9），**token 字符串不变**，返回它原来的
+// （ModelTarget 契约），**token 字符串不变**，返回它原来的
 // 主供应商与是否命中（未签发过 / 已过期 → ("", false)）。
 //
 // 会话中途换 target 走这里而不是重签：token 是会话级常驻、首轮就烤进 CLI 子进程 env 的，
-// 重签会让在跑的子进程手里那个立刻失效（曾经的 401 事故）。tier 路由（Routes）不动。
+// 重签会让在跑的子进程手里那个立刻失效（401）。tier 路由（Routes）不动。
 func (r *TokenRegistry) SetTokenTarget(token, providerKey, modelKey string) (previous string, ok bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

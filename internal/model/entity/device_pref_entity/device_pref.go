@@ -1,6 +1,6 @@
-// Package device_pref_entity 维护设备偏好的充血实体（spec 2026-11-25「组织成员与执行位置
-// 解耦」设备页的可编辑项）：设备标签与它在账号设备顺序里的位置，以及仅此设备的覆盖
-// ——各运行时的 CLI 路径（决策 13：按（运行时类型, 设备）存，不再按后端）。
+// Package device_pref_entity 维护设备偏好的充血实体（设备页的可编辑项）：
+// 设备标签与它在账号设备顺序里的位置，以及仅此设备的覆盖
+// ——各运行时的 CLI 路径（按（运行时类型, 设备）存）。
 //
 // 设备身份只用 device_fingerprint（承载方角色，见 docs/architecture.md 指纹词汇）。
 package device_pref_entity

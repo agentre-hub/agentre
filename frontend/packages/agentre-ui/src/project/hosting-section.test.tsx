@@ -20,7 +20,7 @@ import type {
 } from "./ports";
 
 /**
- * 项目设置里的「Agentre 托管」一节（规格 2026-12-10「Git 托管」）。
+ * 项目设置里的「Agentre 托管」一节。
  *
  * 三档状态各有各的版面：没登录只有一句话；没启用给「启用」与可选的上游地址 / 令牌；
  * 启用后是地址、上游、只写令牌、上次同步、用量、各机器的 remote 状态与停用 / 删除。
@@ -233,7 +233,7 @@ describe("Agentre 托管：启用", () => {
     );
   });
 
-  // 规格「停用托管：只停止同步与新审阅使用托管，不删除仓库；删除仓库需要在设置里单独确认」
+  // 停用托管只停止同步与新审阅使用托管，不删除仓库；删除仓库需要在设置里单独确认。
   const DISABLED_KEPT: ProjectHostingView = {
     ...DISABLED,
     upstreamUrl: "https://github.com/demo/atlas.git",

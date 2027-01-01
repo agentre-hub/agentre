@@ -87,7 +87,7 @@ func TestGitChanges_UncommittedScope_ModifiedLineCounts(t *testing.T) {
 
 // agent 新建的文件常常连目录一起是新的。git status 默认(-unormal)把这种目录
 // 折成一条 "?? newdir/" 记录,列表里既看不到具体文件、也没有行数——而
-// "agent 新建的文件是最需要看行数的"(设计决策 10),且行模型的 basename 会变成
+// "agent 新建的文件是最需要看行数的",且行模型的 basename 会变成
 // 空串。两档共用这条规则,所以两档都要断言。
 func TestGitChanges_UntrackedInsideNewDirectory_ListsEachFile(t *testing.T) {
 	dir := initRepo(t)

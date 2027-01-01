@@ -26,7 +26,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// 本文件锁住 R11a 的最后一句：**合并后不允许留下任何指向已消失项目的引用**。
+// 本文件锁住：**合并后不允许留下任何指向已消失项目的引用**。
 //
 // 用手写的内存假仓储而不是 gomock：要表达的正是「列表查询看不见的那些行」——
 // 软删的会话 / issue / 路径记录，以及被 nonSubagentScope 排除的子 agent 委派会话。
@@ -138,7 +138,7 @@ func (f *mergeLocationTable) ReassignProject(_ context.Context, fromProjectID, t
 	return nil
 }
 
-// recordingLostChange 收下 R5「没能同步的改动」的写入。
+// recordingLostChange 收下「没能同步的改动」的写入。
 type recordingLostChange struct {
 	syncqueue_repo.LostChangeRepo
 	rows []*syncqueue_entity.LostChange
@@ -186,7 +186,7 @@ func TestProjectSvcMerge_GivenHiddenReferences_ThenNothingStillPointsAtTheDroppe
 	agentRepo.EXPECT().ListByProject(ctx, int64(40)).Return(nil, nil)
 	agentRepo.EXPECT().ListByProject(ctx, int64(41)).Return(nil, nil)
 	projectRepo.EXPECT().ListByParent(ctx, int64(41)).Return(nil, nil)
-	// R11a 点名的第五类引用：软删的子项目 ListByParent 同样看不见，它的 parent_id
+	// 第五类引用：软删的子项目 ListByParent 同样看不见，它的 parent_id
 	// 还指着 41。可见的那些走上面的 ListByParent + Update（要发同步通知），剩下的
 	// 由这一次改挂扫干净。
 	projectRepo.EXPECT().ReassignParent(ctx, int64(41), int64(40)).Return(nil)
@@ -208,8 +208,8 @@ func TestProjectSvcMerge_GivenHiddenReferences_ThenNothingStillPointsAtTheDroppe
 	}
 }
 
-// R4b / R11a：两边对同一台 agentred 各有一行时，落败的那一份要按 R5 进「没能同步
-// 的改动」列表——今天它被直接删掉，用户再也看不到那条路径。
+// 两边对同一台 agentred 各有一行时，落败的那一份要进「没能同步
+// 的改动」列表，直接删掉的话用户再也看不到那条路径。
 func TestProjectSvcMerge_GivenLocationsCollide_ThenLoserIsRecordedAsALostChange(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	t.Cleanup(ctrl.Finish)

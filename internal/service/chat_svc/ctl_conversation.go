@@ -42,7 +42,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// CtlConversationStatus 是 agrctl 看到的会话运行态(spec「等待」「跟随输出」)。
+// CtlConversationStatus 是 agrctl 看到的会话运行态。
 type CtlConversationStatus string
 
 const (
@@ -81,7 +81,7 @@ type CtlConversation struct {
 	LastMessageAt int64
 }
 
-// CtlOverrides 是 agrctl send 对本会话设置的覆盖(spec「发起与继续」);空串 = 不覆盖。
+// CtlOverrides 是 agrctl send 对本会话设置的覆盖;空串 = 不覆盖。
 type CtlOverrides struct {
 	// Model 是 <provider>/<model>:提供方名或 key、斜杠后是模型 ID 或 key。
 	Model          string

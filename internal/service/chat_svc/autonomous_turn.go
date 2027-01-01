@@ -117,7 +117,7 @@ func (s *chatSvc) startAutonomousWatcher(sessionID int64, pid agentruntime.Proce
 //  4. 用 dispatcher drain at.Events(实时 stream chunk / tool / plan ...);
 //  5. 收尾:落 blocks + usage/model、翻 idle、emit StreamDone。
 //
-// R18 例外:浏览器在一条**空闲**会话上「开新一轮」跑起的一轮,daemon 在事件流开头注入
+// 例外:浏览器在一条**空闲**会话上「开新一轮」跑起的一轮,daemon 在事件流开头注入
 // 一条 user_message 标记(带发起方设备身份)。它不是自主轮 —— 它在桌面端必须落成
 // **一行用户消息 + 一行 assistant**,用户消息带来源标识;若把标记当普通事件跳过,
 // 这一轮就会退化成「没有提问的回复」,与真·自主续轮在界面上同形。标记从事件流开头
@@ -246,12 +246,11 @@ func (s *chatSvc) refuseAutonomousTurnWhileShuttingDown(
 	return true
 }
 
-// failAutonomousTurnPersist 处理"新建 assistant 消息的事务最终失败"这一分支
-// (design decisions 6/7/9 + spec"自主续轮落库失败时的可观察结果"),依次产出四个
-// 互相独立的可观察结果:
+// failAutonomousTurnPersist 处理"新建 assistant 消息的事务最终失败"这一分支,依次产出
+// 四个互相独立的可观察结果:
 //  1. 会话翻 error 并持久化。失败的是消息写入事务;会话状态写入是独立一次写,
 //     允许其独立成功。若这次写也失败,记录日志后继续后续步骤,不再重试
-//     (应用层重试已被本轮决策 1 拒绝,重试属于驱动层 busy handler 的职责)。
+//     (重试属于驱动层 busy handler 的职责)。
 //  2. 经会话级流(AutonomousStreamName)推一条错误事件,不依赖数据库就能让前端
 //     看到这一轮出错;文案复用既有 mapTurnError,与用户发起的轮次一致。
 //  3. 主动中断 CLI 当前这一轮,让子进程解除等待(与 Stop 遗孤路径共用
@@ -261,14 +260,12 @@ func (s *chatSvc) refuseAutonomousTurnWhileShuttingDown(
 //     CLI 的 control_response,而那条回执只能由常驻 readLoop 派发,readLoop 又停在
 //     feed(at.ch <- ev) 上等本轮事件被消费 —— 也就是等第 4 步。同步调用会让 3 和 4
 //     互相等着,watcher goroutine 永久卡死(ctx 是 context.Background(),没有
-//     deadline),比修复前的静默丢弃更糟:连事件流都不再被抽干。异步发出后第 4 步
-//     得以进行,回执随之到达,中断真正完成 —— 这正是 Hard invariant 说的
-//     「在 drain 之外**或以非阻塞方式进行**」。
-//  4. Hard invariant:抽干 at.Events —— 出口 channel 无人 drain 会导致 Session 活跃
+//     deadline),连事件流都不再被抽干。异步发出后第 4 步得以进行,回执随之到达,
+//     中断真正完成。
+//  4. 抽干 at.Events —— 出口 channel 无人 drain 会导致 Session 活跃
 //     槽位不释放,后续用户 turn 全部卡死。排在 1-3 发起之后。
 //
-// 四步互相独立,任何一步失败都不影响其余步骤,也不 panic、不阻塞 watcher goroutine
-// (spec:「失败处置本身不得抛出或阻塞 watcher goroutine」)。
+// 四步互相独立,任何一步失败都不影响其余步骤,也不 panic、不阻塞 watcher goroutine。
 func (s *chatSvc) failAutonomousTurnPersist(
 	ctx context.Context,
 	sess *chat_entity.Session,
@@ -299,11 +296,11 @@ func (s *chatSvc) failAutonomousTurnPersist(
 	// selectRunner / Abort 失败(含子进程已消失)在那里只记日志,不影响前两步已经产
 	// 生的结果,这里的布尔判据也就无人可报,直接丢弃。
 	//
-	// turnToken 携带本轮的身份(决策 1):异步中断到达时若这一轮仍是当前活跃轮就中断,
+	// turnToken 携带本轮的身份:异步中断到达时若这一轮仍是当前活跃轮就中断,
 	// 否则 stale no-op —— drain 完成后即使新轮已起,迟到的中断也不会杀掉新轮。
 	go func() { _, _ = s.requestRuntimeAbort(ctx, be, sessionID, turnToken) }()
 
-	// 4. Hard invariant:抽干事件 channel,别让 Session reader 阻塞。内容丢了,花掉的 token 照记。
+	// 4. 抽干事件 channel,别让 Session reader 阻塞。内容丢了,花掉的 token 照记。
 	usage.drain(ctx, events)
 }
 

@@ -84,7 +84,7 @@ func (projectAdapter) apply(ctx context.Context, in *inbound, resolved map[strin
 	row.Description, row.ParentID, row.SortOrder = p.Description, parentID, p.SortOrder
 	row.Status = consts.ACTIVE
 	if !found {
-		// 同步进来的项目不带源端本机路径，落成「本机未配置路径」（R10、决策 21）。
+		// 同步进来的项目不带源端本机路径，落成「本机未配置路径」。
 		row.SyncID, row.Path, row.LocalPathMissing = in.SyncID, "", true
 		if err := project_repo.Project().Create(ctx, row); err != nil {
 			return err
@@ -112,7 +112,7 @@ func (projectAdapter) remove(ctx context.Context, in *inbound) error {
 	return project_repo.Project().Delete(ctx, id)
 }
 
-// children 删项目时它名下的路径记录与成员关系一并落墓碑（R6）；审阅模块并入同步组
+// children 删项目时它名下的路径记录与成员关系一并落墓碑；审阅模块并入同步组
 // 之后，名下每篇审阅及其动态 / 对话串 / 评论也在这一份里。
 func (projectAdapter) children(ctx context.Context, syncID string) ([]relatedRow, error) {
 	id, err := syncstate_repo.SyncState().FindLocalID(ctx, syncwire.KindProject, syncID)
@@ -140,7 +140,7 @@ func (projectAdapter) cascadeLocal(ctx context.Context, syncID string) ([]relate
 	return nil, review_repo.Review().DeleteByProject(ctx, id)
 }
 
-// dependentsOnClaim 项目刚拿到身份（R12a 认领）时，把**引用它的那些行**一并重发一次：
+// dependentsOnClaim 项目刚拿到身份（认领）时，把**引用它的那些行**一并重发一次：
 // 成员关系、它在各台 agentred 上的路径记录，以及**它的子项目**。
 //
 // 它们在这之前上行时，项目还没有同步标识，引用只能写成空串：成员关系在 server 上
@@ -186,7 +186,7 @@ func (projectAdapter) dependentsOnClaim(ctx context.Context, syncID string) ([]r
 }
 
 // projectRefHolders 报出挂在某个项目下的两样东西：它的路径记录与成员关系。
-// 删项目时它们跟着落墓碑（R6），项目第一次拿到身份时它们跟着重发（R2）。
+// 删项目时它们跟着落墓碑，项目第一次拿到身份时它们跟着重发。
 //
 // 与 dependents 不是一回事：那一条是「只跟着本行的写入路径变化」的行。成员关系与
 // 路径记录各有自己的写入路径，平时不随项目一起上行。
@@ -236,7 +236,7 @@ func (projectAgentAdapter) load(ctx context.Context, syncID string) (*outbound, 
 		return nil, err
 	}
 	// 两端之一在本机**表达不出跨机引用**就算数：行不在了，或行还在、却还没有同步
-	// 标识（R12a 的认领失效时，本机的项目行就盖着空标识）。照发是一条引用为空串的
+	// 标识（认领失效时，本机的项目行就盖着空标识）。照发是一条引用为空串的
 	// 成员关系——它在 server 上不属于任何项目、也不会再被认领（它已经是那个账号的
 	// 行），只会在那边占着一个标识。得等这一行拿到标识（dependentsOnClaim 那时会
 	// 把它重发一次），这里一条都不发。
@@ -349,8 +349,8 @@ func (projectLocationAdapter) load(ctx context.Context, syncID string) (*outboun
 }
 
 // refs 路径记录只依赖项目。它指向的 agentred **不**作为引用要求本机已配对：
-// R2b 明说本机没配对那台机器时这一行照常留着，只是不参与解析、不呈现——
-// device_id 缓存留空就是那个状态（决策 26）。
+// 本机没配对那台机器时这一行照常留着，只是不参与解析、不呈现——
+// device_id 缓存留空就是那个状态。
 func (projectLocationAdapter) refs(in *inbound) []ref {
 	return []ref{{Kind: syncwire.KindProject, SyncID: in.ScopeSyncID}}
 }
@@ -369,9 +369,9 @@ func (projectLocationAdapter) apply(ctx context.Context, in *inbound, resolved m
 	if err != nil {
 		return err
 	}
-	// device_id 是「由指纹解析出的本地缓存」（决策 26），**落地当场就解析**：本机
-	// 配对了那台 agentred 就填上，没配对留空（R2b，行与 path 照常留着，只是不参与
-	// 解析、不呈现）。留给「用户点开位置页签时再回填」是不够的——决策 34 的逐档
+	// device_id 是「由指纹解析出的本地缓存」，**落地当场就解析**：本机
+	// 配对了那台 agentred 就填上，没配对留空（行与 path 照常留着，只是不参与
+	// 解析、不呈现）。留给「用户点开位置页签时再回填」是不够的——逐档
 	// 可用性判定与两个 cwd 解析点都按 device_id 查行，缓存空着它们一律判成「这台
 	// 机器上没配这个项目的路径」。
 	localID, err := localIDOfFingerprint(ctx, in.AgentredFingerprint)
@@ -384,7 +384,7 @@ func (projectLocationAdapter) apply(ctx context.Context, in *inbound, resolved m
 	}
 	if !found {
 		// 两端各自为同一个（项目, 指纹）建了一行，带着不同的同步标识落在同一个自然
-		// 键上（R4b）。本机那一行还占着 uniq_project_locations_proj_fingerprint，
+		// 键上。本机那一行还占着 uniq_project_locations_proj_fingerprint，
 		// 硬插会撞唯一索引抛一个原始的 SQLite 错误——偏偏这正是合并落败方那一类行。
 		//
 		// 自然键就是身份：接管本机那一行，让它跟随账号里胜出的那个同步标识，不为
@@ -429,8 +429,7 @@ func findLocationAtNaturalKey(
 }
 
 // syncIDAtNaturalKey 报告（项目同步标识, agentred 指纹）这个自然键上现在站着的是
-// 哪一行（决策 26）；没有活行时返回空串。R4b 的合并落败判定用它，见
-// downlink.recordMergeLosses。
+// 哪一行；没有活行时返回空串。合并落败判定用它，见 downlink.recordMergeLosses。
 func (projectLocationAdapter) syncIDAtNaturalKey(ctx context.Context, in *inbound) (string, error) {
 	if in.ScopeSyncID == "" || in.AgentredFingerprint == "" {
 		return "", nil

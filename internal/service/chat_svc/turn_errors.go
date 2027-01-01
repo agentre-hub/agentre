@@ -27,9 +27,9 @@ import (
 	"github.com/agentre-hub/agentre/pkg/claudecode"
 )
 
-// shouldSignChatGateway 决定本轮要不要给 CLI 子进程签一个 gateway token（spec
-// 2026-08-10 决策 6）。Claude Code local 无论是否有 provider 都要签——PostToolUse
-// hook 子进程访问 /hook/v1/inbox 靠它，与 LLM 是否走网关无关（网关路由那半独立由
+// shouldSignChatGateway 决定本轮要不要给 CLI 子进程签一个 gateway token。Claude Code local 无论是否
+// 有 provider 都要签——PostToolUse
+// hook 子进程访问 /hook/v1/location 靠它，与 LLM 是否走网关无关（网关路由那半独立由
 // BuildClaudeCodeEnv 按 effective provider 门控）。Codex local 没有 hook，只有本轮
 // 存在 effective provider（prov 非 nil：会话 provider_key 覆盖 agent 绑定后解析出的
 // 那家，已过缺失/停用回退）时才该签，否则会把它自身的 CLI 登录态误打到本地网关
@@ -65,20 +65,19 @@ func remoteProviderNotConfiguredError(ctx context.Context, providerKey string) e
 // signChatTokenFor 为需要 gateway 的 CLI 后端签一个 **会话级常驻** token。
 // 返回 (gatewayURL, token)，任意一者为空时调用方按"不签"处理（CLI 走自身 login）。
 //
-// Claude Code local 会使用 token 访问 /hook/v1/inbox；绑定了 LLM provider 的
+// Claude Code local 会使用 token 访问 /hook/v1/location；绑定了 LLM provider 的
 // Claude Code / Codex 会用它走 LLM 转发。Codex local 不应调用这里。
 //
 // 关键不变量:同一 session 跨轮返回 **同一个永久 token**。该 token 在首轮 spawn 时
 // 烤进 claude 子进程 env(AGENTRE_GATEWAY_TOKEN),后续轮复用子进程时 env 不重建 ——
-// 旧实现每轮重签 15min TTL 的新 token、却只有首轮那个被烤进去,导致长会话(>15min)
+// 每轮重签带 TTL 的新 token 的话,只有首轮那个被烤进去,长会话里
 // 子进程手里的 token 过期、PostToolUse hook 撞 401、工具跑完之后的目录报不上来。
-// 改成 ttl=0 永久 + 跨轮复用,寿命跟随子进程,
-// session 删除时由 Delete→revokeChatToken 撤销。
+// 所以 ttl=0 永久 + 跨轮复用,寿命跟随子进程,session 删除时由 Delete→revokeChatToken 撤销。
 //
 // providerKey 是**本轮真正要跑的那家供应商**(turn 入口按会话 provider_key 覆盖解析后的
 // prov;回退过的话就是回退目标),token 按它路由。会话中途换了 target 时,下一轮走
 // SetTokenTarget 改既有 token 的路由目标而**不重签** —— 见上面那条不变量,重签等于
-// 让在跑的子进程手里那个立刻失效。空串 = CLI 自身登录态(token 只用于 hook inbox)。
+// 让在跑的子进程手里那个立刻失效。空串 = CLI 自身登录态(token 只用于 hook 上报位置)。
 func (s *chatSvc) signChatTokenFor(
 	ctx context.Context, be *engine_profile_entity.Backend, sessionID int64, providerKey, modelKey string,
 ) (string, string) {
@@ -102,7 +101,7 @@ func (s *chatSvc) signChatTokenFor(
 // 到所选供应商,此时装不上 ANTHROPIC_* / codex model_provider,子进程会**静默**
 // 退回 CLI 自身登录态,把这段对话打到用户没选的那家上游。与 resolveBackend
 // 对「backend 已绑 provider」那半的判定同一口径 —— 那半只看 be.LLMProviderKey,
-// 覆盖不到「登录态 backend 上会话自己选了供应商」这条新路径(决策 6/7)。
+// 覆盖不到「登录态 backend 上会话自己选了供应商」这条新路径。
 // 只对真正经网关取 LLM 的后端成立,见 gatewayRoutesLLM。
 func (s *chatSvc) sessionGateway(
 	ctx context.Context, sess *chat_entity.Session, be *engine_profile_entity.Backend, prov *llm_provider_entity.LLMProvider,
@@ -161,8 +160,8 @@ func providerSessionNotFound(err error) bool {
 
 // mapTurnError 把一轮的终止原因翻成**交到用户面前的那句话**。
 //
-// 远端的两种非失败终止在这里分道:R15 规定它们都沿用既有的 error 态、不新增第五个
-// AgentStatus 取值,「由消息文案区分其与真实错误」—— 而消息文案就是这个返回值(经
+// 远端的两种非失败终止在这里分道:它们都落在既有的 error 态、没有第五个
+// AgentStatus 取值,由消息文案区分其与真实错误 —— 消息文案就是这个返回值(经
 // assistantMsg.ErrorText 持久化)。三句话必须互不相同:被打断(daemon 重启 / 会话在
 // 那台机器上已中断)、连不上了(重连彻底失败)、真的跑失败了(原样透出后端错误)。
 func (s *chatSvc) mapTurnError(ctx context.Context, sess *chat_entity.Session, be *engine_profile_entity.Backend, src error) error {

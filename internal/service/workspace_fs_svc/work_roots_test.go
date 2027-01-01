@@ -29,7 +29,7 @@ func initRepoAt(t *testing.T, dir string) {
 }
 
 // worktreeRig 建「主仓库 + 同一主仓库的另一个 worktree + 一个无关目录」三件套,
-// 这正是本任务要分辨的三种候选路径。
+// 这正是要分辨的三种候选路径。
 type worktreeRig struct {
 	main    string // 会话 cwd:主 checkout
 	wt      string // 同一主仓库的 attached worktree
@@ -271,7 +271,7 @@ func TestRootParam_OutsideClaimedSetRefused(t *testing.T) {
 }
 
 func TestRootParam_RemoteSessionRunsSameJudgement(t *testing.T) {
-	convey.Convey("远端会话走同一套判定(硬不变量 5)", t, func() {
+	convey.Convey("远端会话走同一套判定", t, func() {
 		convey.Convey("未认领的 root 被拒,且绝不作为 Root 发进任何 RPC", func() {
 			r := newRig(t, 7, "/remote/main")
 			r.withWritten()
@@ -325,7 +325,7 @@ func addWorktreeAt(t *testing.T, main, dir, branch string) {
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "a.go"), []byte("package a\n"), 0o644))
 }
 
-// 问题 5:建在仓库内部的 worktree 路径前缀落在主根之内,不能因此被当成「已在根内」。
+// 建在仓库内部的 worktree 路径前缀落在主根之内,不能因此被当成「已在根内」。
 func TestWorkRoots_ClaimsWorktreeNestedInsideClaimedRoot(t *testing.T) {
 	convey.Convey("嵌在主 checkout 目录树里的 worktree 也认领为新根", t, func() {
 		for _, rel := range []string{".claude/worktrees/x", ".worktrees/x"} {
@@ -366,7 +366,7 @@ func TestWorkRoots_ClaimsWorktreeNestedInsideClaimedRoot(t *testing.T) {
 	})
 }
 
-// 问题 7:相对写入路径不能直接跳过。
+// 相对写入路径不能直接跳过。
 func TestWorkRoots_RelativeWrittenPathAnchored(t *testing.T) {
 	convey.Convey("相对写入路径按 AI 所在目录补全", t, func() {
 		convey.Convey("无记录目录 → 回落会话 cwd:../wt/pkg/x.go 认领 wt", func() {

@@ -118,7 +118,7 @@ describe("desktop 引擎配置端口", () => {
     expect(mocks.deleteEngineProfile.mock.calls[0][0]).toMatchObject({ id: 4 });
   });
 
-  it("端口不再暴露 CLI 路径覆盖、自动识别与运行设备目录（它们是设备事实）；宿主自己是一台设备", () => {
+  it("端口不暴露 CLI 路径覆盖、自动识别与运行设备目录（它们是设备事实）；宿主自己是一台设备", () => {
     const ports = createDesktopEngineSettingsPorts();
     for (const legacy of [
       "cliPath",
@@ -159,7 +159,7 @@ describe("desktop 引擎配置端口", () => {
     expect(mocks.setAccountDefault.mock.calls[0][0]).toMatchObject({ id: 5 });
   });
 
-  it("testEngineProfile 一律按草稿测（引擎配置 id 不是旧后端 id）；行内测试先读出这份配置当草稿", async () => {
+  it("testEngineProfile 一律按草稿测（引擎配置 id 不是后端 id）；行内测试先读出这份配置当草稿", async () => {
     mocks.getEngineProfile.mockResolvedValue({
       item: profileItem({
         type: "codex",

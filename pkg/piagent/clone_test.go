@@ -38,7 +38,7 @@ func TestStreamClonesActiveBranchWithoutSendingFork(t *testing.T) {
 	assert.Equal(t, 1, runner.starts)
 	assert.Equal(t, "session-new", stream.SessionID())
 	// The clone turn still records this turn's native user entry so the branch can
-	// later fork or regenerate from it, exactly like today's fork turn does.
+	// later fork or regenerate from it, exactly like a fork turn does.
 	assert.Equal(t, "new-user", stream.UserAnchor())
 	frames := stdinFrames(t, proc.stdin.String())
 	require.Len(t, frames, 8)

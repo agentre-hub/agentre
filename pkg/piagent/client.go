@@ -39,9 +39,6 @@ type Client struct {
 	systemPrompt string
 	// noSession 使用 Pi 的临时 Session 模式（--no-session），不写入 JSONL。
 	noSession bool
-	// sessionDir 是 Pi session JSONL 的存储目录（--session-dir）。和 cwd（工具
-	// 工作目录）分开，避免把 session 文件写进用户项目里。
-	sessionDir string
 	// session 非空时透传 --session <path|id>，恢复指定 Pi 原生会话。
 	session string
 	// extensions 透传给 pi 的 --extension（可多次）。Agentre 用它加载内嵌的
@@ -92,7 +89,7 @@ func (c *Client) Stream(ctx context.Context, prompt string, opts ...RunOption) (
 // PrepareStream starts/restores the Pi RPC process, completes any requested
 // native fork, and requires an exact pre-prompt tree boundary without sending
 // the prompt. Start must be called only after the caller has durably recorded
-// the turn. Ordinary Stream calls retain the R6 metadata-degradation behavior
+// the turn. Ordinary Stream calls retain the metadata-degradation behavior
 // for non-replacement turns that cannot capture a boundary.
 func (c *Client) PrepareStream(ctx context.Context, prompt string, opts ...RunOption) (*PreparedStream, error) {
 	return c.prepareStream(ctx, prompt, true, opts...)
@@ -1045,7 +1042,7 @@ func failureResponseError(r rpcResponse) error {
 		return errors.New("piagent rpc get_commands failed: unavailable")
 	case "set_model":
 		// set_model 的失败原文只回显所请求的模型值（"Model not found: <p>/<id>"），
-		// 不含会话内容；会话切换必须把它原样交给用户（spec「CLI 拒绝」）。
+		// 不含会话内容；会话切换必须把它原样交给用户。
 		return fmt.Errorf("piagent rpc set_model failed: %s", strings.TrimSpace(r.Error))
 	default:
 		return fmt.Errorf("piagent rpc %s failed", command)

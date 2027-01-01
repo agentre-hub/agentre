@@ -7,7 +7,7 @@ import { EngineProfileDevices } from "./engine-profile-devices";
 import type { EngineDeviceStatusView, EngineSettingsPorts } from "./ports";
 import { EngineSettingsPortsProvider } from "./ports-context";
 
-// 「各设备上」按整份派发结果给同名设备加类型与指纹（spec 2026-11-30「同名设备」）。
+// 「各设备上」按整份派发结果给同名设备加类型与指纹。
 
 function renderDevices(devices: EngineDeviceStatusView[]) {
   const ports = {

@@ -9,7 +9,7 @@ import (
 // command 文本按 shellloc 识别 cd / git -C / git worktree add,其它工具带当前位置。
 //
 // 子代理(事件带 ParentToolCallID / SubagentRunID)的位置变化只参与认领,不移动主会话
-// 的位置(spec 2026-11-24-chat-right-toolwindows 决策 16):每个子代理 run 有自己的
+// 的位置:每个子代理 run 有自己的
 // tracker,从它第一次出现时主 agent 所在的目录起算;主 tracker 只由主 agent 的调用推进。
 // 一个 stamper 只在一次 drainStream 里用,不并发。
 type locationStamper struct {

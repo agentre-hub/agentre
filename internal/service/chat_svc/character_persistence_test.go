@@ -16,7 +16,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo/mock_transcript_repo"
 )
 
-// §1.4 WithoutCancel 抗 abort — characterization tests
+// WithoutCancel 抗 abort — characterization tests
 //
 // 关键 pin: 用户点 Stop → turnCtx 被 cancel。但「等待状态」(AgentStatus=waiting / NeedsAttention)
 // 仍必须落库,否则下次 LoadSession 显示旧的 running 态、sidebar attention 也丢。

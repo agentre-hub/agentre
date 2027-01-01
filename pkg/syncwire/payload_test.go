@@ -686,10 +686,9 @@ func TestEngineProfileConfig_GivenZeroValue_ThenEncodesAsEmptyObject(t *testing.
 
 // 「哪种 kind 对应哪个载荷类型」在整个工作区只有一个答案。
 //
-// 它从前只散落在桌面端各 adapter 的 kind() 方法里 —— 一个 kind 与一个私有结构体的
-// 对应关系,在 sync_svc 之外没有任何地方说得出来,server 因此只能拿字符串字面量读
-// 写同一份 JSON。PayloadFor 把它变成契约的一部分:新增一个 kind 却忘了给它载荷
-// 类型,这条当场红,而不是等到某一端解出一片空值。
+// 对应关系只散落在桌面端各 adapter 里的话,sync_svc 之外没有任何地方说得出来,
+// server 只能拿字符串字面量读写同一份 JSON。PayloadFor 让它成为契约的一部分:新增一个
+// kind 却忘了给它载荷类型,这条当场红,而不是等到某一端解出一片空值。
 func TestPayloadFor_GivenTheVocabulary_ThenEveryKindHasExactlyOnePayloadType(t *testing.T) {
 	t.Parallel()
 

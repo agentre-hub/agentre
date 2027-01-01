@@ -117,8 +117,8 @@ describe("标签管理", () => {
   });
 });
 
-// 写没过去时，面板此前会照常收起编辑行、清掉刚敲的名字，一句话都不说——用户看到
-// 的是「面板复位、什么都没发生」。
+// 写没过去时，面板不能照常收起编辑行、清掉刚敲的名字，一句话都不说——用户看到的会是
+// 「面板复位、什么都没发生」。
 describe("标签写入失败", () => {
   it("Given a create that rejects, When it settles, Then the typed name survives and the reason is shown", async () => {
     const onLabelMutate = vi.fn().mockRejectedValue(new Error("重名了"));
@@ -165,7 +165,7 @@ describe("标签写入失败", () => {
   });
 });
 
-describe("F5 新建标签超时：刷新看看", () => {
+describe("新建标签超时：刷新看看", () => {
   const timeoutErr = () => {
     const e = new Error("request timed out after 15000ms");
     e.name = "ApiTimeoutError";
@@ -262,7 +262,7 @@ describe("F5 新建标签超时：刷新看看", () => {
     );
   });
 
-  it("不传：超时和从前一样显示原文", async () => {
+  it("不传：超时显示原文", async () => {
     await createWith({});
     expect(await screen.findByTestId("label-manager-error")).toHaveTextContent(
       /timed out after/,

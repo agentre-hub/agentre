@@ -1,4 +1,4 @@
-// 账号从未有过引擎配置时，按已装的 CLI 自动建好（规格 2026-12-18「自动添加」）。
+// 账号从未有过引擎配置时，按已装的 CLI 自动建好。
 import * as React from "react";
 
 import { useUiTranslation as useTranslation } from "../../i18n";

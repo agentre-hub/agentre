@@ -229,7 +229,7 @@ func TestDesktopTerminal_GivenAnotherConnectionsTerminal_WhenTheConsoleReachesFo
 	}
 }
 
-// 开关只管控制台:同账号的别的机器此前开不了这台电脑的终端,打开开关也不给它们。
+// 开关只管控制台:同账号的别的机器开不了这台电脑的终端,打开开关也不给它们。
 func TestDesktopTerminal_GivenTheSwitchIsOn_WhenAnotherMachineCalls_ThenItIsStillRefused(t *testing.T) {
 	settingsStore(t, nil)
 	allowConsoleTerminal(t, "true")

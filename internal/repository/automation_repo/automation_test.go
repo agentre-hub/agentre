@@ -34,7 +34,7 @@ func setupSeenKeyRepo(t *testing.T) (context.Context, sqlmock.Sqlmock, automatio
 	return ctx, mock, automation_repo.NewAutomationSeenKey()
 }
 
-// 同步标识在创建时就地生成（R1/R12a），未登录期间也照常写入。
+// 同步标识在创建时就地生成，未登录期间也照常写入。
 func TestAutomationRepoCreate_GivenBlankSyncID_ThenIdentityIsGenerated(t *testing.T) {
 	ctx, mock, repo := setupAutomationRepo(t)
 	mock.ExpectBegin()

@@ -37,7 +37,7 @@ import (
 // 的是 peer_svc 的会话族编排与事件扇出，不是中继本身。
 func fakePeerServer(t *testing.T, deps peer.ProtobufInboundDeps) string {
 	t.Helper()
-	// 决策 8 之后 auth.account 必须验凭据才给身份;假对端在这里注入一个可控的验证
+	// auth.account 必须验凭据才给身份;假对端在这里注入一个可控的验证
 	// 结果("这枚凭据验过了,对端是 sha256:test-peer"),各用例只关心会话族方法。
 	if deps.VerifyAccountCredential == nil {
 		deps.VerifyAccountCredential = func(context.Context, string) (auth.Introspection, error) {
@@ -130,7 +130,7 @@ func newTestSvcWith(t *testing.T, dialer peer_svc.Dialer) (peer_svc.PeerSvc, *sp
 
 // Given a named desktop is the dispatch target, when this desktop dispatches a
 // fresh conversation, then agentSyncId + cwd are resolved locally and the peer's
-// real session id comes back (R18).
+// real session id comes back.
 func TestPeerSvc_GivenFreshDispatch_WhenRunFresh_ThenResolvesAgentAndCwdAndReturnsRemoteSession(t *testing.T) {
 	url := fakePeerServer(t, peer.ProtobufInboundDeps{RunSession: func(_ context.Context, p wire.RunParams, _ chat_svc.PeerSessionSource) (*chat_svc.SendResponse, error) {
 		assert.True(t, p.FreshSession, "dispatch must demand a genuinely new session")
@@ -169,7 +169,7 @@ func TestPeerSvc_GivenFreshDispatch_WhenRunFresh_ThenResolvesAgentAndCwdAndRetur
 }
 
 // Given the target desktop owns sessions, when this desktop lists them, then
-// full summaries come back (R19 / R4, no degraded fallback).
+// full summaries come back (no degraded fallback).
 func TestPeerSvc_GivenRemoteDesktopSessions_WhenList_ThenReturnFullSummaries(t *testing.T) {
 	url := fakePeerServer(t, peer.ProtobufInboundDeps{ListSessions: func(context.Context, wire.SessionListParams) (*wire.SessionListResult, error) {
 		return &wire.SessionListResult{
@@ -199,7 +199,7 @@ func TestPeerSvc_GivenRemoteDesktopSessions_WhenList_ThenReturnFullSummaries(t *
 
 // Given a running target desktop, when this desktop attaches a remote session,
 // then the peer's live canonical events are re-emitted to the frontend with the
-// fingerprint for per-tab routing (R19 / R6).
+// fingerprint for per-tab routing.
 func TestPeerSvc_GivenAttachedRemoteSession_WhenPeerEmitsEvent_ThenEmitterReceivesRoutedFrame(t *testing.T) {
 	url := fakePeerServer(t, peer.ProtobufInboundDeps{AttachSession: func(_ context.Context, p wire.SessionAttachParams, subscriber chat_svc.PeerSessionSubscriber) (wire.SessionAttachResult, error) {
 		assert.Equal(t, convID(7), p.ConversationID)
@@ -253,7 +253,7 @@ func TestPeerSvc_GivenAttachedRemoteSession_WhenPull_ThenReturnDurablePage(t *te
 }
 
 // Given an attached remote session, when this desktop sends a message, then it
-// lands in the peer's existing steer path (R19 / R9).
+// lands in the peer's existing steer path.
 func TestPeerSvc_GivenAttachedRemoteSession_WhenSteer_ThenMessageLandsOnPeer(t *testing.T) {
 	var got wire.SteerParams
 	url := fakePeerServer(t, peer.ProtobufInboundDeps{SteerSession: func(_ context.Context, p wire.SteerParams, _ chat_svc.PeerSessionSource) (*chat_svc.EnqueueResponse, error) {
@@ -273,7 +273,7 @@ func TestPeerSvc_GivenAttachedRemoteSession_WhenSteer_ThenMessageLandsOnPeer(t *
 }
 
 // Given another endpoint already answered the pending ask, when this desktop
-// submits the same decision, then alreadyHandled is surfaced (R10).
+// submits the same decision, then alreadyHandled is surfaced.
 func TestPeerSvc_GivenDecisionAlreadyHandled_WhenSubmitDecision_ThenAlreadyHandledSurfaced(t *testing.T) {
 	url := fakePeerServer(t, peer.ProtobufInboundDeps{
 		SubmitAnswer: func(context.Context, wire.SubmitAnswerParams) (chat_svc.PeerSessionControlResult, error) {
@@ -300,7 +300,7 @@ func TestPeerSvc_GivenDecisionAlreadyHandled_WhenSubmitDecision_ThenAlreadyHandl
 
 // Given the target desktop App is not running, when this desktop lists its
 // sessions, then the distinct desktop sentinel surfaces — not the agentred
-// offline wording (R2).
+// offline wording.
 func TestPeerSvc_GivenTargetDesktopAppNotRunning_WhenList_ThenDesktopSentinelSurfaces(t *testing.T) {
 	svc := peer_svc.New(
 		offlineDialer{},
@@ -325,7 +325,7 @@ func (offlineDialer) DialDesktopRelay(_ context.Context, _ devicefp.Carrier, _ d
 
 // Given two attached sessions on the same target desktop, when one detaches,
 // then the relay connection stays (the other tab still streams); detaching the
-// last one closes it (R19 close-detaches-only).
+// last one closes it.
 func TestPeerSvc_GivenTwoAttachedSessions_WhenLastDetach_ThenConnectionClosed(t *testing.T) {
 	closed := make(chan struct{}, 1)
 	url := fakePeerServer(t, peer.ProtobufInboundDeps{

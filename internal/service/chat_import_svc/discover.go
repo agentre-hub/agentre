@@ -15,7 +15,7 @@ import (
 
 // ListCandidates 扫描一台设备上的候选。
 //
-// 两条口径来自 spec「发现、去重与来源」:
+// 两条口径:
 //   - **任一后端失败不影响其余后端出结果**。某个后端的目录读不动、不存在、这台机器
 //     上根本没装那个 CLI,都只让它自己那一档报出原因 —— 一档失败就整体报错的话,
 //     装了三个 CLI 的机器上少装一个就什么都看不见。
@@ -54,7 +54,7 @@ func (s *chatImportSvc) ListCandidates(ctx context.Context, req *ListCandidatesR
 		got, scanErr := src.Scan(ctx, filter)
 		if scanErr != nil {
 			// 日志与 issue 一起只记一次,且只记后端、设备与失败原因 ——
-			// 不记转录内容(spec「隐私」)。
+			// 不记转录内容。
 			if status, isDevice := deviceScanStatus(scanErr); isDevice {
 				// 设备级的一句话只说一遍:整台设备拨不通时,三个后端会给出同一个答案,
 				// 按后端重复三遍只是噪声。

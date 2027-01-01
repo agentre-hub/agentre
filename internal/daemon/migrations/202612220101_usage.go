@@ -5,11 +5,11 @@ import (
 	"gorm.io/gorm"
 )
 
-// migration202612220101 建 agentred 自己的用量账本(spec 2026-12-22-token-usage「记录规则」):
+// migration202612220101 建 agentred 自己的用量账本:
 // usage_records 一次模型调用一行,usage_baselines 记累计计数上次读到哪里。
 //
-// DDL 逐字取自桌面端(migrations/202612220101_usage_records.go 与 202612220102_usage_baselines.go):
-// 两个宿主共用同一份 usage_entity 与 usage_repo,两个进程各一个库,同形由 usage_parity_test.go
+// DDL 逐字取自桌面端(migrations/202612220101_usage.go):
+// 两个宿主共用同一份 usage_entity 与 usage_repo,两个进程各一个库,同形由 internal/daemon/daemon_test.go
 // 钉住。这里的 project_id 恒为 0,device_fingerprint 为空表示由这台 agentred 自己上报。
 //
 // 与桌面端一样没有任何删除路径:重新生成、编辑重发、删除会话都不动已花掉的 token。

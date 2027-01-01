@@ -7,11 +7,11 @@ import { describe, expect, it } from "vitest";
  *
  * TipTap 的 `Placeholder` 扩展只往空段落上加 `is-editor-empty` 类和
  * `data-placeholder` 属性——**可见的那行字是 CSS 用 `content: attr()` 画出来的**。
- * 这条规则此前只存在于桌面端的 globals.css 里，于是 agentre-server 接了同一个
+ * 这条规则若只写在宿主的 globals.css 里，另一个宿主接了同一个
  * 组件、拼好了按能力分段的提示文案，用户却一个字都看不到；jsdom 不跑 CSS，
- * 两端的测试全绿。
+ * 两端的测试照样全绿。
  *
- * 因此这里守两件事，缺一件就等于没修：
+ * 因此这里守两件事，缺一不可：
  *   1. 规则本身在那份 CSS 里；
  *   2. **组件真的 import 了它**——文件躺在 dist 里没人 import，和不存在一样，
  *      而且这种漏法不报错。
@@ -39,8 +39,7 @@ const read = (relative: string) => readFileSync(locate(relative), "utf8");
  * 剥掉 CSS 注释再断言「有没有某个声明」。
  *
  * 不剥的话注释里**提到**某样东西就会被当成用了它——这份文件的注释正好写着
- * 「不写 @apply」，裸匹配于是自己把自己判红。本仓踩过同一类坑（token 契约测试
- * 当年用裸 indexOf 找 `.dark`，撞上注释里引用的 `.dark`）。
+ * 「不写 @apply」，裸匹配会自己把自己判红。
  */
 const declarationsOf = (relative: string) =>
   read(relative).replace(/\/\*[\s\S]*?\*\//g, "");
@@ -90,8 +89,7 @@ describe("AIChatInput 自带占位文字样式", () => {
   });
 
   // 收起成胶囊（data-shape=pill）时编辑器高 40px（min-h-10），单行 24px 贴在顶上，提示
-  // 比胶囊中线高 8px（2026-11-19 真机反馈）。上下各 8px 把这一行放回正中；只限胶囊，
-  // 展开成卡片后排版保持原样（用户确认过那一态现在更好看）。
+  // 比胶囊中线高 8px。上下各 8px 把这一行放回正中；只限胶囊，展开成卡片后不加。
   it("收起的触屏胶囊里编辑器上下各 8px，单行落在 40px 正中；卡片形态不受影响", () => {
     const css = declarationsOf("src/chat-input/chat-input.css");
     const rule = css.match(

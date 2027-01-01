@@ -18,7 +18,7 @@ export type AgentredServiceSectionProps = {
   onRunModeChange?: (next: AgentredRunMode) => void;
   serviceTestId?: string;
   serviceCopyTestId?: string;
-  /** 触屏档：只留一张命令卡（状态、重启不画）。省略即与今天一致。 */
+  /** 触屏档：只留一张命令卡（状态、重启不画）。省略即桌面档。 */
   compact?: boolean;
 };
 

@@ -22,7 +22,7 @@ import (
 )
 
 // 宿主重启前后,同一份内容必须仍是同一个编号 —— 否则对端的游标在重启后指向一个
-// 宿主认不回来的号,高水位低于游标,自愈规则只能删表重拉(问题 B)。
+// 宿主认不回来的号,高水位低于游标,自愈规则只能删表重拉。
 //
 // 这条用例走的正是那条路:attach → 拉平 → 实时输出 → 宿主重启 → 再 attach。
 func TestAttachPeerSession_GivenHostRestartAfterLiveOutput_ThenPeerCursorStaysInsideTheSeqUniverse(t *testing.T) {
@@ -107,8 +107,8 @@ func (l *fakeFrameSeqLedger) Load(_ context.Context, sessionID int64) (map[trans
 	return out, nil
 }
 
-// failAllocate 让接下来的取号都失败(err 为 nil 时恢复)。落库失败这条分支在 spec
-// 「帧编号」里是明写的:分配与落库不可分,落库失败即不得发布。
+// failAllocate 让接下来的取号都失败(err 为 nil 时恢复):
+// 分配与落库不可分,落库失败即不得发布。
 func (l *fakeFrameSeqLedger) failAllocate(err error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -183,7 +183,7 @@ func (l *fakeFrameSeqLedger) rowCount() int {
 }
 
 // publishPeerDurableFrame 发一帧持久帧。一条 user 消息配一个 text 块正好投影出一帧,
-// 所以这是「让这条对话往前走一个号」的最小动作 —— 逐片段增量如今是预览帧,不再占号,
+// 所以这是「让这条对话往前走一个号」的最小动作 —— 逐片段增量是预览帧,不占号,
 // 需要观察编号宇宙的用例走这条路。
 func publishPeerDurableFrame(t *testing.T, svc *Publisher, sessionID, messageID int64, text string) {
 	t.Helper()
@@ -212,7 +212,7 @@ func richPeerTranscript() []*chat_entity.Message {
 }
 
 // 帧编号必须活在库里,不能是每进程现算的:一条对话被 attach、宿主重启、再 attach
-// 之后,同一份内容仍要是同一个号(spec「帧编号」;问题 B 的回归锚)。
+// 之后,同一份内容仍要是同一个号。
 func TestAttachPeerSession_GivenHostRestart_ThenSameContentKeepsTheSamePersistedSeq(t *testing.T) {
 	deps := setupPeerSessionTest(t)
 	ctx := context.Background()
@@ -236,7 +236,7 @@ func TestAttachPeerSession_GivenHostRestart_ThenSameContentKeepsTheSamePersisted
 }
 
 // 存量对话没有编号:它在**第一次**被发布或补齐时才惰性补齐,没被访问过的对话
-// 不付出任何代价(spec「帧编号」)。
+// 不付出任何代价。
 func TestAttachPeerSession_GivenLegacyConversationWithoutSeqs_ThenNumbersAreAllocatedLazilyOnFirstCatchup(t *testing.T) {
 	deps := setupPeerSessionTest(t)
 	ctx := context.Background()
@@ -264,7 +264,7 @@ func TestAttachPeerSession_GivenLegacyConversationWithoutSeqs_ThenNumbersAreAllo
 
 // 块被原地修补(一次 UserAskRequest 被回答)时,新增的那一帧取**末尾新号**,
 // 已发布过的编号一律不动;补齐因此按 seq 顺序重放,resolved 出现在 request 之后
-// 若干位(spec「帧编号」)。
+// 若干位。
 func TestAttachPeerSession_GivenAnsweredUserAsk_ThenResolvedFrameTakesAFreshTailSeq(t *testing.T) {
 	deps := setupPeerSessionTest(t)
 	ctx := context.Background()
@@ -362,7 +362,7 @@ func TestProjectMessageListFrames_MatchesSharedProjection(t *testing.T) {
 }
 
 // 分配与落库不可分:落库失败即没有分配,这一帧因此**不得发布** —— 否则对端会持有
-// 一个宿主认不回来的号(spec「帧编号」的失败分支)。
+// 一个宿主认不回来的号。
 func TestPublishPeerMessageFrames_GivenSeqAllocationFails_ThenTheFrameIsWithheld(t *testing.T) {
 	deps := setupPeerSessionTest(t)
 	ctx := context.Background()
@@ -397,8 +397,8 @@ func TestPublishPeerMessageFrames_GivenSeqAllocationFails_ThenTheFrameIsWithheld
 }
 
 // subagentStatePeerBlocks 是一条 assistant 消息的正文:一个 text 块,外加一个投影出
-// **两帧**(SubagentDone + SubagentModel)的 subagent_state 块 —— 后者正是 spec 点名
-// 的那类会被原地修补的块,也是「块内第几帧(ordinal)」唯一说得清编号归属的形状。
+// **两帧**(SubagentDone + SubagentModel)的 subagent_state 块 —— 后者正是
+// 会被原地修补的那类块,也是「块内第几帧(ordinal)」唯一说得清编号归属的形状。
 func subagentStatePeerBlocks(toolUses int) string {
 	return `[{"type":"text","data":{"text":"派个子代理"}},` +
 		fmt.Sprintf(`{"type":"subagent_state","data":{"parent_tool_call_id":"tu-1","task_id":"t-1",`+
@@ -406,7 +406,7 @@ func subagentStatePeerBlocks(toolUses int) string {
 }
 
 // 块被原地修补时只有**内容变了的那一帧**取一个新的末尾号;同一个块里没变的那一帧、
-// 以及它前后已发布过的帧,编号一律不动、也不重发(spec「帧编号」)。
+// 以及它前后已发布过的帧,编号一律不动、也不重发。
 func TestPublishPeerMessageFrames_GivenBlockPatchedInPlace_ThenOnlyTheChangedFrameTakesAFreshTailSeq(t *testing.T) {
 	deps := setupPeerSessionTest(t)
 	ctx := context.Background()
@@ -436,7 +436,7 @@ func TestPublishPeerMessageFrames_GivenBlockPatchedInPlace_ThenOnlyTheChangedFra
 	assert.Equal(t, before, subscriber.notifications(), "内容没变就不再发布,也不取新号")
 	assert.Equal(t, 4, deps.ledger.rowCount())
 
-	// 原地修补:subagent_state 的进度推进(spec 点名的那一类)。
+	// 原地修补:subagent_state 的进度推进。
 	msg.BlocksJSON = subagentStatePeerBlocks(2)
 	deps.svc.PublishMessageFrames(ctx, 41, msg, true)
 	require.Eventually(t, func() bool {
@@ -455,7 +455,7 @@ func TestPublishPeerMessageFrames_GivenBlockPatchedInPlace_ThenOnlyTheChangedFra
 }
 
 // 实时发出去的持久帧,它的号同样活在库里:宿主重启后对端手里那个号仍然认得回来,
-// 高水位不会掉到游标以下 —— 这正是问题 B 里「每次重启都删表重拉」的那条回归锚。
+// 高水位不会掉到游标以下。
 func TestAttachPeerSession_GivenFramesPublishedLiveThenHostRestart_ThenThePeerCursorSurvives(t *testing.T) {
 	deps := setupPeerSessionTest(t)
 	ctx := context.Background()
@@ -510,10 +510,10 @@ func TestAttachPeerSession_GivenFramesPublishedLiveThenHostRestart_ThenThePeerCu
 
 // 对端在**轮中**挂上来:此刻在飞那条 assistant 结尾的正文块还在长。它不该在这一刻
 // 就取号 —— 编号是一次性的(分配与落库不可分),半截内容占掉一个号之后,收口时同一个
-// 位置的内容变了只能再取一个末尾号,对端于是把同一段话收两遍(硬不变量 1 的「重」)。
+// 位置的内容变了只能再取一个末尾号,对端于是把同一段话收两遍。
 //
 // agentred 的补齐读侧已经这么做;桌面端做宿主时是同一件事,必须由同一行代码判定
-// (transcript.WithoutUnsettledTail,spec「复用边界」)。
+// (transcript.WithoutUnsettledTail)。
 func TestAttachPeerSession_GivenTurnStillRunning_ThenTheGrowingTailWaitsForSettlement(t *testing.T) {
 	deps := setupPeerSessionTest(t)
 	ctx := context.Background()
@@ -652,9 +652,8 @@ func createtimeBySeq(t *testing.T, notifications []wire.DurableNotification) map
 
 // 桌面端做宿主时,发布用户那一行的持久帧要交回**这一发取到的号区间**:发起方拿最低号
 // 比闸门(它与游标之间不许有洞)、拿最高号把游标推到「我已经持有的内容」,补齐于是不再
-// 重放它自己写下的那条用户消息(spec 2026-09-07 决策 1、决策 4 的两宿主对称;区间见
-// 2026-09-07-host-transcript-user-input 决策 4)。没人 attach 过、因而没有编号宇宙时
-// 两个号都交回 0 —— 发起方据此不推进游标,行为退回本轮之前。
+// 重放它自己写下的那条用户消息。没人 attach 过、因而没有编号宇宙时
+// 两个号都交回 0 —— 发起方据此不推进游标。
 func TestPublishPeerMessageFrames_GivenFramesAllocated_ThenReturnsHighestSeq(t *testing.T) {
 	deps := setupPeerSessionTest(t)
 	ctx := context.Background()

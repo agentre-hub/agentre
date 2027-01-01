@@ -4,7 +4,7 @@ package remote
 // 的**唯一**翻译处。
 //
 // 线上身份是 conversation_id(uuid 字符串);而本进程内 —— 以及 agentruntime 的整套
-// 接口 —— 仍旧按 int64 索引会话(spec 决策 6:那是进程本地的 runtime key,不上线)。
+// 接口 —— 仍旧按 int64 索引会话(那是进程本地的 runtime key,不上线)。
 // 两者的桥必须只有一座,否则同一条会话在两处算出两个不同的值,推送就再也落不到轮次上。
 //
 // 桥的方向:
@@ -12,7 +12,7 @@ package remote
 //     ConversationIDResolver 读 chat_sessions.conversation_id),线格式上因此与库里
 //     逐字相同。
 //   - 入线:localSessionID(cid)。只认之前登记过的对话;没登记过的说明本进程从未为它
-//     发过请求,按未知会话丢弃(与今天收到陌生 sid 的行为一致)。
+//     发过请求,按未知会话丢弃。
 
 // ConversationIDResolver 交出一条本地会话在线上的身份 —— 也就是
 // chat_sessions.conversation_id 那一列。

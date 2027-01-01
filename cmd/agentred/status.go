@@ -30,8 +30,8 @@ func newStatusCmd() *cobra.Command {
 
 // printStatus 渲染 /local/status 的应答。
 //
-// 库文件那一行不是可选装饰:远端盒子上的 transcript 是永久落盘的档案,规格要求库文件的
-// 位置与体量在 daemon 状态查询里看得见,用户据此自行判断何时该清理。应答是一张
+// 库文件那一行不是可选装饰:远端盒子上的 transcript 是永久落盘的档案,库文件的
+// 位置与体量必须在 daemon 状态查询里看得见,用户据此自行判断何时该清理。应答是一张
 // map[string]any,取不出 dbPath 时整行不印 —— 印一行空路径会让人以为库文件丢了。
 func printStatus(w io.Writer, v map[string]any) {
 	_, _ = fmt.Fprintf(w, "Daemon running, pid %v\n", v["pid"])

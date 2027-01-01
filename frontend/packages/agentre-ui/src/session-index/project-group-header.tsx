@@ -7,7 +7,7 @@ import { ProjectGlyph } from "./project-glyph";
 import type { ProjectGlyphInfo } from "./project-glyph";
 
 /**
- * 「按项目」轴的组头（规格 2026-08-22「组头归一」）。
+ * 「按项目」轴的组头。
  *
  * 组头与行里那一维是**同一枚字形**（`ProjectGlyph`），只是尺寸档不同 —— 两处各画
  * 各的，正是「行里是文件夹、组头是项目图标」以及「桌面端 24px、控制台 16px」的由来。

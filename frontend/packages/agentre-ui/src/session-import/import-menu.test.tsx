@@ -7,7 +7,7 @@ import type { ProjectHeaderActionsProps } from "../project/project-header-action
 import { ImportLocalSessionMenu } from "./import-menu";
 
 /**
- * 「导入本地会话…」的入口（规格 2026-08-26，决策 13）。
+ * 「导入本地会话…」的入口。
  *
  * 四条轴的组头共用**同一份**条目定义：项目组头把它插进自己那份菜单，其余三条轴
  * 用这一件独立的 ⋮。宿主没声明这个能力时**整条不出现**（沿用能力开关约定，不置灰）
@@ -71,7 +71,7 @@ describe("项目组头那份菜单里的导入条目", () => {
     const ids = Array.from(
       menu.querySelectorAll("[data-testid^='project-menu-item-']"),
     ).map((n) => n.getAttribute("data-testid"));
-    // 「成员…」「机器与路径…」已经并回「项目设置…」（2026-08-27）：弹窗一屏放得下，
+    // 「成员…」「机器与路径…」已经并回「项目设置…」：弹窗一屏放得下，
     // 菜单不再为它们各留一条深链。导入因此成了中间那一组的头一条。
     expect(ids).toEqual([
       "project-menu-item-settings",

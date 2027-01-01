@@ -20,8 +20,7 @@ import (
 // session_model_target_test.go 逐条同构:同一条对话可以在桌面端与 agentred 上各有
 // 一份,承载连接的那台未必是发起它的那台,用户在浏览器里换档时两台都写。
 //
-// 这一列与 ModelTarget 那两列一样只供显示,执行路径不读它(规格「agentred 侧的
-// 会话行」)——本轮真正用哪一档由 runtime.run 的 run 参数决定。
+// 这一列与 ModelTarget 那两列一样只供显示,执行路径不读它——本轮真正用哪一档由 runtime.run 的 run 参数决定。
 
 func setupReasoningEffortTest(t *testing.T) (
 	context.Context, *mock_handlers.MockSessionReasoningEffortPort, *handlers.SessionReasoningEffortHandlers,

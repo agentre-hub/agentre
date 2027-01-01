@@ -4,7 +4,7 @@ import i18n from "i18next";
 import { AGENTRE_UI_NAMESPACE } from "../i18n";
 import { buildOrgToolList, ORG_APPROVAL_TOOLS } from "./tool-catalog";
 
-// 文案随清单一起进了包的 namespace，所以取的是包那棵树上的 t。
+// 文案与清单都在包的 namespace 里，所以取的是包那棵树上的 t。
 const t = i18n.getFixedT("en", AGENTRE_UI_NAMESPACE);
 
 describe("buildOrgToolList", () => {

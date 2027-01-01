@@ -60,7 +60,7 @@ describe("TabTooltip", () => {
     ).toBeGreaterThan(0);
   });
 
-  it("标题写全文，最多 3 行，不再截成一行 —— 悬停最想看的就是全文", async () => {
+  it("标题写全文，最多 3 行，不截成一行 —— 悬停最想看的就是全文", async () => {
     const long =
       "调研一下 https://github.com/opskat/opskat/issues/329 能否支持 Oracle 数据库，怎么支持";
     renderTooltip({ title: long });
@@ -95,7 +95,7 @@ describe("TabTooltip", () => {
     expect(screen.queryAllByText("No project").length).toBeGreaterThan(0);
   });
 
-  it("状态与时间是本地化的文字，有 worktree 才写分支；不再写会话号和操作提示", async () => {
+  it("状态与时间是本地化的文字，有 worktree 才写分支；不写会话号和操作提示", async () => {
     renderTooltip({
       status: "running",
       worktreeBranch: "feat/jwt-rs256",
@@ -125,7 +125,7 @@ describe("TabTooltip", () => {
   });
 });
 
-// ─── 2026-08-23 对话页外壳收口 · 悬浮浮窗的状态点回归共享原语 ────────────────
+// ─── 悬浮浮窗的状态点走共享原语 ──────────────────────────────────────────────
 
 describe("TabTooltip · 状态点来自共享 statusConfig", () => {
   it.each([

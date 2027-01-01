@@ -105,7 +105,7 @@ func runUpdate(ctx context.Context, out io.Writer, deps updateCommandDeps,
 	if err := activateAgentredUpdate(ctx, out, deps, release.LatestVersion); err != nil {
 		return err
 	}
-	// 决策 6a：容器里的替换写在可写层，重建容器就回到镜像里的版本。
+	// 容器里的替换写在可写层，重建容器就回到镜像里的版本。
 	_, _ = fmt.Fprintln(out,
 		"Note: inside a container this upgrade lives in the writable layer; recreating the container restores the version baked into the image.")
 	return nil

@@ -41,7 +41,7 @@ func setupFlipperTest(t *testing.T) (*mock_transcript_repo.MockMessageRepo, *str
 	return msgRepo, rec, &chatSvc{emitter: rec}
 }
 
-// TestSubagentFlipperAdapter_PersistsAndMirrors 是 sess-2825 回归的 chat_svc 一半:
+// TestSubagentFlipperAdapter_PersistsAndMirrors 是迟到完成帧的 chat_svc 一半:
 // handler 判定「这条完成帧属于更早的消息」之后,真正把它落到库里并让已打开的界面即时
 // 翻转的那一步。
 func TestSubagentFlipperAdapter_PersistsAndMirrors(t *testing.T) {
@@ -84,7 +84,7 @@ func TestSubagentFlipperAdapter_PersistsAndMirrors(t *testing.T) {
 	})
 }
 
-// TestSubagentFlipperAdapter_ResolvedByTaskID_MirrorsTheOriginalCard 是 sess-4198 的回归:
+// TestSubagentFlipperAdapter_ResolvedByTaskID_MirrorsTheOriginalCard:
 // SendMessage 恢复与完成落在不同的轮里,完成帧带的是恢复那次的新 tool call。仓储按 task_id
 // 找回原卡后,界面镜像和 bgRunning 都必须用原卡的 id —— 报新 id 时前端找不到那张卡,
 // 胶囊也会一直把原卡算作运行中。
@@ -163,7 +163,7 @@ func TestSubagentFlipperAdapter_NoSessionNoOp(t *testing.T) {
 	})
 }
 
-// TestSubagentFlipperAdapter_Resume_PersistsAndMirrors 是 sess-5258 的回归:跨轮恢复把更早
+// TestSubagentFlipperAdapter_Resume_PersistsAndMirrors:跨轮恢复把更早
 // 那张卡推回运行态,界面与 bgRunning 也得跟着回来。完成时这两样都收掉了,恢复只改库的话,
 // 已打开的界面一直显示「已完成」,会话也不再算作有后台任务。
 func TestSubagentFlipperAdapter_Resume_PersistsAndMirrors(t *testing.T) {

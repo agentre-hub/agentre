@@ -58,13 +58,13 @@ type agentRepo struct{}
 
 // Create 落 Agent 行。
 func (r *agentRepo) Create(ctx context.Context, a *agent_entity.Agent) error {
-	// 同步标识在行创建时就地生成，未登录期间也照常写入（R1/R12a）。
+	// 同步标识在行创建时就地生成，未登录期间也照常写入。
 	a.EnsureSyncID()
 	return db.Ctx(ctx).Create(a).Error
 }
 
 // UpdateRow 见 AgentRepo 接口注释。还没有标识的行在下一次落库时
-// 补齐（JIT），已有标识的行原样保留（R1：终身不变）。
+// 补齐（JIT），已有标识的行原样保留（终身不变）。
 func (r *agentRepo) UpdateRow(ctx context.Context, a *agent_entity.Agent) error {
 	a.EnsureSyncID()
 	return db.Ctx(ctx).Omit(engineSettingsColumns...).Save(a).Error

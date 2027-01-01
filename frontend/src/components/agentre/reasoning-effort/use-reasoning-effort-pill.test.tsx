@@ -50,7 +50,6 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
-// A2（spec 2026-11-10「输入框药丸切换失败」）
 describe("useReasoningEffortPill · switch failure", () => {
   it("Given the write is rejected, When a level is chosen, Then the value rolls back and a toast names the level still in effect with the raw text only in a collapsed Details", async () => {
     appMocks.SetChatSessionReasoningEffort.mockRejectedValue(

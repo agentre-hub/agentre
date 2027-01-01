@@ -79,7 +79,7 @@ function MemoryCard({
 
   const exists = write.action === "exists";
   // 卡片重新挂载（重开会话）后也要认出已撤销：新增的条目已经没了；修改、归档的条目最近
-  // 一次变更是用户的恢复上一版 / 恢复（与卡片上的撤销是同一个动作，决策 9）。
+  // 一次变更是用户的恢复上一版 / 恢复（与卡片上的撤销是同一个动作）。
   const isUndone =
     undone ||
     (write.action === "created" && entry === null) ||

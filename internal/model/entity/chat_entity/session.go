@@ -46,9 +46,9 @@ type Session struct {
 	ID int64 `gorm:"column:id;primaryKey;autoIncrement"`
 	// ConversationID 是这条对话的**全局身份**(uuid 字符串):同一条对话在桌面端、
 	// agentred 与 server 三套库以及线格式上都用这一个值指称。它在建档那一刻由
-	// chat_repo.Session().Create 铸成 UUIDv7(spec 2026-08-31 决策 1/2)。
+	// chat_repo.Session().Create 铸成 UUIDv7。
 	//
-	// 它与 ID 是两件事,不合并(决策 12):ID 是被 chat_messages 等表引用的本地主键,
+	// 它与 ID 是两件事,不合并:ID 是被 chat_messages 等表引用的本地主键,
 	// 只在本进程/本库内有意义;桌面端因此永久存在一层「conversation_id ↔ 本地主键」
 	// 的翻译。写一次就不再改 —— 所以它不在 sessionUpdateWhitelist 里。
 	ConversationID string `gorm:"column:conversation_id;type:text;not null;default:''"`
@@ -61,18 +61,18 @@ type Session struct {
 	LastMessageAt int64  `gorm:"column:last_message_at;type:bigint;not null;default:0"`
 	// LastReadAt 是会话上次被用户「看到」的时间戳（unix ms）。sidebar 折叠态 attention
 	// bubble 用 LastMessageAt > LastReadAt 判定「未读」；前端打开会话 + stream done 后
-	// 经由 chat_svc.MarkSessionRead 向后端推进；早期 localStorage 字段现在落到 DB。
+	// 经由 chat_svc.MarkSessionRead 向后端推进。
 	LastReadAt        int64  `gorm:"column:last_read_at;type:bigint;not null;default:0"`
 	ProviderSessionID string `gorm:"column:provider_session_id;type:text;not null;default:''"`
 	// NeedsAttention 是 Wails / frontend 兼容字段，不落库。DB source of truth 是
 	// AgentStatus=="waiting"；repo / service 出口会由 ApplyDerivedFields 回填。
 	NeedsAttention bool `gorm:"-"`
-	// ProjectID = 0 表示自由会话（保留老行为，spec Q5/B 兜底）；> 0 时受 project_svc 管控。
+	// ProjectID = 0 表示自由会话；> 0 时受 project_svc 管控。
 	ProjectID int64 `gorm:"column:project_id;type:bigint;not null;default:0"`
-	// Cwd 是这条会话钉住的工作目录（chat_sessions.cwd）。空串 = 不钉，按老规矩
+	// Cwd 是这条会话钉住的工作目录（chat_sessions.cwd）。空串 = 不钉，
 	// 每轮现算（本地 project.Path / AgentCwd 兜底，远端 project_locations）。
 	//
-	// 它是**导入进来的会话**的落点（spec 2026-08-26「续跑」：工作目录取磁盘转录里
+	// 它是**导入进来的会话**的落点（工作目录取磁盘转录里
 	// 记录的 cwd）：claude 的 --resume 按 cwd 定位 project 目录，从 Agent / 机器 /
 	// 随手对话三个入口导进来的会话若按 agent 默认目录起 CLI，那条 provider session
 	// id 在那儿根本不存在。远端会话上它是**那台机器上的**路径。
@@ -105,9 +105,9 @@ type Session struct {
 	PermissionModeAtLaunch string `gorm:"column:permission_mode_at_launch;type:text;not null;default:''"`
 	// ProviderKey 是会话级 LLM 供应商 key（chat_sessions.provider_key）。
 	// 空串 = 跟随 agent 绑定：每轮由 chat_svc 从 be.LLMProviderKey → prov.Model 解析。
-	// 非空时在解析 prov 时优先于 agent 绑定（spec 决策 2/3）。新建会话随首条消息落库，
-	// 此后可由 chat_svc.SetChatSessionModelTarget 单列改写（2026-08-10 决策 1，自下一轮
-	// 生效）；所指向供应商缺失/停用时回退 agent 绑定并追加持久 notice（决策 8）。
+	// 非空时在解析 prov 时优先于 agent 绑定。新建会话随首条消息落库，
+	// 此后可由 chat_svc.SetChatSessionModelTarget 单列改写（自下一轮
+	// 生效）；所指向供应商缺失/停用时回退 agent 绑定并追加持久 notice。
 	ProviderKey string `gorm:"column:provider_key;type:text;not null;default:''"`
 	// ModelKey 是会话级稳定 ModelKey（chat_sessions.model_key，ModelTarget 契约）。
 	// 与 ProviderKey 组合成会话的 ModelTarget：
@@ -121,8 +121,8 @@ type Session struct {
 	// 两列仅由专用窄写入口改动，不参与普通 Update。
 	CLIModelMode string `gorm:"column:cli_model_mode;type:text;not null;default:''"`
 	CLIModel     string `gorm:"column:cli_model;type:text;not null;default:''"`
-	// ReasoningEffort 是会话级思考力度档位（chat_sessions.reasoning_effort，spec
-	// 2026-09-01 决策 1）。空串 = 跟随该会话那一档 backend 的配置；非空时在合成本轮
+	// ReasoningEffort 是会话级思考力度档位（chat_sessions.reasoning_effort）。空串 = 跟随该会话那一
+	// 档 backend 的配置；非空时在合成本轮
 	// 有效力度时覆盖它。取值与 engine_profile_entity 的六档表同一张
 	// （"" / low / medium / high / xhigh / max，见 engine_profile_entity.effort.go）。
 	// 新建会话随首条消息落库，此后由 chat_svc.SetChatSessionReasoningEffort 单列改写，
@@ -142,20 +142,20 @@ type Session struct {
 	// EventCursor 桌面端已消费到的 daemon 通知 seq(daemon 侧帧编号里单调递增)。
 	// 0 = 尚未消费。只有配合 ExecDeviceFingerprint 一起看才有意义，见 CursorValidFor。
 	EventCursor int64 `gorm:"column:event_cursor;type:bigint;not null;default:0"`
-	// EngineProfileID 是这条会话钉住的引擎配置（spec 2026-11-25 决策 10）：建会话时与设备
+	// EngineProfileID 是这条会话钉住的引擎配置：建会话时与设备
 	// 一起钉住，此后配置的模型 / 力度改动按「跟随」规则影响后续轮次；配置被删后会话仍按它
 	// 最后的设置继续。0 = 尚未钉住。与 exec_* 列同理不在 sessionUpdateWhitelist 里，只由
 	// 建会话的 INSERT 与 chat_repo.PinSession 写。
 	EngineProfileID int64 `gorm:"column:engine_profile_id;type:bigint;not null;default:0"`
-	// MemorySnapshot 是会话首个回合取下的记忆段落(spec 2026-11-11 决策 11),此后每个
+	// MemorySnapshot 是会话首个回合取下的记忆段落,此后每个
 	// 回合原样接在 agent 提示词之后 —— 回退、重新生成、编辑重发、进程与应用重启都不重取。
 	// 空串 + MemorySnapshotTaken = 这条会话不带记忆(开关为关、后端不报 CapMemory)。
 	// 两列只由 chat_repo.SaveMemorySnapshot 写一次,不在整行回写
-	// 的白名单里;只存本机,不同步(决策 15)。
+	// 的白名单里;只存本机,不同步。
 	MemorySnapshot      string `gorm:"column:memory_snapshot;type:text;not null;default:''"`
 	MemorySnapshotTaken bool   `gorm:"column:memory_snapshot_taken;type:boolean;not null;default:0"`
 	// ForkedFromSessionID / ForkedFromMessageID / ForkedFromTitle 记录这条会话是从哪条
-	// 会话的哪条回复分叉出来的(spec 2026-12-04「新对话的来源标识」)。非分支会话三列恒为
+	// 会话的哪条回复分叉出来的。非分支会话三列恒为
 	// 零值。ForkedFromTitle 是**分叉那一刻**的来源标题,只在来源行已读不到时兜底:界面取来源
 	// 行上的标题(还在 = 当前标题,软删 = 删除时的标题) —— 来源改名因此不必回写分支,少一条
 	// 跨会话写路径。
@@ -164,7 +164,7 @@ type Session struct {
 	ForkedFromMessageID int64  `gorm:"column:forked_from_message_id;type:bigint;not null;default:0"`
 	ForkedFromTitle     string `gorm:"column:forked_from_title;type:text;not null;default:''"`
 	// PendingForkProviderSessionID / PendingForkAnchor 是分支首轮要派生的来源:从哪条 CLI
-	// 会话的哪个位置派生出新会话(spec 2026-12-04「续聊」)。两列一起看:非空即「待派生」,
+	// 会话的哪个位置派生出新会话。两列一起看:非空即「待派生」,
 	// 首轮带 ForkSession 从它派生,成功后换成新 provider 会话 id 并清空。空源 = 没有待派生
 	// (builtin 分支直接用复制过来的转录)。
 	PendingForkProviderSessionID string `gorm:"column:pending_fork_provider_session_id;type:text;not null;default:''"`
@@ -213,7 +213,7 @@ func (s *Session) SetProviderSession(id string) {
 	s.ProviderSessionID = id
 }
 
-// Pinned 报告会话是否已经钉住（spec 2026-11-25 决策 10）：引擎配置与设备在第一轮开跑前一起写入，
+// Pinned 报告会话是否已经钉住：引擎配置与设备在第一轮开跑前一起写入，
 // 所以看引擎配置这一列。会话在哪台设备上由 dispatch_svc 的会话位置规则回答，不要直接看设备列。
 func (s *Session) Pinned() bool { return s != nil && s.EngineProfileID > 0 }
 

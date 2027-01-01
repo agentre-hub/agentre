@@ -127,7 +127,7 @@ func publishReference(b *testing.B, publisher *transcript.FramePublisher, msg *t
 	return len(pending)
 }
 
-// publishMemo 是宿主现在走的那条:经 publisher 的记忆投影。
+// publishMemo 是宿主走的那条:经 publisher 的记忆投影。
 func publishMemo(b *testing.B, publisher *transcript.FramePublisher, msg *transcript_entity.Message, final bool) int {
 	keyed, err := publisher.Project("conv-bench", msg)
 	if err != nil {

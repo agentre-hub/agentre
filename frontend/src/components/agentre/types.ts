@@ -2,11 +2,11 @@ import type { AgentStatus } from "@/stores/types";
 export type { AgentStatus };
 
 /**
- * 状态配色是纯展示投影，已随对话流卡片一起搬进 `@agentre-hub/agentre-ui`。
+ * 状态配色是纯展示投影，住在 `@agentre-hub/agentre-ui`。
  * 这里保留转发：仓库内有 9 个引用点，把它们全部改指包只会淹没真正的改动。
  *
  * 颜色 token 词汇表（`AgentColor` / `agentColorOrder`）同理：定义随 tokens.css
- * 搬进包（转录里的 @提及 chip 要按 token 上色），这里同样只留转发。
+ * 在包里（转录里的 @提及 chip 要按 token 上色），这里同样只留转发。
  */
 export { statusConfig } from "@agentre-hub/agentre-ui";
 export { agentColorOrder } from "@agentre-hub/agentre-ui";

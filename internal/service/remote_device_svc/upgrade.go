@@ -67,7 +67,7 @@ type UpgradeResult struct {
 	// RejectReason 为空串表示 Accepted。
 	RejectReason UpgradeRejectReason `json:"rejectReason,omitempty"`
 	// Message 是拒绝原因的人话版本,逐字来自 daemon(与 `agentred update`
-	// 命令行同一句话 —— 决策 22),调用方原样展示而不是自己另编一套措辞。
+	// 命令行同一句话 ),调用方原样展示而不是自己另编一套措辞。
 	Message string `json:"message,omitempty"`
 	// ActiveTurns 只在 RejectReason 是 active_turns 时非零。
 	ActiveTurns int32 `json:"activeTurns,omitempty"`
@@ -78,10 +78,10 @@ type UpgradeResult struct {
 
 // Upgrade 借一条到 deviceID 的连接,发起远程一键升级 RPC。它只负责发这一次调用
 // 并把应答翻成 UpgradeResult——升级中→成功/超时失败的推断留给调用方(桌面端从
-// 版本号变化判定,spec「远程一键升级」)。
+// 版本号变化判定)。
 //
-// 渠道取桌面端自己的构建渠道(paths.CurrentChannel,决策 10):设置已经删除,
-// 这是唯一的渠道来源,调用方不再传入也不再选择。Dev 没有发布(决策 9)、渠道
+// 渠道取桌面端自己的构建渠道(paths.CurrentChannel):设置已经删除,
+// 这是唯一的渠道来源,调用方不再传入也不再选择。Dev 没有发布、渠道
 // 标记非法时同样拒绝——两种情况都在借连接**之前**返回,既不占用连接池也不向
 // daemon 发任何请求。
 func (s *service) Upgrade(ctx context.Context, deviceID int64, force bool) (*UpgradeResult, error) {

@@ -10,7 +10,7 @@
  *   - 都没有就是 `{ used: 0, max }`，渲染 0/max 的占位进度条。
  *
  * `liveUsage` 只有桌面端有（浏览器宿主的会话镜像没有流式 usage 这条通道），
- * 所以它是可选参数：不传就等价于只扫消息，也就是 server 那份原本的行为。
+ * 所以它是可选参数：不传就等价于只扫消息。
  */
 
 export type ContextUsageMessage = {

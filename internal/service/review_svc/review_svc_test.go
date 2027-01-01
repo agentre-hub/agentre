@@ -402,7 +402,7 @@ func TestCreate_CodeAndNoCode_IssueLink_HostingPush(t *testing.T) {
 				Reviewers:       []sharedreview.Reviewer{{Kind: sharedreview.ActorUser}},
 			})
 			So(errCodeOf(err), ShouldEqual, code.ReviewPushFailed)
-			// 规格「推送失败则不创建审阅并返回原因」
+			// 推送失败则不创建审阅并返回原因
 			So(err.Error(), ShouldContainSubstring, "remote rejected")
 		})
 
@@ -566,7 +566,7 @@ func TestSubmit_Matrix_Fixer_MultiReviewer_NoCode_DraftMarks(t *testing.T) {
 		})
 
 		Convey("When agent 发起、没有会话的审阅提交需修改且未另选修复人，Then 为发起 agent 新开会话投递并记为来源会话", func() {
-			// 规格「修改人（有来源会话或发起 agent 时直接显示…）」：发起 agent 就是修改人，消息不能被丢掉。
+			// 发起 agent 就是修改人，消息不能被丢掉。
 			env := newReviewTestEnv(t)
 			row := makeReviewEntity(1, sharedreview.StatusPending, true, nil)
 			row.OriginKind = sharedreview.OriginAgent

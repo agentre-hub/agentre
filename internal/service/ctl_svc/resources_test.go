@@ -188,7 +188,7 @@ func TestResources_GetByID(t *testing.T) {
 	})
 }
 
-// TestResources_NeverEchoSecrets 钉死 Hard invariant 1：API key 连掩码也不回，只回「是否
+// TestResources_NeverEchoSecrets 钉死：API key 连掩码也不回，只回「是否
 // 已设置」——即便网关交上来的是明文；引擎配置根本没有密钥。
 func TestResources_NeverEchoSecrets(t *testing.T) {
 	h := newResourceHandler(fakeResources())

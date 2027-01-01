@@ -9,13 +9,13 @@ import type { EventKind } from "./event-kinds.gen";
 /**
  * RuntimeEventNotification 的 oneof 分支名 → 转录判别值。
  *
- * 这张表从前是**手写**的:分支名与判别值不是同一套拼法,也没有可推导的规则
+ * 分支名与判别值不是同一套拼法,也没有可推导的规则
  * （`toolCall` → `tool_use_start`、`userAskRequest` → `ask_user_question`、
- * `usageUpdate` → `usage`），所以每个消费方各抄一份;抄错编译器发现不了,归约器的
- * switch 落进 default 分支,工具卡与提问卡整块不渲染 —— 四条错映射就这样上过线。
+ * `usageUpdate` → `usage`），手写一份的话抄错编译器发现不了,归约器的
+ * switch 会落进 default 分支,工具卡与提问卡整块不渲染。
  *
- * 现在判别值写在 .proto 的 `(agentre.wire.event_kind)` 字段选项上,这里从生成的
- * descriptor 读出来。Go 侧读同一格（`pkg/wire/eventkind`），两侧不再各有一份。
+ * 所以判别值写在 .proto 的 `(agentre.wire.event_kind)` 字段选项上,这里从生成的
+ * descriptor 读出来。Go 侧读同一格（`pkg/wire/eventkind`）。
  */
 export const EVENT_KIND_BY_CASE: Readonly<Record<string, EventKind>> =
   Object.freeze(

@@ -21,7 +21,7 @@ func (fakeSelfFacts) Refresh(context.Context) (syncwire.DeviceFactsReport, error
 	return syncwire.DeviceFactsReport{CollectedAt: 200}, nil
 }
 
-// 规格「设备页」:另一台桌面端在设备页点这台电脑的「刷新」,经账号中继调这里的
+// 另一台桌面端在设备页点这台电脑的「刷新」,经账号中继调这里的
 // device.facts —— 这条表项确实接到了这台电脑的情况上,答得出它。
 // 刷新重探、不刷新交回缓存的那些分歧由 daemon 的 device_facts 用例覆盖。
 func TestProtobufInboundRegistry_GivenAnotherDesktopAsksForFacts_ThenThisDesktopAnswers(t *testing.T) {

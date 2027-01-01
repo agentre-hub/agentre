@@ -1,7 +1,6 @@
 // update-api.ts —— 桌面端"检查更新 / 下载安装 / 镜像设置"的 Wails 调用封装。
 //
-// 没有直接从 wailsjs/go/app/App 里 import，是因为这些方法是新加的，需要 wails generate
-// 重新跑一遍才会出现。这里走 window.go.app.App.<name>(...) 直接路径，与 wailsjs 生成文件
+// 这里走 window.go.app.App.<name>(...) 直接路径，与 wailsjs 生成文件
 // 内部实现完全一致；类型本地定义，保证前端编辑器不依赖未生成的声明。
 
 declare global {

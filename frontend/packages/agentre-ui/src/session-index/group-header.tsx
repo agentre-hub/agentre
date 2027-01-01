@@ -5,12 +5,10 @@ import { cn } from "../lib/utils";
 import { statusConfig, type AgentStatus } from "../transcript/agent-status";
 
 /**
- * 会话索引里**一切组头**的外壳（规格 2026-08-22「组头归一」）。
+ * 会话索引里**一切组头**的外壳。
  *
- * 四种组头（项目 / Agent / 机器 / 随手对话）此前各画各的，于是同一条设计在两端长出
- * 七八个样子——最刺眼的是那一格字形：桌面端的项目组头 24px、机器与随手对话也 24px，
- * agentre-server 的却一律 16px，Agent 那一档干脆连字形都没有、只剩一枚 8px 色点。
- * 行首那一槽早就归了 `RowLeadingSlot`，组头却没有对应的一件——这就是那一处的由来。
+ * 四种组头（项目 / Agent / 机器 / 随手对话）各画各的话，同一条设计会在两端长出
+ * 七八个样子。行首那一槽归 `RowLeadingSlot`，组头归这里。
  *
  * 所以这里收的是**所有组头共有的那部分**：一枚会转的 chevron、一格定尺寸的字形、
  * 一行会截断的名字、一枚 attention 记号。剩下的都进插槽，因为它们是宿主的产品决定：
@@ -49,8 +47,8 @@ function groupLabelClassName(depth: number): string {
 
 /**
  * 折叠按钮外那排动作（＋ / ⋮ / 重试）的 hover 现身类，**从这儿导出、与根上那枚
- * `group/group-header` 同源**——宿主手抄组名，组头换外壳时就断了（2026-08-22
- * agentre-server 的 ＋/⋮ 就这么隐过身）。宿主把它与自己的观感类 `cn()` 在一起。
+ * `group/group-header` 同源**——宿主手抄组名的话，组头换外壳时 ＋/⋮ 就会隐身。
+ * 宿主把它与自己的观感类 `cn()` 在一起。
  *
  * 两档是宿主的**产品决定**，按目标挑一档：
  *
@@ -101,7 +99,7 @@ export type IndexGroupHeaderProps = Omit<
    */
   toggleRef?: React.Ref<HTMLButtonElement>;
   testId?: string;
-  /** attention 记号的 testId；各组头沿用自己原来那个，测试才认得出是哪一种组头。 */
+  /** attention 记号的 testId；各组头各用一个，测试才认得出是哪一种组头。 */
   attentionTestId?: string;
   attentionTitle?: string;
 };

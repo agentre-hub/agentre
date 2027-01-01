@@ -76,10 +76,10 @@ func TestResolveSessionCwd(t *testing.T) {
 			convey.So(cwd, convey.ShouldEqual, fmt.Sprintf("%s/agents/42", tmp))
 		})
 
-		// R10/R11: 本机未配置路径是显式状态位，解析点必须返回一个与
+		// 本机未配置路径是显式状态位，解析点必须返回一个与
 		// ProjectLocationMissing、WorkspaceFsNoCwd 都可区分的确定错误，而不是
-		// ("", nil)（决策 21）。
-		convey.Convey("本机未配置路径 (R10) → 确定错误而不是空串加 nil", func() {
+		// ("", nil)。
+		convey.Convey("本机未配置路径 → 确定错误而不是空串加 nil", func() {
 			ctx, mockProj, svc := setupCwdTest(t)
 			mockProj.EXPECT().Find(ctx, int64(7)).Return(&project_entity.Project{
 				ID: 7, Path: "", LocalPathMissing: true,

@@ -19,7 +19,7 @@ func requirementFor(t *testing.T, method agentrewire.RpcMethod) wireinbound.Requ
 	return wireinbound.Requirement{}
 }
 
-// Given 未登录的桌面端删除一条跑在已配对 agentred 上的对话 (spec 2026-11-12 决策 7),
+// Given 未登录的桌面端删除一条跑在已配对 agentred 上的对话,
 // When 它经连接池直接对那台 agentred 发 SESSION_DELETE,
 // Then 契约表把「桌面端 → agentred」列为这个方法的调用方,且要求 agentred 答得出。
 func TestContract_SessionDeleteAcceptsDesktopToAgentred(t *testing.T) {

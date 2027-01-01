@@ -28,7 +28,7 @@ type ProjectRepo interface {
 	ListByParent(ctx context.Context, parentID int64) ([]*project_entity.Project, error)
 	NextSortOrder(ctx context.Context, parentID int64) (int, error)
 	ReorderSiblings(ctx context.Context, parentID int64, orderedIDs []int64) error
-	// ReassignParent 把 parent_id 从 fromParentID 整批改挂到 toParentID（R11a 的
+	// ReassignParent 把 parent_id 从 fromParentID 整批改挂到 toParentID（项目
 	// 合并）。WHERE 里**只有 parent_id**，刻意不带 status —— 合并后不允许留下任何
 	// 指向已消失项目的引用，软删的子项目也算。
 	ReassignParent(ctx context.Context, fromParentID, toParentID int64) error
@@ -58,7 +58,7 @@ func (r *projectRepo) Create(ctx context.Context, p *project_entity.Project) err
 		p.Createtime = now
 	}
 	p.Updatetime = now
-	// 同步标识在行创建时就地生成，未登录期间也照常写入（R1/R12a）。
+	// 同步标识在行创建时就地生成，未登录期间也照常写入。
 	p.EnsureSyncID()
 	return db.Ctx(ctx).Create(p).Error
 }
@@ -66,7 +66,7 @@ func (r *projectRepo) Create(ctx context.Context, p *project_entity.Project) err
 func (r *projectRepo) Update(ctx context.Context, p *project_entity.Project) error {
 	p.Updatetime = time.Now().UnixMilli()
 	// 还没有标识的行在下一次落库时补齐（JIT），已有标识的行
-	// 原样保留（R1：终身不变）。
+	// 原样保留（终身不变）。
 	p.EnsureSyncID()
 	// 默认设备只由 SetDefaultDevice 改（见接口注释）。
 	return db.Ctx(ctx).Omit("default_device_fingerprint").Save(p).Error

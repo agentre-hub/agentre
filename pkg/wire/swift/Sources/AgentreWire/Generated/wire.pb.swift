@@ -561,14 +561,14 @@ public nonisolated enum Agentre_Wire_CtlKind: SwiftProtobuf.Enum, Swift.CaseIter
   case project // = 3
   case provider // = 4
 
-  /// 模型是提供方下的子资源（spec 决策 9）。
+  /// 模型是提供方下的子资源。
   case model // = 5
 
-  /// 记忆（spec 2026-11-11「Agent 读写记忆」）：只对会话级 token 开放；读只见本会话可见的
+  /// 记忆：只对会话级 token 开放；读只见本会话可见的
   /// 正常条目，写入不出审批卡、以该会话的 agent 身份进行，delete 是归档。
   case memory // = 6
 
-  /// 引擎配置（spec 2026-11-25 决策 15）：没有设备字段与按设备的 CLI 路径。
+  /// 引擎配置：没有设备字段与按设备的 CLI 路径。
   case engine // = 7
 
   /// 程序应用：供会话内的 agent 登记、列举或删除本机应用（写操作走会话审批）。
@@ -1270,32 +1270,28 @@ public nonisolated struct Agentre_Wire_AuthAccountResponse: Sendable {
   /// The daemon's currently reachable wss:// addresses — the same address set
   /// AdvertiseURLs computes for the LAN listener, filtered to routable
   /// interfaces, and only ever wss (never ws): auto direct is TLS-pinned or
-  /// nothing (spec 2026-09-11-opaque-credentials-auto-direct D3/D5). Empty
-  /// means the daemon found no address another machine could reach (e.g. it
+  /// nothing. Empty means the daemon found no address another machine could reach (e.g. it
   /// only listens on loopback) — the caller then keeps relaying and must not
   /// request or expect direct_credential.
   ///
   /// Present only when the caller authenticated as an account device of kind
   /// "desktop"; a browser relay ticket, a server-issued credential, or any
-  /// other device kind never receives it, per D3.
+  /// other device kind never receives it.
   public var directUrls: [String] = []
 
   /// The PEM-encoded certificate the daemon's LAN listener presents on the
   /// addresses above. The caller pins against this exact value during the TLS
-  /// handshake before it ever sends direct_credential (D7) — it is the
-  /// "already-verified account connection" delivery path D13 in the spec's
-  /// safety section relies on instead of the daemon ever publishing this
-  /// through server storage or an API.
+  /// handshake before it ever sends direct_credential — it arrives
+  /// over the already verified account connection, and the daemon never
+  /// publishes it through server storage or an API.
   public var tlsCertPem: String = String()
 
   /// The local direct credential the daemon issued (or, on a repeat handshake
-  /// from the same desktop, already holds — D4 never reissues one while the
+  /// from the same desktop, already holds — one is never reissued while the
   /// existing one is still on file) for this caller. The caller presents it
   /// verbatim in AuthDirectRequest.credential once TLS pinning against
   /// tls_cert_pem has passed; the daemon never asks the account server about
-  /// it (D8). Opaque to the caller — it carries no parseable claims, matching
-  /// the opaque-token posture the rest of this round applies to every
-  /// credential.
+  /// it. Opaque to the caller — it carries no parseable claims.
   public var directCredential: String = String()
 
   /// host_run_id names the responder's running process: it changes every time the
@@ -1414,8 +1410,7 @@ public nonisolated struct Agentre_Wire_AuthRevokeResponse: Sendable {
   public init() {}
 }
 
-/// AuthDirectRequest is the auto-direct handshake (spec
-/// 2026-09-11-opaque-credentials-auto-direct D8): presented only after the
+/// AuthDirectRequest is the auto-direct handshake: presented only after the
 /// caller has already TLS-pinned the daemon's certificate (delivered on a
 /// prior AuthAccountResponse), on a connection that has not yet completed
 /// AuthAccount or AuthConnect. The daemon verifies credential entirely
@@ -1441,7 +1436,7 @@ public nonisolated struct Agentre_Wire_AuthDirectRequest: Sendable {
 
 /// AuthDirectResponse mirrors the identity fields of AuthAccountResponse: a
 /// successful direct handshake must hand the caller the same account identity
-/// and peer fingerprint a relayed AuthAccount would have (D8), so the caller's
+/// and peer fingerprint a relayed AuthAccount would have, so the caller's
 /// connection is indistinguishable from a relayed one for every downstream
 /// purpose (session fan-out, account-level operations). Fields that describe
 /// the *delivery* of auto-direct itself (direct_urls / tls_cert_pem /
@@ -2079,48 +2074,6 @@ public nonisolated struct Agentre_Wire_ClaudeCodeRateLimits: Sendable {
   /// Clears the value of `weeklyResetsAtMs`. Subsequent reads from it will return its default value.
   public mutating func clearWeeklyResetsAtMs() {self._weeklyResetsAtMs = nil}
 
-  /// Deprecated: superseded by model_weekly and no longer set.
-  ///
-  /// NOTE: This field was marked as deprecated in the .proto file.
-  public var sonnetWeeklyPercent: Double {
-    get {_sonnetWeeklyPercent ?? 0}
-    set {_sonnetWeeklyPercent = newValue}
-  }
-  /// Returns true if `sonnetWeeklyPercent` has been explicitly set.
-  public var hasSonnetWeeklyPercent: Bool {self._sonnetWeeklyPercent != nil}
-  /// Clears the value of `sonnetWeeklyPercent`. Subsequent reads from it will return its default value.
-  public mutating func clearSonnetWeeklyPercent() {self._sonnetWeeklyPercent = nil}
-
-  /// NOTE: This field was marked as deprecated in the .proto file.
-  public var sonnetWeeklyResetsAtMs: Int64 {
-    get {_sonnetWeeklyResetsAtMs ?? 0}
-    set {_sonnetWeeklyResetsAtMs = newValue}
-  }
-  /// Returns true if `sonnetWeeklyResetsAtMs` has been explicitly set.
-  public var hasSonnetWeeklyResetsAtMs: Bool {self._sonnetWeeklyResetsAtMs != nil}
-  /// Clears the value of `sonnetWeeklyResetsAtMs`. Subsequent reads from it will return its default value.
-  public mutating func clearSonnetWeeklyResetsAtMs() {self._sonnetWeeklyResetsAtMs = nil}
-
-  /// NOTE: This field was marked as deprecated in the .proto file.
-  public var opusWeeklyPercent: Double {
-    get {_opusWeeklyPercent ?? 0}
-    set {_opusWeeklyPercent = newValue}
-  }
-  /// Returns true if `opusWeeklyPercent` has been explicitly set.
-  public var hasOpusWeeklyPercent: Bool {self._opusWeeklyPercent != nil}
-  /// Clears the value of `opusWeeklyPercent`. Subsequent reads from it will return its default value.
-  public mutating func clearOpusWeeklyPercent() {self._opusWeeklyPercent = nil}
-
-  /// NOTE: This field was marked as deprecated in the .proto file.
-  public var opusWeeklyResetsAtMs: Int64 {
-    get {_opusWeeklyResetsAtMs ?? 0}
-    set {_opusWeeklyResetsAtMs = newValue}
-  }
-  /// Returns true if `opusWeeklyResetsAtMs` has been explicitly set.
-  public var hasOpusWeeklyResetsAtMs: Bool {self._opusWeeklyResetsAtMs != nil}
-  /// Clears the value of `opusWeeklyResetsAtMs`. Subsequent reads from it will return its default value.
-  public mutating func clearOpusWeeklyResetsAtMs() {self._opusWeeklyResetsAtMs = nil}
-
   /// Weekly quotas that count only one model (Fable, Opus, Sonnet, ...), in the
   /// order Anthropic lists them. Empty when the account has none.
   public var modelWeekly: [Agentre_Wire_ClaudeCodeModelWeeklyLimit] = []
@@ -2128,7 +2081,6 @@ public nonisolated struct Agentre_Wire_ClaudeCodeRateLimits: Sendable {
   /// Set when Anthropic reported no 5-hour window for the account; five_hour_percent
   /// and five_hour_resets_at_ms then carry nothing. five_hour_percent cannot gain
   /// explicit presence (that would change its cardinality), so absence travels here.
-  /// Daemons that predate this field never set it, which keeps their 5-hour value.
   public var fiveHourAbsent: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -2137,10 +2089,6 @@ public nonisolated struct Agentre_Wire_ClaudeCodeRateLimits: Sendable {
 
   fileprivate var _fiveHourResetsAtMs: Int64? = nil
   fileprivate var _weeklyResetsAtMs: Int64? = nil
-  fileprivate var _sonnetWeeklyPercent: Double? = nil
-  fileprivate var _sonnetWeeklyResetsAtMs: Int64? = nil
-  fileprivate var _opusWeeklyPercent: Double? = nil
-  fileprivate var _opusWeeklyResetsAtMs: Int64? = nil
 }
 
 /// One model-scoped weekly quota. model is Anthropic's display name, passed
@@ -3377,8 +3325,8 @@ public nonisolated struct Agentre_Wire_RuntimeSteerRequest: Sendable {
 /// 自己认的那个号(agentred 回显调用方传来的;桌面端回 chat_svc 入队时造的那个),
 /// 其余几格是引擎对这一条的回执,改送达方式时交回的是它的新回执。
 ///
-/// 调用方据此管理自己那份排队清单:此前这个应答是 Empty,浏览器只能拿自己造的号去
-/// 对 SteerConsumed.queued_id —— 桌面端托管的会话上那两个号根本不是同一个。
+/// 调用方据此管理自己那份排队清单。不能拿自己造的号去对 SteerConsumed.queued_id ——
+/// 桌面端托管的会话上那两个号不是同一个。
 /// queued_id 为空 = 应答里没有这个号,不按版本号猜。
 public nonisolated struct Agentre_Wire_RuntimeSteerResponse: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
@@ -3767,8 +3715,7 @@ public nonisolated struct Agentre_Wire_PeerSessionControlResponse: Sendable {
 /// ToolApprovalAnswerRequest 答一张挂起的 tool_approval 卡（内置写工具与插件工具共用）。
 /// 会话按 conversation_id 指代，卡按 request_id 指代；会话不在这台机器上、
 /// 或这张卡已经不再挂起（答过、超时、那一轮结束），都是明确的错误，不是空成功。
-/// decision 取 "once" | "session" | "always" | "deny"；旧客户端留空时退回 allow
-/// （true 视作 "once"，false 视作 "deny"）。
+/// decision 取 "once" | "session" | "always" | "deny"，其余值（含留空）一律拒绝。
 /// answered_by 供插件代答另一台设备上的审批卡时填写回答者展示名（如「<插件> · <人>」）；
 /// 人类从桌面端或控制台作答留空，接收方按对端设备名兜底。仅作展示文案，不参与鉴权。
 public nonisolated struct Agentre_Wire_ToolApprovalAnswerRequest: Sendable {
@@ -3779,8 +3726,6 @@ public nonisolated struct Agentre_Wire_ToolApprovalAnswerRequest: Sendable {
   public var conversationID: String = String()
 
   public var requestID: String = String()
-
-  public var allow: Bool = false
 
   public var decision: String = String()
 
@@ -3900,7 +3845,7 @@ public nonisolated struct Agentre_Wire_MCPServer: Sendable {
 /// the running turn with runtime.steer instead. Steers the turn did not deliver
 /// before it ended are replayed by the executing daemon itself, in order, as the
 /// next turn (announced with autonomousTurn.started, trigger "steer"); callers
-/// no longer drain and resend them.
+/// do not resend them.
 public nonisolated struct Agentre_Wire_RuntimeRunRequest: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -4288,7 +4233,7 @@ public nonisolated struct Agentre_Wire_RuntimeRunResponse: Sendable {
   public var providerFallbackKey: String = String()
 
   /// 本轮用户消息的**最高持久帧号**。发起方据它把游标推进到「我已经持有的内容」,
-  /// 补齐于是不会再把这条它自己写下的用户消息交回来(spec 2026-09-07 决策 1)。
+  /// 补齐于是不会再把这条它自己写下的用户消息交回来。
   /// 一条用户消息可能不止一个块,所以约定是最高的那个号,不是第一个。
   /// 0 = 宿主没给(拒绝该轮、落库前失败)——
   /// 发起方此时不推进游标。
@@ -4296,8 +4241,7 @@ public nonisolated struct Agentre_Wire_RuntimeRunResponse: Sendable {
 
   /// 本轮用户消息的**最低持久帧号**。带附件的一条用户消息占不止一帧,只有最高号
   /// 时游标闸门(「号正好接在游标之后才推进」)再也不成立 —— 带附件的那一轮于是退回
-  /// 补齐重放自己提问的老毛病。发起方拿这一格比闸门、拿 user_message_seq 定落点
-  /// (spec 2026-09-07-host-transcript-user-input 决策 4)。
+  /// 补齐重放自己提问的老毛病。发起方拿这一格比闸门、拿 user_message_seq 定落点。
   ///
   /// 0 = 宿主没给,与 user_message_seq 同一条处置:不推进游标。只占一帧时它等于
   /// user_message_seq。
@@ -6295,7 +6239,7 @@ public nonisolated struct Agentre_Wire_RuntimeStatus: Sendable {
 /// UnsupportedRequestNotice carries only the closed purpose vocabulary
 /// (agentruntime.UnsupportedRequestPurpose) for a backend reverse request
 /// Agentre answered immediately with no card — never the protocol method name
-/// or raw params (spec 2026-09-17 "Unsupported Hermes requests").
+/// or raw params.
 public nonisolated struct Agentre_Wire_UnsupportedRequestNotice: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -7818,7 +7762,7 @@ public nonisolated struct Agentre_Wire_PortForwardClosedNotification: Sendable {
 /// 它与 PortForwardClosedNotification 是两件事,不能合成一条:closed 说的是**某一条
 /// 流**没了(它按 stream_id 认人,且只发给正开着流的那一方),而这一条说的是**这条
 /// 声明**没了,连一条流都没开着的宿主同样要听见 —— 桌面端那条专属监听多半正闲着,
-/// 而规格「断开与失败」要它一并关掉。
+/// 它也要一并关掉。
 ///
 /// 它按**映射 id** 认人:open 按 id 定位,设备侧的撤销面与宿主那条监听认的也都是
 /// id。端口不再是一条映射的身份(两条映射可以指向不同主机的同一个端口),按端口认
@@ -8183,7 +8127,7 @@ public nonisolated struct Agentre_Wire_CtlAgent: @unchecked Sendable {
     set {_uniqueStorage()._engineFollows = newValue}
   }
 
-  /// 成员的模型覆盖（spec 2026-12-10）；缺席 = 跟随引擎配置。只能在生效引擎配置的同一个
+  /// 成员的模型覆盖；缺席 = 跟随引擎配置。只能在生效引擎配置的同一个
   /// 模型来源里选；写入时缺席即清除。
   public var modelOverride: Agentre_Wire_CtlModelOverride {
     get {_storage._modelOverride ?? Agentre_Wire_CtlModelOverride()}
@@ -14480,7 +14424,7 @@ nonisolated extension Agentre_Wire_ClaudeCodeUsageRequest: SwiftProtobuf.Message
 
 nonisolated extension Agentre_Wire_ClaudeCodeRateLimits: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ClaudeCodeRateLimits"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}five_hour_percent\0\u{3}weekly_percent\0\u{3}five_hour_resets_at_ms\0\u{3}weekly_resets_at_ms\0\u{3}sonnet_weekly_percent\0\u{3}sonnet_weekly_resets_at_ms\0\u{3}opus_weekly_percent\0\u{3}opus_weekly_resets_at_ms\0\u{3}model_weekly\0\u{3}five_hour_absent\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}five_hour_percent\0\u{3}weekly_percent\0\u{3}five_hour_resets_at_ms\0\u{3}weekly_resets_at_ms\0\u{3}model_weekly\0\u{3}five_hour_absent\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -14492,12 +14436,8 @@ nonisolated extension Agentre_Wire_ClaudeCodeRateLimits: SwiftProtobuf.Message, 
       case 2: try { try decoder.decodeSingularDoubleField(value: &self.weeklyPercent) }()
       case 3: try { try decoder.decodeSingularInt64Field(value: &self._fiveHourResetsAtMs) }()
       case 4: try { try decoder.decodeSingularInt64Field(value: &self._weeklyResetsAtMs) }()
-      case 5: try { try decoder.decodeSingularDoubleField(value: &self._sonnetWeeklyPercent) }()
-      case 6: try { try decoder.decodeSingularInt64Field(value: &self._sonnetWeeklyResetsAtMs) }()
-      case 7: try { try decoder.decodeSingularDoubleField(value: &self._opusWeeklyPercent) }()
-      case 8: try { try decoder.decodeSingularInt64Field(value: &self._opusWeeklyResetsAtMs) }()
-      case 9: try { try decoder.decodeRepeatedMessageField(value: &self.modelWeekly) }()
-      case 10: try { try decoder.decodeSingularBoolField(value: &self.fiveHourAbsent) }()
+      case 5: try { try decoder.decodeRepeatedMessageField(value: &self.modelWeekly) }()
+      case 6: try { try decoder.decodeSingularBoolField(value: &self.fiveHourAbsent) }()
       default: break
       }
     }
@@ -14520,23 +14460,11 @@ nonisolated extension Agentre_Wire_ClaudeCodeRateLimits: SwiftProtobuf.Message, 
     try { if let v = self._weeklyResetsAtMs {
       try visitor.visitSingularInt64Field(value: v, fieldNumber: 4)
     } }()
-    try { if let v = self._sonnetWeeklyPercent {
-      try visitor.visitSingularDoubleField(value: v, fieldNumber: 5)
-    } }()
-    try { if let v = self._sonnetWeeklyResetsAtMs {
-      try visitor.visitSingularInt64Field(value: v, fieldNumber: 6)
-    } }()
-    try { if let v = self._opusWeeklyPercent {
-      try visitor.visitSingularDoubleField(value: v, fieldNumber: 7)
-    } }()
-    try { if let v = self._opusWeeklyResetsAtMs {
-      try visitor.visitSingularInt64Field(value: v, fieldNumber: 8)
-    } }()
     if !self.modelWeekly.isEmpty {
-      try visitor.visitRepeatedMessageField(value: self.modelWeekly, fieldNumber: 9)
+      try visitor.visitRepeatedMessageField(value: self.modelWeekly, fieldNumber: 5)
     }
     if self.fiveHourAbsent != false {
-      try visitor.visitSingularBoolField(value: self.fiveHourAbsent, fieldNumber: 10)
+      try visitor.visitSingularBoolField(value: self.fiveHourAbsent, fieldNumber: 6)
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -14546,10 +14474,6 @@ nonisolated extension Agentre_Wire_ClaudeCodeRateLimits: SwiftProtobuf.Message, 
     if lhs.weeklyPercent != rhs.weeklyPercent {return false}
     if lhs._fiveHourResetsAtMs != rhs._fiveHourResetsAtMs {return false}
     if lhs._weeklyResetsAtMs != rhs._weeklyResetsAtMs {return false}
-    if lhs._sonnetWeeklyPercent != rhs._sonnetWeeklyPercent {return false}
-    if lhs._sonnetWeeklyResetsAtMs != rhs._sonnetWeeklyResetsAtMs {return false}
-    if lhs._opusWeeklyPercent != rhs._opusWeeklyPercent {return false}
-    if lhs._opusWeeklyResetsAtMs != rhs._opusWeeklyResetsAtMs {return false}
     if lhs.modelWeekly != rhs.modelWeekly {return false}
     if lhs.fiveHourAbsent != rhs.fiveHourAbsent {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
@@ -17630,7 +17554,7 @@ nonisolated extension Agentre_Wire_PeerSessionControlResponse: SwiftProtobuf.Mes
 
 nonisolated extension Agentre_Wire_ToolApprovalAnswerRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ToolApprovalAnswerRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}conversation_id\0\u{3}request_id\0\u{1}allow\0\u{1}decision\0\u{3}answered_by\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}conversation_id\0\u{3}request_id\0\u{1}decision\0\u{3}answered_by\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -17640,9 +17564,8 @@ nonisolated extension Agentre_Wire_ToolApprovalAnswerRequest: SwiftProtobuf.Mess
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self.conversationID) }()
       case 2: try { try decoder.decodeSingularStringField(value: &self.requestID) }()
-      case 3: try { try decoder.decodeSingularBoolField(value: &self.allow) }()
-      case 4: try { try decoder.decodeSingularStringField(value: &self.decision) }()
-      case 5: try { try decoder.decodeSingularStringField(value: &self.answeredBy) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.decision) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.answeredBy) }()
       default: break
       }
     }
@@ -17655,14 +17578,11 @@ nonisolated extension Agentre_Wire_ToolApprovalAnswerRequest: SwiftProtobuf.Mess
     if !self.requestID.isEmpty {
       try visitor.visitSingularStringField(value: self.requestID, fieldNumber: 2)
     }
-    if self.allow != false {
-      try visitor.visitSingularBoolField(value: self.allow, fieldNumber: 3)
-    }
     if !self.decision.isEmpty {
-      try visitor.visitSingularStringField(value: self.decision, fieldNumber: 4)
+      try visitor.visitSingularStringField(value: self.decision, fieldNumber: 3)
     }
     if !self.answeredBy.isEmpty {
-      try visitor.visitSingularStringField(value: self.answeredBy, fieldNumber: 5)
+      try visitor.visitSingularStringField(value: self.answeredBy, fieldNumber: 4)
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -17670,7 +17590,6 @@ nonisolated extension Agentre_Wire_ToolApprovalAnswerRequest: SwiftProtobuf.Mess
   public static func ==(lhs: Agentre_Wire_ToolApprovalAnswerRequest, rhs: Agentre_Wire_ToolApprovalAnswerRequest) -> Bool {
     if lhs.conversationID != rhs.conversationID {return false}
     if lhs.requestID != rhs.requestID {return false}
-    if lhs.allow != rhs.allow {return false}
     if lhs.decision != rhs.decision {return false}
     if lhs.answeredBy != rhs.answeredBy {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}

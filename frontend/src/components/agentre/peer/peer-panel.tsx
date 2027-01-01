@@ -1,10 +1,10 @@
 // frontend/src/components/agentre/peer/peer-panel.tsx
 //
-// 远端桌面会话的 Peer Tab（R19，决策 13）。attach/pull/live 与发送/回答/权限由
+// 远端桌面会话的 Peer Tab。attach/pull/live 与发送/回答/权限由
 // peer-session-store 编排；转录复用桌面端自己的 ChatTranscript / ChatComposer。
 // 对端的未决提问 / 工具授权就是转录里共享包的那两张卡（与本机对话同一张）；它们
 // 的答复经本面板自己那份动作端口走 peer 绑定（peer-ports.ts），AlreadyHandled 与
-// 没送到都在提示条上如实说。关闭 Tab 只 detach（R19：不删除对端会话）。
+// 没送到都在提示条上如实说。关闭 Tab 只 detach（不删除对端会话）。
 
 import * as React from "react";
 import { Loader2, MonitorUp, TriangleAlert, X } from "lucide-react";

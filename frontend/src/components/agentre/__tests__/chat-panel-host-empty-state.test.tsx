@@ -12,7 +12,7 @@ vi.mock("../chat-panel", () => ({
   pruneChatPanelScrollState: vi.fn(),
 }));
 
-// TerminalPanel 已搬进共享包;只替换那一个导出,其余保持真实实现。
+// TerminalPanel 在共享包里;只替换那一个导出,其余保持真实实现。
 vi.mock("@agentre-hub/agentre-ui", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@agentre-hub/agentre-ui")>()),
   TerminalPanel: () => <div data-testid="terminal-panel" />,
@@ -82,7 +82,7 @@ function expectSetupTitleToMatchRows() {
   expect(title).toBeInTheDocument();
 }
 
-describe("ChatPanelHost empty chat state — setup checklist (task 5)", () => {
+describe("ChatPanelHost empty chat state — setup checklist", () => {
   beforeEach(() => {
     useSettingsDialogStore.setState({ open: false, page: "appearance" });
     useChatTabsStore.setState({ tabs: [], activeTabId: null });
@@ -169,8 +169,8 @@ describe("ChatPanelHost empty chat state — setup checklist (task 5)", () => {
     expect(screen.getByTestId("location")).toHaveTextContent("/chat");
   });
 
-  // 已有能用的 Agent：引导退场，换成新建对话页。旧占位、快捷键说明与「N 个 Agent
-  // 未配置」都不再出现（去配置入口在选 Agent 的列表里）。
+  // 已有能用的 Agent：引导退场，换成新建对话页。快捷键说明与「N 个 Agent
+  // 未配置」都不出现（去配置入口在选 Agent 的列表里）。
   it("hands off to the new-conversation page once a chattable Agent exists", () => {
     seedAgents([
       { id: 1, name: "CEO", chattable: false, blockReason: "no-backend" },
@@ -184,7 +184,7 @@ describe("ChatPanelHost empty chat state — setup checklist (task 5)", () => {
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
-  // 规格「结构线」：空状态不画外框与行间分隔线，靠填充与留白分层。
+  // 空状态不画外框与行间分隔线，靠填充与留白分层。
   it("draws no border or divider lines in the setup checklist empty state", () => {
     seedAgents([
       { id: 1, name: "CEO", chattable: false, blockReason: "no-backend" },
@@ -194,7 +194,7 @@ describe("ChatPanelHost empty chat state — setup checklist (task 5)", () => {
     expectNoStructuralBorders(container);
   });
 
-  // 规格目标：工作区是一张浮起的内容页——没有打开的对话时也一样，不能是铺满外框的一块底色。
+  // 工作区是一张浮起的内容页——没有打开的对话时也一样，不能是铺满外框的一块底色。
   it("Given no open chat, When the setup checklist renders, Then the workspace is the content sheet", () => {
     seedAgents([
       { id: 1, name: "CEO", chattable: false, blockReason: "no-backend" },

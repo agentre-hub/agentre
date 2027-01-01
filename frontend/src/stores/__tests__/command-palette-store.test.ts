@@ -46,7 +46,7 @@ describe("useCommandPaletteStore", () => {
     expect(useCommandPaletteStore.getState().initialQuery).toBe("");
   });
 
-  it("openWith('> ...') opens new-chat mode and keeps initialQuery for legacy callers", () => {
+  it("openWith('> ...') opens new-chat mode and keeps initialQuery", () => {
     useCommandPaletteStore.getState().openWith("> New chat with ");
     const s = useCommandPaletteStore.getState();
     expect(s.open).toBe(true);

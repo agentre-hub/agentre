@@ -32,7 +32,7 @@ var ErrResyncRequired = errors.New("sync: resync required")
 // 它与 ErrResyncRequired **不是**一回事,处置也相反:
 //
 //   - ErrResyncRequired(上行时)＝「你离线太久」。server 的历史是全的、本端的不全,
-//     以快照为准,队列里基版本对不上的一律拦下(R6a)—— 那正是防复活的那一条。
+//     以快照为准,队列里基版本对不上的一律拦下—— 那正是防复活的那一条。
 //   - ErrCursorUnknown(下行时)＝「我不认识你说的那段历史」。server 的历史没了、
 //     本端的才是全的,因此必须把 server 不认识的本地行**重新上行**,否则整个工作区
 //     静默留在本机,而界面上待同步是 0、没有任何错误可循。
@@ -62,7 +62,7 @@ const AccountChannelUsageUpdated = "usage_updated"
 // Protobuf Codec 承载，transport 与业务结构不直接依赖线上表示。
 //
 // 通道**只送信号，不送对象内容**：收到之后照常走 Pull。因此漏帧、乱序、重复都
-// 无害，通道断了也只退化成 30 秒轮询（规格「账号级实时通道 · 失败处理」）。
+// 无害，通道断了也只退化成 30 秒轮询。
 type AccountChannelFrame struct {
 	// Type 是信号种类，取值见 AccountChannelSyncVersion / AccountChannelDevicePresence /
 	// AccountChannelAutomationInbox。不认识的种类一律忽略：通道日后会承载别的通知，

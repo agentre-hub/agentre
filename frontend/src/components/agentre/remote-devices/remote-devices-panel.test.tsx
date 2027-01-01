@@ -32,7 +32,7 @@ vi.mock("../../../../wailsjs/go/app/App", () => ({
   RemoteDeviceRename: vi.fn(),
   RemoteDeviceListRemoved: vi.fn().mockResolvedValue([]),
   RemoteDeviceRestore: vi.fn(),
-  // 默认未登录:账号来源 unknown。R15 合并用例在测试里单独覆盖成已登录。
+  // 默认未登录:账号来源 unknown。合并用例在测试里单独覆盖成已登录。
   ServerListDevices: vi.fn().mockRejectedValue(new Error("not logged in")),
   ServerGetState: vi.fn(),
   ServerCheckURL: vi.fn(),
@@ -42,9 +42,9 @@ vi.mock("../../../../wailsjs/go/app/App", () => ({
   ServerLogout: vi.fn(),
   ServerOffline: vi.fn().mockResolvedValue(false),
   SyncStatus: vi.fn().mockResolvedValue({ enabled: false }),
-  // 账号清单里 kind=desktop 的行(R19)展开时才会调它;这里只为让模块解析得到。
+  // 账号清单里 kind=desktop 的行展开时才会调它;这里只为让模块解析得到。
   PeerListSessions: vi.fn().mockResolvedValue({ sessions: [] }),
-  // 设备页的账号设备顺序与设备情况(spec 2026-11-25「设备页」)由
+  // 设备页的账号设备顺序与设备情况由
   // remote-devices-panel-device-page.test.tsx 覆盖;这里让顺序读不到,行仍按配对行与
   // 账号清单出现。
   ListDevicePrefs: vi.fn().mockRejectedValue(new Error("no prefs")),
@@ -283,7 +283,7 @@ describe("RemoteDevicesPanel", () => {
     expect(await screen.findByText("Upgradable to 0.6.0")).toBeInTheDocument();
   });
 
-  // 决策 1/3:第 N 台从唯一入口召唤出同一份引导,列表保持可见,可收起。
+  // 第 N 台从唯一入口召唤出同一份引导,列表保持可见,可收起。
   it("summons the same guide from the single entry point once devices exist", async () => {
     const user = userEvent.setup();
     mockList.mockResolvedValueOnce([
@@ -303,13 +303,13 @@ describe("RemoteDevicesPanel", () => {
     expect(
       screen.queryByRole("heading", { name: "Install agentred" }),
     ).not.toBeInTheDocument();
-    // 全页只剩一个添加入口:列表底部那个「+ 继续添加 agentred(LAN)」已删除。
+    // 全页只剩一个添加入口。
     expect(
       screen.getAllByRole("button", { name: "Add agentred" }),
     ).toHaveLength(1);
-    // 这一轮把 remoteDevices.actions.continueAddLan 从两份 locale 里一并删掉了,所以
-    // 按钮若被重新加回 JSX,渲染出来的是**原始 key**而不是译文;译文断言只在「key 也
-    // 被加回来」时才可能命中,单靠它挡不住另一半。同 lanAll 那条,两边都要。
+    // remoteDevices.actions.continueAddLan 在两份 locale 里都没有,按钮若被加回 JSX,
+    // 渲染出来的是**原始 key**而不是译文;译文断言只在「key 也被加回来」时才可能命中,
+    // 单靠它挡不住另一半。同 lanAll 那条,两边都要。
     expect(
       screen.queryByRole("button", {
         name: "remoteDevices.actions.continueAddLan",
@@ -346,8 +346,8 @@ describe("RemoteDevicesPanel", () => {
     ).toBeInTheDocument();
   });
 
-  // 账号下的桌面端(R19)也是页面上实打实的一行。「零设备」这个判断此前只数 LAN
-  // 配对行,于是登录后一屏设备摆在那里、引导却钉死在上面且没有收起控件。
+  // 账号下的桌面端也是页面上实打实的一行。「零设备」只数 LAN 配对行的话,
+  // 登录后一屏设备摆在那里、引导却钉死在上面且没有收起控件。
   it("summons the guide from the entry point when the only devices are other desktops of the account", async () => {
     const user = userEvent.setup();
     mockList.mockResolvedValue([]);
@@ -430,7 +430,7 @@ describe("RemoteDevicesPanel", () => {
     ).toBeInTheDocument();
   });
 
-  // 决策 7:衔接提示不再只有第一台能看到。
+  // 衔接提示不再只有第一台能看到。
   it("shows the Agent Backends follow-up after pairing a further device too", async () => {
     const user = userEvent.setup();
     const onOpenEngineProfiles = vi.fn();
@@ -681,9 +681,9 @@ describe("RemoteDevicesPanel", () => {
     expect(screen.getByText("2 paired · 1 online")).toBeInTheDocument();
   });
 
-  // 决策 12:移除那个形似筛选器的独立标签 —— 它看上去在等一个兄弟标签,
+  // 移除那个形似筛选器的独立标签 —— 它看上去在等一个兄弟标签,
   // 但设备通常一到三台,按路径筛选没有意义。
-  it("no longer renders the filter-like LAN tag", async () => {
+  it("does not render a filter-like LAN tag", async () => {
     mockList.mockResolvedValueOnce([
       {
         id: 1,
@@ -698,18 +698,16 @@ describe("RemoteDevicesPanel", () => {
     await waitFor(() =>
       expect(screen.getAllByTestId("device-row")).toHaveLength(1),
     );
-    // 这一轮把 remoteDevices.panel.lanAll 从两份 locale 里一并删掉了,所以标签
-    // 若被重新加回 JSX,渲染出来的是**原始 key**而不是译文。译文断言只在「key 也
-    // 被加回来」时才可能命中,单靠它挡不住另一半;两条都要。
-    // (原先还有一条 /LAN 直连 · 全部/ —— setup.ts 在每个用例前强制 en,中文文案
-    // 永远不会被渲染,那条断言恒真、挡不住任何东西,已删。)
+    // remoteDevices.panel.lanAll 在两份 locale 里都没有,标签若被加回 JSX,渲染出来的是
+    // **原始 key**而不是译文。译文断言只在「key 也被加回来」时才可能命中,单靠它挡不住
+    // 另一半;两条都要。
     expect(
       screen.queryByText("remoteDevices.panel.lanAll"),
     ).not.toBeInTheDocument();
     expect(screen.queryByText(/LAN direct · All/i)).not.toBeInTheDocument();
   });
 
-  // R15 测试接缝:同一指纹的两个来源合并为一行且路径标记正确。
+  // 同一指纹的两个来源合并为一行且路径标记正确。
   it("merges same-fingerprint LAN + account devices into one row with path markers", async () => {
     mockList.mockResolvedValueOnce([
       {
@@ -732,7 +730,7 @@ describe("RemoteDevicesPanel", () => {
         fingerprint: "fp-1",
         lastSeenAt: 1_700_000_000_000,
         status: 1,
-        // 中转路径可达 = daemon 的中继在线登记(R20),不是账号侧授权标志。
+        // 中转路径可达 = daemon 的中继在线登记,不是账号侧授权标志。
         online: true,
         isThisDevice: false,
       },
@@ -748,11 +746,9 @@ describe("RemoteDevicesPanel", () => {
     expect(screen.queryByText(/192\.168\.1\.50/)).not.toBeInTheDocument();
   });
 
-  // 真实场景:远端服务器上跑着 agentred,已登录同一个账号、中转在线,但这台桌面
-  // 从没跟它 LAN 配对过 —— 它以前一行都不产生,面板里只看得见本机。
-  // D15：用户移除过、但仍在账号里的机器不再出现在设备列表与已配对计数里，由列表底部
+  // 用户移除过、但仍在账号里的机器不出现在设备列表与已配对计数里，由列表底部
   // 收起的「已移除 N 台」入口逐台恢复。
-  describe("removed machines (D15)", () => {
+  describe("removed machines", () => {
     const cloudBox = {
       id: 21,
       name: "cloud-box",
@@ -1139,7 +1135,7 @@ describe("RemoteDevicesPanel", () => {
       expect(mockRename).toHaveBeenCalledWith(1, "new-name");
     });
 
-    // B4：确认键进行态，成功才关窗；失败留窗，事实句 + 默认折叠的详情。
+    // 确认键进行态，成功才关窗；失败留窗，事实句 + 默认折叠的详情。
     function deferred<T = void>() {
       let resolve!: (v: T) => void;
       let reject!: (e: unknown) => void;
@@ -1229,7 +1225,7 @@ describe("RemoteDevicesPanel", () => {
     });
   });
 
-  // 规格「界面与交互 › 登录」:设备面板是账号登录的入口。
+  // 设备面板是账号登录的入口。
   describe("account login", () => {
     it("shows a Sign in entry point when not connected to an account", async () => {
       mockList.mockResolvedValueOnce([]);
@@ -1260,7 +1256,7 @@ describe("RemoteDevicesPanel", () => {
       ).not.toBeInTheDocument();
     });
 
-    // 服务端够不着时后端不再清登录(bootstrap/server.go 曾经一律清)。界面要说的是
+    // 服务端够不着时后端不清登录。界面要说的是
     // 「服务端离线,正在重试」,身份仍然摆在那儿 —— 而不是把用户推回登录入口。
     it("says the server is offline while keeping the signed-in identity", async () => {
       mockList.mockResolvedValueOnce([]);

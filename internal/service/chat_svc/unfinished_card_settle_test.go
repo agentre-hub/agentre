@@ -22,7 +22,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo/mock_transcript_repo"
 )
 
-// 规格 2026-12-01「什么时候处理」→ 桌面端启动时:上一个进程留下的、没有结果的本机原生卡
+// 桌面端启动时的收尾:上一个进程留下的、没有结果的本机原生卡
 // (以及旧状态 stopped 的卡)在启动时按「任务的最终状态」收尾;这次启动后重新叫起的任务
 // 不能改;单张卡失败只记日志、不挡其余;改过的卡更新已打开的界面、后台运行标记,并以新的
 // 持久序号发给网页与 server 的会话副本。

@@ -31,7 +31,7 @@ const seedLen = 32
 
 // Ensure 读出本机设备指纹；没有就铸一个、存下、再返回。
 //
-// 它是这个值**唯一**的生成处（R5 决策 8：账号侧不得另生成指纹）。传 nil keychain 返回错误
+// 它是这个值**唯一**的生成处（账号侧不得另生成指纹）。传 nil keychain 返回错误
 // 而不是零值：调用方要么装配了 keychain，要么就不该问；悄悄返回空串会让空指纹一路流到
 // server，在那里表现为「一台没有身份的机器」。
 func Ensure(kc keychain.Keychain) (devicefp.Carrier, error) {

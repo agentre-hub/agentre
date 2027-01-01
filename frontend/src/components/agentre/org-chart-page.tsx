@@ -244,7 +244,7 @@ export function OrgChartPage() {
       </header>
 
       {/* 索引收成左边固定宽的一列，详情吃掉主区：三栏详情要的是主区那么宽的容器，
-          380px 的右抽屉里放不下（规格「详情出现在主区，分三栏」）。 */}
+          380px 的右抽屉里放不下。 */}
       <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
         <div
           className="flex w-[300px] shrink-0 overflow-hidden"

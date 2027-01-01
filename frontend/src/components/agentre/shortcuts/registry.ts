@@ -181,7 +181,7 @@ const PALETTE_REGISTRY: ShortcutDef[] = [
   },
 ];
 
-// 工具窗快捷键（spec 决策 10、「快捷键」）：除下面的区域开关外不可改绑。⌃数字（Windows / Linux 为
+// 工具窗快捷键：除下面的区域开关外不可改绑。⌃数字（Windows / Linux 为
 // Alt+数字）切换工具窗，因为 ⌘1–9 已被标签页切换占用；终端两边都是 ⌃`。
 // ⇧Esc / Esc / ⇧⌘' 只在焦点落在工具窗里时生效，由工具窗自己处理；其余由
 // ShortcutsProvider 全局派发。
@@ -200,7 +200,7 @@ export const TOOL_WINDOW_HIDE_FOCUSED_ID = "toolWindow.hideFocused";
 export const TOOL_WINDOW_RETURN_FOCUS_ID = "toolWindow.returnFocus";
 export const TOOL_WINDOW_MAXIMIZE_ID = "toolWindow.maximize";
 export const SESSION_LIST_TOGGLE_ID = "sessionList.toggle";
-// 区域开关（2026-11-27 spec 决策 6）：与标题栏的布局开关同一动作，可改绑。⌥⌘B 与
+// 区域开关：与标题栏的布局开关同一动作，可改绑。⌥⌘B 与
 // ⌘B（nav.issues）是两个组合。
 export const TOOL_WINDOW_REGION_TOGGLE_IDS: Readonly<
   Record<ToolWindowRegion, string>
@@ -340,7 +340,7 @@ export function getDefaultBindings(): Map<string, KeyChord> {
   return new Map(REGISTRY.map((def) => [def.id, def.defaultBinding]));
 }
 
-// macOS 系统级 + Wails 窗口管理保留集（spec §3）。任何 chord 命中这里都不能绑定，
+// macOS 系统级 + Wails 窗口管理保留集。任何 chord 命中这里都不能绑定，
 // 也不会被 HUD 拦截 —— ⌘C 等永远走系统。
 // 注意：⌘W 已从保留集移除 —— 在 Tab 化之后由 chat.tab.close 接管，
 // 提供浏览器式「关闭当前 Tab」行为；Wails 关窗原生仍可用 ⌘Q。

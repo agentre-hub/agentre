@@ -1,6 +1,6 @@
 // Package transcript_entity 维护转录（消息 + 块）的充血实体：块拆分、CheckpointBlocks
 // 差分、正文编解码。两个宿主（桌面端 / agentred）各自一个 SQLite 库，共用同一份实体与
-// 仓储代码（决策 8）；会话行不在这里，仍归各宿主自己的域（桌面端见 chat_entity）。
+// 仓储代码；会话行不在这里，仍归各宿主自己的域（桌面端见 chat_entity）。
 package transcript_entity
 
 import (
@@ -60,7 +60,7 @@ type Message struct {
 	//
 	// 为什么不能由结构推出来:前端判「非用户发起」看的是这条 assistant 前面有没有
 	// user 消息,那判得出**有没有**、判不出**为什么**,而不同来源要给用户看不同的
-	// 交代(sess-3797)。
+	// 交代。
 	TurnTrigger string `gorm:"column:turn_trigger;type:text;not null;default:''"`
 	Seq         int    `gorm:"column:seq;type:int;not null;default:0"`
 	Createtime  int64  `gorm:"column:createtime;type:bigint;not null;default:0"`

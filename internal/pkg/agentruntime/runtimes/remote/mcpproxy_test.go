@@ -48,7 +48,7 @@ func TestHandleMCPProxy_DispatchesToRegisteredDispatcher(t *testing.T) {
 	require.Equal(t, []string{"Bearer tok"}, gotReq.Headers["Authorization"])
 }
 
-// requireReadableToolError 断言这条应答就是 R17 要的那个形状:HTTP 200 + JSON-RPC error,
+// requireReadableToolError 断言这条应答的形状:HTTP 200 + JSON-RPC error,
 // id 与请求对得上,message 里三件事讲全(哪个能力、依赖发起端在线、别重试)。桌面端这一跳
 // 与 daemon 那一跳答的必须是同一句话——daemon 收到后原样转给 CLI,模型分不出是哪一跳失败的。
 func requireReadableToolError(t *testing.T, resp wire.MCPProxyResponse, wantID string) {
@@ -79,10 +79,10 @@ func requireReadableToolError(t *testing.T, resp wire.MCPProxyResponse, wantID s
 	require.Contains(t, msg, "do not retry", "tells the model to proceed instead of retry-looping")
 }
 
-// TestHandleMCPProxy_NoDispatcher_ReturnsReadableToolError 覆盖 R17 在桌面端这一跳的第一个
-// 失败点:隧道请求送达了桌面端,但桌面端没装配 dispatcher,重放无从谈起。旧行为回
-// `MCPProxyResponse{Status: 502, Body: "mcp proxy: desktop dispatcher unavailable"}`,daemon
-// 原样透传给 CLI —— 那正是 R17 明令禁止的裸非 2xx,只是产生在更远的一跳上。
+// TestHandleMCPProxy_NoDispatcher_ReturnsReadableToolError 覆盖桌面端这一跳的第一个
+// 失败点:隧道请求送达了桌面端,但桌面端没装配 dispatcher,重放无从谈起。不能回
+// 裸非 2xx(如 502 "mcp proxy: desktop dispatcher unavailable"):daemon
+// 原样透传给 CLI,模型读不懂。
 func TestHandleMCPProxy_NoDispatcher_ReturnsReadableToolError(t *testing.T) {
 	t.Cleanup(func() { RegisterMCPProxyDispatcher(nil) })
 	RegisterMCPProxyDispatcher(nil)

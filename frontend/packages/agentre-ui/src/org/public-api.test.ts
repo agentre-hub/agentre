@@ -7,12 +7,11 @@ import * as pkg from "../index";
  * `dist/index.js`，没从 barrel 里放出去的东西，消费方（agentre-server 经 git 依赖、
  * 桌面端经 workspace）根本看不见 —— 而那个失败要等到对面 import 时才炸。
  *
- * 组织面这一组是跨仓契约（规格 2026-08-18「server 端的组织管理面」要求两端
- * 「同一批共享组件」），所以钉在这里。
+ * 组织面这一组是跨仓契约（两端用同一批共享组件），所以钉在这里。
  *
- * 0.1.0 收窄：`EMPTY_ORG_FILTERS` / `buildOrgToolList` / `ORG_APPROVAL_TOOLS`
- * 已从 barrel 摘除；本轮再摘 `buildOrgReportToMap` / `computeOrgReorder`
- * （实现仍在各自模块，只是不再是对外契约）。
+ * `EMPTY_ORG_FILTERS` / `buildOrgToolList` / `ORG_APPROVAL_TOOLS` /
+ * `buildOrgReportToMap` / `computeOrgReorder` 不从 barrel 导出
+ * （实现在各自模块，不是对外契约）。
  */
 describe("组织索引与详情的对外契约", () => {
   it("投影、落点判据与呈现件都从 barrel 出得去", () => {
@@ -34,10 +33,10 @@ describe("组织索引与详情的对外契约", () => {
       // 详情呈现件
       "OrgPlacementField",
       "OrgToolList",
-      // 成员「执行」栏 + 部门「成员默认引擎」（规格 2026-11-25）
+      // 成员「执行」栏 + 部门「成员默认引擎」
       "OrgEngineField",
       "resolveOrgEngineCard",
-      // 引擎卡下沿的「模型」「力度」两行（规格 2026-12-10）
+      // 引擎卡下沿的「模型」「力度」两行
       "OrgMemberModelStrip",
       "orgRuntimeLabel",
       "OrgExecConstraintField",

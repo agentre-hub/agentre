@@ -14,7 +14,7 @@ import (
 
 // ProviderLeaseSource hands out this desktop's own credential for providers, as
 // short leases attached to a run it sends over a direct connection
-// (规格「凭据 › agentred：按需租用」:直连派发时桌面端随这一轮附带一份租约). Providers it
+// (直连派发时桌面端随这一轮附带一份租约). Providers it
 // cannot hand out — including those the target agentred (device) cannot reach —
 // are simply absent from the result.
 type ProviderLeaseSource interface {

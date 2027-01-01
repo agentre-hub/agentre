@@ -46,13 +46,13 @@ type AgentSvc interface {
 	SetPinned(ctx context.Context, req *SetPinnedRequest) (*SetPinnedResponse, error)
 	SetMemoryEnabled(ctx context.Context, req *SetMemoryEnabledRequest) (*SetMemoryEnabledResponse, error)
 	Reorder(ctx context.Context, req *ReorderAgentsRequest) error
-	// 成员的执行设置（spec 2026-11-25），见 engine.go。
+	// 成员的执行设置，见 engine.go。
 	GetMemberEngine(ctx context.Context, req *GetMemberEngineRequest) (*MemberEngineView, error)
 	SetMemberEngine(ctx context.Context, req *SetMemberEngineRequest) (*MemberEngineView, error)
 	SetMemberExecConstraint(ctx context.Context, req *SetMemberExecConstraintRequest) (*MemberEngineView, error)
 	SetMemberSkillGrants(ctx context.Context, req *SetMemberSkillGrantsRequest) (*MemberEngineView, error)
 	// SetMemberModelOverride / SetMemberReasoningEffortOverride 设 / 清成员在引擎配置之上的
-	// 模型与力度覆盖（spec 2026-12-10）。
+	// 模型与力度覆盖。
 	SetMemberModelOverride(ctx context.Context, req *SetMemberModelOverrideRequest) (*MemberEngineView, error)
 	SetMemberReasoningEffortOverride(ctx context.Context, req *SetMemberReasoningEffortOverrideRequest) (*MemberEngineView, error)
 	// ListMemberModels 全部成员的模型 / 力度覆盖视图，按成员 id；生效引擎配置一次批量解析，
@@ -131,7 +131,7 @@ func (s *agentSvc) Update(ctx context.Context, req *UpdateAgentRequest) (*Update
 			return nil, i18n.NewError(ctx, code.AgentNameDuplicated)
 		}
 	}
-	// 成员只要它（或继承到的）引擎配置存在即可保存（spec 2026-11-25「成员与部门」）。
+	// 成员只要它（或继承到的）引擎配置存在即可保存。
 	eff, err := s.effectiveEngine(ctx, existing)
 	if err != nil {
 		return nil, err
@@ -286,7 +286,7 @@ func (s *agentSvc) Delete(ctx context.Context, req *DeleteAgentRequest) (*Delete
 	if len(updatedPlugins) > 0 {
 		sync_svc.NotifyConfigChanged(syncwire.KindPlugin)
 	}
-	// 成员关系随它一并落墓碑，级联在同步层展开（R6）。
+	// 成员关系随它一并落墓碑，级联在同步层展开。
 	sync_svc.NotifyDelete(ctx, syncwire.KindAgent, existing.ID, existing.SyncMeta)
 	sync_svc.NotifyConfigChanged(syncwire.KindAgent)
 	return &DeleteAgentResponse{}, nil
@@ -308,7 +308,7 @@ func (s *agentSvc) UploadAvatar(ctx context.Context, req *UploadAvatarRequest) (
 	if err := agent_repo.Agent().UpdateAvatar(ctx, existing.ID, req.DataURL, existing.Updatetime); err != nil {
 		return nil, err
 	}
-	// R16a：头像正文按内容哈希单独传，但「换了头像」本身是 Agent 行的一次普通修改，
+	// 头像正文按内容哈希单独传，但「换了头像」本身是 Agent 行的一次普通修改，
 	// 必须照常触发上行 —— 不发这条通知，新头像要等用户碰巧改了别的字段才到对端。
 	sync_svc.NotifyUpdate(ctx, syncwire.KindAgent, existing.ID, existing.SyncMeta)
 	sync_svc.NotifyConfigChanged(syncwire.KindAgent)
@@ -328,7 +328,7 @@ func (s *agentSvc) DeleteAvatar(ctx context.Context, req *DeleteAvatarRequest) (
 	if err := agent_repo.Agent().UpdateAvatar(ctx, existing.ID, "", existing.Updatetime); err != nil {
 		return nil, err
 	}
-	// 同 UploadAvatar：清掉自定义头像也是一次内容变化（R16a）。
+	// 同 UploadAvatar：清掉自定义头像也是一次内容变化。
 	sync_svc.NotifyUpdate(ctx, syncwire.KindAgent, existing.ID, existing.SyncMeta)
 	sync_svc.NotifyConfigChanged(syncwire.KindAgent)
 	return &DeleteAvatarResponse{Item: toItem(existing)}, nil

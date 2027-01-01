@@ -11,7 +11,7 @@ import (
 )
 
 // maxUntrackedTextSize 是未跟踪文件被判定为二进制前允许读取计行的字节上限
-// (Git 模式设计决策 10:">1MiB ... 判为二进制")。
+// (>1MiB 判为二进制)。
 const maxUntrackedTextSize = 1 << 20 // 1 MiB
 
 // GitChanges 返回 dir 的 git 变动列表(Git 模式)。
@@ -23,8 +23,8 @@ const maxUntrackedTextSize = 1 << 20 // 1 MiB
 // 取路径与状态,`git diff --numstat -z HEAD` 取已跟踪文件的 +/− 行数。
 //
 // status 带 -uall:默认的 -unormal 会把一个全新目录折成单条 "newdir/" 记录,
-// 既看不到里面的文件、也算不出行数(而 agent 新建的文件恰恰是最需要看行数的,
-// 设计决策 10),扁平行模型的 basename 还会变成空串。被忽略的条目不受影响,
+// 既看不到里面的文件、也算不出行数(而 agent 新建的文件恰恰是最需要看行数的),扁平行模型的 basename
+// 还会变成空串。被忽略的条目不受影响,
 // 仍然不出现在 status 输出里。
 //
 // scope==ScopeBranch("本分支档"):baseline 必须非空,调用方先用
@@ -313,7 +313,7 @@ func splitNulTokens(out string) []string {
 	return parts
 }
 
-// countUntrackedFileLines 为未跟踪文件计行(Git 模式设计决策 10)。
+// countUntrackedFileLines 为未跟踪文件计行。
 // >1MiB 的文件在 stat 阶段就判为二进制,不读取全文件内容;≤1MiB 的文件读入
 // 后按是否含 NUL 字节判定二进制。文件在检查途中消失等意外一律降级为
 // "拿不到行数",不报错(与本包其余 git 子命令的容错约定一致)。

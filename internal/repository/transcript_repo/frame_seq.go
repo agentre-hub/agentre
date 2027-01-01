@@ -15,7 +15,7 @@ import (
 //
 // 它就是 transcript.FrameKey：位置由「块 → 帧」的投影器自己给出，台账只负责给这个
 // 位置记一个号。别名而不是第二个同形结构体 —— 两份定义一旦有人多加一格，编译器不会
-// 说任何话（规格 2026-09-05「复用边界」）。
+// 说任何话。
 type FrameKey = transcript.FrameKey
 
 // FrameSeqRow 是台账里的一行：一次编号分配。
@@ -33,7 +33,7 @@ func (*FrameSeqRow) TableName() string { return "chat_frame_seqs" }
 
 //go:generate mockgen -source frame_seq.go -destination mock_transcript_repo/mock_frame_seq.go
 
-// FrameSeqRepo 是对端帧编号的台账（决策 3）。
+// FrameSeqRepo 是对端帧编号的台账。
 //
 // 分配与落库不可分：Allocate 是唯一的取号入口，它在一个事务里读出当前末尾、写下新
 // 的分配行；写失败即没有分配，调用方据此**不发布**这一帧 —— 否则对端会持有一个宿主
@@ -55,7 +55,7 @@ type FrameSeqRepo interface {
 	// DeleteBySession 清掉这条会话的整本台账，返回删除行数。
 	//
 	// 它是会话删除的一部分：转录消失了，给它的每一帧记号的那些行就没有主人了
-	// （规格「生命周期与删除」：身份行与它的全部转录一并消失）。
+	// （身份行与它的全部转录一并消失）。
 	DeleteBySession(ctx context.Context, sessionID int64) (int64, error)
 }
 
@@ -87,7 +87,7 @@ func (r *frameSeqRepo) Load(ctx context.Context, sessionID int64) (map[FrameKey]
 //
 // 已有编号的帧原样沿用 —— 这正是「宿主重启后同一份内容仍是同一个 seq」。会话第一次
 // 取号（台账里一行都没有）在这里**惰性补齐**：按投影顺序依次取号并落库，没有帧的会话
-// 不付出任何代价（规格「帧编号」）。
+// 不付出任何代价。
 //
 // 两个宿主共用这一份：桌面端的对端发布与 agentred 的补齐读侧都要把同一段内容映到
 // 同一串号上，写两遍等于让两台机器各自决定「第几号是什么」。
@@ -117,7 +117,7 @@ func NumberFrames(ctx context.Context, sessionID int64, keyed []transcript.Keyed
 		keyed[index].Frame.Seq = seqs[i]
 	}
 	// 排完序按 seq 走:原地修补新增的那一帧取的是末尾新号,于是它出现在自己的 request
-	// 帧之后若干位 —— 与实时流序一致(规格「帧编号」)。
+	// 帧之后若干位 —— 与实时流序一致。
 	sort.SliceStable(keyed, func(i, j int) bool { return keyed[i].Frame.Seq < keyed[j].Frame.Seq })
 	return nil
 }
@@ -125,9 +125,9 @@ func NumberFrames(ctx context.Context, sessionID int64, keyed []transcript.Keyed
 // PredictLatestSeq 交回「这条转录**如果**现在被编号，末尾会是哪个号」——不写一行。
 //
 // 分配是 latest+1 … latest+n 的连续取号（见 Allocate），所以未编号帧数加上台账当前
-// 的末尾就是答案，与真去分配一次逐字相同。会话清单那条 RPC 规格明写无副作用，而它
+// 的末尾就是答案，与真去分配一次逐字相同。会话清单那条 RPC 必须无副作用，而它
 // 要报的正是这个高水位：拿 NumberFrames 去回答它，等于让一次只读探测替**每一条**
-// 对话补齐编号，「未被访问的对话不付出任何代价」当场破掉（规格「帧编号」）。
+// 对话补齐编号，「未被访问的对话不付出任何代价」当场破掉。
 func PredictLatestSeq(ctx context.Context, sessionID int64, keyed []transcript.KeyedFrame) (int64, error) {
 	ledger, err := FrameSeq().Load(ctx, sessionID)
 	if err != nil {

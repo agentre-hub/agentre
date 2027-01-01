@@ -31,7 +31,7 @@ import {
 } from "./pill-switch-failure";
 
 /**
- * 供应商选择器可渲染的后端集合（规格决策 4/5）：openclaw / hermes 不消费 agentre
+ * 供应商选择器可渲染的后端集合：openclaw / hermes 不消费 agentre
  * provider，不渲染供应商选择器；其余后端均可选。
  */
 const PROVIDER_SELECTABLE_BACKENDS = new Set([
@@ -65,7 +65,7 @@ export function isProviderCompatible(
 
 export interface UseProviderPillOptions {
   /**
-   * 会话钉住的引擎配置（新会话：这次要用的那份，规格 2026-11-25「会话」）。CLI 自带模型
+   * 会话钉住的引擎配置（新会话：这次要用的那份）。CLI 自带模型
    * 目录按它在 `executionLocation` 那台设备上取；没有时没有 CLI 段。
    */
   engineProfileId?: number;
@@ -80,20 +80,19 @@ export interface UseProviderPillOptions {
   /** 远端执行设备的人读名；CLI 段的列表来自那台机器，弹层顶部要说明在哪执行。 */
   deviceLabel?: string;
   /** agent 后端类型；非可选择的 backend（openclaw 等）不拉取供应商，pill 常显但
-   *   disabled（决策 10：禁用而非隐藏）。 */
+   *   disabled（禁用而非隐藏）。 */
   backendType: string;
   /** agent 已绑定的 provider key；空串 = 未绑（CLI 登录态）。 */
   boundProviderKey?: string | null;
   /**
    * agent 已绑定的 model key；空串/null = 跟随该供应商默认，非空 = 固定模型。
    * undefined 表示新建会话的 ChatAgentItem 没有 model key：此时 UI 只承诺跟随绑定
-   * 供应商，不猜测模型（spec 2026-08-13 决策 18）。
+   * 供应商，不猜测模型。
    */
   boundModelKey?: string | null;
   /**
    * >0 = 已有会话：选择立即持久化（调用 SetChatSessionModelTarget）；0 / undefined =
-   * 新建会话：纯瞬态，首发 Send 时随 SendRequest.ProviderKey/ModelKey 透传
-   * （spec 2026-08-11「新建与已有会话流程」）。
+   * 新建会话：纯瞬态，首发 Send 时随 SendRequest.ProviderKey/ModelKey 透传。
    */
   sessionId?: number;
   /**
@@ -103,7 +102,7 @@ export interface UseProviderPillOptions {
   persistedProviderKey?: string | null;
   /**
    * 会话当前已持久化的 model key（ChatSessionDetail.modelKey）。与 providerKey 组合成
-   * 会话 ModelTarget 水合初始选择（spec 2026-08-11 决策 1）。
+   * 会话 ModelTarget 水合初始选择。
    */
   persistedModelKey?: string | null;
   /**
@@ -192,7 +191,7 @@ export interface UseProviderPillReturn {
   boundCliLogin: boolean;
   /** 当前选中 target 在目录里解析不出来（Provider/Model 缺失/停用/被删）→「目标已失效」。 */
   invalid: boolean;
-  /** pill 是否禁用（规格「UI 与禁用状态」状态表：加载中 / 后端不可选 / 无兼容供应商）。 */
+  /** pill 是否禁用（加载中 / 后端不可选 / 无兼容供应商）。 */
   disabled: boolean;
   /** disabled 的原因，供 tooltip 说明；null = 未禁用或禁用原因是既有的「加载中」
    *   （沿用既有行为，不需要新增说明）。 */
@@ -201,7 +200,7 @@ export interface UseProviderPillReturn {
 
 /**
  * useProviderPill: composer 里 LLM ModelTarget 选择器的状态（新建会话瞬态选择 + 已有
- * 会话立即持久化切换，spec 2026-08-10 决策 1/9/10 + 2026-08-11「新建与已有会话流程」）。
+ * 会话立即持久化切换）。
  *
  * 数据流:
  *  - 新建会话（sessionId<=0）还没有 session 行，瞬态选择只存本地 state，首发 Send
@@ -212,7 +211,7 @@ export interface UseProviderPillReturn {
  *    onSwitched()（典型是 reloadSession()，把后端追加的切换 notice 拉进 transcript）。
  *  - 供应商列表只随 backendType 变化拉取一次；模型目录经共享 useModelTargetCatalog 按
  *    Provider 拉取。Picker 的兼容过滤与后端 ProviderTypeMatch 对齐。
- *  - pill 在任何会话/后端状态下都渲染（决策 10：禁用而非隐藏）。
+ *  - pill 在任何会话/后端状态下都渲染（禁用而非隐藏）。
  */
 export function useProviderPill({
   engineProfileId,
@@ -313,7 +312,7 @@ export function useProviderPill({
     setSwitchError(null);
   }, [sessionId, backendType]);
 
-  // 三种 CLI 本机与远端一致（spec 2026-10-26 Objective）：远端的列表、解析与切换由
+  // 三种 CLI 本机与远端一致：远端的列表、解析与切换由
   // 宿主按后端所在设备路由，这里只认后端类型与「确知没绑供应商」。
   const cliAvailable =
     supportsCLIModel(backendType as BackendType) &&
@@ -324,7 +323,7 @@ export function useProviderPill({
     setModelKeyState("");
     setSwitchError(null);
   }, []);
-  // CLI 自带模型的切换失败与供应商目标那一路同一种告知（A2）。
+  // CLI 自带模型的切换失败与供应商目标那一路同一种告知。
   const onCLIFailed = React.useCallback((cause: unknown) => {
     console.error("[provider-pill] cli model switch failed", cause);
     setSwitchError(pillLastSwitchFailedText());
@@ -383,8 +382,7 @@ export function useProviderPill({
       })
         .then(() => {
           cliClear();
-          // 只有 target 成功持久化后才记录最近使用（spec「UI, accessibility and
-          // recent targets」决策 19）。按执行位置指纹隔离：本机会话落 local，远端
+          // 只有 target 成功持久化后才记录最近使用。按执行位置指纹隔离：本机会话落 local，远端
           // 会话落 daemon:<deviceID>，远端选择绝不进入本机最近。
           recordRecentTarget("chat", executionLocation, {
             providerKey: nextProvider,
@@ -417,7 +415,7 @@ export function useProviderPill({
     ],
   );
 
-  // 与上面已有会话那一处同一条规则（决策 19）：只记已落库的目标，按执行位置隔离。
+  // 与上面已有会话那一处同一条规则：只记已落库的目标，按执行位置隔离。
   const recordDraftTarget = React.useCallback(() => {
     recordRecentTarget("chat", executionLocation, { providerKey, modelKey });
   }, [executionLocation, providerKey, modelKey]);

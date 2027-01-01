@@ -23,11 +23,11 @@ import (
 	"github.com/agentre-hub/agentre/pkg/claudecode"
 )
 
-// 本文件钉住 spec 2026-12-04「分叉流程」第 4 步在 chat_svc 这一侧的全部内容:分支对话的
-// **首轮**从原对话的 CLI 会话派生出一个新会话,此后只在新会话上续聊;派生不成时分支仍
-// 挂着待派生,下一轮再派;无论哪种结局,分支都**绝不能**指回原对话的 CLI 会话。
+// 本文件钉住分叉在 chat_svc 这一侧的首轮:分支对话的 **首轮**从原对话的 CLI 会话派生出一个新会
+// 话,此后只在新会话上续聊;派生不成时分支仍挂着待派生,下一轮再派;无论哪种结局,分支都**绝不能**指
+// 回原对话的 CLI 会话。
 //
-// 硬不变量的落点在这里,不在各 runtime:runtime 只知道「这一轮要派生」,认不认领派生出来
+// 落点在这里,不在各 runtime:runtime 只知道「这一轮要派生」,认不认领派生出来
 // 的那个 session id 是会话归属的决定,只有 chat_svc 能做。
 
 // branchForkRunner 复刻 claudecode `--fork-session` 的现场:开跑时 result 里还是**源**会话
@@ -243,8 +243,8 @@ func TestSend_BranchFirstTurnDerivesFromSourceProviderSession(t *testing.T) {
 }
 
 // TestSend_BranchFirstTurnResolvesTheForkPointAgainstTheSourceAsItIsNow 钉住:分叉时记下的
-// 「整段派生」只对分叉那一刻的源会话成立。分叉之后原对话照常续聊(spec 硬不变量:原对话不受
-// 影响),源 CLI 会话的末尾早已不是分叉点 —— 首轮仍按「整段」派生,分支的 agent 会记得分叉点
+// 「整段派生」只对分叉那一刻的源会话成立。分叉之后原对话照常续聊,
+// 源 CLI 会话的末尾早已不是分叉点 —— 首轮仍按「整段」派生,分支的 agent 会记得分叉点
 // 之后原对话里的每一轮,而分支的转录里没有它们。派生点要按源会话**此刻**的转录重新定位。
 func TestSend_BranchFirstTurnResolvesTheForkPointAgainstTheSourceAsItIsNow(t *testing.T) {
 	convey.Convey("Given 分叉的是当时最后一条回复,之后原对话又聊了一轮, When 分支发第一条消息, Then 派生点是分叉点之后那条 user 消息记的位置", t, func() {
@@ -326,8 +326,8 @@ func TestSend_BranchFirstTurnSourceGoneKeepsPendingAndExplains(t *testing.T) {
 	})
 }
 
-// TestSend_BranchFirstTurnStreamedSourceGoneExplainsAndKeepsPending 钉住 spec 2026-12-04
-// 「失败处理」第 2 条在**流式错误**这一路的口径:Claude Code 的会话不存在是 runtime 在帧流里
+// TestSend_BranchFirstTurnStreamedSourceGoneExplainsAndKeepsPending 钉住派生失败在
+// **流式错误**这一路的口径:Claude Code 的会话不存在是 runtime 在帧流里
 // 以 ErrorEvent 交出来的,result.StopErr 只是同一个错误的另一层包装。它落到 error_text /
 // StreamError 之前必须和 result.StopErr 一样过一遍 mapTurnError —— 否则用户看到的是
 // 「No conversation found with session ID: …」原文,而分支源缺失那句话根本不会出现。
@@ -514,8 +514,7 @@ func branchRegenerateEnv(
 }
 
 // TestRegenerate_PendingBranchDerivesFromSourceAtTheRegeneratedTurn 钉住「分支里的回复同样
-// 可以重新生成」在分支还没派生过时的口径(spec 2026-12-04「分叉流程」第 6 步 + 硬不变量
-// 「现有的重新生成行为不变」):转录截到被重新生成的那一轮之前,CLI 也必须从源会话**在那一轮
+// 可以重新生成」在分支还没派生过时的口径:转录截到被重新生成的那一轮之前,CLI 也必须从源会话**在那一轮
 // 之前**派生 —— 不能从分叉点派生,否则 agent 仍记得被重新生成掉的那一轮。
 func TestRegenerate_PendingBranchDerivesFromSourceAtTheRegeneratedTurn(t *testing.T) {
 	convey.Convey("Given 分支还没发过消息, When 重新生成第二轮的回复, Then 从源会话在那一轮之前派生", t, func() {

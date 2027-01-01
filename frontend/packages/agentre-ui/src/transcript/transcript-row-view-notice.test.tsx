@@ -22,8 +22,6 @@ import {
 import type { TranscriptRow } from "./transcript-rows";
 
 // 供应商回退等持久 notice 走既有 NoticeBlock 渲染：Text 原样显示。
-// （#26 的结构化模型偏离提示已随 model_override 整体移除，ChatBlock 不再有
-// selectedModel / actualModel 字段，见规格 2026-08-09。）
 
 type NoticeBlock = {
   text?: string;
@@ -117,7 +115,7 @@ describe("transcript notice block", () => {
   });
 
   it("renders a provider-fallback notice（结构化 providerKey）走 i18n 文案", () => {
-    // 决策 8：会话所选供应商缺失/停用 → 回退 agent 绑定并追加持久 notice，
+    // 会话所选供应商缺失/停用 → 回退 agent 绑定并追加持久 notice，
     // 文案「所选供应商 X 不可用，已回退 agent 绑定」必须显示，而不是空框。
     renderRow(noticeRow({ providerKey: "gone-provider" }));
 
@@ -130,7 +128,7 @@ describe("transcript notice block", () => {
     ).toBeInTheDocument();
   });
 
-  it("renders a provider-switch notice（noticeKind=switch,非空 providerKey）走切换文案（决策 9）", () => {
+  it("renders a provider-switch notice（noticeKind=switch,非空 providerKey）走切换文案", () => {
     // 用户在会话里切到某个具体供应商：与回退 notice 共用 providerKey 字段,但
     // noticeKind="switch" 才是判据 —— 文案必须是「切换」而不是「回退」。
     renderRow(
@@ -154,7 +152,7 @@ describe("transcript notice block", () => {
   });
 
   it("renders a provider-switch notice 清回「跟随 agent 绑定」（noticeKind=switch,providerKey 空串）", () => {
-    // 决策 9：providerKey 空串表示改回跟随 agent 绑定 / CLI 登录态 —— 不能靠
+    // providerKey 空串表示改回跟随 agent 绑定 / CLI 登录态 —— 不能靠
     // 「providerKey 非空」判定负载有效，必须走 noticeKind。
     renderRow(noticeRow({ providerKey: "", noticeKind: "switch" }));
 
@@ -164,7 +162,7 @@ describe("transcript notice block", () => {
   });
 
   it("renders a provider-switch notice 固定模型（noticeKind=switch + modelKey/modelName）走 fixed-model 文案", () => {
-    // spec 2026-08-11 决策 1：切换 notice 扩展 modelKey/modelName 负载；fixed-model 切换
+    // 切换 notice 扩展 modelKey/modelName 负载；fixed-model 切换
     // 时 transcript 要读得出「固定到哪个模型」，而不是只剩供应商名。
     renderRow(
       noticeRow({
@@ -195,7 +193,7 @@ describe("transcript notice block", () => {
     expect(screen.queryByText(/mk-haiku/)).not.toBeInTheDocument();
   });
 
-  it("renders a provider-switch notice 优先显示供应商展示名而非裸 key（决策 1）", () => {
+  it("renders a provider-switch notice 优先显示供应商展示名而非裸 key", () => {
     // 用户在 pill 上选的是供应商名，回看 transcript 应该读到同一个名字，而不是
     // providerKey 那串 UUID。
     renderRow(
@@ -218,7 +216,7 @@ describe("transcript notice block", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("renders a provider-fallback notice 优先显示供应商展示名而非裸 key（决策 2）", () => {
+  it("renders a provider-fallback notice 优先显示供应商展示名而非裸 key", () => {
     // 回退 notice 与切换 notice 同构：供应商实体还在（只是停用/不兼容）时同样有名字。
     renderRow(
       noticeRow({ providerKey: "acme-anthropic", providerName: "备用网关" }),
@@ -294,7 +292,7 @@ describe("transcript notice block", () => {
     },
   );
 
-  it("Given a reasoning-effort switch notice, When it carries a level, Then it reads out which level took over（spec 2026-09-01 决策 7）", () => {
+  it("Given a reasoning-effort switch notice, When it carries a level, Then it reads out which level took over", () => {
     // 后端把切换编码成 kind=reasoning_effort + reasoningEffort，Text 恒为空 ——
     // 这里读不出档位就意味着转录区落的是一个空灰框。
     renderRow(
@@ -324,7 +322,7 @@ describe("transcript notice block", () => {
     ).toBeInTheDocument();
   });
 
-  it("Given a Hermes unsupported-request notice, When it carries a purpose, Then it reads out a readable purpose sentence（spec 2026-09-17）", () => {
+  it("Given a Hermes unsupported-request notice, When it carries a purpose, Then it reads out a readable purpose sentence", () => {
     // 后端只给结构化的 noticeKind + noticePurpose（从不是协议方法名或原始
     // 参数）——渲染层必须把 purpose 走 i18n 翻成人话再拼进句子模板。
     renderRow(
@@ -383,7 +381,7 @@ describe("transcript notice block", () => {
     }
   });
 
-  describe("retry indicator（C5）", () => {
+  describe("retry indicator", () => {
     const retry = {
       attempt: 2,
       maxAttempts: 10,

@@ -1,6 +1,6 @@
 /**
  * chat-panel-stop-subagent.test.tsx — 转录里子代理卡的停止键由 ChatPanel 接到
- * StopBackgroundTask（A4）。卡片的进行态只认回调返回的 Promise：失败必须 reject
+ * StopBackgroundTask。卡片的进行态只认回调返回的 Promise：失败必须 reject
  * 才能让按钮复原，成功 resolve 则保持转圈直到状态变化。
  *
  * 只桩掉 RPC、会话数据与重组件；ChatTranscript 换成记录 props 的桩 —— 卡片自身的

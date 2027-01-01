@@ -110,7 +110,7 @@ func TestRun_ForksAndReturnsNativeSessionState(t *testing.T) {
 	})
 }
 
-// TestRun_InjectsSessionCtlCredentials 钉死 spec「会话级 token」：pi 子进程 env 带着按本轮
+// TestRun_InjectsSessionCtlCredentials 钉死会话级 token：pi 子进程 env 带着按本轮
 // (agent, session) 签的 agrctl 凭证。
 func TestRun_InjectsSessionCtlCredentials(t *testing.T) {
 	agentruntime.RegisterCtlCredentialSource(func(agentID, sessionID int64) agentruntime.CtlCredentials {
@@ -356,8 +356,8 @@ func TestPiModelFallback(t *testing.T) {
 }
 
 // TestPiResultModelPlaceholder 锁住 result.Model 在 pi 真实 usage 帧上报前的占位:
-// effectiveModel = firstNonEmpty(解析出的 ModelID, backendDefault)。#26 override 已移除,
-// 占位随解析出的 ModelID 与 CLI 登录态的后端默认模型（spec 2026-10-26 决策 7）。
+// effectiveModel = firstNonEmpty(解析出的 ModelID, backendDefault)。
+// 占位随解析出的 ModelID 与 CLI 登录态的后端默认模型。
 func TestPiResultModelPlaceholder(t *testing.T) {
 	Convey("Given pi-agent runtime 且 pi 不报模型(无 usage 帧)", t, func() {
 		restore := SetSessionFactoryForTest(func(_ agentruntime.RunRequest, _ map[string]string, _ string) (sessionHandle, error) {
@@ -480,7 +480,7 @@ func TestRun_MapsMissingNativeSession(t *testing.T) {
 // 一轮结束时会话的去向:干净收尾的留给池(下一轮复用),出了错的连会话一起收掉。
 //
 // 保守是刻意的 —— 出错之后 RPC 进程处在什么状态无从判断,复用它就是把上一轮的残留
-// 带进下一轮。异常路径因此退化成 pi 从前的行为(每轮一个进程)。
+// 带进下一轮。
 func TestRun_GivenDrainedTurn_WhenItEnds_ThenTheSessionSurvivesOnlyIfTheTurnWasClean(t *testing.T) {
 	Convey("Given a pi-agent session", t, func() {
 		Convey("When 这一轮干净收尾 Then 会话留给下一轮,不关", func() {
@@ -1617,9 +1617,8 @@ func (p *runtimeRPCProcess) stdinFrames() []map[string]any {
 	return frames
 }
 
-// TestRun_WebInitiatedFreeSessionResolvesCwdFromSyncID 与 claudecode 那条同源(2026-08-22
-// 的 AgentCwd(0) 报错):web 发起的对话在这里同样是 AgentID=0 + Cwd 空,兜底目录改由
-// 账号级 AgentSyncID 定。
+// TestRun_WebInitiatedFreeSessionResolvesCwdFromSyncID 与 claudecode 那条同源:web 发起的
+// 对话在这里同样是 AgentID=0 + Cwd 空,兜底目录由账号级 AgentSyncID 定。
 func TestRun_WebInitiatedFreeSessionResolvesCwdFromSyncID(t *testing.T) {
 	Convey("Given 一条 web 发起的自由会话:AgentID=0、Cwd 空、只带账号级 AgentSyncID", t, func() {
 		dataDir := t.TempDir()
@@ -1657,10 +1656,8 @@ func TestRun_WebInitiatedFreeSessionResolvesCwdFromSyncID(t *testing.T) {
 
 // Given 一个 pi 轮已经把 RPC 进程开起来了, When 宿主关机, Then 这个进程要被收掉。
 //
-// pi 的进程不进 CLISessionPool,而桌面退出路径只扫池:确认退出时正在跑的 pi 轮,
-// 收尾靠的是 Start 那个 goroutine 里的 defer Close —— 桌面进程先它一步退出,而 pi
-// 自带进程组、不会被连坐,于是留下一个孤儿。agentred 那边有 Pi generation 清理兜着,
-// 桌面这边没有。
+// 正在跑的 pi 轮,收尾靠的是 Start 那个 goroutine 里的 defer Close —— 桌面进程先它一步
+// 退出,而 pi 自带进程组、不会被连坐,只扫池就会留下一个孤儿。
 func TestCloseAllSessions_GivenInFlightRun_WhenHostShutsDown_ThenTheRPCProcessIsReleased(t *testing.T) {
 	Convey("Given 一个已经开起来的 pi 轮", t, func() {
 		sess := &fakeSession{stream: &scriptedStream{}, sid: "session-live"}
@@ -1728,9 +1725,9 @@ func TestCloseSession_GivenDeletedSession_WhenReleasing_ThenOnlyThatSessionIsRel
 }
 
 // Given 一条会话跑完了一轮, When 同一条会话再来一轮, Then 复用池里那个 RPC 会话,
-// 不再新建 —— 这正是 claudecode / codex 早就有的跨轮复用。
+// 不再新建,与 claudecode / codex 的跨轮复用一致。
 //
-// pi 此前每轮一个进程、轮末就关:每轮开头都白付一次进程启动 + 扩展加载,而它的启动
+// 每轮一个进程会让每轮开头都白付一次进程启动 + 扩展加载,而它的启动
 // 参数(--session/--append-system-prompt/--model/--thinking/--extension)逐轮不变。
 func TestRun_GivenIdleSessionInPool_WhenRunningAgain_ThenTheRPCSessionIsReused(t *testing.T) {
 	Convey("Given 一条 pi 会话已经跑过一轮", t, func() {
@@ -1866,8 +1863,8 @@ func TestCloseSession_GivenIdlePooledSession_WhenDeleted_ThenItIsReleased(t *tes
 // Given 池里那条 RPC 会话没有记录过启动身份, When 这条会话又来一轮, Then 按「已变」
 // 处理:驱逐并重新 spawn。
 //
-// 这里此前是 `ok && got != want`:没记录过就当成「没变」,于是一条来路不明的池内进程
-// 会被原样复用。统一取「未记录即已变」(spec 2026-08-26 决策 4)——误判为变化的代价是
+// 没记录过不能当成「没变」:一条来路不明的池内进程会被原样复用。
+// 误判为变化的代价是
 // 多起一次进程,误判为未变化的代价是整轮跑在上一个供应商/模型上而无人发觉。
 func TestRun_GivenUnrecordedLaunchIdentity_WhenRunningAgain_ThenTheOldSessionIsEvicted(t *testing.T) {
 	Convey("Given 池里有一条没记录过启动身份的 pi 会话", t, func() {

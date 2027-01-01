@@ -31,8 +31,8 @@ type CapsuleProps = {
 };
 
 /**
- * WorkRootCapsule 是对话标题栏副标题里的工作根胶囊（spec「标题栏工作根胶囊」），
- * 也是会话当前工作根唯一的切换点（决策 12）。
+ * WorkRootCapsule 是对话标题栏副标题里的工作根胶囊，
+ * 也是会话当前工作根唯一的切换点。
  *
  * - 主仓库：中性色，根名 + 分支；不是 git 仓库时只有目录名；
  * - worktree：醒目色（品牌色的柔和底），分支名 + 「worktree」；
@@ -225,7 +225,7 @@ type NoticeProps = {
 };
 
 /**
- * WorkRootNotice 是胶囊下方约 5 秒的一次性提示（spec「跟随」「worktree 被移除」）：
+ * WorkRootNotice 是胶囊下方约 5 秒的一次性提示：
  * 「已跟随 AI 切到 worktree <名称>」附「留在 <原根名>」，或「worktree <名称> 已被移除，
  * 回到 <主根名>」。
  *

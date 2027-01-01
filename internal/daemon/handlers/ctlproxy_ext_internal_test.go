@@ -660,7 +660,7 @@ func TestCtlProxy_SessionAgent_CreateListDeleteAppWithApproval(t *testing.T) {
 		t.Fatal("timed out waiting for approval card")
 	}
 	_, err := ctlSess.AnswerToolApproval(context.Background(), &agentrewire.ToolApprovalAnswerRequest{
-		ConversationId: "conv-app-1", RequestId: reqID, Allow: true,
+		ConversationId: "conv-app-1", RequestId: reqID, Decision: "once",
 	})
 	require.NoError(t, err)
 	res := <-respCh
@@ -698,7 +698,7 @@ func TestCtlProxy_SessionAgent_CreateListDeleteAppWithApproval(t *testing.T) {
 		t.Fatal("timed out waiting for delete approval card")
 	}
 	_, err = ctlSess.AnswerToolApproval(context.Background(), &agentrewire.ToolApprovalAnswerRequest{
-		ConversationId: "conv-app-1", RequestId: reqID, Allow: true,
+		ConversationId: "conv-app-1", RequestId: reqID, Decision: "once",
 	})
 	require.NoError(t, err)
 	res = <-delCh
@@ -953,7 +953,7 @@ func TestCtlProxy_SessionAppWrite_ApprovedCompletesWhenCallerDisconnects(t *test
 	}
 
 	_, err := ctlSess.AnswerToolApproval(context.Background(), &agentrewire.ToolApprovalAnswerRequest{
-		ConversationId: "conv-app-cancel", RequestId: reqID, Allow: true,
+		ConversationId: "conv-app-cancel", RequestId: reqID, Decision: "once",
 	})
 	require.NoError(t, err)
 

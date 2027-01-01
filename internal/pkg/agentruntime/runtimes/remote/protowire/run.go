@@ -179,9 +179,8 @@ func int32PtrToInt(v *int32) *int {
 // GoalRequestToDomain 把线上的 goal 请求翻成领域请求。SessionID 由宿主按自己的
 // 会话键规则补上 —— 那是宿主的进程内约定,不是线上契约。
 //
-// 它替掉的是「proto → wire.GoalParams(backend 存成 JSON)→ 领域请求(再 unmarshal
-// 回来)」那条两跳路径:同一行 backend 在一次调用里被 marshal 又 unmarshal 一遍,
-// 而两端本来就都是同一个实体类型。
+// 不能绕「proto → wire.GoalParams(backend 存成 JSON)→ 领域请求」两跳:同一行 backend
+// 会被 marshal 又 unmarshal 一遍,而两端都是同一个实体类型。
 func GoalRequestToDomain(value *agentrewire.RuntimeGoalRequest) (agentruntime.GoalRequest, error) {
 	if value == nil {
 		return agentruntime.GoalRequest{}, fmt.Errorf("protowire: nil runtime goal request")

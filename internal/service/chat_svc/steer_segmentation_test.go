@@ -18,7 +18,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 )
 
-// steerBeforeToolResultRunner 复刻真实事故序列(sess-2833):claudecode 的
+// steerBeforeToolResultRunner 复刻真实到达次序:claudecode 的
 // PostToolUse hook 在工具跑完、CLI 写出 tool_result 帧**之前**就把排队消息
 // drain 走,于是 SteerConsumed 先于同一个工具的 ToolResult 到达 chat_svc。
 type steerBeforeToolResultRunner struct{}

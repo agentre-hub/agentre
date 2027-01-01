@@ -15,7 +15,7 @@ import (
 // accountResourcesPath 是账号 server 上的资源接口，正文与桌面的 resourcesPath 同一份 Ctl* 契约。
 const accountResourcesPath = "/v1/ctl/resources"
 
-// executorKind 是一次调用连到的执行者（spec「执行者与会话引用」）。
+// executorKind 是一次调用连到的执行者。
 type executorKind int
 
 const (
@@ -38,11 +38,11 @@ func endpointExecutor(ep ctlclient.Endpoint) *executor {
 	return &executor{kind: execDesktop, ep: ep}
 }
 
-// selectExecutor 按 spec 的顺序选执行者：
+// selectExecutor 按以下顺序选执行者：
 //  1. 会话注入的 AGENTRE_CTL_ENDPOINT / AGENTRE_CTL_TOKEN（或显式 --endpoint）；
 //  2. 显式 --desktop：本机桌面，桌面没在运行就报错，不回落；
 //  3. 个人 token（AGENTRE_TOKEN，或会话命令上不带 --endpoint 的 --token），或本机已登录：账号；
-//  4. 否则本机桌面，与此前相同。
+//  4. 否则本机桌面。
 //
 // 已作废的登录（server 证实吊销 / 过期）仍选中账号：命令据此提示重新登录，不悄悄换成本机桌面。
 func selectExecutor(s *sys, flagEndpoint, flagToken string) (*executor, error) {
@@ -125,7 +125,7 @@ func isHuman(s *sys) bool {
 	return s.stdinIsTTY && !hasAgentEnvMarker(s.lookupEnv)
 }
 
-// refuseExternal 是账号登录态的客户端护栏（spec 决策 17）：登录态 + 外部程序不能发起 / 继续 /
+// refuseExternal 是账号登录态的客户端护栏：登录态 + 外部程序不能发起 / 继续 /
 // 停止对话、回答待处理项或写资源，要用个人 token。它防误用，不是安全边界——安全边界是个人
 // token 的范围，由 server / agentred 检查。
 func (x *executor) refuseExternal(s *sys, what string) error {

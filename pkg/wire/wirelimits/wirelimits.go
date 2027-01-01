@@ -31,7 +31,7 @@ const MaxPayloadBytes int64 = 10 << 20
 // (共享包 composer 与 chat_svc)—— 一张 5 MB 的图合法,四张 5 MB 一起发不合法。
 //
 // 桌面端跑本机 runtime 是进程内调用,一个字节都不过 wire,这个上限在那条路上不是
-// 事故防线;它照样生效,因为一条消息能带多少附件不该因为它这一轮恰好跑在哪儿而不同。
+// 防线;它照样生效,因为一条消息能带多少附件不该因为它这一轮恰好跑在哪儿而不同。
 const MaxAttachmentBytes int64 = MaxPayloadBytes * 2 / 3
 
 // CtlAttachmentChunkBytes 是一块 ctl 附件内容的字节上限,CtlAttachmentPut.data 与

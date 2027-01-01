@@ -11,7 +11,7 @@ import { useLocalCommand, useLocalCommandsAccess } from "./access";
 import { isLocalCommandCollapsed } from "./collapsed";
 import { OutputTerminal } from "./output-terminal";
 
-// Status → mark. Success shows no mark (spec: 没有标记 = 成功).
+// Status → mark. Success shows no mark (没有标记 = 成功).
 const STATUS_MARK: Partial<Record<LocalCommandStatus, StatusMarkState>> = {
   running: "running",
   failed: "failed",

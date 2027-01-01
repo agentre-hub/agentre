@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 // 外壳扫荡的守卫：外壳、弹层、面板与共享包的会话索引 / 项目 / 导入 / 引导 / 状态条
-// 不再用边或分隔线分区（规格「结构线」）。保留项靠类名区分、不在此列：
+// 不再用边或分隔线分区。保留项靠类名区分、不在此列：
 // 状态色条（border-l-2 border-status-*）、拖放落点、键盘焦点环。
 
 const ROOT = resolve(__dirname, "../../../..");
@@ -54,7 +54,7 @@ const STRUCTURAL =
 const EDGE_COLOUR =
   /(?:^|[\s"'`:])border-(?:border|border-strong|input|ring|sidebar-border)(?=$|[\s"'`/])/;
 
-describe("外壳扫荡后的源码不再画结构线", () => {
+describe("外壳源码不画结构线", () => {
   it("覆盖到足够多的文件（防止路径写错导致空转）", () => {
     expect(swept.length).toBeGreaterThan(60);
   });

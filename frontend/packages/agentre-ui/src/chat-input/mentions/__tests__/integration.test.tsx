@@ -242,10 +242,10 @@ describe("AIChatInput @ mention integration", () => {
     );
   });
 
-  // 回归:mention 是 inline atom 节点,textBetween 默认给它 0 字符但它在文档里
+  // mention 是 inline atom 节点,textBetween 默认给它 0 字符但它在文档里
   // 仍占 1 个位置 —— 字符串下标与文档位置错位,deleteRange 会多吃掉前一个 chip。
   // 见 use-mention-menu.ts 的 leafText 注释。
-  it("三个 mention 依次选中,提交时三个 chip 都还在(回归:atom 偏移错位吃掉中间 chip)", async () => {
+  it("三个 mention 依次选中,提交时三个 chip 都还在(atom 偏移错位会吃掉中间 chip)", async () => {
     const onSubmit = vi.fn();
     render(<Harness onSubmit={onSubmit} />);
 
@@ -265,9 +265,9 @@ describe("AIChatInput @ mention integration", () => {
     );
   });
 
-  // 回归:两个 chip 之后再选中 slash 命令,不应吃掉前面的 chip —— slash 模块和
-  // mention 模块各自独立复现同一个 textBetween 偏移 bug,见 use-slash-menu.ts。
-  it("插入两个 chip 后选中 /compact,提交时 chip 与 /compact 都还在(回归:atom 偏移错位吃掉 chip)", async () => {
+  // 两个 chip 之后再选中 slash 命令,不应吃掉前面的 chip —— slash 模块和
+  // mention 模块各有一处 textBetween 偏移,见 use-slash-menu.ts。
+  it("插入两个 chip 后选中 /compact,提交时 chip 与 /compact 都还在(atom 偏移错位会吃掉 chip)", async () => {
     const onSubmit = vi.fn();
     render(
       <Harness

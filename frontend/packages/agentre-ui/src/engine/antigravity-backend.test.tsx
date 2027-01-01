@@ -27,7 +27,7 @@ import {
 } from "./llm-provider-models";
 import { providerCompatibleForBackend } from "./model-target-picker";
 
-// spec 2026-11-25-antigravity-backend：gemini 供应商只归 antigravity 后端；
+// gemini 供应商只归 antigravity 后端；
 // antigravity 必须绑定 gemini 供应商，env_json 里 GEMINI_API_KEY /
 // GOOGLE_GEMINI_BASE_URL 只对它保留。
 

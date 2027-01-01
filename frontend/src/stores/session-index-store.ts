@@ -1,18 +1,17 @@
 // frontend/src/stores/session-index-store.ts
 //
-// 单一会话索引的分页来源（规格 2026-08-16）。
+// 单一会话索引的分页来源。
 //
 // 它是**唯一**的会话清单通路：
 //   - ListChatAgents 每个 agent 只给前 5 条 → 并起来是窗口，不是全量，「按时间」无源；
-//   - 两条通路各返回一种形状的话，同一条会话就会在两个页面显示不一样（问题 3/4）。
+//   - 两条通路各返回一种形状的话，同一条会话就会在两个页面显示不一样。
 //
 // 职责边界很窄，是这个设计的关键：
 //   - **会话的事实**（标题 / 活动时间 / 已读 / agent / 项目 / 运行态）一律写进
 //     session-meta-store 与 session-status-store，与对话侧同一套 store；
 //   - **本 store 只留 id 的顺序**，加上翻页需要的 total / hasMore。
 //
-// 于是 attention / 未读只算一次（走 useSessionAttentionList），项目页那段内联
-// computeAttention 与它的绕行注释一并消失。
+// 于是 attention / 未读只算一次（走 useSessionAttentionList）。
 import { create } from "zustand";
 
 import { ListChatIndexSessions } from "../../wailsjs/go/app/App";
@@ -91,8 +90,8 @@ const INDEX_MAX_LIMIT = 100;
 
 export type IndexPage = {
   /**
-   * 这一页是哪个 scope 取回来的。刷新时照它原样重拉 —— 此前是把 key 反解回 scope，
-   * 而那个反解不认 `machine:`，机器组于是每次刷新都去重拉 recent、自己永远停在首屏。
+   * 这一页是哪个 scope 取回来的。刷新时照它原样重拉 —— 不能把 key 反解回 scope：
+   * 反解不认 `machine:` 的话，机器组每次刷新都去重拉 recent、自己永远停在首屏。
    */
   scope: IndexScope;
   /** 已加载的会话 id，保持服务端给的顺序（最近活动优先）。 */
@@ -178,8 +177,7 @@ function fanOutToStores(sessions: IndexSessionLite[]): void {
         hasSessionStream(streamsState, s.id),
       ),
     ]);
-    // agentId / projectId 是索引的两个分组维度，缺一不可：按一维分组时行首要放另一维
-    // （决策 4/5）。
+    // agentId / projectId 是索引的两个分组维度，缺一不可：按一维分组时行首要放另一维。
     metaEntries.push([s.id, metaPatchFromIndexRow(s)]);
   }
 

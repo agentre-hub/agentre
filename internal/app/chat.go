@@ -284,7 +284,7 @@ func (a *App) AnswerToolApproval(req *chat_svc.AnswerToolApprovalRequest) (*chat
 	if req == nil {
 		return nil, i18n.NewError(a.ctx, code.InvalidParameter)
 	}
-	kind, err := agenttool.ParseDecision(req.Decision, req.Allow)
+	kind, err := agenttool.ParseDecision(req.Decision)
 	if err != nil {
 		return nil, i18n.NewError(a.ctx, code.InvalidParameter)
 	}
@@ -306,7 +306,7 @@ func (a *App) ResolvePlanAction(req *chat_svc.ResolvePlanActionRequest) (*chat_s
 
 // GetSessionCapabilities 把 session backend 的能力矩阵 + permission mode 元数据
 // 上行给前端做 capability gating / PermissionModePill metadata 等 UI 投影。
-// 取代之前散落在前端的"按 backend 字符串硬编码 caps"的开关。
+// 前端不按 backend 字符串硬编码 caps。
 func (a *App) GetSessionCapabilities(req *ipc.GetSessionCapabilitiesRequest) (*ipc.GetSessionCapabilitiesResponse, error) {
 	return ipc.GetSessionCapabilities(a.ctx, req)
 }

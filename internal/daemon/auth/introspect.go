@@ -21,7 +21,7 @@ import (
 
 const (
 	introspectPath = "/v1/credentials/introspect"
-	// introspectionCacheTTL 是一次成功核验被沿用的时长(H2):同一枚凭据 60 秒内再次
+	// introspectionCacheTTL 是一次成功核验被沿用的时长:同一枚凭据 60 秒内再次
 	// 握手不再访问 server。它同时是 server 侧撤销在这台接收方上生效的最长延迟。
 	introspectionCacheTTL   = 60 * time.Second
 	defaultIntrospectWait   = 10 * time.Second
@@ -69,15 +69,14 @@ type IntrospectorOptions struct {
 
 var (
 	// ErrCredentialInvalid rejects a presented credential the server did not
-	// vouch for (unknown, expired, revoked, another account). It is today's
-	// "credential rejected" shape: -32001.
+	// vouch for (unknown, expired, revoked, another account), as -32001.
 	ErrCredentialInvalid = &rpcerror.Error{Code: rpcerror.CodeUnauthorized, Message: "account credential invalid"}
 	// ErrAccountServerUnreachable means the credential could not be verified
-	// because the account server did not answer (H3): -32007, retryable.
+	// because the account server did not answer: -32007, retryable.
 	ErrAccountServerUnreachable = rpcerror.ErrAccountServerUnreachable
 	// ErrReceiverNotReady means the receiver itself cannot verify anyone: it is
 	// not logged in, or its own credential is rejected and cannot be refreshed
-	// (H4). Same -32001 shape as the former "missing verification material".
+	// Same -32001 shape as ErrCredentialInvalid.
 	ErrReceiverNotReady = &rpcerror.Error{Code: rpcerror.CodeUnauthorized, Message: "account credential rejected: receiver not ready"}
 )
 
@@ -303,7 +302,7 @@ func (i *Introspector) verdict(ctx context.Context, status int, payload []byte) 
 			return Introspection{}, 0, ErrAccountServerUnreachable
 		}
 		if answer.PeerFingerprint == "" {
-			// 决策 8:名不指人的凭据被拒,不回退到请求体。
+			// 名不指人的凭据被拒,不回退到请求体。
 			return Introspection{}, 0, ErrCredentialInvalid
 		}
 		ttl := introspectionCacheTTL

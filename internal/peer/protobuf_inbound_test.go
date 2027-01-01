@@ -80,7 +80,7 @@ func TestProtobufInboundRegistryAuthenticatesAndReusesPeripheralAdapters(t *test
 	// 身份来自验证器交出的那个值(请求体里已经没有可自报的字段),并原样回写给调用方。
 	require.Equal(t, "peer-1", server.Auth().DeviceFingerprint)
 	require.Equal(t, "peer-1", auth.GetPeerFingerprint())
-	// H1:成功握手连同账号身份一起写进连接,不止对端指纹。
+	// 成功握手连同账号身份一起写进连接,不止对端指纹。
 	require.Equal(t, "42", server.Auth().AccountID)
 	require.Equal(t, turnhandover.HostRunID(), auth.GetHostRunId(), "对端据此认出这台桌面端重启过、原来的队列已经没有了")
 
@@ -161,7 +161,7 @@ func TestProtobufInboundRegistryPagesTheSessionList(t *testing.T) {
 }
 
 // TestProtobufInboundRegistryNarrowsTheSessionListByConversationIDs 覆盖点名收窄
-// 过线:详情页要的是**一条**会话的摘要,此前只能把整台机器的清单翻一遍去找它。
+// 过线:详情页要的是**一条**会话的摘要,不该为此把整台机器的清单翻一遍去找它。
 func TestProtobufInboundRegistryNarrowsTheSessionListByConversationIDs(t *testing.T) {
 	var got remotewire.SessionListParams
 	registry := NewProtobufInboundRegistry(ProtobufInboundDeps{ListSessions: func(_ context.Context, params remotewire.SessionListParams) (*remotewire.SessionListResult, error) {
@@ -185,7 +185,7 @@ func TestProtobufInboundRegistryNarrowsTheSessionListByConversationIDs(t *testin
 }
 
 // TestProtobufInboundRegistryServesSessionCounts 覆盖计数这条 RPC:设备卡片上那三个
-// 数此前是把整台机器的清单拉过去数出来的,现在问三个数就只回三个数。
+// 数不必把整台机器的清单拉过去数,问三个数就只回三个数。
 func TestProtobufInboundRegistryServesSessionCounts(t *testing.T) {
 	registry := NewProtobufInboundRegistry(ProtobufInboundDeps{CountSessions: func(context.Context) (*remotewire.SessionCountsResult, error) {
 		return &remotewire.SessionCountsResult{Total: 3500, Running: 2, Waiting: 1}, nil
@@ -254,8 +254,8 @@ func TestProtobufInboundRegistrySteerReturnsQueuedHandle(t *testing.T) {
 	require.True(t, res.Cancellable)
 }
 
-// 撤回排队消息此前在这一侧**根本没注册**:浏览器上那颗撤回键无论怎么点都只会撞
-// method not found,而 chat_svc.CancelQueued 早就在了(桌面端自己的前端一直在用)。
+// 撤回排队消息必须在这一侧也注册:否则浏览器上那颗撤回键无论怎么点都只会撞
+// method not found。
 func TestProtobufInboundRegistryServesCancelSteer(t *testing.T) {
 	var got remotewire.CancelSteerParams
 	deps := ProtobufInboundDeps{
@@ -369,7 +369,7 @@ func TestProtobufInboundRegistryServesPeerSessionControlMethods(t *testing.T) {
 }
 
 // TestProtobufInboundRegistry_GivenAnUnverifiableCredential_ThenRejectsTheHandshake
-// 钉住决策 8 在**入站对端**这条 Mode C 上的形态:凭据非空不等于凭据成立。没有验证
+// 钉住**入站对端**这条 Mode C 上的形态:凭据非空不等于凭据成立。没有验证
 // 能力(没装配 VerifyAccountCredential)的注册表必须拒绝握手 —— 而不是采信请求体里
 // 那个自报指纹,把一个谁都能编出来的字符串写进 AuthState。
 func TestProtobufInboundRegistry_GivenAnUnverifiableCredential_ThenRejectsTheHandshake(t *testing.T) {
@@ -421,8 +421,8 @@ func TestProtobufInboundRegistry_GivenAVerifierThatRejects_ThenRefusesTheHandsha
 }
 
 // TestProtobufInboundRegistry_GivenTheAccountServerIsUnreachable_ThenRejectsWithTheUnreachableCode
-// H3:核验请求到不了 server 时答一个新的、独立的「账号服务不可达」错误(-32007),
-// 不是今天的「凭据被拒」(-32001)—— 调用方据此判断这是可重试的连接失败,而不是
+// 核验请求到不了 server 时答独立的「账号服务不可达」错误(-32007),
+// 不是「凭据被拒」(-32001)—— 调用方据此判断这是可重试的连接失败,而不是
 // 凭据本身有问题。
 func TestProtobufInboundRegistry_GivenTheAccountServerIsUnreachable_ThenRejectsWithTheUnreachableCode(t *testing.T) {
 	registry := NewProtobufInboundRegistry(ProtobufInboundDeps{
@@ -450,7 +450,7 @@ func TestProtobufInboundRegistry_GivenTheAccountServerIsUnreachable_ThenRejectsW
 
 // TestProtobufInbound_Run_GivenHostNumberedTheUserMessage_ThenResponseCarriesItsHighestFrameSeq
 // —— 桌面端做宿主时也要把「这一轮用户消息的最高持久帧号」交回发起方,发起方据它把
-// 游标推进到「我已经持有的内容」(spec 2026-09-07 决策 1、决策 4 的两宿主对称)。
+// 游标推进到「我已经持有的内容」。
 // 宿主没给号(拒绝该轮 / 落库前失败)时这一格保持 0,发起方据此不推进游标。
 func TestProtobufInbound_Run_GivenHostNumberedTheUserMessage_ThenResponseCarriesItsHighestFrameSeq(t *testing.T) {
 	for _, tc := range []struct {

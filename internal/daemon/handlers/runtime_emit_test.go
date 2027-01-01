@@ -18,9 +18,9 @@ import (
 
 // ── 会话通知出口:落库的是块,推出去的分两级 ───────────────────────────────────
 //
-// 出口只有一件事(规格 2026-09-05 决策 1):把这一帧推给此刻活着的
+// 出口只有一件事:把这一帧推给此刻活着的
 // 那条连接。内容的事实由块表持有。逐条事件推出去的那一路是**预览帧**,即时呈现用,
-// 不带编号、不参与对端的游标推进与去重(决策 4);同一段内容的**持久帧**由
+// 不带编号、不参与对端的游标推进与去重;同一段内容的**持久帧**由
 // turnTranscript.publishDurable 在块落库之后另发,带着台账取到的号 —— 下面这两条
 // 用例守的是预览那一路,所以鉴别对象是没有接转录端口的那个 rig(不落块 = 不发持久帧)。
 
@@ -73,7 +73,7 @@ func TestRuntime_Emit_PushedNotificationsAreUnnumbered(t *testing.T) {
 // When  它们被推出去,
 // Then  每一条都显式标着 preview —— 预览帧必须在协议上可区分,不能靠 seq=0 表达
 //
-//	(决策 4:消费侧把 seq <= 游标当重复丢弃,seq=0 会被无条件吞掉)。
+//	(消费侧把 seq <= 游标当重复丢弃,seq=0 会被无条件吞掉)。
 func TestRuntime_Emit_EventFramesAreMarkedPreview(t *testing.T) {
 	_, frames := runEmitTurn(t)
 
@@ -93,7 +93,7 @@ func TestRuntime_Emit_EventFramesAreMarkedPreview(t *testing.T) {
 // TestNotifierPort_TakesAnAlreadyConvertedNotification 钉死推送端口的契约:它收的是
 // **已经转换好**的 Protobuf 通知,不是「method + 随便什么 params」。
 //
-// 这条不是文字狱式的源码断言,而是这次改动要守的那个不变量本身:只要端口收的是
+// 这条不是文字狱式的源码断言,而是要守的那个约束本身:只要端口收的是
 // *agentrewire.RpcNotification,任何一个实现(真连接 / 扇出队列 / 会话路由)都没有东西
 // 可以再转换一次;把参数放宽回 any,重复转换就会立刻悄悄长回来 —— 它不改变任何可观察
 // 行为,除了让每个 token 多付一次 JSON 解码与整棵消息树的构造,没有别的测试会因此变红。

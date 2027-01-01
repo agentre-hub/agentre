@@ -42,7 +42,7 @@ func Listen(dataDir string) (net.Listener, error) {
 	// 了这个竞争)。而 stat 与 remove 是两个系统调用,中间就是窗口:两台 daemon 的
 	// 收尾与启动一交错,stat 看到的还是自己那一个,删下去的已经是后继者刚 bind 上的
 	// 那一个。回归锚在 transport_unix_test.go 的
-	// TestGivenAStaleListenerClosingWhileTheNextOneStarts...(修复前几轮内必现)。
+	// TestGivenAStaleListenerClosingWhileTheNextOneStarts...。
 	//
 	// 路径上的陈旧文件由下一次 Listen 上面那行 os.Remove 清掉:那是唯一该删它的
 	// 时刻 —— 删的正是自己即将取代的那一个,而且紧接着就 bind。代价是干净退出之后

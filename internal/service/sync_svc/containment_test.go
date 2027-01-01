@@ -51,7 +51,7 @@ func TestPull_GivenOneRowFailsToApply_KeepsGoingAndAdvancesCursor(t *testing.T) 
 	st, err := h.svc.loadCursor(context.Background(), 7)
 	require.NoError(t, err)
 	assert.Equal(t, int64(3), st.Cursor, "游标照常推进，下一轮不再重放整页")
-	require.Len(t, h.inbound.rows, 1, "落不了地的那一行留进暂缓队列，30 天后进 R5 列表")
+	require.Len(t, h.inbound.rows, 1, "落不了地的那一行留进暂缓队列，30 天后进「没能同步的改动」")
 	assert.Equal(t, "p-poison", h.inbound.rows[0].EntitySyncID)
 }
 
@@ -222,7 +222,7 @@ func TestFlush_GivenConflict_LostChangeKeepsTheOverwrittenPayload(t *testing.T) 
 }
 
 // server 单条拒掉一条（对象类型不认、载荷过不了守卫）时：这一条出队——留着它只会
-// 每轮再被拒一次，把队列堵死——并进 R5 列表，用户才知道这次改动没同步上去。
+// 每轮再被拒一次，把队列堵死——并进「没能同步的改动」，用户才知道这次改动没同步上去。
 func TestFlush_GivenItemRejectedAsInvalid_DequeuesAndRecordsLostChange(t *testing.T) {
 	h := newHarness(t, true)
 	h.adapter.rows["p-1"] = "我的"

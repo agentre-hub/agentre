@@ -282,21 +282,17 @@ func readStateFile(t *testing.T, dir string) string {
 
 // ── Logout 的语义：留下什么，而不是删掉什么 ────────────────────────────────
 //
-// 老写法逐个列举要清的字段，于是**新加的账号绑定字段默认被留下**——accountServerURL
-// 就是这么漏掉的（登录时由 login 写入，logout 从没清过），llmProviders 也是
-// （enginesnapshot 从账号拉下来的整份供应商元数据）。
-//
-// 这个用例把判据倒过来：只有下面这份「与账号无关的本机状态」允许存活，其余一律
+// 只有下面这份「与账号无关的本机状态」允许存活，其余一律
 // 归零。往 State 上加字段时，它会逼着你在这里表态——默认答案是「跟着登录一起走」。
 func TestLogout_KeepsOnlyMachineLocalState(t *testing.T) {
 	survives := map[string]bool{
 		"SchemaVersion":      true, // 结构版本，与账号无关
 		"DaemonInstanceUUID": true, // 这台机器的身份，LAN 配对的指纹由它派生
 		"Listen":             true, // 运行时监听配置
-		"PairedPeers":        true, // LAN 配对：R19 说 logout 回到「只有配对」的状态
+		"PairedPeers":        true, // LAN 配对：logout 回到「只有配对」的状态
 		"Preferences":        true, // 本机偏好（日志级别、配对码 TTL…）
 		// 用 `agentred llm add` 在这台机器上加的供应商：用户在这台机器上的明确操作，
-		// 不来自账号，也不随账号走（规格「agentred：按需租用」最后一条）。
+		// 不来自账号，也不随账号走。
 		"LocalLLMProviders": true,
 	}
 
@@ -322,7 +318,7 @@ func TestLogout_KeepsOnlyMachineLocalState(t *testing.T) {
 	}
 }
 
-// 两个具体的回归点，单独守一次：它们是这次真的漏掉的两个字段。
+// 两个具体的回归点，单独守一次。
 func TestLogout_ClearsTheAccountServerURLAndItsProviderSnapshot(t *testing.T) {
 	convey.Convey("logout leaves no trace of the account the daemon just left", t, func() {
 		st := fullyPopulatedState(t)
@@ -334,7 +330,7 @@ func TestLogout_ClearsTheAccountServerURLAndItsProviderSnapshot(t *testing.T) {
 		})
 		convey.Convey("so does the provider snapshot pulled from that account", func() {
 			// enginesnapshot 从账号拉下来的供应商元数据：一台已经离开账号的机器上
-			// 不该留着上一个账号的配置（R19）。
+			// 不该留着上一个账号的配置。
 			assert.Empty(t, st.LLMProviders)
 		})
 		convey.Convey("but the LAN pairings stay: logout returns to the pairing-only state", func() {
@@ -381,7 +377,7 @@ func fullyPopulatedState(t *testing.T) *State {
 
 // ── 本地直连凭据:按桌面端指纹记账,记下签发时的账号 ─────────────────────────
 
-// D3:第一次为一台桌面端确保凭据时,记下候选值与账号并**原子落盘** —— daemon 重启后
+// 第一次为一台桌面端确保凭据时,记下候选值与账号并**原子落盘** —— daemon 重启后
 // 桌面端手里那一张必须仍然认得,而写不下来的凭据不该被发出去。
 func TestState_EnsureDirectCredential_GivenTheDesktopHoldsNone_WhenEnsured_ThenRecordsTheCandidateUnderTheAccountOnDisk(t *testing.T) {
 	dir := setupStateTest(t)
@@ -403,7 +399,7 @@ func TestState_EnsureDirectCredential_GivenTheDesktopHoldsNone_WhenEnsured_ThenR
 	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm(), "state.json holds credentials and stays owner-only")
 }
 
-// D4:同一台桌面端再次握手沿用已有那一张,候选值被丢弃。
+// 同一台桌面端再次握手沿用已有那一张,候选值被丢弃。
 func TestState_EnsureDirectCredential_GivenTheDesktopAlreadyHoldsOne_WhenEnsuredAgain_ThenReturnsTheExistingOne(t *testing.T) {
 	st, err := Load(setupStateTest(t))
 	require.NoError(t, err)

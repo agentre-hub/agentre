@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 /**
- * 色板 token 本身的守卫已随 tokens 迁到共享包
+ * 色板 token 本身的守卫在共享包
  * （packages/agentre-ui/src/styles/tokens.test.ts）。这里只留宿主侧
  * base 层的规则——选中/复制语义是桌面端 globals.css 独有的，不进共享包。
  */

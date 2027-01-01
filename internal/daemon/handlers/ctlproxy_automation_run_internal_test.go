@@ -142,7 +142,7 @@ func TestCtlProxy_GivenConsoleOwnedSession_WhenRunningAnAutomation_ThenTheCardSh
 	assert.Contains(t, reads, `"kind":"CTL_KIND_ENGINE"`, "the engine name is the server's")
 
 	_, err = c.AnswerToolApproval(context.Background(), &agentrewire.ToolApprovalAnswerRequest{
-		ConversationId: ctlTestConversation, RequestId: requestID, Allow: true,
+		ConversationId: ctlTestConversation, RequestId: requestID, Decision: "once",
 	})
 	require.NoError(t, err)
 
@@ -155,7 +155,7 @@ func TestCtlProxy_GivenConsoleOwnedSession_WhenRunningAnAutomation_ThenTheCardSh
 	assert.Equal(t, []resolvedApproval{{requestID, "approved", "已发送给 build-box（设备离线，上线后执行）"}}, resolved)
 }
 
-// 运行结果写成词:started 不再是枚举值。
+// 运行结果写成词,卡片上不出现 started 这个枚举值。
 func TestCtlProxy_GivenConsoleOwnedSession_WhenTheRunStarts_ThenTheCardSaysItStarted(t *testing.T) {
 	server := automationServer(`{"outcome":"started","runId":12,"status":"running"}`)
 	c, sink, tok, srv := consoleOwned(t, server)
@@ -164,7 +164,7 @@ func TestCtlProxy_GivenConsoleOwnedSession_WhenTheRunStarts_ThenTheCardSaysItSta
 	go func() { done <- ctlPost(t, srv.URL+ctlAutomationRunPath, tok, automationRunBody) }()
 	requestID := awaitAutomationCard(t, sink)
 	_, err := c.AnswerToolApproval(context.Background(), &agentrewire.ToolApprovalAnswerRequest{
-		ConversationId: ctlTestConversation, RequestId: requestID, Allow: true,
+		ConversationId: ctlTestConversation, RequestId: requestID, Decision: "once",
 	})
 	require.NoError(t, err)
 
@@ -235,7 +235,7 @@ func TestCtlProxy_GivenConsoleOwnedSession_WhenTheRunIsRejected_Then403AndNothin
 	requestID := awaitAutomationCard(t, sink)
 
 	_, err := c.AnswerToolApproval(context.Background(), &agentrewire.ToolApprovalAnswerRequest{
-		ConversationId: ctlTestConversation, RequestId: requestID, Allow: false,
+		ConversationId: ctlTestConversation, RequestId: requestID, Decision: "deny",
 	})
 	require.NoError(t, err)
 

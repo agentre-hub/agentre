@@ -37,8 +37,8 @@ beforeEach(() => {
   });
 });
 
-// 每种 @ 提及都有自己的去处。设备曾经会落进「不是 agent 就是项目」的 else 分支,
-// 于是点一台机器会把人送到项目页 —— 这个用例守的就是那一步。
+// 每种 @ 提及都有自己的去处。设备不能落进「不是 agent 就是项目」的 else 分支,
+// 否则点一台机器会把人送到项目页。
 describe("useDesktopTranscriptPorts 的 openMention", () => {
   it.each([
     ["agent", "/org"],
@@ -69,11 +69,11 @@ describe("useDesktopTranscriptPorts 的 openMention", () => {
   });
 });
 
-// previewFile 是桌面端与共享包之间「转录点一条文件路径该去哪」的唯一接缝
-// (spec「两端的入口」)。设置读取留在这里,包内的 dispatchClick 只认布尔回执。
+// previewFile 是桌面端与共享包之间「转录点一条文件路径该去哪」的唯一接缝。设置读取留在这里,包内的
+// dispatchClick 只认布尔回执。
 describe("desktopTranscriptPorts 的 previewFile", () => {
-  // 转录点开的预览要回答的是「这个文件**现在**长什么样」(spec「入口与可用性」:
-  // 「显示该文件当前在那台机器上的内容」),所以入口模式是 directory —— 面板据此
+  // 转录点开的预览要回答的是「这个文件**现在**长什么样」(「显示该文件当前在那台机器上的内容」),所以
+  // 入口模式是 directory —— 面板据此
   // 走注入的 readFile 端口读工作区正文,而不是与 HEAD 对比。
   it("Given files.open_action is preview, When previewFile is called, Then it opens the tab in the mode that reads the file's current content", () => {
     useFileSettingsStore.setState({ settings: { openAction: "preview" } });

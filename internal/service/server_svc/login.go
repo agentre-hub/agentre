@@ -94,8 +94,8 @@ func (s *service) StartLogin(ctx context.Context, serverURL string) (*StartLogin
 	// 登出——手上是上一套 server 的 refresh_token，client 却指着新的，下一次 401
 	// 触发的刷新会被判成 invalid_grant（凭据被明确拒绝），withAuth 据此清掉本地登录。
 	//
-	// 界面现在也挡着它（登录入口只在登出时出现），但一条不变量不能只由界面守着；
-	// agentred 那边同源的闸门（已登录必须先 logout）一直在后端。
+	// 界面也挡着它（登录入口只在登出时出现），但一条不变量不能只由界面守着；
+	// agentred 那边同源的闸门（已登录必须先 logout）也在后端。
 	row, err := server_state_repo.ServerState().Get(ctx)
 	if err != nil {
 		return nil, err
@@ -117,8 +117,8 @@ func (s *service) StartLogin(ctx context.Context, serverURL string) (*StartLogin
 			zap.String("serverURL", serverURL), zap.Error(err))
 		return nil, localsync.VersionMismatchUserError(ctx, err)
 	}
-	// R5 决策 8:桌面端指纹一律复用 LAN 配对 keychain 指纹,不另生成随机值。
-	// server_state 里的指纹是 keychain 值的镜像(硬不变量),不一致时以 keychain 为准。
+	// 桌面端指纹一律复用 LAN 配对 keychain 指纹,不另生成随机值。
+	// server_state 里的指纹是 keychain 值的镜像,不一致时以 keychain 为准。
 	fp, err := s.ensureDeviceFingerprint()
 	if err != nil {
 		return nil, err

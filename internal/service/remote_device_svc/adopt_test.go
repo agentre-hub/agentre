@@ -36,7 +36,7 @@ func accountDevice(fp devicefp.Carrier, name, kind string) remote_device_svc.Acc
 	return remote_device_svc.AccountDevice{Fingerprint: fp, Name: name, Kind: kind}
 }
 
-// 决策 1「账号即信任边界」：账号里已经有、本机从没配对过的 agentred 必须能当执行
+// 账号里已经有、本机从没配对过的 agentred 必须能当执行
 // 设备。收编成一行没有 LAN 地址的记录（IsRelayOnly），远端执行链路那把主键钥匙
 // 因此不必改，中转按指纹寻址照常跑。
 func TestAdoptAccountDevices_GivenAnUnpairedAgentred_ThenAdoptsItAsRelayOnly(t *testing.T) {

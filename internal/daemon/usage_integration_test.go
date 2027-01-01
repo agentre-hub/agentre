@@ -130,7 +130,7 @@ func sameReporter(reporter devicefp.Carrier, ids ...string) map[string]devicefp.
 	return out
 }
 
-// 硬不变量(spec Testing decisions「桌面端 ↔ agentred 事件往返」):实时、断线、重连补齐、
+// 「桌面端 ↔ agentred 事件往返」不变量:实时、断线、重连补齐、
 // 轮次之间、从头重放,任意混着来,两本账逐笔相同。
 func TestIntegration_UsageLedgersAgree_ThroughLiveDisconnectCatchUpAndReplay(t *testing.T) {
 	const sid int64 = 900

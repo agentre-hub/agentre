@@ -13,9 +13,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestTerminal_Pump_EmitsRawBytesPreservingSplitUTF8 is the remote-side
-// regression for garbled terminal output. A multibyte rune may be split across
-// PTY reads, so the producer must preserve each raw byte chunk without decoding.
+// TestTerminal_Pump_EmitsRawBytesPreservingSplitUTF8: a multibyte rune may be split
+// across PTY reads, so the producer must preserve each raw byte chunk without decoding.
 func TestTerminal_Pump_EmitsRawBytesPreservingSplitUTF8(t *testing.T) {
 	full := []byte("─") // E2 94 80
 	data := make(chan []byte, 2)

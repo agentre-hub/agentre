@@ -72,7 +72,7 @@ function NotificationToastCard({
 }) {
   const { t } = useTranslation();
   const meta = useSessionMetaStore((s) => s.metas.get(toast.sessionId));
-  // meta 只有名字 / 颜色；图标与上传图片在 agents 列表里（规格 2026-11-02 决策 17）。
+  // meta 只有名字 / 颜色；图标与上传图片在 agents 列表里。
   const identity = useAgentIdentity(meta?.agentId);
   const avatar = avatarFromMeta(meta, identity);
   const now = useNow(RELATIVE_TIME_TICK_MS);

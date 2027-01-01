@@ -36,7 +36,7 @@ func registerRecordingSync(t *testing.T) *recordingSync {
 	return rec
 }
 
-// TestIssueCreate_NotifiesSyncOnce R3：编辑当场触发上行——任务落库成功后，同步层
+// TestIssueCreate_NotifiesSyncOnce：编辑当场触发上行——任务落库成功后，同步层
 // 拿到这一行的同步标识。没有这一步，看板就是一块「同步组里有它的表、却一条改动都
 // 不入队」的板子。
 func TestIssueCreate_NotifiesSyncOnce(t *testing.T) {
@@ -82,7 +82,7 @@ func TestIssueUpdate_NotifiesSyncOnce(t *testing.T) {
 	assert.Equal(t, syncwire.KindIssue, rec.changes[0].Kind)
 	assert.Equal(t, sync_svc.OpUpdate, rec.changes[0].Op)
 	assert.Equal(t, int64(4), rec.changes[0].Meta.SyncVersion,
-		"基版本是本端编辑时见到的那一版（R4a），冲突判定靠它")
+		"基版本是本端编辑时见到的那一版，冲突判定靠它")
 }
 
 // TestIssueMove_NotifiesSyncOnce 拖一张卡改的是 stage 与 position，两个都在载荷里。
@@ -106,7 +106,7 @@ func TestIssueMove_NotifiesSyncOnce(t *testing.T) {
 	assert.Equal(t, sync_svc.OpUpdate, rec.changes[0].Op)
 }
 
-// TestIssueDelete_NotifiesSyncOnce 删除靠墓碑到达各端（R6）：软删之后必须入队，
+// TestIssueDelete_NotifiesSyncOnce 删除靠墓碑到达各端：软删之后必须入队，
 // 否则这台机器上删掉的卡在别的机器上永远留着。
 func TestIssueDelete_NotifiesSyncOnce(t *testing.T) {
 	ctx, mi, _, _, svc := setupIssueSvc(t)
@@ -211,7 +211,7 @@ func TestReads_NotifyNothing(t *testing.T) {
 }
 
 // TestIssueUpdate_TombstonesDetachedLabelLinks 从一条任务上摘掉一个标签，对端也要
-// 摘掉。关联行是硬删（没有软删列），墓碑只能凭那一行**自己的**同步标识上行（R6）：
+// 摘掉。关联行是硬删（没有软删列），墓碑只能凭那一行**自己的**同步标识上行：
 // 不入队，对端就永远挂着那个标签。留下来的那条关联一个字都没改，不该冒出第二条
 // 改动——它的标识终身不变。
 func TestIssueUpdate_TombstonesDetachedLabelLinks(t *testing.T) {
@@ -243,7 +243,7 @@ func TestIssueUpdate_TombstonesDetachedLabelLinks(t *testing.T) {
 	require.Len(t, links, 1, "只有被摘掉的那一条关联才产生改动")
 	assert.Equal(t, sync_svc.OpDelete, links[0].Op)
 	assert.Equal(t, "link-1", links[0].Meta.SyncID, "墓碑带的是被摘掉那一行自己的标识")
-	assert.Equal(t, int64(3), links[0].Meta.SyncVersion, "基版本是本端摘掉它时见到的那一版（R4a）")
+	assert.Equal(t, int64(3), links[0].Meta.SyncVersion, "基版本是本端摘掉它时见到的那一版")
 }
 
 // TestIssueUpdate_KeepsSurvivingLabelLinksSilent 只改标题、标签一个没动时，关联行
@@ -272,8 +272,8 @@ func TestIssueUpdate_KeepsSurvivingLabelLinksSilent(t *testing.T) {
 	}
 }
 
-// TestIssueDeleteLabel_NotifiesEachLinkTombstone 规格 2026-09-04：删一个标签时，被它
-// 从任务上摘掉的每一条关联行各自落墓碑并上行（R6）。
+// TestIssueDeleteLabel_NotifiesEachLinkTombstone：删一个标签时，被它
+// 从任务上摘掉的每一条关联行各自落墓碑并上行。
 //
 // 这一半**不能**走同步层的 children：DeleteLabel 先硬删关联行、再交出标签的删除，
 // 等 children 去取的时候那些行已经不在库里了。所以快照必须在硬删**之前**取。

@@ -1,5 +1,5 @@
 /**
- * chat-panel-turn-failure.test.tsx — 回合失败卡的出口由 ChatPanel 接到哪里（C3）。
+ * chat-panel-turn-failure.test.tsx — 回合失败卡的出口由 ChatPanel 接到哪里。
  *
  * 只桩掉 RPC、会话数据与输入框；转录是真的 ChatTranscript（关掉虚拟化，happy-dom
  * 量不出行高），所以 ChatPanel → ChatTranscript → 行渲染上下文 → ErrorCard 这条宿主
@@ -331,7 +331,7 @@ describe("ChatPanel · 回合失败卡的出口", () => {
       sessionId: 42,
       text: i18n.t("chatPanel.errorCard.continueMessage"),
     });
-    // spec C3：中文界面发的是「继续」。
+    // 中文界面发的是「继续」。
     expect(i18n.getFixedT("zh-CN")("chatPanel.errorCard.continueMessage")).toBe(
       "继续",
     );

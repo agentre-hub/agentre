@@ -253,7 +253,7 @@ describe("OrgGroupHeader（只吃 props）", () => {
 
     expect(screen.getByText("Eva")).toBeInTheDocument();
     expect(screen.getByText("2 members")).toBeInTheDocument();
-    // 空部门照常摆组头（决策 13）。
+    // 空部门照常摆组头。
     expect(screen.getByTestId("org-group-2")).toHaveAttribute(
       "data-depth",
       "1",
@@ -360,14 +360,14 @@ describe("OrgInsertLine（只吃 props）", () => {
 });
 
 /**
- * 层级线索（规格 2026-08-26「组织索引 · 层级线索」方案 A）。
+ * 层级线索。
  *
- * 索引里唯一的层级是「部门套部门」，而它此前只由 15px 的缩进步长表达 —— 步长小、
+ * 索引里唯一的层级是「部门套部门」，只靠 15px 的缩进步长表达不够 —— 步长小、
  * 组头与行又同字号，深度只能靠数像素。这里钉三件事：行缩在自己的部门头下一级、
  * 每个祖先层级画一条竖线、竖线与内容的左缘同源（同一个步长常量）。
  */
 describe("层级线索", () => {
-  it("行的左缘比自己的部门头缩一级：同一个 depth 下，行不再与组头挤在一条线上", () => {
+  it("行的左缘比自己的部门头缩一级：同一个 depth 下，行不与组头挤在一条线上", () => {
     const group = model().groups[0];
 
     render(

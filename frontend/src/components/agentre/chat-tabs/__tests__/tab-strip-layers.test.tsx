@@ -80,7 +80,7 @@ describe("TabStrip · 层叠、悬停面与项目色线", () => {
     expect(active).not.toHaveClass("-z-10");
   });
 
-  it("Given 非活动 Tab, When 渲染, Then 悬停面是和活动 Tab 同轮廓的那块，不再是内缩胶囊", () => {
+  it("Given 非活动 Tab, When 渲染, Then 悬停面是和活动 Tab 同轮廓的那块，不是内缩胶囊", () => {
     const [active, inactive] = renderStrip([view("t1"), view("t2")], "t1");
 
     expect(inactive).toHaveClass("tab-hover-sheet");
@@ -130,9 +130,9 @@ describe("TabStrip · 层叠、悬停面与项目色线", () => {
     expect(lineOf(c)).toHaveClass("rounded-l-full");
   });
 
-  // 2026-11-17：外壳 min-w-0 能压、里面的 Tab 却 min-w-[120px] 压不动，每格向右溢出
+  // 外壳 min-w-0 能压、里面的 Tab 却 min-w-[120px] 压不动，每格向右溢出
   // 约 20px 叠到下一格上，× 被下一格的悬停底盖住。宽度只由外壳分配，Tab 填满它。
-  // 2026-12-14：活动与非活动 Tab 共用同一最小宽度下限（136px，严格低于 140px 胶囊收起线），
+  // 活动与非活动 Tab 共用同一最小宽度下限（136px，严格低于 140px 胶囊收起线），
   // 点击切换 Tab 不再突然变宽或推挤相邻 Tab。
   it("Given 一排 Tab, When 渲染, Then 外壳是容器查询的容器、活动与非活动 Tab 共用 136px 下限（点击不变宽），Tab 填满外壳", () => {
     const [active, inactive] = renderStrip([view("t1"), view("t2")], "t1");
@@ -150,7 +150,7 @@ describe("TabStrip · 层叠、悬停面与项目色线", () => {
     }
   });
 
-  // jsdom 不做命中测试，这里守的是契约本身；真机复现见 2026-10-20 验证记录：
+  // jsdom 不做命中测试，这里守的是契约本身：
   // Tab 沉在 Tab 条层叠上下文的负层后，外壳（定位、z auto）的盒子画在它上面，
   // 点击一律落在外壳上 —— 切不了 Tab，× 也点不到。
   it("Given Tab 沉在负层, When 指针点上去, Then 命中的是 Tab 而不是外壳（外壳不接指针，事件仍冒泡到它身上）", () => {

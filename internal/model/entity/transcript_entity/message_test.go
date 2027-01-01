@@ -60,7 +60,7 @@ func TestMessage_BlocksDecodeMalformed(t *testing.T) {
 }
 
 // TestMessage_DeviceFingerprintFieldTag 验证 DeviceFingerprint 字段在实体上可读写，
-// 且 gorm tag 配置了正确的列名 device_fingerprint（决策 16：这一格存的是目标机器的
+// 且 gorm tag 配置了正确的列名 device_fingerprint（这一格存的是目标机器的
 // 规范设备指纹，不是任何数字主键）。空串 = 本地；非空 = 远端设备。
 func TestMessage_DeviceFingerprintFieldTag(t *testing.T) {
 	// 空串（本地 backend）

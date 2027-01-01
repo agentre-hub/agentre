@@ -118,7 +118,7 @@ describe("ProjectGroupHeader ⋮ menu", () => {
     ]);
   });
 
-  it("Given a configured local path, When the ⋮ menu opens, Then merge drops out — it is an R10 way out, not an always-on action", async () => {
+  it("Given a configured local path, When the ⋮ menu opens, Then merge drops out — it is a way out, not an always-on action", async () => {
     const user = setupUser();
     renderHeader({ project: makeProject({ localPathMissing: false }) });
 
@@ -136,7 +136,7 @@ describe("ProjectGroupHeader ⋮ menu", () => {
   });
 
   /**
-   * 「成员…」「机器与路径…」已经并回「项目设置…」（2026-08-27）：弹窗一屏放得下，
+   * 「成员…」「机器与路径…」已经并回「项目设置…」：弹窗一屏放得下，
    * 菜单不再为它们各留一条深链。直落某一节的入口只剩「未配置」角标那一个。
    */
   it("Given the ⋮ menu, Then the two section deep links are gone — settings opens at the top", async () => {
@@ -182,13 +182,8 @@ describe("ProjectGroupHeader context menu", () => {
     await screen.findByRole("menuitem", { name: "Project settings…" });
 
     /*
-      此前这里守的是**相反**的事：「右键菜单比 ⋮ 少两项，这是既有差异，别顺手补齐」。
-      规格 2026-08-22 决策 5 把那条差异判成 bug（问题 4）——两处各摆一遍就是两处各漏
-      一项的机会，而右键那份漏掉的正是「成员…」「机器与路径…」。条目现在只在包里
-      定义一次，两种容器各渲染一遍，所以这里改守「两处一模一样」。
-
-      那两条深链本身已经并回「项目设置…」（2026-08-27），但这条守卫要守的是
-      「两个容器同一份」，与条目多少无关。
+      条目只在包里定义一次，⋮ 与右键两种容器各渲染一遍，所以两处必须一模一样；
+      各摆一遍就会各漏一项。这条守的是「两个容器同一份」，与条目多少无关。
     */
     expect(menuItemLabels()).toEqual([
       "Project settings…",
@@ -227,7 +222,7 @@ describe("ProjectGroupHeader running highlight", () => {
   it("Given the subtree only has unread sessions, When the header renders, Then the count is amber rather than green", () => {
     renderHeader({ attentionTone: "waiting", attentionCount: 3 });
 
-    // 此前这里写死 text-status-running：3 条未读的项目显示绿色「3」，
+    // 不能写死 text-status-running：3 条未读的项目会显示绿色「3」，
     // 而那三行自己画的是琥珀点，组头和它自己的行对不上。
     const mark = screen.getByTestId("project-attention-mark");
     expect(mark.className).toMatch(/text-status-waiting-text/);

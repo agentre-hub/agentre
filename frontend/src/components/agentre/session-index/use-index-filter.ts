@@ -25,7 +25,7 @@ type IndexSearch = {
    * 发一轮 RPC 没有必要。
    */
   keyword: string;
-  /** 搜索是否生效。拖拽排序、空态文案按它判断（决策 9）。 */
+  /** 搜索是否生效。拖拽排序、空态文案按它判断。 */
   searching: boolean;
 };
 
@@ -42,9 +42,8 @@ type IndexFilter = {
    * 状态 chip 的命中集合。`null` = 没按状态筛。
    *
    * **搜索不在这里**：关键词是取数 scope 的一部分（见 use-index-groups），列表本身
-   * 就已经是过滤后的，再在前端过一遍只会把「首屏窗口之外的命中」重新挡掉 —— 那正是
-   * 此前搜不到东西的原因。留在前端的只有 running / 未读，它们是 attention store 的
-   * 实时派生态，落不进 SQL。
+   * 就已经是过滤后的，再在前端过一遍只会把「首屏窗口之外的命中」重新挡掉。
+   * 留在前端的只有 running / 未读，它们是 attention store 的实时派生态，落不进 SQL。
    */
   visibleSessionIDs: ReadonlySet<number> | null;
 };

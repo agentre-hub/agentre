@@ -24,13 +24,8 @@ import {
 
 import { getBrowserStorage } from "./platform";
 
-/** 记忆页：侧栏在自动化之后（spec 2026-11-11「记忆页」）。 */
+/** 记忆页：侧栏在自动化之后。 */
 const memoryPath = "/memory";
-
-/** 历史路由重命名后的重定向映射（读取持久化路径时一并迁移）。 */
-const LEGACY_PATH_REDIRECTS: Readonly<Record<string, string>> = {
-  "/hooks": "/automations",
-};
 
 /** 应用页根路径；单个应用详情路由为 `/apps/<id>`。 */
 export const appsPath = "/apps";
@@ -203,9 +198,7 @@ export function readStoredLastPath(): string | null {
 
   try {
     const value = storage.getItem(lastPathStorageKey);
-    const resolved = value ? (LEGACY_PATH_REDIRECTS[value] ?? value) : null;
-
-    return isKnownPath(resolved) ? resolved : null;
+    return isKnownPath(value) ? value : null;
   } catch {
     return null;
   }

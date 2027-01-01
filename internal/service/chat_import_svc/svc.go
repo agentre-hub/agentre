@@ -10,8 +10,8 @@
 //     私有的、它的适配器直接够 chat_repo 包级全局(每帧一次单列 UPDATE),导入路径
 //     用不了;所以这里自建一份 dispatcher,注册同一批导出 handler,只把持久化适配器
 //     换成**纯内存**的 —— 一轮的块攒齐之后整条 Create,不在轮内反复写库。
-//     绝不另开第二条 blocks_json 生成路径(硬约束 2)。
-//  3. **磁盘档案只读**(硬约束 1)。本包只调 Source 的 Scan / Open / Turns。
+//     绝不另开第二条 blocks_json 生成路径。
+//  3. **磁盘档案只读**。本包只调 Source 的 Scan / Open / Turns。
 package chat_import_svc
 
 import (
@@ -42,8 +42,8 @@ type ChatImportSvc interface {
 // ProgressFunc 按轮计的进度回调。total 为 0 表示总轮数未知(元信息里没有轮数)。
 type ProgressFunc func(done, total int)
 
-// TxRunner 把一次导入的全部写入收进一个原子单元:整条落库,或者一条消息都不留
-// (spec「导入与落库·原子性」)。抽成接口是因为服务单测不连库 —— 真实现走
+// TxRunner 把一次导入的全部写入收进一个原子单元:整条落库,或者一条消息都不留。抽成接口是因为服务单测
+// 不连库 —— 真实现走
 // db.Ctx(ctx).Transaction,单测顶一个记录提交/回滚的假实现。
 type TxRunner interface {
 	RunInTx(ctx context.Context, fn func(ctx context.Context) error) error
@@ -74,7 +74,7 @@ type chatImportSvc struct {
 	dispatcher *turn.Dispatcher
 	sources    SourceResolver
 
-	// 非属主仓储的窄端口(ISP,决策 5):本包只调这几个方法,不该整包依赖
+	// 非属主仓储的窄端口(ISP):本包只调这几个方法,不该整包依赖
 	// chat_repo.SessionRepo / agent_repo.AgentRepo 等 40 方法级别的胖接口。
 	sessions  SessionPort
 	messages  MessagePort
@@ -109,7 +109,7 @@ var defaultImpl ChatImportSvc = newSvc()
 // Default 返回默认实现。
 func Default() ChatImportSvc { return defaultImpl }
 
-// dirExists 回答「这个工作目录还在不在」。不存在 → 导入降级为只读(spec 决策 16)。
+// dirExists 回答「这个工作目录还在不在」。不存在 → 导入降级为只读。
 func dirExists(path string) bool {
 	if path == "" {
 		return false

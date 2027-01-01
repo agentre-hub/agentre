@@ -31,7 +31,7 @@ type ReviewActivityRepo interface {
 	UpsertFromSync(ctx context.Context, a *review_entity.Activity) error
 	Delete(ctx context.Context, id int64) error
 	// ListUntombstonedByReview / ListUntombstonedByProject 删审阅 / 删项目时它们的
-	// 墓碑凭各自的同步标识一并上行（R6）；含本机已软删、墓碑未送达的行。
+	// 墓碑凭各自的同步标识一并上行；含本机已软删、墓碑未送达的行。
 	ListUntombstonedByReview(ctx context.Context, reviewID int64) ([]*review_entity.Activity, error)
 	ListUntombstonedByProject(ctx context.Context, projectID int64) ([]*review_entity.Activity, error)
 }

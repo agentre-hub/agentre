@@ -19,8 +19,7 @@ import (
 
 // openClawRuntimeConfig 是 OpenClaw runtime 的配置解析口：把这一轮的后端视图（引擎配置
 // 摊成的那份）解成 Gateway 连接配置。地址与校验取自视图本身，
-// 设备本地的 token 按它的同步身份找槽位（spec 2026-11-25 决策 12：槽位从后端 sync_id
-// 改为引擎配置 sync_id，迁移规则 8 已把 token 搬过去）。OpenClaw 只在桌面端本机运行：
+// 设备本地的 token 按引擎配置的 sync_id 找槽位。OpenClaw 只在桌面端本机运行：
 // 指向另一台机器的后端拿不到这台设备上的 token。
 func openClawRuntimeConfig(ctx context.Context, backend *engine_profile_entity.Backend) (openclawgateway.Config, error) {
 	if backend == nil || !backend.IsOpenClaw() {

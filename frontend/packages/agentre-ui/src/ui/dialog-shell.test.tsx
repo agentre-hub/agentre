@@ -14,10 +14,7 @@ import { TouchProvider } from "./touch";
 /**
  * 弹窗外壳，两端共用那一份。
  *
- * 它原来只住在 `agentre-server`（`src/components/ui/dialog-shell.tsx`），因为
- * 「桌面端没有对应形态」——2026-08-21 那一轮据此把它留在了宿主。这一轮桌面端的项目
- * 弹窗**正要获得**这个形态（保存态在头部、脚部只有「完成」、错误落脚部左侧、窄屏贴底
- * sheet），前提没了，它就该进包（规格 2026-08-22 决策 6）。
+ * 形态：保存态在头部、脚部只有「完成」、错误落脚部左侧、窄屏贴底 sheet。
  *
  * 这份用例钉的是那七条规范本身。每一条都对着一个具体毛病：
  *
@@ -304,8 +301,8 @@ describe("DialogShellHeader 的保存态", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  // 2026-11-20 手机审计第 7 项（定稿 C）：贴底 sheet 上的 ✕ 只有 28px、还比标题低 6px。
-  // sheet 档（基础样式）是 44px 无底色、图标 20px、与标题同一中线；sm: 浮卡档还原 28px。
+  // sheet 档（基础样式）是 44px 无底色、图标 20px、与标题同一中线（贴底 sheet 上 28px 太小）；
+  // sm: 浮卡档还原 28px。
   it("关闭按钮在 sheet 档是 44px、与标题居中对齐，sm: 浮卡档还原 28px", () => {
     render(
       <DialogShell open onOpenChange={vi.fn()}>
@@ -331,7 +328,7 @@ describe("DialogShellHeader 的保存态", () => {
   });
 });
 
-describe("DialogShell · 关闭后焦点回到触发控件（触屏档，D5）", () => {
+describe("DialogShell · 关闭后焦点回到触发控件（触屏档）", () => {
   function Host() {
     const [open, setOpen] = React.useState(false);
     return (

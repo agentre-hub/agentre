@@ -612,7 +612,7 @@ func TestApplyImport_AgentOverwrite_WritesRowThenEngineSettingsThroughTheNarrowS
 }
 
 // TestExport_Organization_CarriesTheMembersModelAndEffortOverride 成员的模型 / 力度覆盖是
-// 执行设置的一部分（spec 2026-12-10），与引擎引用、约束、技能授权一起进包；没设时不带键。
+// 执行设置的一部分，与引擎引用、约束、技能授权一起进包；没设时不带键。
 func TestExport_Organization_CarriesTheMembersModelAndEffortOverride(t *testing.T) {
 	m := setupDataSvcTest(t)
 	setupEngineMocks(t)

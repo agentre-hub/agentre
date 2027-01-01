@@ -1,6 +1,6 @@
 /**
  * chat-panel-pending-below.test.tsx — 回到底部药丸的「N 项待处理」由宿主按活状态算
- * （视口下沿之后、未决的审批 / 提问），与补齐（catch-up）无关（C4）。
+ * （视口下沿之后、未决的审批 / 提问），与补齐（catch-up）无关。
  *
  * 滚动几何由 useTranscriptScroll 桩出（bottomVisibleId / showBackToBottom），
  * 药丸本身是真的。

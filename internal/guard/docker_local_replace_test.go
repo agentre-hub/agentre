@@ -11,9 +11,7 @@ import (
 // `RUN go mod download` **之前**就被 COPY 进构建上下文。少一条,那一步就直接报
 // `reading pkg/xxx/go.mod: no such file or directory`,镜像根本打不出来。
 //
-// 这条守卫是补出来的:pkg/syncwire 在 2026-09-13 随共享协议那一轮进来,Dockerfile
-// 的拷贝清单没跟上,Nightly 的 agentred 镜像因此连着断了两天 —— 白天的 CI 不打镜像,
-// 只有每晚那一次会红,而没人守夜。嵌套 module 是按目录拷进去的,新增一个就要动这份
+// 白天的 CI 不打镜像,只有每晚的 Nightly 会红。嵌套 module 是按目录拷进去的,新增一个就要动这份
 // 清单,而「忘了动」在编译期毫无痕迹:本机 go build 有整个工作区在,永远是绿的。
 func TestGivenALocalModuleReplaceWhenTheImageIsBuiltThenItIsCopiedBeforeModDownload(t *testing.T) {
 	t.Parallel()
