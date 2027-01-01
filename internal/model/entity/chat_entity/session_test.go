@@ -31,20 +31,6 @@ func TestSession_Check(t *testing.T) {
 	}
 }
 
-func TestSession_ProviderKey(t *testing.T) {
-	t.Run("默认值为空串", func(t *testing.T) {
-		assert.Equal(t, "", (&Session{}).ProviderKey, "未设置的 provider_key 应为空串(跟随 agent 绑定)")
-	})
-	t.Run("空串可过 Check", func(t *testing.T) {
-		err := (&Session{AgentID: 1, AgentStatus: "idle", ProviderKey: ""}).Check(context.Background())
-		assert.NoError(t, err, "空串 provider_key 代表跟随 agent 绑定,应放行")
-	})
-	t.Run("非空 provider_key 也可过 Check", func(t *testing.T) {
-		err := (&Session{AgentID: 1, AgentStatus: "idle", ProviderKey: "anthropic-main"}).Check(context.Background())
-		assert.NoError(t, err)
-	})
-}
-
 func TestSession_IsActive(t *testing.T) {
 	assert.True(t, (&Session{Status: consts.ACTIVE}).IsActive())
 	assert.False(t, (&Session{Status: 0}).IsActive())

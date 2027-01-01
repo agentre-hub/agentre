@@ -200,19 +200,6 @@ describe("ChatContextToolWindows", () => {
     expect(screen.getByText("hello world")).toBeInTheDocument();
   });
 
-  it("does not render a git Context block at the top", () => {
-    render(
-      <ChatContextToolWindows
-        sessionId={1}
-        messages={[userM(1, "hello world")]}
-        activeMessageId={null}
-        onJumpToMessage={() => {}}
-      />,
-    );
-    expect(screen.queryByText("Context")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("branch-chip")).not.toBeInTheDocument();
-  });
-
   it("exposes a resize separator on the left edge", () => {
     render(
       <ChatContextToolWindows

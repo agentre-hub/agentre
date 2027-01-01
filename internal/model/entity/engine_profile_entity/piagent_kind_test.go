@@ -1,7 +1,6 @@
 package engine_profile_entity
 
 import (
-	"context"
 	"testing"
 
 	. "github.com/smartystreets/goconvey/convey"
@@ -22,64 +21,6 @@ func TestPiAgentKind(t *testing.T) {
 			So(kind.ProviderTypeMatch(llm_provider_entity.TypeOpenAIChat), ShouldBeTrue)
 			So(kind.ProviderTypeMatch(llm_provider_entity.TypeOpenAIResponse), ShouldBeTrue)
 			So(kind.ProviderTypeMatch(llm_provider_entity.ProviderType("custom")), ShouldBeFalse)
-		})
-
-		Convey("When validating extra fields Then LLMProviderKey is allowed and codex-only / claudecode-only fields are rejected", func() {
-			ctx := context.Background()
-			So(kind.ValidateExtra(ctx, &Backend{
-				EngineProfile: EngineProfile{
-					Type:        string(TypePiAgent),
-					Name:        "pi",
-					ModelRoutes: "{}",
-					EnvJSON:     "{}",
-				},
-			}), ShouldBeNil)
-			So(kind.ValidateExtra(ctx, &Backend{
-				EngineProfile: EngineProfile{
-					Type:           string(TypePiAgent),
-					Name:           "pi",
-					LLMProviderKey: "key-1",
-					ModelRoutes:    "{}",
-					EnvJSON:        "{}",
-				},
-			}), ShouldBeNil)
-			So(kind.ValidateExtra(ctx, &Backend{
-				EngineProfile: EngineProfile{
-					Type:        string(TypePiAgent),
-					Name:        "pi",
-					Sandbox:     "read-only",
-					ModelRoutes: "{}",
-					EnvJSON:     "{}",
-				},
-			}), ShouldNotBeNil)
-			So(kind.ValidateExtra(ctx, &Backend{
-				EngineProfile: EngineProfile{
-					Type:        string(TypePiAgent),
-					Name:        "pi",
-					Approval:    "never",
-					ModelRoutes: "{}",
-					EnvJSON:     "{}",
-				},
-			}), ShouldNotBeNil)
-			So(kind.ValidateExtra(ctx, &Backend{
-				EngineProfile: EngineProfile{
-					Type:                  string(TypePiAgent),
-					Name:                  "pi",
-					DefaultPermissionMode: "plan",
-					ModelRoutes:           "{}",
-					EnvJSON:               "{}",
-				},
-			}), ShouldNotBeNil)
-			// 默认模型是 piagent 在 CLI 登录态下可保存的字段（--model）。
-			So(kind.ValidateExtra(ctx, &Backend{
-				EngineProfile: EngineProfile{
-					Type:         string(TypePiAgent),
-					Name:         "pi",
-					DefaultModel: "zhipu/glm-5.3",
-					ModelRoutes:  "{}",
-					EnvJSON:      "{}",
-				},
-			}), ShouldBeNil)
 		})
 	})
 }

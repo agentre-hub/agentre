@@ -113,12 +113,3 @@ func TestDeviceFactsSvc_InAccountTracksAccountMembershipAcrossDirectAndServerDev
 	require.Contains(t, byFP, accountOnlyDesktop)
 	assert.True(t, byFP[accountOnlyDesktop].InAccount)
 }
-
-func TestSelfDeps_PluginsFieldCompiles(t *testing.T) {
-	deps := device_facts_svc.SelfDeps{
-		Plugins: func(context.Context) []syncwire.DevicePlugin {
-			return []syncwire.DevicePlugin{{SyncID: "p1", Key: "gh", State: syncwire.PluginStateReady}}
-		},
-	}
-	assert.NotNil(t, deps.Plugins)
-}

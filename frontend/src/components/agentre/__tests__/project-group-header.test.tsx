@@ -211,14 +211,6 @@ describe("ProjectGroupHeader running highlight", () => {
     appMocks.ServerListDevices.mockResolvedValue([]);
   });
 
-  it("Given the subtree has a running session, When the header renders, Then no left bar is drawn any more", () => {
-    renderHeader({ attentionTone: "running", attentionCount: 3 });
-
-    // 那根 3px 绿条撤了：它说的「子树里有东西在跑」，与同一行的计数记号完全重合，
-    // 而且 hover 时整行底色会被顶掉、只剩它——三个记号说同一件事的局面到此为止。
-    expect(screen.queryByTestId("project-running-indicator")).toBeNull();
-  });
-
   it("Given the subtree only has unread sessions, When the header renders, Then the count is amber rather than green", () => {
     renderHeader({ attentionTone: "waiting", attentionCount: 3 });
 

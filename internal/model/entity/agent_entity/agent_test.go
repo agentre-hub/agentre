@@ -77,11 +77,6 @@ func TestAgentEnsureSyncID(t *testing.T) {
 	})
 }
 
-func TestAgent_PinnedField(t *testing.T) {
-	assert.True(t, (&Agent{Pinned: true}).Pinned)
-	assert.False(t, (&Agent{}).Pinned)
-}
-
 func TestAgentTools(t *testing.T) {
 	t.Run("空串/坏 JSON 返回空列表", func(t *testing.T) {
 		a := &Agent{}

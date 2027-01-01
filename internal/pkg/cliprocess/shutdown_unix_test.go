@@ -38,22 +38,35 @@ func waitReady(t *testing.T, path string) {
 	}, 5*time.Second, 5*time.Millisecond)
 }
 
-// Given 两个由 Start 起的 agent 进程,收到 SIGTERM 后各要 300ms 才收拾完, When 收尾,
-// Then 两个同时收到 SIGTERM:总耗时约 300ms 而不是 600ms,都不被强杀、算干净退出。
+// Given 两个由 Start 起的 agent 进程,收到 SIGTERM 后各自挂起等待放行, When 收尾,
+// Then 两个同时收到 SIGTERM(谁也不等谁退出),放行后都不被强杀、算干净退出。
 func TestTerminateAll_GivenStartedProcessesHandlingTerm_WhenShuttingDown_ThenBothGetTermAtOnceAndExitCleanly(t *testing.T) {
 	resetShutdown(t)
 	dir := t.TempDir()
-	script := `trap 'sleep 0.3; exit 0' TERM; : > "$1"; while :; do sleep 0.05; done`
-	_, waitA := startWaited(t, script, filepath.Join(dir, "a"))
-	_, waitB := startWaited(t, script, filepath.Join(dir, "b"))
+	release := filepath.Join(dir, "go")
+	termA, termB := filepath.Join(dir, "term-a"), filepath.Join(dir, "term-b")
+	script := `trap ': > "$2"; while [ ! -f "$3" ]; do sleep 0.02; done; exit 0' TERM; : > "$1"; while :; do sleep 0.05; done`
+	_, waitA := startWaited(t, script, filepath.Join(dir, "a"), termA, release)
+	_, waitB := startWaited(t, script, filepath.Join(dir, "b"), termB, release)
 	waitReady(t, filepath.Join(dir, "a"))
 	waitReady(t, filepath.Join(dir, "b"))
 
-	start := time.Now()
-	TerminateAll(context.Background())
-	elapsed := time.Since(start)
+	done := make(chan struct{})
+	go func() {
+		TerminateAll(context.Background())
+		close(done)
+	}()
 
-	assert.Less(t, elapsed, 600*time.Millisecond, "SIGTERM 要同时发给所有进程")
+	// 两个进程都在等 release 才退出:两者同时写出 term 标记,才能证明 SIGTERM 是并发发出的。
+	waitReady(t, termA)
+	waitReady(t, termB)
+	require.NoError(t, os.WriteFile(release, nil, 0o600))
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("全部进程干净退出后收尾没有返回")
+	}
+
 	assert.NoError(t, waitResult(t, waitA), "死于我们发的 SIGTERM 不算失败")
 	assert.NoError(t, waitResult(t, waitB))
 }
@@ -64,30 +77,46 @@ func waitResult(t *testing.T, waited <-chan error) error {
 	select {
 	case err := <-waited:
 		return err
-	case <-time.After(3 * time.Second):
+	case <-time.After(5 * time.Second):
 		t.Fatal("进程没有退出")
 		return nil
 	}
 }
 
-// Given 两个忽略 SIGTERM 的进程, When 共用的时限到, Then 两个都被强杀,总耗时只有一个时限。
+// Given 两个忽略 SIGTERM(不退出)的进程, When 共用的时限到, Then 时限前不强杀,到期后两个都被强杀。
 func TestTerminateAll_GivenStartedProcessesIgnoringTerm_WhenSharedDeadlinePasses_ThenAllForceKilled(t *testing.T) {
 	resetShutdown(t)
 	dir := t.TempDir()
-	script := `trap '' TERM; : > "$1"; while :; do sleep 0.05; done`
-	_, waitA := startWaited(t, script, filepath.Join(dir, "a"))
-	_, waitB := startWaited(t, script, filepath.Join(dir, "b"))
+	termA, termB := filepath.Join(dir, "term-a"), filepath.Join(dir, "term-b")
+	script := `trap ': > "$2"' TERM; : > "$1"; while :; do sleep 0.05; done`
+	_, waitA := startWaited(t, script, filepath.Join(dir, "a"), termA)
+	_, waitB := startWaited(t, script, filepath.Join(dir, "b"), termB)
 	waitReady(t, filepath.Join(dir, "a"))
 	waitReady(t, filepath.Join(dir, "b"))
-	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	start := time.Now()
-	TerminateAll(ctx)
-	elapsed := time.Since(start)
+	done := make(chan struct{})
+	go func() {
+		TerminateAll(ctx)
+		close(done)
+	}()
 
-	assert.GreaterOrEqual(t, elapsed, 300*time.Millisecond, "时限到之前不强杀")
-	assert.Less(t, elapsed, 600*time.Millisecond, "时限共用,不逐个累加")
+	// 两个进程都收到了 SIGTERM 但仍活着,证明时限到之前不会强杀。
+	waitReady(t, termA)
+	waitReady(t, termB)
+	select {
+	case <-done:
+		t.Fatal("时限到之前不强杀")
+	default:
+	}
+
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("时限到期后没有强杀全部进程")
+	}
 	for _, waited := range []<-chan error{waitA, waitB} {
 		err := waitResult(t, waited)
 		require.Error(t, err)
@@ -118,6 +147,7 @@ func TestTerminateAll_GivenProcessAlreadyGotTerm_WhenShuttingDown_ThenTermIsNotS
 	h, waited := startWaited(t, script, filepath.Join(dir, "ready"), count)
 	waitReady(t, filepath.Join(dir, "ready"))
 	require.NoError(t, h.Signal(syscall.SIGTERM))
+	waitReady(t, count)
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
 
@@ -142,13 +172,11 @@ func TestRun_GivenShortLivedCommand_WhenShuttingDown_ThenTerminatedAndLaterRunsR
 	}()
 	waitReady(t, ready)
 
-	start := time.Now()
 	TerminateAll(context.Background())
-	assert.Less(t, time.Since(start), time.Second)
 	select {
 	case err := <-ran:
 		assert.NoError(t, err, "死于收尾发的 SIGTERM 不算失败")
-	case <-time.After(3 * time.Second):
+	case <-time.After(5 * time.Second):
 		t.Fatal("收尾后命令仍在跑")
 	}
 

@@ -369,7 +369,7 @@ func TestRuntimeUsage_PiTurnCanceledWhileStartingStillBooksWhatItSpent(t *testin
 	book := newUsageBook()
 	_, h := usageHandlers(t, rt, book, func(d *handlers.RuntimeDeps) { d.GenerationRegistry = newTrackingGenerationRegistry() })
 	ctx := context.Background()
-	req := usageRunRequest(t, convID(306))
+	req := usageRunRequest(t, convID(9490))
 	req.EngineProfile = engineProfileProto(t, engine_profile_entity.Backend{EngineProfile: engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypePiAgent)}})
 	req.PermissionMode = "generation-usage"
 	_, err := h.Run(ctx, req)
@@ -386,7 +386,7 @@ func TestRuntimeUsage_PiTurnCanceledWhileStartingStillBooksWhatItSpent(t *testin
 	_, _ = h.Abort(ctx, &agentrewire.RuntimeAbortRequest{ConversationId: req.ConversationId})
 	require.ErrorIs(t, <-started, context.Canceled)
 	assert.Equal(t, usage_svc.Attribution{
-		ConversationID: convID(306), AgentSyncID: "agent-s", ProjectSyncID: "project-s", BackendType: "piagent",
+		ConversationID: convID(9490), AgentSyncID: "agent-s", ProjectSyncID: "project-s", BackendType: "piagent",
 	}, book.await(t, "pi")["pi"])
 }
 

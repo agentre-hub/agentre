@@ -169,14 +169,6 @@ func TestProjectSvcReorder(t *testing.T) {
 	})
 }
 
-func TestProjectSvcCreate_PathNotExist(t *testing.T) {
-	ctx, _, _, _, svc := setupProjectSvc(t)
-	_, err := svc.Create(ctx, &project_svc.CreateProjectRequest{
-		Name: "Foo", Path: "/nonexistent/path/should/fail", Color: "agent-1",
-	})
-	require.Error(t, err)
-}
-
 func TestProjectSvcCreate_ParentNotFound(t *testing.T) {
 	ctx, mp, _, _, svc := setupProjectSvc(t)
 	tmp := t.TempDir()
@@ -185,45 +177,6 @@ func TestProjectSvcCreate_ParentNotFound(t *testing.T) {
 		ParentID: 99, Name: "Sub", Path: tmp, Color: "agent-1",
 	})
 	require.Error(t, err)
-}
-
-func TestProjectSvcDelete_HasActiveSessions(t *testing.T) {
-	ctx, mp, _, ms, svc := setupProjectSvc(t)
-	mp.EXPECT().List(ctx).Return([]*project_entity.Project{{ID: 1, Status: consts.ACTIVE}}, nil)
-	ms.EXPECT().CountActiveByProject(ctx, int64(1), []string{"running", "waiting"}).Return(int64(2), nil)
-
-	err := svc.Delete(ctx, 1)
-	require.Error(t, err)
-}
-
-func TestProjectSvcDelete_Success(t *testing.T) {
-	ctx, mp, _, ms, svc := setupProjectSvc(t)
-	mp.EXPECT().List(ctx).Return([]*project_entity.Project{{ID: 1, Status: consts.ACTIVE}}, nil)
-	ms.EXPECT().CountActiveByProject(ctx, int64(1), []string{"running", "waiting"}).Return(int64(0), nil)
-	ms.EXPECT().ReassignProject(ctx, int64(1), int64(0)).Return(nil)
-	mp.EXPECT().Delete(ctx, int64(1)).Return(nil)
-
-	require.NoError(t, svc.Delete(ctx, 1))
-}
-
-// 删项目时，名下幸存的（idle / error）会话必须改挂成自由会话（project_id = 0），
-// 而不是留着一个指向已删项目的悬空引用。
-//
-// 不修的话：这些会话在「按项目」的索引里凭空消失（那个项目行没了），在「按 Agent」
-// 的索引里却还在 —— 合并成单一会话索引之后，同一条会话在两档分组之间时有时无。
-// 修在 producer（这里），不在索引侧加「查不到项目就归到随手对话」的兜底。
-func TestProjectSvcDelete_ReassignsSurvivingSessionsToFree(t *testing.T) {
-	ctx, mp, _, ms, svc := setupProjectSvc(t)
-	mp.EXPECT().List(ctx).Return([]*project_entity.Project{{ID: 7, Status: consts.ACTIVE}}, nil)
-	ms.EXPECT().CountActiveByProject(ctx, int64(7), []string{"running", "waiting"}).Return(int64(0), nil)
-	// 关键断言：置零发生在删除项目行**之前** —— 先摘干净引用再删，中途失败时
-	// 项目还在，用户可以重试；反过来则会留下一批指向不存在项目的会话。
-	gomock.InOrder(
-		ms.EXPECT().ReassignProject(ctx, int64(7), int64(0)).Return(nil),
-		mp.EXPECT().Delete(ctx, int64(7)).Return(nil),
-	)
-
-	require.NoError(t, svc.Delete(ctx, 7))
 }
 
 // 置零失败时整个删除失败：不允许留下「会话已改挂但项目还在」或

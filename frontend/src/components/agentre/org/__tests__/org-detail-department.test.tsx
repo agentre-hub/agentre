@@ -156,12 +156,6 @@ describe("OrgDetailDepartment auto-save", () => {
     ).toEqual([]);
   });
 
-  it("removes the cancel and save footer buttons", () => {
-    render(<OrgDetailDepartment {...baseProps()} />);
-    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
-  });
-
   it("saves the name on blur", async () => {
     const onUpdate = vi.fn().mockResolvedValue(undefined);
     render(<OrgDetailDepartment {...baseProps(onUpdate)} />);

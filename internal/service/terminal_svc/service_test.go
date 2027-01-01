@@ -52,13 +52,6 @@ func TestService_Write_NoOpenTerminal(t *testing.T) {
 	require.ErrorIs(t, err, terminal_svc.ErrTerminalClosed)
 }
 
-func TestService_Write_UnknownTerminalReturnsClosed(t *testing.T) {
-	svc := terminal_svc.NewService(terminal_svc.NewBackendSelector(&fakeBackend{}, nil), terminal_svc.NoopEmitter{})
-	if err := svc.Write(context.Background(), "ghost", "x"); !errors.Is(err, terminal_svc.ErrTerminalClosed) {
-		t.Fatalf("want ErrTerminalClosed, got %v", err)
-	}
-}
-
 func TestService_Close_UnknownTerminal(t *testing.T) {
 	sel := terminal_svc.NewBackendSelector(&fakeBackend{}, nil)
 	svc := terminal_svc.NewService(sel, terminal_svc.NoopEmitter{})

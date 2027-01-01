@@ -78,20 +78,6 @@ func TestPlanUpdatedHandler_PreservesPlanActions(t *testing.T) {
 	})
 }
 
-func TestPlanUpdatedHandler_NoSyntheticActions(t *testing.T) {
-	Convey("PlanUpdated 不合成 backend-specific actions", t, func() {
-		acc := turn.New()
-		emit := &fakeEmit{}
-		_ = PlanUpdatedHandler{}.Apply(
-			context.Background(),
-			agentruntime.PlanUpdated{Plan: canonical.PlanUpdate{Text: "## P"}},
-			acc, emit,
-			&turn.TurnContext{Stream: "chat:event:1:2"})
-		plan := emit.events[0].payload.(map[string]any)["canonical"].(canonical.PlanUpdate)
-		So(plan.Actions, ShouldBeNil)
-	})
-}
-
 func TestPlanUpdatedHandler_ClaudecodeBackendNoActions(t *testing.T) {
 	Convey("BackendType=claudecode → canonical.Actions=nil", t, func() {
 		acc := turn.New()

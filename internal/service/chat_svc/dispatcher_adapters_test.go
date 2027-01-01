@@ -30,16 +30,6 @@ func TestNewTurnContext_PopulatesAllAdapters(t *testing.T) {
 	})
 }
 
-func TestUsageWriterAdapter_PatchesMessage(t *testing.T) {
-	Convey("usageWriterAdapter 把 UsageUpdate 字段写到 *chat_entity.Message", t, func() {
-		m := &chat_entity.Message{}
-		wr := usageWriterAdapter{}
-		// 通过 buildAdapters 拿到交给共享注册表的那一格(writer 已经注入)
-		So(buildAdapters(nil).Usage, ShouldEqual, wr)
-		_ = m
-	})
-}
-
 func TestUsageWriterAdapter_AccumulatesCompletionAcrossCalls(t *testing.T) {
 	Convey("两次 per-call usage：prompt 取最近一次，completion 累加", t, func() {
 		m := &chat_entity.Message{}

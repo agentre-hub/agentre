@@ -10,13 +10,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 )
 
-// TestStreamSubagentActivityStarted_KindValue 验证常量值与协议字符串一致。
-func TestStreamSubagentActivityStarted_KindValue(t *testing.T) {
-	assert.Equal(t, chat_svc.ChatStreamEventKind("subagent_activity_started"),
-		chat_svc.StreamSubagentActivityStarted,
-		"StreamSubagentActivityStarted 常量应等于 \"subagent_activity_started\"")
-}
-
 // TestStreamSubagentActivityStarted_EventMarshal 验证 ChatStreamEvent 可 JSON 序列化
 // LaunchMessageID 和 ToolCallID 字段，且字段名与协议约定一致。
 func TestStreamSubagentActivityStarted_EventMarshal(t *testing.T) {

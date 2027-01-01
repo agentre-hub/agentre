@@ -219,11 +219,13 @@ type blockingEmitter struct {
 	mu      sync.Mutex
 	blocked bool
 	cond    *sync.Cond
+	waiting chan struct{}
+	once    sync.Once
 	events  []recordedEvent
 }
 
 func newBlockingEmitter() *blockingEmitter {
-	e := &blockingEmitter{blocked: true}
+	e := &blockingEmitter{blocked: true, waiting: make(chan struct{})}
 	e.cond = sync.NewCond(&e.mu)
 	return e
 }
@@ -231,6 +233,7 @@ func newBlockingEmitter() *blockingEmitter {
 func (e *blockingEmitter) Emit(_ context.Context, name string, payload any) {
 	e.mu.Lock()
 	for e.blocked {
+		e.once.Do(func() { close(e.waiting) })
 		e.cond.Wait()
 	}
 	e.events = append(e.events, recordedEvent{name, payload})
@@ -273,10 +276,25 @@ func TestTerminal_Pump_DropsOldestAndInsertsThrottleMarkerWhenBufferFull(t *test
 		dataCh <- []byte(fmt.Sprintf("chunk-%d", i))
 	}
 
-	// Let the pump goroutine queue up to cap before unblocking.
-	time.Sleep(50 * time.Millisecond)
+	// 等 pump 真正卡在 Emit 上且把 400 条全部读入有界缓冲后再放行，避免靠 sleep 猜测入队进度。
+	select {
+	case <-blockEmit.waiting:
+	case <-time.After(5 * time.Second):
+		t.Fatal("pump 未进入阻塞 Emit")
+	}
+	require.Eventually(t, func() bool { return len(dataCh) == 0 }, 5*time.Second, time.Millisecond)
+
 	blockEmit.unblock()
-	time.Sleep(200 * time.Millisecond) // let drain complete
+	close(dataCh)
+	exitCh <- pty.ExitInfo{Code: 0, Reason: "natural"}
+	require.Eventually(t, func() bool {
+		for _, ev := range blockEmit.snapshot() {
+			if ev.Name == handlers.EventNameTerminalExit {
+				return true
+			}
+		}
+		return false
+	}, 5*time.Second, time.Millisecond, "pump 排空后未发出 terminal.exit")
 
 	events := blockEmit.snapshot()
 	var sawThrottle bool

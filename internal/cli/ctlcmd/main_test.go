@@ -93,16 +93,6 @@ func TestRun_UnknownSubcommand(t *testing.T) {
 	}
 }
 
-func TestRun_GivenRemovedCtlLayerWhenInvokedThenUsageError(t *testing.T) {
-	code, _, errs := runCLI([]string{"ctl", "agents"}, func(string) (string, bool) { return "", false })
-	if code != 2 {
-		t.Fatalf("code = %d, want 2", code)
-	}
-	if !strings.Contains(errs, "unknown") {
-		t.Fatalf("stderr = %q, want unknown command", errs)
-	}
-}
-
 func TestRun_SendNoWait(t *testing.T) {
 	srv := fakeControl(t, "tok")
 	code, out, errs := runCLI([]string{"send", "--agent", "planner", "ship", "it"}, envFor(srv, "tok"))

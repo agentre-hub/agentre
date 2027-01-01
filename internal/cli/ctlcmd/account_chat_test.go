@@ -131,14 +131,6 @@ func TestAccountSend_GivenDeviceOrEngineThenTheDispatchPlanPicksAndValidates(t *
 	}
 }
 
-func TestAccountSend_GivenBackendFlagThenItIsUnknown(t *testing.T) {
-	w := newWorld(t)
-	r := runWith([]string{"send", "--agent", "reviewer", "--backend", "codex-remote", "go"}, envMap(), human)
-	assert.Equal(t, exitUsage, r.code)
-	assert.Contains(t, r.stderr, "--backend")
-	assert.Empty(t, w.box.runRequests())
-}
-
 func TestAccountSend_GivenEngineWithSessionThenUsageError(t *testing.T) {
 	w := newWorld(t)
 	r := runWith([]string{"send", "--session", sessA, "--engine", "claude-main", "more"}, envMap(), human)

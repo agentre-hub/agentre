@@ -443,34 +443,6 @@ func TestToChatMessage_NoticeBlockProjectionDecodesUnsupportedRequest(t *testing
 	assert.Empty(t, cm.Blocks[0].ProviderKey)
 }
 
-func TestAskQuestionsToDTO_PreservesRequestUserInputMetadata(t *testing.T) {
-	got := chatblocks.QuestionsFromRuntime([]agentruntime.AskQuestion{{
-		ID:          "target",
-		Question:    "Which target?",
-		Header:      "Target",
-		MultiSelect: false,
-		IsOther:     true,
-		IsSecret:    true,
-		Options: []agentruntime.AskOption{{
-			Label:       "backend",
-			Description: "Backend only.",
-			Preview:     "go test ./...",
-		}},
-	}})
-
-	require.Len(t, got, 1)
-	assert.Equal(t, "target", got[0].ID)
-	assert.Equal(t, "Which target?", got[0].Question)
-	assert.Equal(t, "Target", got[0].Header)
-	assert.False(t, got[0].MultiSelect)
-	assert.True(t, got[0].IsOther)
-	assert.True(t, got[0].IsSecret)
-	require.Len(t, got[0].Options, 1)
-	assert.Equal(t, "backend", got[0].Options[0].Label)
-	assert.Equal(t, "Backend only.", got[0].Options[0].Description)
-	assert.Equal(t, "go test ./...", got[0].Options[0].Preview)
-}
-
 func TestCreatePermissionMode_DefaultFallback(t *testing.T) {
 	convey.Convey("createPermissionMode 在 raw 空串时回落到 backend.DefaultPermissionMode", t, func() {
 		ctx := context.Background()

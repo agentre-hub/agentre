@@ -1,7 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import * as pkg from "../index";
 import { TouchProvider, useTouch } from "./touch";
 
 function Probe({ touch }: { touch?: boolean }) {
@@ -24,11 +23,5 @@ describe("触屏档位上下文", () => {
     const [a, b] = screen.getAllByTestId("probe");
     expect(a).toHaveTextContent("true");
     expect(b).toHaveTextContent("false");
-  });
-
-  it("从 barrel 出得去", () => {
-    expect(["TouchProvider", "useTouch"].filter((n) => !(n in pkg))).toEqual(
-      [],
-    );
   });
 });

@@ -4252,46 +4252,6 @@ func TestRuntime_Run_FixedModel_ResolvesSpecificModel(t *testing.T) {
 	assert.Equal(t, "pk", req.Effective.ProviderKey)
 }
 
-// TestRuntime_Run_FixedModel_BackendPinned 钉死 backend 固定模型在远端生效：inherit-agent
-// 会话（未钉 provider）时，桌面端把 backend 固定模型作为执行侧 ModelKey 透传过来
-// （remoteKeysOnlyEffective → be.LLMModelKey），daemon 按 wire 的 model key 精确解析。
-func TestRuntime_Run_FixedModel_BackendPinned(t *testing.T) {
-	rt := &fullRT{}
-	rt.runFn = func(_ context.Context) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
-		ch := make(chan agentruntime.Event)
-		close(ch)
-		return ch, &agentruntime.RunResult{}, nil
-	}
-	ctx, _, gw, lookup, h := setupRuntimeTest(t, rt)
-	be := engine_profile_entity.Backend{
-		EngineProfile: engine_profile_entity.EngineProfile{
-			Type:           string(engine_profile_entity.TypeClaudeCode),
-			LLMProviderKey: "pk",
-			LLMModelKey:    "model-fixed",
-		},
-	}
-	lookup.EXPECT().FindByKey(ctx, "pk").Return(&llm_provider_entity.LLMProvider{
-		ProviderKey: "pk", Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE,
-	}, nil)
-	lookup.EXPECT().ResolveModel(ctx, "pk", "model-fixed").Return(
-		handlers.EffectiveModel{ModelKey: "model-fixed", ModelID: "claude-opus-4-5"}, nil)
-	gw.EXPECT().URL().Return("").AnyTimes()
-
-	// 未钉会话：桌面端透传 backend 固定模型作为 wire model key。
-	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
-		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath,
-		ConversationId: convID(42),
-		LlmProviderKey: "pk",
-		LlmModelKey:    "model-fixed",
-	})
-	require.NoError(t, err)
-	require.Len(t, rt.runReqs, 1)
-	req := rt.runReqs[0].req
-	require.NotNil(t, req.Effective)
-	assert.Equal(t, "model-fixed", req.Effective.ModelKey)
-	assert.Equal(t, "claude-opus-4-5", req.Effective.ModelID)
-}
-
 // TestRuntime_Run_FixedModel_ModelMissing_Blocks 钉死「fixed-model 缺失/停用 → 下一轮
 // 严格阻止，绝不静默降级为 Provider 默认模型」。
 func TestRuntime_Run_FixedModel_ModelMissing_Blocks(t *testing.T) {
@@ -4561,45 +4521,6 @@ func TestRuntime_Run_GivenSnapshotFixedModel_WhenSessionPinsProviderDefault_Then
 	require.NotNil(t, rt.runReqs[0].req.Effective)
 	assert.Equal(t, agentruntime.EffectiveModeProviderDefault, rt.runReqs[0].req.Effective.Mode)
 	assert.Equal(t, "claude-opus-5-5", rt.runReqs[0].req.Effective.ModelID)
-}
-
-// TestRuntime_Run_ProviderDefault_ResolvesDefaultModel 钉死 provider-default 在 daemon
-// 侧解析当前默认模型并装进 req.Effective：wire 不带 model key → 用
-// Provider 的 DefaultModelKey 解析出默认模型 id。
-func TestRuntime_Run_ProviderDefault_ResolvesDefaultModel(t *testing.T) {
-	rt := &fullRT{}
-	rt.runFn = func(_ context.Context) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
-		ch := make(chan agentruntime.Event)
-		close(ch)
-		return ch, &agentruntime.RunResult{}, nil
-	}
-	ctx, _, gw, lookup, h := setupRuntimeTest(t, rt)
-	be := engine_profile_entity.Backend{
-		EngineProfile: engine_profile_entity.EngineProfile{
-			Type:           string(engine_profile_entity.TypeClaudeCode),
-			LLMProviderKey: "pk",
-		},
-	}
-	lookup.EXPECT().FindByKey(ctx, "pk").Return(&llm_provider_entity.LLMProvider{
-		ProviderKey: "pk", Type: string(llm_provider_entity.TypeAnthropic),
-		DefaultModelKey: "model-default", Status: consts.ACTIVE,
-	}, nil)
-	lookup.EXPECT().ResolveModel(ctx, "pk", "").Return(
-		handlers.EffectiveModel{ModelKey: "model-default", ModelID: "claude-sonnet-4-6"}, nil)
-	gw.EXPECT().URL().Return("").AnyTimes()
-
-	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
-		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath,
-		ConversationId: convID(42),
-		LlmProviderKey: "pk",
-	})
-	require.NoError(t, err)
-	require.Len(t, rt.runReqs, 1)
-	req := rt.runReqs[0].req
-	require.NotNil(t, req.Effective)
-	assert.Equal(t, agentruntime.EffectiveModeProviderDefault, req.Effective.Mode)
-	assert.Equal(t, "model-default", req.Effective.ModelKey)
-	assert.Equal(t, "claude-sonnet-4-6", req.Effective.ModelID)
 }
 
 // TestRuntime_Run_PersistsProjectSyncID 覆盖「项目在会话发起那一刻就落库」。

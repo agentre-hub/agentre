@@ -214,19 +214,6 @@ func TestDialGatewayWithAuth_GivenLoopbackPath_DoesNotUseCredentials(t *testing.
 	assert.Empty(t, creds.invalidFor)
 }
 
-func TestRuntime_GivenGatedBackend_PassesAuthProviderAndCredentials(t *testing.T) {
-	var captured sessionSpec
-	rt := NewWithCredentials(func(_ context.Context, spec sessionSpec) (Session, error) {
-		captured = spec
-		return newFakeSession(), nil
-	}, &fakeCreds{})
-
-	out, _, err := rt.Run(context.Background(), runRequest(77))
-	require.NoError(t, err)
-	assert.Equal(t, "http://127.0.0.1:9119", captured.URL)
-	_ = out
-}
-
 func TestRuntime_GivenGatedBackend_CarriesAuthProvider(t *testing.T) {
 	var captured sessionSpec
 	rt := NewWithCredentials(func(_ context.Context, spec sessionSpec) (Session, error) {
@@ -238,6 +225,7 @@ func TestRuntime_GivenGatedBackend_CarriesAuthProvider(t *testing.T) {
 	req.Backend.HermesAuthProvider = "basic"
 	out, _, err := rt.Run(context.Background(), req)
 	require.NoError(t, err)
+	assert.Equal(t, "http://127.0.0.1:9119", captured.URL)
 	assert.Equal(t, "basic", captured.AuthProvider)
 	assert.NotNil(t, captured.Credentials)
 	_ = out

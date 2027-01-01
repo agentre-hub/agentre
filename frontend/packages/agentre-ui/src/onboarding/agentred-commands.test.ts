@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  AGENTRED_DEPLOY_DOC_URL,
   AGENTRED_IMAGE,
   AGENTRED_RELEASES_URL,
-  agentredCommands,
   agentredInstallCommand,
   agentredLoginCommand,
   agentredPairCommand,
@@ -71,30 +69,6 @@ describe("agentred 接入命令", () => {
     expect(agentredPairCommand("native")).toBe("agentred pair");
     expect(agentredPairCommand("docker")).toBe(
       "docker compose exec agentred agentred pair",
-    );
-  });
-
-  it("常驻相关的命令两端共用同一组字面量", () => {
-    expect(agentredCommands.serviceInstall).toBe(
-      "agentred service install --start",
-    );
-    expect(agentredCommands.serviceStatus).toBe("agentred service status");
-    expect(agentredCommands.serviceRestart).toBe("agentred service restart");
-    expect(agentredCommands.foregroundRun).toBe("agentred run");
-    expect(agentredCommands.composeUp).toBe("docker compose up -d");
-    expect(agentredCommands.composePs).toBe("docker compose ps");
-    expect(agentredCommands.composeLogs).toBe(
-      "docker compose logs -f agentred",
-    );
-  });
-
-  /** 挂载、端口、network_mode 这些不进界面，靠这条链接把人送到部署文档。 */
-  it("两条对外链接指向发布页与部署说明", () => {
-    expect(AGENTRED_RELEASES_URL).toBe(
-      "https://github.com/agentre-hub/agentre/releases/latest",
-    );
-    expect(AGENTRED_DEPLOY_DOC_URL).toBe(
-      "https://github.com/agentre-hub/agentre/blob/main/deploy/README.md",
     );
   });
 });

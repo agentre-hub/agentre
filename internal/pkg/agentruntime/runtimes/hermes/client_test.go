@@ -288,11 +288,6 @@ func TestProbe_GivenReadyGateway_ThenNamesEndpoint(t *testing.T) {
 	assert.Equal(t, server.URL, reply)
 }
 
-func TestProbe_GivenNoURL_ThenError(t *testing.T) {
-	_, err := Probe(context.Background(), ProbeRequest{})
-	require.Error(t, err)
-}
-
 // capabilitiesServer answers every client request on the connection and
 // records the frames it received; replyErr makes it refuse client.capabilities.
 func capabilitiesServer(t *testing.T, replyErr bool, received chan<- map[string]any) *httptest.Server {

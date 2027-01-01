@@ -187,25 +187,6 @@ describe("OrgChartPage 一屏之内", () => {
     );
   });
 
-  it("画布与列表的两套开关都不在了：没有视图切换，也没有缩放", () => {
-    renderPage();
-
-    expect(screen.queryByRole("button", { name: "Tree view" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "List view" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Zoom In" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Zoom Out" })).toBeNull();
-  });
-
-  it("遗留的 agentre.orgView.mode 值被忽略：照常渲染索引，键也没被抹掉", () => {
-    localStorage.setItem("agentre.orgView.mode", "list");
-
-    renderPage();
-
-    expect(screen.getByTestId("org-group-1")).toBeInTheDocument();
-    expect(screen.getByTestId("org-row-2")).toBeInTheDocument();
-    expect(localStorage.getItem("agentre.orgView.mode")).toBe("list");
-  });
-
   it("新建部门按钮打开新建部门对话框", async () => {
     const user = userEvent.setup();
     renderPage();

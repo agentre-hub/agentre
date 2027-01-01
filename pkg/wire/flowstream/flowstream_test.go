@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -343,35 +344,37 @@ func TestSharedScenarios(t *testing.T) {
 // Given a sender blocked waiting for credit, When the caller cancels its context,
 // Then Acquire unblocks with context.Canceled without leaking budget or stream credit.
 func TestSender_GivenBlockedOnCredit_WhenContextCanceled_ThenUnblocksCleanlyWithoutLeakingBudget(t *testing.T) {
-	budget := flowstream.NewBudget(flowstream.Limits{Bytes: 10, Messages: 2})
-	s1 := flowstream.NewSender(flowstream.Limits{Bytes: 10, Messages: 2}, budget)
-	s2 := flowstream.NewSender(flowstream.Limits{Bytes: 10, Messages: 2}, budget)
+	synctest.Test(t, func(t *testing.T) {
+		budget := flowstream.NewBudget(flowstream.Limits{Bytes: 10, Messages: 2})
+		s1 := flowstream.NewSender(flowstream.Limits{Bytes: 10, Messages: 2}, budget)
+		s2 := flowstream.NewSender(flowstream.Limits{Bytes: 10, Messages: 2}, budget)
 
-	_, err := s1.Acquire(context.Background(), []byte("1234567890"))
-	require.NoError(t, err)
-	require.Equal(t, flowstream.Progress{Bytes: 10, Messages: 1}, budget.Used())
+		_, err := s1.Acquire(context.Background(), []byte("1234567890"))
+		require.NoError(t, err)
+		require.Equal(t, flowstream.Progress{Bytes: 10, Messages: 1}, budget.Used())
 
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() {
-		_, acquireErr := s2.Acquire(ctx, []byte("abcd"))
-		done <- acquireErr
-	}()
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() {
+			_, acquireErr := s2.Acquire(ctx, []byte("abcd"))
+			done <- acquireErr
+		}()
 
-	time.Sleep(20 * time.Millisecond)
-	cancel()
-	select {
-	case gotErr := <-done:
-		assert.ErrorIs(t, gotErr, context.Canceled)
-	case <-time.After(2 * time.Second):
-		t.Fatal("Acquire did not unblock on context cancel")
-	}
+		synctest.Wait()
+		cancel()
+		select {
+		case gotErr := <-done:
+			assert.ErrorIs(t, gotErr, context.Canceled)
+		case <-time.After(2 * time.Second):
+			t.Fatal("Acquire did not unblock on context cancel")
+		}
 
-	assert.Equal(t, flowstream.Progress{}, s2.InFlight())
-	assert.Equal(t, flowstream.Progress{Bytes: 10, Messages: 1}, budget.Used())
+		assert.Equal(t, flowstream.Progress{}, s2.InFlight())
+		assert.Equal(t, flowstream.Progress{Bytes: 10, Messages: 1}, budget.Used())
 
-	s1.Close(flowstream.Outcome{Reason: "eof"})
-	assert.Equal(t, flowstream.Progress{}, budget.Used())
+		s1.Close(flowstream.Outcome{Reason: "eof"})
+		assert.Equal(t, flowstream.Progress{}, budget.Used())
+	})
 }
 
 // Given a bytes-only ByteSender (port forwarding shape), When WaitCredit blocks on a
@@ -379,61 +382,65 @@ func TestSender_GivenBlockedOnCredit_WhenContextCanceled_ThenUnblocksCleanlyWith
 // advancing ack unblocks it, absence of acks expires with context.DeadlineExceeded, and
 // Close records exactly one terminal outcome.
 func TestByteSender_GivenBytesOnlyWindow_WhenWaitingWithIdleTimeout_ThenEveryAckRefreshesDeadline(t *testing.T) {
-	s := flowstream.NewByteSender(16)
+	synctest.Test(t, func(t *testing.T) {
+		s := flowstream.NewByteSender(16)
 
-	credit, err := s.WaitCredit(context.Background(), 50*time.Millisecond)
-	require.NoError(t, err)
-	assert.Equal(t, int64(16), credit)
-	require.NoError(t, s.Commit(16))
+		credit, err := s.WaitCredit(context.Background(), 50*time.Millisecond)
+		require.NoError(t, err)
+		assert.Equal(t, int64(16), credit)
+		require.NoError(t, s.Commit(16))
 
-	// No ack at all -> idle timeout expires.
-	_, err = s.WaitCredit(context.Background(), 30*time.Millisecond)
-	assert.ErrorIs(t, err, context.DeadlineExceeded)
+		// No ack at all -> idle timeout expires.
+		_, err = s.WaitCredit(context.Background(), 30*time.Millisecond)
+		assert.ErrorIs(t, err, context.DeadlineExceeded)
 
-	// Repeated identical/backward acks keep WaitCredit alive past idleTimeout.
-	waitDone := make(chan struct {
-		credit int64
-		err    error
-	}, 1)
-	go func() {
-		c, werr := s.WaitCredit(context.Background(), 80*time.Millisecond)
-		waitDone <- struct {
+		// Repeated identical/backward acks keep WaitCredit alive past idleTimeout.
+		waitDone := make(chan struct {
 			credit int64
 			err    error
-		}{c, werr}
-	}()
+		}, 1)
+		go func() {
+			c, werr := s.WaitCredit(context.Background(), 80*time.Millisecond)
+			waitDone <- struct {
+				credit int64
+				err    error
+			}{c, werr}
+		}()
+		synctest.Wait()
 
-	for i := 0; i < 6; i++ {
-		time.Sleep(25 * time.Millisecond)
-		require.NoError(t, s.Ack(0))
-	}
-	select {
-	case res := <-waitDone:
-		t.Fatalf("duplicate acks should have kept WaitCredit alive, got credit=%d err=%v", res.credit, res.err)
-	default:
-	}
+		for i := 0; i < 6; i++ {
+			time.Sleep(25 * time.Millisecond)
+			require.NoError(t, s.Ack(0))
+			synctest.Wait()
+		}
+		select {
+		case res := <-waitDone:
+			t.Fatalf("duplicate acks should have kept WaitCredit alive, got credit=%d err=%v", res.credit, res.err)
+		default:
+		}
 
-	// Negative ack rejected.
-	assert.ErrorIs(t, s.Ack(-1), flowstream.ErrInvalidAck)
+		// Negative ack rejected.
+		assert.ErrorIs(t, s.Ack(-1), flowstream.ErrInvalidAck)
 
-	// Advancing ack unblocks WaitCredit with exact freed bytes; beyond-sent clamps.
-	require.NoError(t, s.Ack(10))
-	select {
-	case res := <-waitDone:
-		require.NoError(t, res.err)
-		assert.Equal(t, int64(10), res.credit)
-	case <-time.After(2 * time.Second):
-		t.Fatal("WaitCredit did not unblock after advancing Ack")
-	}
-	require.NoError(t, s.Ack(999))
-	assert.Equal(t, int64(0), s.InFlight())
+		// Advancing ack unblocks WaitCredit with exact freed bytes; beyond-sent clamps.
+		require.NoError(t, s.Ack(10))
+		select {
+		case res := <-waitDone:
+			require.NoError(t, res.err)
+			assert.Equal(t, int64(10), res.credit)
+		case <-time.After(2 * time.Second):
+			t.Fatal("WaitCredit did not unblock after advancing Ack")
+		}
+		require.NoError(t, s.Ack(999))
+		assert.Equal(t, int64(0), s.InFlight())
 
-	assert.True(t, s.Close(flowstream.Outcome{Reason: "eof"}))
-	assert.False(t, s.Close(flowstream.Outcome{Reason: "late"}))
-	out, closed := s.Outcome()
-	require.True(t, closed)
-	assert.Equal(t, "eof", out.Reason)
-	assert.ErrorIs(t, s.Commit(1), flowstream.ErrClosed)
+		assert.True(t, s.Close(flowstream.Outcome{Reason: "eof"}))
+		assert.False(t, s.Close(flowstream.Outcome{Reason: "late"}))
+		out, closed := s.Outcome()
+		require.True(t, closed)
+		assert.Equal(t, "eof", out.Reason)
+		assert.ErrorIs(t, s.Commit(1), flowstream.ErrClosed)
+	})
 }
 
 // Given a receiver with DeliverBatch, When any message in the batch violates sequence or
@@ -692,111 +699,118 @@ func TestBudget_GivenConcurrentCancelAckAndCloseRaces_ThenZeroLeakAndExactBudget
 // smaller caller behind the large waiter so the large request cannot starve; once enough
 // budget is released, the large waiter is granted before the small waiter.
 func TestBudget_GivenQueuedLargeWaiter_WhenSmallCallerArrives_ThenLargeIsNotStarved(t *testing.T) {
-	budget := flowstream.NewBudget(flowstream.Limits{Bytes: 10, Messages: 4})
-	holder := flowstream.NewSender(flowstream.Limits{Bytes: 10, Messages: 4}, budget)
-	large := flowstream.NewSender(flowstream.Limits{Bytes: 10, Messages: 4}, budget)
-	small := flowstream.NewSender(flowstream.Limits{Bytes: 10, Messages: 4}, budget)
-	t.Cleanup(func() {
-		holder.Close(flowstream.Outcome{Reason: "cleanup"})
-		large.Close(flowstream.Outcome{Reason: "cleanup"})
-		small.Close(flowstream.Outcome{Reason: "cleanup"})
+	synctest.Test(t, func(t *testing.T) {
+		budget := flowstream.NewBudget(flowstream.Limits{Bytes: 10, Messages: 4})
+		holder := flowstream.NewSender(flowstream.Limits{Bytes: 10, Messages: 4}, budget)
+		large := flowstream.NewSender(flowstream.Limits{Bytes: 10, Messages: 4}, budget)
+		small := flowstream.NewSender(flowstream.Limits{Bytes: 10, Messages: 4}, budget)
+		t.Cleanup(func() {
+			holder.Close(flowstream.Outcome{Reason: "cleanup"})
+			large.Close(flowstream.Outcome{Reason: "cleanup"})
+			small.Close(flowstream.Outcome{Reason: "cleanup"})
+		})
+
+		// Hold 6 of 10 bytes (4 bytes remain free).
+		_, err := holder.Acquire(context.Background(), []byte("123456"))
+		require.NoError(t, err)
+
+		order := make(chan string, 2)
+		largeDone := make(chan error, 1)
+		go func() {
+			_, aerr := large.Acquire(context.Background(), []byte("12345678"))
+			if aerr == nil {
+				order <- "large"
+			}
+			largeDone <- aerr
+		}()
+		synctest.Wait()
+
+		// Small caller only needs 2 bytes (which fits in the 4 free bytes), but strict FIFO
+		// must queue it behind large so large cannot be starved.
+		smallDone := make(chan error, 1)
+		go func() {
+			_, aerr := small.Acquire(context.Background(), []byte("ab"))
+			if aerr == nil {
+				order <- "small"
+			}
+			smallDone <- aerr
+		}()
+		synctest.Wait()
+
+		select {
+		case gotErr := <-smallDone:
+			t.Fatalf("small caller barged ahead of queued large waiter (err=%v)", gotErr)
+		default:
+		}
+
+		// Releasing 2 more bytes (total 6 free) still does not fit large (8 bytes), so
+		// grantLocked must stop at large and not let small pass it.
+		require.NoError(t, holder.Ack(flowstream.Progress{Bytes: 2, Messages: 0}))
+		synctest.Wait()
+		select {
+		case gotErr := <-smallDone:
+			t.Fatalf("small waiter passed queued large waiter during partial release (err=%v)", gotErr)
+		default:
+		}
+
+		// Releasing the remaining 4 bytes frees all 10 bytes: large (8) + small (2) both fit in FIFO order.
+		require.NoError(t, holder.Ack(flowstream.Progress{Bytes: 6, Messages: 1}))
+		require.NoError(t, <-largeDone)
+		require.NoError(t, <-smallDone)
+		assert.Equal(t, flowstream.Progress{Bytes: 10, Messages: 2}, budget.Used())
 	})
-
-	// Hold 6 of 10 bytes (4 bytes remain free).
-	_, err := holder.Acquire(context.Background(), []byte("123456"))
-	require.NoError(t, err)
-
-	order := make(chan string, 2)
-	largeDone := make(chan error, 1)
-	go func() {
-		_, aerr := large.Acquire(context.Background(), []byte("12345678"))
-		if aerr == nil {
-			order <- "large"
-		}
-		largeDone <- aerr
-	}()
-	time.Sleep(25 * time.Millisecond)
-
-	// Small caller only needs 2 bytes (which fits in the 4 free bytes), but strict FIFO
-	// must queue it behind large so large cannot be starved.
-	smallDone := make(chan error, 1)
-	go func() {
-		_, aerr := small.Acquire(context.Background(), []byte("ab"))
-		if aerr == nil {
-			order <- "small"
-		}
-		smallDone <- aerr
-	}()
-
-	select {
-	case gotErr := <-smallDone:
-		t.Fatalf("small caller barged ahead of queued large waiter (err=%v)", gotErr)
-	case <-time.After(30 * time.Millisecond):
-	}
-
-	// Releasing 2 more bytes (total 6 free) still does not fit large (8 bytes), so
-	// grantLocked must stop at large and not let small pass it.
-	require.NoError(t, holder.Ack(flowstream.Progress{Bytes: 2, Messages: 0}))
-	select {
-	case gotErr := <-smallDone:
-		t.Fatalf("small waiter passed queued large waiter during partial release (err=%v)", gotErr)
-	case <-time.After(30 * time.Millisecond):
-	}
-
-	// Releasing the remaining 4 bytes frees all 10 bytes: large (8) + small (2) both fit in FIFO order.
-	require.NoError(t, holder.Ack(flowstream.Progress{Bytes: 6, Messages: 1}))
-	require.NoError(t, <-largeDone)
-	require.NoError(t, <-smallDone)
-	assert.Equal(t, flowstream.Progress{Bytes: 10, Messages: 2}, budget.Used())
 }
 
 // Given a large waiter queued at the head of a shared budget and a smaller waiter queued
 // behind it that fits in the currently available budget, When the head waiter's context
 // is canceled, Then the smaller waiter behind it proceeds at once.
 func TestBudget_GivenQueuedLargeWaiterAtHead_WhenCanceled_ThenWaitingSmallProceedsAtOnce(t *testing.T) {
-	budget := flowstream.NewBudget(flowstream.Limits{Bytes: 10, Messages: 4})
-	holder := flowstream.NewSender(flowstream.Limits{Bytes: 10, Messages: 4}, budget)
-	large := flowstream.NewSender(flowstream.Limits{Bytes: 10, Messages: 4}, budget)
-	small := flowstream.NewSender(flowstream.Limits{Bytes: 10, Messages: 4}, budget)
-	t.Cleanup(func() {
-		holder.Close(flowstream.Outcome{Reason: "cleanup"})
-		large.Close(flowstream.Outcome{Reason: "cleanup"})
-		small.Close(flowstream.Outcome{Reason: "cleanup"})
+	synctest.Test(t, func(t *testing.T) {
+		budget := flowstream.NewBudget(flowstream.Limits{Bytes: 10, Messages: 4})
+		holder := flowstream.NewSender(flowstream.Limits{Bytes: 10, Messages: 4}, budget)
+		large := flowstream.NewSender(flowstream.Limits{Bytes: 10, Messages: 4}, budget)
+		small := flowstream.NewSender(flowstream.Limits{Bytes: 10, Messages: 4}, budget)
+		t.Cleanup(func() {
+			holder.Close(flowstream.Outcome{Reason: "cleanup"})
+			large.Close(flowstream.Outcome{Reason: "cleanup"})
+			small.Close(flowstream.Outcome{Reason: "cleanup"})
+		})
+
+		_, err := holder.Acquire(context.Background(), []byte("123456"))
+		require.NoError(t, err)
+
+		largeCtx, cancelLarge := context.WithCancel(context.Background())
+		largeDone := make(chan error, 1)
+		go func() {
+			_, aerr := large.Acquire(largeCtx, []byte("12345678"))
+			largeDone <- aerr
+		}()
+		synctest.Wait()
+
+		smallDone := make(chan error, 1)
+		go func() {
+			_, aerr := small.Acquire(context.Background(), []byte("ab"))
+			smallDone <- aerr
+		}()
+		synctest.Wait()
+
+		select {
+		case gotErr := <-smallDone:
+			t.Fatalf("small waiter should be queued behind large until large cancels (err=%v)", gotErr)
+		default:
+		}
+
+		// Canceling the head waiter must immediately unblock small without any further ack.
+		cancelLarge()
+		assert.ErrorIs(t, <-largeDone, context.Canceled)
+		select {
+		case gotErr := <-smallDone:
+			require.NoError(t, gotErr)
+		case <-time.After(2 * time.Second):
+			t.Fatal("small waiter stayed blocked after head waiter canceled")
+		}
+		assert.Equal(t, flowstream.Progress{Bytes: 8, Messages: 2}, budget.Used())
 	})
-
-	_, err := holder.Acquire(context.Background(), []byte("123456"))
-	require.NoError(t, err)
-
-	largeCtx, cancelLarge := context.WithCancel(context.Background())
-	largeDone := make(chan error, 1)
-	go func() {
-		_, aerr := large.Acquire(largeCtx, []byte("12345678"))
-		largeDone <- aerr
-	}()
-	time.Sleep(25 * time.Millisecond)
-
-	smallDone := make(chan error, 1)
-	go func() {
-		_, aerr := small.Acquire(context.Background(), []byte("ab"))
-		smallDone <- aerr
-	}()
-
-	select {
-	case gotErr := <-smallDone:
-		t.Fatalf("small waiter should be queued behind large until large cancels (err=%v)", gotErr)
-	case <-time.After(30 * time.Millisecond):
-	}
-
-	// Canceling the head waiter must immediately unblock small without any further ack.
-	cancelLarge()
-	assert.ErrorIs(t, <-largeDone, context.Canceled)
-	select {
-	case gotErr := <-smallDone:
-		require.NoError(t, gotErr)
-	case <-time.After(2 * time.Second):
-		t.Fatal("small waiter stayed blocked after head waiter canceled")
-	}
-	assert.Equal(t, flowstream.Progress{Bytes: 8, Messages: 2}, budget.Used())
 }
 
 // Given a stream that has exhausted its own per-stream credit and calls Acquire for a
@@ -804,37 +818,40 @@ func TestBudget_GivenQueuedLargeWaiterAtHead_WhenCanceled_ThenWaitingSmallProcee
 // same shared budget, Then the stalled stream never enters the budget queue and never
 // holds up the active stream.
 func TestBudget_GivenStreamLacksOwnCredit_ThenNeverBlocksOtherStreamsOnSharedBudget(t *testing.T) {
-	budget := flowstream.NewBudget(flowstream.Limits{Bytes: 20, Messages: 4})
-	stalled := flowstream.NewSender(flowstream.Limits{Bytes: 10, Messages: 2}, budget)
-	active := flowstream.NewSender(flowstream.Limits{Bytes: 10, Messages: 2}, budget)
-	t.Cleanup(func() {
-		stalled.Close(flowstream.Outcome{Reason: "cleanup"})
-		active.Close(flowstream.Outcome{Reason: "cleanup"})
+	synctest.Test(t, func(t *testing.T) {
+		budget := flowstream.NewBudget(flowstream.Limits{Bytes: 20, Messages: 4})
+		stalled := flowstream.NewSender(flowstream.Limits{Bytes: 10, Messages: 2}, budget)
+		active := flowstream.NewSender(flowstream.Limits{Bytes: 10, Messages: 2}, budget)
+		stalledDone := make(chan error, 1)
+		t.Cleanup(func() {
+			stalled.Close(flowstream.Outcome{Reason: "cleanup"})
+			active.Close(flowstream.Outcome{Reason: "cleanup"})
+			<-stalledDone
+		})
+
+		// Stalled fills its own 10-byte window.
+		_, err := stalled.Acquire(context.Background(), []byte("1234567890"))
+		require.NoError(t, err)
+
+		// Stalled requests another 10 bytes (lacks its own stream credit).
+		go func() {
+			_, aerr := stalled.Acquire(context.Background(), []byte("abcdefghij"))
+			stalledDone <- aerr
+		}()
+		synctest.Wait()
+
+		// Active stream must still acquire and ack repeatedly on the remaining 10 bytes.
+		for i := 0; i < 3; i++ {
+			msg, aerr := active.Acquire(context.Background(), []byte("1234"))
+			require.NoError(t, aerr)
+			require.NoError(t, active.Ack(flowstream.Progress{Bytes: int64(msg.Seq) * 4, Messages: int64(msg.Seq)}))
+		}
+		select {
+		case gotErr := <-stalledDone:
+			t.Fatalf("stalled stream unexpectedly returned %v", gotErr)
+		default:
+		}
 	})
-
-	// Stalled fills its own 10-byte window.
-	_, err := stalled.Acquire(context.Background(), []byte("1234567890"))
-	require.NoError(t, err)
-
-	// Stalled requests another 10 bytes (lacks its own stream credit).
-	stalledDone := make(chan error, 1)
-	go func() {
-		_, aerr := stalled.Acquire(context.Background(), []byte("abcdefghij"))
-		stalledDone <- aerr
-	}()
-	time.Sleep(25 * time.Millisecond)
-
-	// Active stream must still acquire and ack repeatedly on the remaining 10 bytes.
-	for i := 0; i < 3; i++ {
-		msg, aerr := active.Acquire(context.Background(), []byte("1234"))
-		require.NoError(t, aerr)
-		require.NoError(t, active.Ack(flowstream.Progress{Bytes: int64(msg.Seq) * 4, Messages: int64(msg.Seq)}))
-	}
-	select {
-	case gotErr := <-stalledDone:
-		t.Fatalf("stalled stream unexpectedly returned %v", gotErr)
-	default:
-	}
 }
 
 // Given messages still in flight, When a caller waits for them to be acknowledged, Then

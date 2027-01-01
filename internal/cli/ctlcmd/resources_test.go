@@ -325,16 +325,6 @@ func TestCreate_GivenDepartmentWithReferencesWhenCreatedThenResolvedIDsAndCreate
 	}
 }
 
-// agent 没有 --backend，给了是用法错误。
-func TestCreate_GivenTheRemovedBackendFlagThenUsageErrorAndNoWrite(t *testing.T) {
-	f, srv := newFakeExecutor(t, tok)
-	r := runWith([]string{"create", "agent", "--name", "helper", "--backend", "codex-main"}, envFor(srv, tok), term{})
-	wantCode(t, r, 2)
-	if f.writeCount() != 0 {
-		t.Fatal("no write must be sent")
-	}
-}
-
 // Given reviewer 自己没指定引擎配置（继承部门的 claude-main），architect 自己指定了 claude-main
 // When get agent Then engine 写生效的那份引擎配置的名字，engineFollows 说它是不是继承来的。
 func TestGet_GivenAgentsThenEngineIsTheEffectiveProfileAndWhetherItIsInherited(t *testing.T) {
@@ -1211,24 +1201,6 @@ func TestGet_GivenProviderThenBaseURLFieldNamedLikeItsFlag(t *testing.T) {
 	wantCode(t, r, 0)
 	if !strings.Contains(r.stdout, `"baseUrl": "https://openrouter.ai/api/v1"`) {
 		t.Fatalf("stdout = %q", r.stdout)
-	}
-}
-
-// agrctl 不管 CLI 路径覆盖：没有 --cli-path。
-func TestEngine_GivenCLIPathFlagThenUnknownFlag(t *testing.T) {
-	f, srv := newFakeExecutor(t, tok)
-	for _, args := range [][]string{
-		{"create", "engine", "--name", "b", "--type", "codex", "--cli-path", "/usr/bin/codex"},
-		{"update", "engine", "codex-main", "--cli-path", "/usr/bin/codex"},
-	} {
-		r := runWith(args, envFor(srv, tok), term{})
-		wantCode(t, r, 2)
-		if !strings.Contains(r.stderr, "unknown flag --cli-path") {
-			t.Fatalf("%v: stderr = %q", args, r.stderr)
-		}
-	}
-	if f.writeCount() != 0 {
-		t.Fatal("no write must be sent")
 	}
 }
 

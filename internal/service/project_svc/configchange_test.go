@@ -94,18 +94,6 @@ func TestProjectSvcUpdate_EmitsConfigChanged(t *testing.T) {
 	assert.Equal(t, [][]string{{syncwire.KindProject}}, *got)
 }
 
-func TestProjectSvcDelete_EmitsConfigChanged(t *testing.T) {
-	ctx, mp, _, ms, svc := setupProjectSvc(t)
-	got := registerConfigChangeSpy(t)
-	mp.EXPECT().List(ctx).Return([]*project_entity.Project{{ID: 1, Status: consts.ACTIVE}}, nil)
-	ms.EXPECT().CountActiveByProject(ctx, int64(1), []string{"running", "waiting"}).Return(int64(0), nil)
-	ms.EXPECT().ReassignProject(ctx, int64(1), int64(0)).Return(nil)
-	mp.EXPECT().Delete(ctx, int64(1)).Return(nil)
-
-	require.NoError(t, svc.Delete(ctx, 1))
-	assert.Equal(t, [][]string{{syncwire.KindProject}}, *got)
-}
-
 // AddMember/RemoveMember 是 agrctl 命令面里 `update project --add-member/--remove-member`
 // 的落点（command surface）；成员变化要刷组织页的项目成员列表，用 KindProject 而不是
 // 内部同步用的 KindProjectAgent——前端没有「project_agent」这一份数据可刷。

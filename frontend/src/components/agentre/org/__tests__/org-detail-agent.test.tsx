@@ -122,12 +122,6 @@ afterEach(() => {
 });
 
 describe("OrgDetailAgent", () => {
-  it("does not render role or initials inputs", () => {
-    renderPanel();
-    expect(screen.queryByLabelText("agent-role")).toBeNull();
-    expect(screen.queryByLabelText("agent-initials")).toBeNull();
-  });
-
   it("renders identity fields and all sixteen colors inside the shared mark popover", async () => {
     const user = userEvent.setup();
     renderPanel();
@@ -149,17 +143,6 @@ describe("OrgDetailAgent", () => {
     for (const name of ["Presets", "Icons", "Letters", "Image"]) {
       expect(screen.getByRole("tab", { name })).toBeInTheDocument();
     }
-  });
-
-  // 不写「向用户解释我们设计」的说明文字，systemPromptHint 点名要删。
-  // 「风格 / 语气 / 边界都写进 system prompt —— 不另设字段」讲的是我们没做什么，
-  // 用户此刻做决定用不上它；约束该由控件表达。保留的是当下要用的信息（离线说明、
-  // 不可用原因、部门删除两策略），它们各有自己的守卫。
-  it("Given the behavior column, When it renders, Then the system prompt carries no design-explaining hint", () => {
-    renderPanel();
-    expect(screen.getByLabelText("System Prompt")).toBeInTheDocument();
-    expect(screen.queryByText(/No separate fields are used/)).toBeNull();
-    expect(screen.queryByText(/Put style, tone, and boundaries/)).toBeNull();
   });
 
   it("counts non-whitespace chars in system prompt", async () => {
@@ -302,12 +285,6 @@ describe("OrgDetailAgent", () => {
   });
 
   describe("OrgDetailAgent auto-save", () => {
-    it("removes the cancel and save footer buttons", () => {
-      renderPanel();
-      expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
-      expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
-    });
-
     it("saves the name on blur", async () => {
       const { onUpdate } = renderPanel();
       const input = screen.getByLabelText("Name");

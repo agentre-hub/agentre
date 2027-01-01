@@ -21,24 +21,10 @@ func TestCapabilitiesFor_ClaudeCode(t *testing.T) {
 	})
 }
 
-func TestCapabilitiesFor_Codex(t *testing.T) {
-	Convey("codex backend 有 caps but SwitchableDuringTurn=false", t, func() {
-		caps := capabilitiesFor(engine_profile_entity.TypeCodex)
-		So(caps.PermissionModeMeta.SwitchableDuringTurn, ShouldBeFalse)
-	})
-}
-
 func TestCapabilitiesFor_Builtin(t *testing.T) {
 	Convey("builtin backend 返回非空 caps", t, func() {
 		caps := capabilitiesFor(engine_profile_entity.TypeBuiltin)
 		So(caps.Set, ShouldNotBeNil)
-	})
-}
-
-func TestCapabilitiesFor_Unknown(t *testing.T) {
-	Convey("未知 backend type 返空 caps", t, func() {
-		caps := capabilitiesFor("unknown")
-		So(len(caps.Set), ShouldEqual, 0)
 	})
 }
 

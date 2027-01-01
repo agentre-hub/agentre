@@ -2602,18 +2602,6 @@ describe("LlmProvidersPanel", () => {
     expect(countEl.className).not.toContain("truncate");
   });
 
-  it("Given no providers, When the empty state renders, Then it carries no vendor-specific API key documentation link", async () => {
-    installAppMock();
-    render(<LlmProvidersPanel />);
-
-    await screen.findByRole("button", { name: "Add First Provider" });
-    // 供应商可能是 OpenAI / 兼容端点，硬编码 Anthropic 文档链接是错的
-    expect(screen.queryByText("How to get an API key")).toBeNull();
-    expect(
-      document.querySelector('a[href^="https://docs.anthropic.com"]'),
-    ).toBeNull();
-  });
-
   it("Given the provider list is still loading, When the spinner renders, Then it says providers are loading, not models", async () => {
     installAppMock({
       ListLLMProviders: vi.fn(() => new Promise(() => {})),

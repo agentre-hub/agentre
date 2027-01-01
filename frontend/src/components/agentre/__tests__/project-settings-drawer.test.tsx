@@ -709,17 +709,6 @@ describe("父项目", () => {
   });
 });
 
-describe("这一端没有的那一格", () => {
-  it("「危险」那一页没了，删除入口只剩组头 ⋮", async () => {
-    mockProject();
-    renderDrawer();
-    await screen.findByTestId("project-section-identity");
-    expect(
-      screen.queryByRole("button", { name: /Delete Project/i }),
-    ).toBeNull();
-  });
-});
-
 describe("Agentre 托管接缝", () => {
   const hostingBindings = {
     ProjectHostingGet: vi.fn(),

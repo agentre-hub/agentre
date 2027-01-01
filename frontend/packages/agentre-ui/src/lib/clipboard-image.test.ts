@@ -235,17 +235,3 @@ describe("copyImageWithToast", () => {
     );
   });
 });
-
-describe("复制图片的对外契约", () => {
-  it("宿主装口与复制入口从 barrel 出得去", async () => {
-    const pkg = await import("../index");
-    const missing = [
-      "copyImageToClipboard",
-      "copyImageWithToast",
-      "imageToPngBlob",
-      "setClipboardImageWriter",
-    ].filter((name) => !(name in pkg));
-
-    expect(missing).toEqual([]);
-  });
-});

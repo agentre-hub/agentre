@@ -338,14 +338,6 @@ describe("正文色对它落到的每个表面都达标", () => {
       ).toBeGreaterThanOrEqual(TEXT_MIN);
     }
   });
-
-  it("装饰色没有混进正文表", () => {
-    // 它不承载信息，只保证 3:1 的非文本对比度，进不了要 4.5 的正文表——真出现
-    // 说明有人把「要读的东西」判成了装饰，或者反过来。
-    expect(TEXT_SURFACES.map(([t]) => t)).not.toContain(
-      "--decorative-foreground",
-    );
-  });
 });
 
 /**

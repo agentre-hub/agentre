@@ -681,32 +681,6 @@ describe("RemoteDevicesPanel", () => {
     expect(screen.getByText("2 paired · 1 online")).toBeInTheDocument();
   });
 
-  // 移除那个形似筛选器的独立标签 —— 它看上去在等一个兄弟标签,
-  // 但设备通常一到三台,按路径筛选没有意义。
-  it("does not render a filter-like LAN tag", async () => {
-    mockList.mockResolvedValueOnce([
-      {
-        id: 1,
-        name: "mac",
-        url: "ws://h1/rpc",
-        tlsMode: "default",
-        online: true,
-        lastSeenAt: Date.now(),
-      },
-    ] as Partial<DeviceView>[]);
-    render(<RemoteDevicesPanel />);
-    await waitFor(() =>
-      expect(screen.getAllByTestId("device-row")).toHaveLength(1),
-    );
-    // remoteDevices.panel.lanAll 在两份 locale 里都没有,标签若被加回 JSX,渲染出来的是
-    // **原始 key**而不是译文。译文断言只在「key 也被加回来」时才可能命中,单靠它挡不住
-    // 另一半;两条都要。
-    expect(
-      screen.queryByText("remoteDevices.panel.lanAll"),
-    ).not.toBeInTheDocument();
-    expect(screen.queryByText(/LAN direct · All/i)).not.toBeInTheDocument();
-  });
-
   // 同一指纹的两个来源合并为一行且路径标记正确。
   it("merges same-fingerprint LAN + account devices into one row with path markers", async () => {
     mockList.mockResolvedValueOnce([

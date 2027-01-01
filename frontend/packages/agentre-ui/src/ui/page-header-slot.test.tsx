@@ -8,7 +8,6 @@ import {
   createMockAppsPort,
   sampleRunningProgramApp,
 } from "../apps/__testing__/fixtures";
-import * as pkg from "../index";
 import { MarketView } from "../market/market-view";
 import {
   createMockPluginsPort,
@@ -154,13 +153,5 @@ describe("宿主页头插槽", () => {
     ).toBeInTheDocument();
     await userEvent.click(within(header).getByText("host-back"));
     expect(onSelect).toHaveBeenCalledWith(null);
-  });
-
-  it("从 barrel 出得去", () => {
-    expect(
-      ["PageHeaderSlotProvider", "usePageHeaderSlot"].filter(
-        (n) => !(n in pkg),
-      ),
-    ).toEqual([]);
   });
 });

@@ -393,6 +393,7 @@ func TestCtlSend_GivenRemoteParent_WhenAgentredDisconnects_ThenTheTerminalStateS
 			case <-time.After(time.Second):
 			}
 			So(returned, ShouldBeTrue)
+			So(eventually(func() bool { return len(remoteWarns(logs)) >= 1 }), ShouldBeTrue)
 			time.Sleep(30 * time.Millisecond) // 让重试再失败几次:warn 仍只有一条
 			So(countEvents[agentruntime.SubagentDone](inj.all()), ShouldBeEmpty)
 

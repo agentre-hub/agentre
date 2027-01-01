@@ -20,23 +20,6 @@ func TestCapabilitiesHas(t *testing.T) {
 	})
 }
 
-func TestPermissionModeMeta(t *testing.T) {
-	Convey("PermissionModeMeta 结构化字段", t, func() {
-		c := Capabilities{
-			Set: map[Capability]bool{CapSetPermission: true},
-			PermissionModeMeta: PermissionModeMeta{
-				AllowedModes:         []string{"default", "plan"},
-				DefaultMode:          "default",
-				SwitchableDuringTurn: false,
-			},
-		}
-		So(c.PermissionModeMeta.AllowedModes, ShouldContain, "plan")
-		So(c.PermissionModeMeta.DefaultMode, ShouldEqual, "default")
-		So(c.PermissionModeMeta.SwitchableDuringTurn, ShouldBeFalse)
-		So(c.Has(CapSetPermission), ShouldBeTrue)
-	})
-}
-
 func TestCapabilityWireStrings(t *testing.T) {
 	Convey("Capability wire 字符串值固定 (前端依赖)", t, func() {
 		So(string(CapSteer), ShouldEqual, "steer")

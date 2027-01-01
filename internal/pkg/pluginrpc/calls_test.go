@@ -1028,6 +1028,17 @@ func (p *rawPeer) end(t *testing.T, end *agentrewire.PluginCallEndNotification) 
 	require.NoError(t, p.conn.Notify(&agentrewire.RpcNotification{Payload: &agentrewire.RpcNotification_PluginCallEnd{PluginCallEnd: end}}))
 }
 
+func (p *rawPeer) waitEnd(t *testing.T) *agentrewire.PluginCallEndNotification {
+	t.Helper()
+	select {
+	case end := <-p.ends:
+		return end
+	case <-time.After(10 * time.Second):
+		t.Fatal("等待调用结束通知超时")
+		return nil
+	}
+}
+
 func rawText(seq uint64, data string) *agentrewire.PluginCallMessage {
 	return &agentrewire.PluginCallMessage{Seq: seq, Type: "text", Data: []byte(data)}
 }
@@ -1048,26 +1059,29 @@ func TestRemoteCall_GivenAPeerThatBreaksTheRules_ThenOnlyThatCallEnds(t *testing
 		return req.CallID
 	}
 	healthy := open("live", "echo", "healthy")
+	// 等插件进程真正登记好 healthy 调用，再做后续违规子用例与结束通知。
+	d.waitNote(t, "ready-healthy")
 	burst := make([]*agentrewire.PluginCallMessage, 0, plugingate.SurfaceCallWindowMessages+1)
 	for i := range plugingate.SurfaceCallWindowMessages + 1 {
 		burst = append(burst, rawText(uint64(i+1), "x"))
 	}
-	for name, tc := range map[string]struct {
+	for _, tc := range []struct {
+		name       string
 		tool, mode string
 		send       []*agentrewire.PluginCallMessage
 		want       plugingate.CallCode
 	}{
-		"binary message":     {"live", "echo", []*agentrewire.PluginCallMessage{{Seq: 1, Type: "binary", Data: []byte{0xff}}}, plugingate.CallBinaryUnsupported},
-		"not UTF-8":          {"live", "echo", []*agentrewire.PluginCallMessage{{Seq: 1, Type: "text", Data: []byte{0xff}}}, plugingate.CallInvalidMessage},
-		"oversized message":  {"live", "echo", []*agentrewire.PluginCallMessage{rawText(1, strings.Repeat("x", plugingate.MaxSurfaceCallMessageBytes+1))}, plugingate.CallMessageTooLarge},
-		"a message was lost": {"live", "echo", []*agentrewire.PluginCallMessage{rawText(2, "x")}, plugingate.CallConnectionLost},
-		"ignores the window": {"live", "stuck_receive", burst, plugingate.CallOverflow},
-		"ordinary tool":      {"plain", "wait", []*agentrewire.PluginCallMessage{rawText(1, "x")}, plugingate.CallNotHeldOpen},
+		{"binary message", "live", "echo", []*agentrewire.PluginCallMessage{{Seq: 1, Type: "binary", Data: []byte{0xff}}}, plugingate.CallBinaryUnsupported},
+		{"not UTF-8", "live", "echo", []*agentrewire.PluginCallMessage{{Seq: 1, Type: "text", Data: []byte{0xff}}}, plugingate.CallInvalidMessage},
+		{"oversized message", "live", "echo", []*agentrewire.PluginCallMessage{rawText(1, strings.Repeat("x", plugingate.MaxSurfaceCallMessageBytes+1))}, plugingate.CallMessageTooLarge},
+		{"a message was lost", "live", "echo", []*agentrewire.PluginCallMessage{rawText(2, "x")}, plugingate.CallConnectionLost},
+		{"ignores the window", "live", "stuck_receive", burst, plugingate.CallOverflow},
+		{"ordinary tool", "plain", "wait", []*agentrewire.PluginCallMessage{rawText(1, "x")}, plugingate.CallNotHeldOpen},
 	} {
-		t.Run(name, func(t *testing.T) {
-			id := open(tc.tool, tc.mode, strings.ReplaceAll(name, " ", "-"))
+		t.Run(tc.name, func(t *testing.T) {
+			id := open(tc.tool, tc.mode, strings.ReplaceAll(tc.name, " ", "-"))
 			peer.messages(t, id, tc.send...)
-			end := <-peer.ends
+			end := peer.waitEnd(t)
 			assert.Equal(t, id, end.GetCallId())
 			assert.Equal(t, string(tc.want), end.GetReason())
 		})

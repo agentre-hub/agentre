@@ -354,9 +354,12 @@ func TestIntegration_TLS_AllModes(t *testing.T) {
 	})
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 	errCh := make(chan error, 1)
 	go func() { errCh <- d.Run(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		awaitDaemonStopped(t, errCh)
+	})
 	require.Eventually(t, func() bool {
 		d.mu.RLock()
 		ready := d.lan != nil && d.lan.Addr() != ""
@@ -1603,20 +1606,24 @@ func TestIntegration_SameDeviceHeartbeatDoesNotStealRuntimeHandler(t *testing.T)
 // that does NOT implement the corresponding sub-interface, asserting that the
 // daemon returns ErrUnsupported, the wire layer maps it to a typed RPC error
 // code -32012, and the *remote.Runtime client rehydrates it back to the
-// sentinel for errors.Is. pacedBackendRunner implements Steerer + Aborter but
-// NOT PermissionModeSetter, so SetPermissionMode is the test vehicle.
+// sentinel for errors.Is. gatedBackendRunner implements Runtime but NOT
+// PermissionModeSetter, so SetPermissionMode is the test vehicle.
 func TestIntegration_ErrorCodeRehydration(t *testing.T) {
-	rig := bootRemoteRig(t, []agentruntime.Event{
-		// Hold the turn open long enough for the SetPermissionMode RPC to be
-		// dispatched against a still-live session.
-		agentruntime.TextDelta{Text: "warming"},
-		agentruntime.TextDelta{Text: " up"},
-		agentruntime.Done{},
+	gate := make(chan struct{})
+	var closeGate sync.Once
+	releaseGate := func() { closeGate.Do(func() { close(gate) }) }
+	t.Cleanup(releaseGate)
+
+	rig := bootGatedRig(t, &gatedBackendRunner{
+		before: []agentruntime.Event{agentruntime.TextDelta{Text: "warming"}},
+		gate:   gate,
+		after:  []agentruntime.Event{agentruntime.Done{}},
 	})
 	events, _ := rig.startRun(t, 500)
+	awaitText(t, rig.previews, "warming")
 
-	// SetPermissionMode racing with channel-close on a no-PM-setter backend
-	// must return ErrUnsupported via the wire sentinel rehydrate path.
+	// 闸门拉住本轮不收口，SetPermissionMode 必然打在活着的会话上，
+	// 验证 daemon 的 ErrUnsupported 经 wire -32012 还原为客户端 errors.Is。
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	err := rig.runner.SetPermissionMode(ctx, 500, "plan")
@@ -1624,7 +1631,7 @@ func TestIntegration_ErrorCodeRehydration(t *testing.T) {
 	assert.ErrorIs(t, err, agentruntime.ErrUnsupported,
 		"daemon ErrUnsupported must round-trip via wire code -32012 to client errors.Is")
 
-	// Drain to keep harness clean.
+	releaseGate()
 	_ = drainRuntimeEvents(t, events, 5*time.Second)
 }
 

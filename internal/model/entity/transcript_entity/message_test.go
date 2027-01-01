@@ -8,8 +8,6 @@ import (
 
 	"github.com/cago-frame/agents/agent/blocks"
 	"github.com/stretchr/testify/assert"
-
-	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 func TestMessage_Check(t *testing.T) {
@@ -59,19 +57,9 @@ func TestMessage_BlocksDecodeMalformed(t *testing.T) {
 	assert.Error(t, err)
 }
 
-// TestMessage_DeviceFingerprintFieldTag 验证 DeviceFingerprint 字段在实体上可读写，
-// 且 gorm tag 配置了正确的列名 device_fingerprint（这一格存的是目标机器的
-// 规范设备指纹，不是任何数字主键）。空串 = 本地；非空 = 远端设备。
+// TestMessage_DeviceFingerprintFieldTag 验证 DeviceFingerprint 字段的 gorm tag 配置了
+// 正确的列名 device_fingerprint（这一格存的是目标机器的规范设备指纹，不是任何数字主键）。
 func TestMessage_DeviceFingerprintFieldTag(t *testing.T) {
-	// 空串（本地 backend）
-	local := &Message{ID: 1, SessionID: 1, Role: "user", BlocksJSON: "[]", DeviceFingerprint: ""}
-	assert.Equal(t, devicefp.Carrier(""), local.DeviceFingerprint)
-
-	// 非空（远端 backend，值是那台机器的设备指纹）
-	remote := &Message{ID: 2, SessionID: 1, Role: "assistant", BlocksJSON: "[]", DeviceFingerprint: "sha256:remote"}
-	assert.Equal(t, devicefp.Carrier("sha256:remote"), remote.DeviceFingerprint)
-
-	// gorm tag 携带正确列名
 	const wantColumn = "device_fingerprint"
 	var m Message
 	tp := reflect.TypeOf(m)

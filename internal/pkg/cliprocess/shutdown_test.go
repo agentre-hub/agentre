@@ -71,9 +71,16 @@ func TestTerminateAll_GivenRunningProcesses_WhenShuttingDown_ThenAllTerminateAtO
 // 边界:没有任何 agent 进程时立刻返回。
 func TestTerminateAll_GivenNoProcesses_WhenShuttingDown_ThenReturnsImmediately(t *testing.T) {
 	resetShutdown(t)
-	start := time.Now()
-	TerminateAll(context.Background())
-	assert.Less(t, time.Since(start), 100*time.Millisecond)
+	done := make(chan struct{})
+	go func() {
+		TerminateAll(context.Background())
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("没有任何进程时收尾不该阻塞")
+	}
 }
 
 // Given 收尾已经开始, When 再要启动 agent 进程, Then 拒绝。
@@ -157,15 +164,15 @@ func TestTerminateAll_GivenProcessIgnoresTerm_WhenDeadlinePasses_ThenItsTerminat
 	calls := make(chan context.Context, 2)
 	startedLease(t, never, calls)
 	startedLease(t, never, calls)
-	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(time.Hour))
 	defer cancel()
 
-	start := time.Now()
-	TerminateAll(ctx)
-	elapsed := time.Since(start)
+	done := make(chan struct{})
+	go func() {
+		TerminateAll(ctx)
+		close(done)
+	}()
 
-	assert.GreaterOrEqual(t, elapsed, 150*time.Millisecond, "时限到之前不能放弃")
-	assert.Less(t, elapsed, 2*150*time.Millisecond, "两个进程共用一个时限,不能逐个累加")
 	var deadlines []time.Time
 	for range 2 {
 		select {
@@ -173,11 +180,23 @@ func TestTerminateAll_GivenProcessIgnoresTerm_WhenDeadlinePasses_ThenItsTerminat
 			d, ok := c.Deadline()
 			require.True(t, ok)
 			deadlines = append(deadlines, d)
-		default:
-			t.Fatal("进程没有被收尾")
+		case <-time.After(5 * time.Second):
+			t.Fatal("两个进程必须同时收到收尾通知,不能逐个等待")
 		}
 	}
 	assert.Equal(t, deadlines[0], deadlines[1], "所有进程共用同一个截止时间")
+	select {
+	case <-done:
+		t.Fatal("时限到之前不能放弃")
+	default:
+	}
+
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("时限到期后收尾没有结束")
+	}
 }
 
 // Given 进程在收尾前已经退出, Then 收尾不再碰它。

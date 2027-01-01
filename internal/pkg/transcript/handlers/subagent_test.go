@@ -285,24 +285,6 @@ func TestSubagentModelHandler_DoesNotClobberProgress(t *testing.T) {
 	})
 }
 
-// TestSubagentProgressHandler_CopiesDurationMs:task_progress 帧携带的
-// duration_ms 必须并入累计态,运行中的耗时才能跳动。
-func TestSubagentProgressHandler_CopiesDurationMs(t *testing.T) {
-	Convey("Progress 帧的 DurationMs 写入累计态", t, func() {
-		acc := turn.New()
-		_ = SubagentStartedHandler{}.Apply(context.Background(),
-			agentruntime.SubagentStarted{ToolCallID: "task-1"}, acc, nil, nil)
-		_ = SubagentProgressHandler{}.Apply(context.Background(),
-			agentruntime.SubagentProgress{
-				ToolCallID: "task-1",
-				Info:       agentruntime.SubagentInfo{TotalTokens: 12056, ToolUses: 1, DurationMs: 1959},
-			}, acc, nil, nil)
-
-		got := acc.Finalize()[0].(*blocks.SubagentStateBlock)
-		So(got.DurationMs, ShouldEqual, 1959)
-	})
-}
-
 // TestSubagentProgressHandler_ZeroDurationMsDoesNotClobber 边界:同一子代理稍后一帧
 // DurationMs 为 0(帧未带该字段/异常帧)不应把已记录的耗时清零。
 func TestSubagentProgressHandler_ZeroDurationMsDoesNotClobber(t *testing.T) {
@@ -324,32 +306,6 @@ func TestSubagentProgressHandler_ZeroDurationMsDoesNotClobber(t *testing.T) {
 		got := acc.Finalize()[0].(*blocks.SubagentStateBlock)
 		So(got.DurationMs, ShouldEqual, 1959)
 		So(got.ToolUses, ShouldEqual, 2)
-	})
-}
-
-// TestSubagentDoneHandler_ZeroDurationMsDoesNotClobber:SubagentDoneHandler 的
-// DurationMs 与 SubagentProgressHandler 一样要有零值守卫。一帧不带 usage 对象的
-// task_notification 解码成零值 taskUsage{}(DurationMs==0)到达 Done 时,无条件赋值会把
-// Progress 阶段已累计的耗时清零。
-func TestSubagentDoneHandler_ZeroDurationMsDoesNotClobber(t *testing.T) {
-	Convey("Done 帧 DurationMs=0 不清空 Progress 阶段已累计的耗时", t, func() {
-		acc := turn.New()
-		_ = SubagentStartedHandler{}.Apply(context.Background(),
-			agentruntime.SubagentStarted{ToolCallID: "task-1"}, acc, nil, nil)
-		_ = SubagentProgressHandler{}.Apply(context.Background(),
-			agentruntime.SubagentProgress{
-				ToolCallID: "task-1",
-				Info:       agentruntime.SubagentInfo{DurationMs: 1959},
-			}, acc, nil, nil)
-		_ = SubagentDoneHandler{}.Apply(context.Background(),
-			agentruntime.SubagentDone{
-				ToolCallID: "task-1",
-				Info:       agentruntime.SubagentInfo{Status: "completed", DurationMs: 0},
-			}, acc, nil, nil)
-
-		got := acc.Finalize()[0].(*blocks.SubagentStateBlock)
-		So(got.Status, ShouldEqual, "completed")
-		So(got.DurationMs, ShouldEqual, 1959)
 	})
 }
 

@@ -164,15 +164,6 @@ describe("SessionsPopover paging", () => {
     expect(loader).toHaveBeenNthCalledWith(2, { offset: 2, limit: 20 });
   });
 
-  it("Given the full group overflow is open, Then desktop does not present a title search that can only filter already-loaded pages", async () => {
-    renderPopover(1);
-    await screen.findByText("session 1");
-
-    expect(
-      screen.queryByRole("textbox", { name: "Filter sessions by title" }),
-    ).toBeNull();
-  });
-
   it("Given a desktop-rendered overflow row, When it is modifier-clicked, Then its numeric identity and new-tab action remain host-owned", async () => {
     const onClose = vi.fn();
     const onSelectSession = vi.fn();

@@ -364,10 +364,3 @@ describe("ImageViewer · 开着时组变小", () => {
     );
   });
 });
-
-describe("查看器的对外契约", () => {
-  it("从 barrel 出得去", async () => {
-    const pkg = await import("../index");
-    expect("ImageViewer" in pkg).toBe(true);
-  });
-});

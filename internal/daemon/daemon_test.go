@@ -1467,9 +1467,12 @@ func TestGivenRunningDaemonWhenReadingIPCStatusThenReportsIdentityAndPairing(t *
 	})
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 	errCh := make(chan error, 1)
 	go func() { errCh <- d.Run(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		awaitDaemonStopped(t, errCh)
+	})
 	c := localIPCClient(dir)
 	waitForLocalIPC(t, c)
 
@@ -1510,8 +1513,12 @@ func TestDaemon_IPCStatus_ReportsDatabasePathAndSize(t *testing.T) {
 	d, err := New(Options{DataDir: dir, LANHost: "127.0.0.1", LANPort: 0})
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go func() { _ = d.Run(ctx) }()
+	errCh := make(chan error, 1)
+	go func() { errCh <- d.Run(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		awaitDaemonStopped(t, errCh)
+	})
 	client := localIPCClient(dir)
 	waitForLocalIPC(t, client)
 	status := func() map[string]any {
@@ -1560,8 +1567,12 @@ func TestDaemon_IPCStatus_CountsSessionsRunningRightNow(t *testing.T) {
 	d, err := New(Options{DataDir: dir, LANHost: "127.0.0.1", LANPort: 0})
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go func() { _ = d.Run(ctx) }()
+	errCh := make(chan error, 1)
+	go func() { errCh <- d.Run(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		awaitDaemonStopped(t, errCh)
+	})
 	client := localIPCClient(dir)
 	waitForLocalIPC(t, client)
 	activeSessions := func() float64 {

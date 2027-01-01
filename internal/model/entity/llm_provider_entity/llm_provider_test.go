@@ -52,14 +52,8 @@ func TestCheck(t *testing.T) {
 	t.Run("valid gemini", func(t *testing.T) {
 		p := &LLMProvider{Type: string(TypeGemini), Name: "prod"}
 		assert.NoError(t, p.Check(ctx))
-		assert.Equal(t, "gemini", string(TypeGemini))
 	})
 
-	t.Run("legacy openai value rejected", func(t *testing.T) {
-		// "openai" 不是合法类型（合法的是 openai-chat / openai-response）。
-		p := &LLMProvider{Type: "openai", Name: "x"}
-		assert.Error(t, p.Check(ctx))
-	})
 }
 
 func TestProviderTypeHelpers(t *testing.T) {

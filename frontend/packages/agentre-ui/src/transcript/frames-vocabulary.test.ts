@@ -176,23 +176,8 @@ function frame(kind: EventKind): TranscriptFrame {
 }
 
 describe("EventKind 词表的归宿", () => {
-  // Given wire 词表里的任意一个 kind；When 单独归约一帧；Then 它不许落进 default ——
-  // default 印的是整坨 JSON，那是留给**词表外**判别值的如实呈现，不是词表内的归宿。
-  it("词表里没有任何 kind 掉进 default 的 JSON notice", () => {
-    const strays = kinds.filter((kind) => {
-      const landing = LANDINGS[kind];
-      const blocks = reduceFrames([frame(kind)], SID).flatMap((m) => m.blocks);
-      // unrecognized_block 自己就落 notice（发送方读不懂并原样带过来），它与
-      // default 的区别只在**是谁读不懂**，所以这一条按它自己的归宿判。
-      if (landing.kind === "block" && landing.blockType === "notice")
-        return false;
-      return blocks.some((b) => b.type === "notice");
-    });
-
-    expect(strays).toEqual([]);
-  });
-
   // Given 归宿表里写着某个 kind 落哪；When 归约；Then 实际落点逐条对上。
+  // 词表里任何 kind 掉进 default 的 JSON notice 都会在这里直接失败。
   it.each(kinds)("%s 落在归宿表写的位置", (kind) => {
     const landing = LANDINGS[kind];
     const messages = reduceFrames([frame(kind)], SID);
