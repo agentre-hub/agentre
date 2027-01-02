@@ -95,7 +95,11 @@ function MessageRow({
             {headerExtra}
           </div>
         ) : null}
-        <div data-selectable-text="true" className="flex flex-col gap-2">
+        {/* max-w-full：尾侧对齐时这一层按内容定宽，断不开的长链接会把它撑出列外。 */}
+        <div
+          data-selectable-text="true"
+          className="flex max-w-full flex-col gap-2"
+        >
           {children}
         </div>
         {note}

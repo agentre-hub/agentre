@@ -70,6 +70,20 @@ describe("MessageRow", () => {
     expect(article?.lastElementChild?.className).toContain("items-end");
   });
 
+  // 尾侧对齐时正文盒子按内容定宽:不封顶的话,一条断不开的长链接会把它撑得比列还宽,
+  // 往左溢出屏幕(jsdom 不算布局,这里只守住封顶本身)。
+  it("Given align end, When rendered, Then the body never grows wider than its column", () => {
+    const { container } = render(
+      <MessageRow avatar={<span aria-label="avatar" />} name={null} align="end">
+        https://github.com/scriptscat/scriptcat/issues/1920
+      </MessageRow>,
+    );
+
+    expect(
+      container.querySelector("[data-selectable-text]")?.className,
+    ).toContain("max-w-full");
+  });
+
   it("Given no align, When rendered, Then the row keeps the start layout", () => {
     const { container } = render(
       <MessageRow avatar={<span aria-label="avatar" />} name={null}>

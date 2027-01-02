@@ -1924,7 +1924,10 @@ export const TranscriptRowView = React.memo(function TranscriptRowView({
           meta && floatingMeta && "relative",
         )}
       >
-        <div data-selectable-text="true" className="flex flex-col gap-2">
+        <div
+          data-selectable-text="true"
+          className="flex max-w-full flex-col gap-2"
+        >
           <RenderItemView
             item={row.item}
             messageId={row.messageId}

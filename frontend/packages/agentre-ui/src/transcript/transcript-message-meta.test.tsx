@@ -540,6 +540,11 @@ describe("user message alignment", () => {
     );
 
     expect(container.querySelector("[data-align='end']")).not.toBeNull();
+    // 与首行同一条:正文不许撑得比列还宽。
+    expect(
+      container.querySelector("[data-align='end'] > div > .flex-col")
+        ?.className,
+    ).toContain("max-w-full");
   });
 
   it("Given userMessageAlign end, When an assistant message renders, Then it keeps the default alignment", () => {
