@@ -2,8 +2,6 @@ package server_svc
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -41,30 +39,42 @@ type cliChildResp struct {
 // agrctlDataDir 解析 agrctl 凭据所在目录——与 agrctl 自己用的是同一个 paths.AppDataDir。
 func agrctlDataDir() (string, error) { return paths.AppDataDir() }
 
-// provisionAgrctlAsync 在登录成功后后台代签：目录在调用方线程上解析，之后不再读环境。
+// provisionAgrctlAsync 在登录成功后后台代签：目录与指纹在调用方线程上解析，之后不再读环境与钥匙串。
 func (s *service) provisionAgrctlAsync(ctx context.Context, row *server_state_entity.ServerState) {
 	dir, err := agrctlDataDir()
 	if err != nil {
 		logger.Ctx(ctx).Warn("server_svc.provisionAgrctlAsync: resolve data dir failed", zap.Error(err))
 		return
 	}
+	desktop, err := s.ensureDeviceFingerprint()
+	if err != nil {
+		logger.Ctx(ctx).Warn("server_svc.provisionAgrctlAsync: resolve desktop fingerprint failed", zap.Error(err))
+		return
+	}
 	snap := *row
-	go s.provisionAgrctl(context.WithoutCancel(ctx), dir, &snap)
+	go s.provisionAgrctl(context.WithoutCancel(ctx), dir, desktop, &snap)
 }
 
-// provisionAgrctlOnStartup 是启动时的同步入口：只在本机 agrctl 还没有凭据时代签。
+// provisionAgrctlOnStartup 是启动时的同步入口：本机 agrctl 没有可用凭据时代签。
 func (s *service) provisionAgrctlOnStartup(ctx context.Context, row *server_state_entity.ServerState) {
 	dir, err := agrctlDataDir()
 	if err != nil {
 		logger.Ctx(ctx).Warn("server_svc.provisionAgrctlOnStartup: resolve data dir failed", zap.Error(err))
 		return
 	}
-	s.provisionAgrctl(ctx, dir, row)
+	desktop, err := s.ensureDeviceFingerprint()
+	if err != nil {
+		logger.Ctx(ctx).Warn("server_svc.provisionAgrctlOnStartup: resolve desktop fingerprint failed", zap.Error(err))
+		return
+	}
+	s.provisionAgrctl(ctx, dir, desktop, row)
 }
 
-// provisionAgrctl 代签并落盘；已有手动凭据或未作废的代签凭据时什么都不做。
+// provisionAgrctl 代签并落盘；已有手动凭据或仍可用的代签凭据时什么都不做。
 // 所有失败只记日志。
-func (s *service) provisionAgrctl(ctx context.Context, dir string, row *server_state_entity.ServerState) {
+func (s *service) provisionAgrctl(
+	ctx context.Context, dir string, desktop devicefp.Carrier, row *server_state_entity.ServerState,
+) {
 	epoch := s.agrctlEpoch.Load()
 	s.agrctlMu.Lock()
 	defer s.agrctlMu.Unlock()
@@ -78,20 +88,22 @@ func (s *service) provisionAgrctl(ctx context.Context, dir string, row *server_s
 	}
 	defer unlock()
 
-	fingerprint := ""
+	fingerprint := cliChildFingerprint(desktop)
 	prev, err := agrctlcred.Load(dir)
 	switch {
 	case err == nil:
-		if prev.DelegatedBy == "" || !prev.Expired() {
-			return // 手动登录的不碰；代签且仍有效的无需重签
+		if prev.DelegatedBy == "" {
+			return // 手动登录的不碰
 		}
-		fingerprint = prev.Fingerprint // 失效的代签凭据：沿用指纹，服务端幂等重发
+		if !prev.Expired() && !s.cliChildRemoved(ctx, prev.DeviceID) {
+			return
+		}
+		if prev.Fingerprint != "" {
+			fingerprint = prev.Fingerprint // 失效的代签凭据：沿用指纹，服务端幂等重发
+		}
 	case !errors.Is(err, os.ErrNotExist):
 		logger.Ctx(ctx).Warn("server_svc.provisionAgrctl: read credentials failed", zap.Error(err))
 		return
-	}
-	if fingerprint == "" {
-		fingerprint = newCliChildFingerprint()
 	}
 
 	name, _ := osHostname()
@@ -183,9 +195,27 @@ func (s *service) revokeCliChild(ctx context.Context, c *agrctlcred.Credentials)
 	}
 }
 
-// newCliChildFingerprint 铸一枚新的 cli 子设备指纹，格式与 agrctl login 一致（sha256: 前缀）。
-func newCliChildFingerprint() string {
-	b := make([]byte, 16)
-	_, _ = rand.Read(b)
-	return string(devicefp.FromSeed("agrctl:" + hex.EncodeToString(b)))
+// cliChildRemoved 报告账号里是否已经没有这台子设备（在控制台被移除）。本地凭据看不出这件事。
+// 清单取不到时按「还在」处理。只在启动 / 登录时问，不在收到撤销时立刻补签，否则用户删不掉它。
+// 直接发请求而不走 withAuth：后者可能触发被迫退出，而那条路要等本函数的调用方放开 agrctlMu。
+func (s *service) cliChildRemoved(ctx context.Context, deviceID int64) bool {
+	var env envelope[listDevicesResp]
+	status, err := s.getClient().do(ctx, http.MethodGet, "/v1/devices", nil, &env)
+	if err != nil || status != http.StatusOK || env.Code != 0 || len(env.Data.Devices) == 0 {
+		logger.Ctx(ctx).Warn("server_svc.cliChildRemoved: list devices failed, keep credentials",
+			zap.Int("statusCode", status), zap.Int("code", env.Code), zap.Error(err))
+		return false
+	}
+	for _, d := range env.Data.Devices {
+		if d.ID == deviceID {
+			return false
+		}
+	}
+	return true
+}
+
+// cliChildFingerprint 由桌面指纹推出它那台 cli 子设备的指纹。服务端按指纹认设备，
+// 所以它必须固定：退出重登、应答丢失后重试，都要落在同一台上。
+func cliChildFingerprint(desktop devicefp.Carrier) string {
+	return string(devicefp.FromSeed("agrctl:" + string(desktop)))
 }

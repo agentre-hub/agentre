@@ -16,6 +16,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/server_state_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agrctlcred"
+	"github.com/agentre-hub/agentre/internal/pkg/deviceidentity"
 )
 
 // peerServer 是一台假 server：记录代签与吊销请求，其余路径按登录 / 刷新 / 设备列表作答。
@@ -26,7 +27,11 @@ type peerServer struct {
 	mintAuth   []string
 	revokeAuth []string
 	mintStatus int
-	hits       chan string // 代签 / 吊销各投一条，供异步断言等待
+	// loseMintReply 代签照做，但应答送不到。
+	loseMintReply bool
+	// devices 是 GET /v1/devices 的应答正文，空串 = 404。
+	devices string
+	hits    chan string // 代签 / 吊销各投一条，供异步断言等待
 }
 
 func newPeerServer(t *testing.T) *peerServer {
@@ -47,8 +52,14 @@ func newPeerServer(t *testing.T) *peerServer {
 			p.mu.Lock()
 			p.mintBodies = append(p.mintBodies, body)
 			p.mintAuth = append(p.mintAuth, r.Header.Get("Authorization"))
-			status := p.mintStatus
+			status, lose := p.mintStatus, p.loseMintReply
 			p.mu.Unlock()
+			if lose {
+				conn, _, _ := w.(http.Hijacker).Hijack()
+				_ = conn.Close()
+				p.hits <- "mint"
+				return
+			}
 			if status != http.StatusOK {
 				w.WriteHeader(status)
 				p.hits <- "mint"
@@ -56,6 +67,15 @@ func newPeerServer(t *testing.T) *peerServer {
 			}
 			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{"access_token":"ca1","token_type":"Bearer","expires_in":3600,"refresh_token":"cr1","refresh_expires_in":7776000,"device_id":99}}`))
 			p.hits <- "mint"
+		case "/v1/devices":
+			p.mu.Lock()
+			body := p.devices
+			p.mu.Unlock()
+			if body == "" {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			_, _ = w.Write([]byte(body))
 		case "/v1/oauth/token/revoke":
 			p.mu.Lock()
 			p.revokeAuth = append(p.revokeAuth, r.Header.Get("Authorization"))
@@ -195,6 +215,111 @@ func TestProvision_OnStartup(t *testing.T) {
 			svc.RefreshWithBackoff(context.Background())
 			So(p.mints(), ShouldEqual, 0)
 		}
+	})
+}
+
+func (p *peerServer) setLoseMintReply(lose bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.loseMintReply = lose
+}
+
+// mintedFingerprints 是历次代签请求带上的指纹。
+func (p *peerServer) mintedFingerprints() []any {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := make([]any, 0, len(p.mintBodies))
+	for _, body := range p.mintBodies {
+		out = append(out, body["fingerprint"])
+	}
+	return out
+}
+
+// 服务端按指纹认设备：指纹每次新铸的话，重新登录、应答丢失后重试都会在账号里多出一台。
+func TestProvision_KeepsOneFingerprintPerDesktop(t *testing.T) {
+	startup := func(t *testing.T, p *peerServer, desktopFingerprint string) {
+		t.Helper()
+		svc, mRepo, kc := setupServerSvc(t, p.URL)
+		_ = kc.Set("agentre.server.refresh_token", "rt")
+		_ = kc.Set(deviceidentity.KeychainAccount, desktopFingerprint)
+		mRepo.EXPECT().Get(gomock.Any()).Return(loggedInRow(p.URL), nil).AnyTimes()
+		svc.RefreshWithBackoff(context.Background())
+	}
+
+	Convey("Given the mint reply was lost, When it is retried, Then it asks for the same device", t, func() {
+		dataDir(t)
+		p := newPeerServer(t)
+		p.setLoseMintReply(true)
+		startup(t, p, "sha256:mac")
+		p.setLoseMintReply(false)
+		startup(t, p, "sha256:mac")
+
+		minted := p.mintedFingerprints()
+		So(minted, ShouldHaveLength, 2)
+		So(minted[1], ShouldEqual, minted[0])
+		So(minted[0], ShouldNotEqual, "sha256:mac")
+	})
+
+	Convey("Given the desktop signed out and its credential file is gone, When it signs in again, Then it asks for the same device", t, func() {
+		dir := dataDir(t)
+		p := newPeerServer(t)
+		startup(t, p, "sha256:mac")
+		So(agrctlcred.Delete(dir), ShouldBeNil)
+		startup(t, p, "sha256:mac")
+
+		minted := p.mintedFingerprints()
+		So(minted, ShouldHaveLength, 2)
+		So(minted[1], ShouldEqual, minted[0])
+	})
+
+	Convey("Given two desktops, Then their children have different fingerprints", t, func() {
+		p := newPeerServer(t)
+		dataDir(t)
+		startup(t, p, "sha256:mac")
+		dataDir(t)
+		startup(t, p, "sha256:nuc")
+
+		minted := p.mintedFingerprints()
+		So(minted, ShouldHaveLength, 2)
+		So(minted[1], ShouldNotEqual, minted[0])
+	})
+}
+
+// 子设备在控制台被移除后，本机那份凭据看着还好好的，agrctl 却再也用不了账号模式。
+func TestProvision_ReissuesAfterTheChildWasRemoved(t *testing.T) {
+	startup := func(t *testing.T, devices string) (*peerServer, *agrctlcred.Credentials) {
+		t.Helper()
+		dir := dataDir(t)
+		So(agrctlcred.Save(dir, &agrctlcred.Credentials{
+			ServerURL: "https://x", DeviceID: 5, Fingerprint: "sha256:child", RefreshToken: "tok", DelegatedBy: "desktop:42",
+		}), ShouldBeNil)
+		p := newPeerServer(t)
+		p.devices = devices
+		svc, mRepo, kc := setupServerSvc(t, p.URL)
+		_ = kc.Set("agentre.server.refresh_token", "rt")
+		mRepo.EXPECT().Get(gomock.Any()).Return(loggedInRow(p.URL), nil).AnyTimes()
+		svc.RefreshWithBackoff(context.Background())
+		c, err := agrctlcred.Load(dir)
+		So(err, ShouldBeNil)
+		return p, c
+	}
+
+	Convey("Given the account no longer lists the child, Then startup reissues it under the same fingerprint", t, func() {
+		p, c := startup(t, `{"code":0,"data":{"devices":[{"id":42,"kind":"desktop"}]}}`)
+		So(p.mintedFingerprints(), ShouldResemble, []any{"sha256:child"})
+		So(c.RefreshToken, ShouldEqual, "cr1")
+	})
+
+	Convey("Given the account still lists the child, Then startup leaves the credential alone", t, func() {
+		p, c := startup(t, `{"code":0,"data":{"devices":[{"id":42,"kind":"desktop"},{"id":5,"kind":"cli"}]}}`)
+		So(p.mints(), ShouldEqual, 0)
+		So(c.RefreshToken, ShouldEqual, "tok")
+	})
+
+	Convey("Given the device list cannot be read, Then startup leaves the credential alone", t, func() {
+		p, c := startup(t, "")
+		So(p.mints(), ShouldEqual, 0)
+		So(c.RefreshToken, ShouldEqual, "tok")
 	})
 }
 
