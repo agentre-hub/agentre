@@ -171,3 +171,33 @@ func TestOutboundQueueRepo_ReassignAccountPropagatesError(t *testing.T) {
 	require.Error(t, err)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
+
+func TestOutboundQueueRepo_ExistsForEntity(t *testing.T) {
+	ctx, mock, repo := setupOutboundQueueRepo(t)
+	query := "SELECT `id` FROM `sync_outbound_queue` WHERE sync_account_id = \\? AND entity_type = \\? AND entity_sync_id = \\? LIMIT \\?"
+	mock.ExpectQuery(query).WithArgs(int64(1), "project", "p-1", 1).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(3)))
+	mock.ExpectQuery(query).WithArgs(int64(1), "project", "p-2", 1).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}))
+
+	queued, err := repo.ExistsForEntity(ctx, 1, "project", "p-1")
+	require.NoError(t, err)
+	assert.True(t, queued)
+	queued, err = repo.ExistsForEntity(ctx, 1, "project", "p-2")
+	require.NoError(t, err)
+	assert.False(t, queued)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestOutboundQueueRepo_SetBaseVersion(t *testing.T) {
+	ctx, mock, repo := setupOutboundQueueRepo(t)
+	mock.ExpectBegin()
+	mock.ExpectExec("UPDATE `sync_outbound_queue` SET `base_version`=\\? WHERE id IN \\(\\?,\\?\\)").
+		WithArgs(int64(9), int64(1), int64(2)).
+		WillReturnResult(sqlmock.NewResult(0, 2))
+	mock.ExpectCommit()
+
+	require.NoError(t, repo.SetBaseVersion(ctx, []int64{1, 2}, 9))
+	require.NoError(t, repo.SetBaseVersion(ctx, nil, 9), "空列表不发语句")
+	assert.NoError(t, mock.ExpectationsWereMet())
+}

@@ -178,6 +178,12 @@ func (q *countingOutboundQueue) CreateMany(_ context.Context, rows []*syncqueue_
 	return nil
 }
 
+func (q *countingOutboundQueue) ExistsForEntity(context.Context, int64, string, string) (bool, error) {
+	return false, nil
+}
+
+func (q *countingOutboundQueue) SetBaseVersion(context.Context, []int64, int64) error { return nil }
+
 func (q *countingOutboundQueue) ReassignAccount(context.Context, int64, int64) error { return nil }
 
 type noopInboundQueue struct{}

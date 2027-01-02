@@ -550,12 +550,17 @@ func TestFlush_GivenOfflineBacklog_UploadsInOrderOnce(t *testing.T) {
 	require.Len(t, h.outbound.rows, 3, "离线期间三条改动都入了队")
 
 	h.transport.results = nil // 恢复连通
+	h.transport.pushed = nil
 	require.NoError(t, h.svc.SyncOnce(ctx))
 
-	last := h.transport.pushed[len(h.transport.pushed)-1]
-	require.Len(t, last, 2, "同一行的两次改动折叠成一条，不重复投递")
-	assert.Equal(t, "p-1", last[0].SyncID, "按入队顺序上行")
-	assert.Equal(t, "p-2", last[1].SyncID)
+	// 失败过，批次缩小了：分几次请求不论，次序与条数不变。
+	var sent []string
+	for _, items := range h.transport.pushed {
+		for _, item := range items {
+			sent = append(sent, item.SyncID)
+		}
+	}
+	assert.Equal(t, []string{"p-1", "p-2"}, sent, "按入队顺序上行；同一行的两次改动折叠成一条，不重复投递")
 	assert.Empty(t, h.outbound.rows, "补齐后队列清空")
 }
 

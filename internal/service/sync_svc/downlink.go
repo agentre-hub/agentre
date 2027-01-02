@@ -95,10 +95,15 @@ func (s *service) pullPages(
 ) (bool, []*mergeLoss, error) {
 	var losses []*mergeLoss
 	for page := 0; page < maxPullPages; page++ {
-		p, err := transport.SyncPull(ctx, cursor, pullLimit)
+		limit := s.pullSize.get(pullLimit)
+		p, err := transport.SyncPull(ctx, cursor, limit)
 		if err != nil {
+			if !stopsRound(err) {
+				s.pullSize.failed(limit)
+			}
 			return false, losses, err
 		}
+		s.pullSize.succeeded(pullLimit)
 		for i := range p.Items {
 			in := inboundOf(p.Items[i])
 			loss, err := s.captureMergeLoss(ctx, in)
@@ -302,6 +307,13 @@ func (s *service) land(ctx context.Context, accountID int64, in *inbound) (landi
 		return landingUnchanged, "", nil
 	}
 	if in.IsTombstone() {
+		held, err := s.tombstoneHeldByQueuedEdit(ctx, accountID, in, found)
+		if err != nil {
+			return landingUnchanged, "", err
+		}
+		if held {
+			return landingDeferred, "", nil
+		}
 		return s.landTombstone(ctx, accountID, ad, in, found)
 	}
 
@@ -327,6 +339,12 @@ func (s *service) land(ctx context.Context, accountID int64, in *inbound) (landi
 	}
 	if held {
 		return landingDeferred, "", nil
+	}
+	if s.snapshotWins {
+		// 有一条删除还没上行时队列不动，照旧由 reevaluateAfterResync 判去留。
+		if _, err := s.setAsideEdits(ctx, accountID, in, syncqueue_entity.ReasonRejected); err != nil {
+			return landingUnchanged, "", err
+		}
 	}
 	if _, ok := ad.(*pluginAdapter); ok {
 		if err := s.landPlugin(ctx, accountID, in); err != nil {
@@ -360,7 +378,7 @@ func (s *service) landTombstone(
 		// ——把删除挂进暂缓队列只会白等 30 天。
 		return landingUnchanged, "", s.release(ctx, accountID, in)
 	}
-	if carriesKey(in.Kind) {
+	if carriesKey(in.Kind) || s.snapshotWins {
 		if _, err := s.setAsideEdits(ctx, accountID, in, syncqueue_entity.ReasonRejected); err != nil {
 			return landingUnchanged, "", err
 		}

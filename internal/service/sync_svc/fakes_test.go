@@ -79,6 +79,21 @@ func (f *fakeOutboundQueue) ListByAccount(_ context.Context, accountID int64) ([
 	return out, nil
 }
 
+func (f *fakeOutboundQueue) ExistsForEntity(_ context.Context, accountID int64, entityType, syncID string) (bool, error) {
+	return slices.ContainsFunc(f.rows, func(row *syncqueue_entity.OutboundQueueItem) bool {
+		return row.SyncAccountID == accountID && row.EntityType == entityType && row.EntitySyncID == syncID
+	}), nil
+}
+
+func (f *fakeOutboundQueue) SetBaseVersion(_ context.Context, ids []int64, version int64) error {
+	for _, row := range f.rows {
+		if slices.Contains(ids, row.ID) {
+			row.BaseVersion = version
+		}
+	}
+	return nil
+}
+
 func (f *fakeOutboundQueue) DeleteMany(_ context.Context, ids []int64) error {
 	drop := make(map[int64]struct{}, len(ids))
 	for _, id := range ids {

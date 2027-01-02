@@ -51,13 +51,20 @@ func (s *service) flushConfirmed(
 	}
 	items := collapseQueue(rows)
 
-	for start := 0; start < len(items); start += pushBatch {
-		end := start + pushBatch
-		if end > len(items) {
-			end = len(items)
-		}
-		if err := s.pushBatch(ctx, accountID, originFingerprint, items[start:end], keyless, true); err != nil {
+	s.resynced = false
+	for len(items) > 0 {
+		n := min(len(items), s.pushSize.get(pushBatch))
+		before := s.resynced
+		if err := s.pushBatch(ctx, accountID, originFingerprint, items[:n], keyless, !before); err != nil {
 			return err
+		}
+		items = items[n:]
+		if s.resynced && !before {
+			// 快照刚判过队列里每一条的去留，手上这份已经过时。
+			if rows, err = syncqueue_repo.OutboundQueue().ListByAccount(ctx, accountID); err != nil {
+				return err
+			}
+			items = collapseQueue(rows)
 		}
 	}
 	return nil
@@ -163,13 +170,20 @@ func (s *service) pushBatch(
 			// 快照刚换过本机这些行，之前确认过的「可以不带 key」不再作数。
 			return s.pushBatch(ctx, accountID, originFingerprint, survivors, nil, false)
 		}
-		return err
+		if errors.Is(err, localsync.ErrResyncRequired) || isVersionMismatch(err) {
+			return err
+		}
+		s.pushSize.failed(len(items))
+		s.rememberUnanswered(items)
+		return &uploadError{err: err}
 	}
+	s.pushSize.succeeded(pushBatch)
 
 	byKey := make(map[string]syncwire.PushResult, len(results))
 	for _, r := range results {
 		byKey[r.Kind+":"+r.SyncID] = r
 	}
+	versions := make(map[string]int64, len(results))
 	for i, p := range kept {
 		res, ok := byKey[p.kind+":"+p.syncID]
 		if !ok {
@@ -181,8 +195,12 @@ func (s *service) pushBatch(
 		if err := s.dropQueueRows(ctx, p.queueIDs); err != nil {
 			return err
 		}
+		delete(s.unanswered, rowKey(p.kind, p.syncID))
+		if res.Status != syncwire.PushStatusRejected {
+			versions[rowKey(p.kind, p.syncID)] = res.Version
+		}
 	}
-	return nil
+	return s.adoptVersions(ctx, accountID, versions)
 }
 
 // heldUploads 是这一批里账号那一版还没落地、因此不上行的带密钥的行。批里没有这类增改时
@@ -254,7 +272,8 @@ func (s *service) buildPushItem(ctx context.Context, p *pending) (*syncwire.Push
 //
 //   - accepted：把 server 分配的版本写回本行，它就是下一次上行的基版本。
 //   - conflict：本次上行照常生效（后到者胜），但被覆盖的那一版落一条
-//     「被覆盖」记录。会话关联与派发记录不记：前者没有可改的内容，后者只有派发方
+//     「被覆盖」记录；盖掉的是本机自己上一次没拿到应答的那一份时不记（overwroteOurOwn）。
+//     会话关联与派发记录也不记：前者没有可改的内容，后者只有派发方
 //     那台写，两端至多是同时删了同一条（删除会话时 server 与本机各落一次墓碑）。
 //   - rejected / deleted：对象在 server 上已是墓碑，删除不被复活——本机跟着
 //     落墓碑，内容留进「没能同步的改动」，界面据此给「按这份内容新建」的出路。
@@ -301,7 +320,8 @@ func (s *service) applyPushResult(
 		return err
 	}
 
-	if res.Status == syncwire.PushStatusConflict && !s.isSavedOnly(p.kind) {
+	if res.Status == syncwire.PushStatusConflict && !s.isSavedOnly(p.kind) &&
+		!s.overwroteOurOwn(p, res, originFingerprint) {
 		if err := s.recordLostChange(ctx, accountID, &syncqueue_entity.LostChange{
 			EntityType:   p.kind,
 			EntitySyncID: p.syncID,
@@ -467,9 +487,13 @@ func (s *service) keepOverwritten(
 	return err
 }
 
-// resync 拉一份全量快照并以之为准。
+// resync 拉一份全量快照并以之为准。本机没上行的修改要是被快照盖掉，落地之前先记进「没能同步的
+// 改动」并出队（setAsideEdits）——队列可能不止一批，不能只管正在推的这一批。
 func (s *service) resync(ctx context.Context, accountID int64) error {
+	s.snapshotWins = true
+	defer func() { s.snapshotWins = false }()
 	_, err := s.pullFrom(ctx, accountID, 0)
+	s.resynced = err == nil
 	return err
 }
 

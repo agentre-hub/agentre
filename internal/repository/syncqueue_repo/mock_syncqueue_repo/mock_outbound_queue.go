@@ -69,6 +69,21 @@ func (mr *MockOutboundQueueRepoMockRecorder) DeleteMany(ctx, ids any) *gomock.Ca
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteMany", reflect.TypeOf((*MockOutboundQueueRepo)(nil).DeleteMany), ctx, ids)
 }
 
+// ExistsForEntity mocks base method.
+func (m *MockOutboundQueueRepo) ExistsForEntity(ctx context.Context, accountID int64, entityType, entitySyncID string) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ExistsForEntity", ctx, accountID, entityType, entitySyncID)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ExistsForEntity indicates an expected call of ExistsForEntity.
+func (mr *MockOutboundQueueRepoMockRecorder) ExistsForEntity(ctx, accountID, entityType, entitySyncID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ExistsForEntity", reflect.TypeOf((*MockOutboundQueueRepo)(nil).ExistsForEntity), ctx, accountID, entityType, entitySyncID)
+}
+
 // ListByAccount mocks base method.
 func (m *MockOutboundQueueRepo) ListByAccount(ctx context.Context, accountID int64) ([]*syncqueue_entity.OutboundQueueItem, error) {
 	m.ctrl.T.Helper()
@@ -96,4 +111,18 @@ func (m *MockOutboundQueueRepo) ReassignAccount(ctx context.Context, from, to in
 func (mr *MockOutboundQueueRepoMockRecorder) ReassignAccount(ctx, from, to any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReassignAccount", reflect.TypeOf((*MockOutboundQueueRepo)(nil).ReassignAccount), ctx, from, to)
+}
+
+// SetBaseVersion mocks base method.
+func (m *MockOutboundQueueRepo) SetBaseVersion(ctx context.Context, ids []int64, version int64) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetBaseVersion", ctx, ids, version)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SetBaseVersion indicates an expected call of SetBaseVersion.
+func (mr *MockOutboundQueueRepoMockRecorder) SetBaseVersion(ctx, ids, version any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetBaseVersion", reflect.TypeOf((*MockOutboundQueueRepo)(nil).SetBaseVersion), ctx, ids, version)
 }

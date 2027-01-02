@@ -158,6 +158,15 @@ type service struct {
 	doneCh chan struct{}
 	// syncing 串行化上行/下行：轮询与「编辑当场上行」可能同时发生。
 	syncing sync.Mutex
+	// editSyncQueued 表示编辑触发的同步已经排了一轮、还没开跑（requestEditSync），由 mu 保护。
+	editSyncQueued bool
+	// pushSize / pullSize 是上行与下行此刻一次带多少条；unanswered 是没拿到应答的上行内容；
+	// snapshotWins 表示正在拉的这份快照以账号为准（resync），resynced 表示这一次 flush 里已经
+	// 重同步过。都由 syncing 保护。
+	pushSize, pullSize adaptiveLimit
+	unanswered         map[string]map[contentDigest]bool
+	snapshotWins       bool
+	resynced           bool
 	// flushAgain 表示这一轮下行时又排进了要送出去的改动（landPlugin），由 syncing 保护。
 	flushAgain bool
 	// lookupOff 是 lookUpMoved 没翻完时的退让，由 syncing 保护。
@@ -479,7 +488,15 @@ func (s *service) SyncOnce(ctx context.Context) error {
 // 先问一次 healthz。本地编辑与账号通道的信号传 false，暂停时直接返回，否则每改一次、每来
 // 一条信号都是一次请求。没落地的带密钥的行（settleKeyed）按同一条规矩重试。
 func (s *service) syncOnce(ctx context.Context, recheckVersion bool) error {
+	return s.syncOnceStarting(ctx, recheckVersion, nil)
+}
+
+// syncOnceStarting 同 syncOnce，started 在轮到这一轮、还没读出站队列时调用。
+func (s *service) syncOnceStarting(ctx context.Context, recheckVersion bool, started func()) error {
 	s.syncing.Lock()
+	if started != nil {
+		started()
+	}
 	accountID, err := s.syncLocked(ctx, recheckVersion)
 	s.syncing.Unlock()
 	if accountID != 0 {
@@ -536,6 +553,7 @@ func (s *service) syncLocked(ctx context.Context, recheckVersion bool) (caughtUp
 		return 0, err
 	}
 	if err := s.flush(ctx, accountID, devicefp.LastWriter(fingerprint)); err != nil {
+		s.pullDespite(ctx, accountID, err)
 		s.setLastErr(err)
 		return 0, err
 	}

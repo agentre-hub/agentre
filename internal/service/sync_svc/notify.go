@@ -75,13 +75,7 @@ func (s *service) NotifyLocalChange(ctx context.Context, ch LocalChange) {
 		}
 	}
 
-	bgCtx := context.WithoutCancel(ctx)
-	s.background(func() {
-		if err := s.syncOnce(bgCtx, false); err != nil {
-			logger.Ctx(bgCtx).Debug("sync_svc.NotifyLocalChange: push failed, staying queued",
-				zap.String("kind", ch.Kind), zap.Error(err))
-		}
-	})
+	s.requestEditSync(context.WithoutCancel(ctx), ch.Kind)
 }
 
 // cascadeLocalDelete 跑本机删除那一侧的连带清理（见 localCascader）。失败只记日志：

@@ -17,6 +17,10 @@ type OutboundQueueRepo interface {
 	// 逐行 INSERT 每行一次 BEGIN IMMEDIATE,与流式落库抢同一把 SQLite 写锁。
 	CreateMany(ctx context.Context, rows []*syncqueue_entity.OutboundQueueItem) error
 	ListByAccount(ctx context.Context, accountID int64) ([]*syncqueue_entity.OutboundQueueItem, error)
+	// ExistsForEntity 报告这个对象还有没有待上行的改动。
+	ExistsForEntity(ctx context.Context, accountID int64, entityType, entitySyncID string) (bool, error)
+	// SetBaseVersion 把这几条改动的基版本改成 version。
+	SetBaseVersion(ctx context.Context, ids []int64, version int64) error
 	// DeleteMany 一条语句删一批(超过 DeleteManyChunkSize 自动分批)。
 	// 刷队列走它而不是逐行 DELETE:后者每行一个 autocommit 事务,一次刷 871 行
 	// 就要取 871 次 SQLite 写锁,而这把锁与流式落库是同一把。
@@ -65,6 +69,28 @@ func (r *outboundQueueRepo) ListByAccount(ctx context.Context, accountID int64) 
 		Order("queued_at ASC, id ASC").
 		Find(&rows).Error
 	return rows, err
+}
+
+func (r *outboundQueueRepo) ExistsForEntity(
+	ctx context.Context, accountID int64, entityType, entitySyncID string,
+) (bool, error) {
+	var ids []int64
+	err := db.Ctx(ctx).Model(&syncqueue_entity.OutboundQueueItem{}).
+		Where("sync_account_id = ? AND entity_type = ? AND entity_sync_id = ?", accountID, entityType, entitySyncID).
+		Limit(1).Pluck("id", &ids).Error
+	return len(ids) > 0, err
+}
+
+func (r *outboundQueueRepo) SetBaseVersion(ctx context.Context, ids []int64, version int64) error {
+	for len(ids) > 0 {
+		n := min(len(ids), DeleteManyChunkSize)
+		if err := db.Ctx(ctx).Model(&syncqueue_entity.OutboundQueueItem{}).
+			Where("id IN ?", ids[:n]).Update("base_version", version).Error; err != nil {
+			return err
+		}
+		ids = ids[n:]
+	}
+	return nil
 }
 
 func (r *outboundQueueRepo) DeleteMany(ctx context.Context, ids []int64) error {

@@ -23,9 +23,17 @@ type accountFirst interface {
 	localTwin(ctx context.Context, in *inbound) (string, error)
 }
 
-// heldByQueuedEdit 报告 in 是不是撞上了本机一条还没上行的修改。撞上就先不落地：那条修改更晚，
-// 上行后 server 会把 in 合并掉、送来它的墓碑；万一没推成，in 还在暂缓队列里。
+// heldByQueuedEdit 报告 in 是不是撞上了本机一条还没上行的修改（请求在路上时用户又改了它，或上行
+// 一直不通）。撞上就先不落地：那条修改更晚，落地会把它盖掉，随后上行的也就成了别人的那一份。
+// 它上行之后 server 按基版本判冲突、交回被盖掉的那一版，in 在暂缓队列里随之过时；万一没推成，
+// in 还在那里等着。
 func (s *service) heldByQueuedEdit(ctx context.Context, accountID int64, ad adapter, in *inbound) (bool, error) {
+	if !s.snapshotWins {
+		queued, err := syncqueue_repo.OutboundQueue().ExistsForEntity(ctx, accountID, in.Kind, in.SyncID)
+		if err != nil || queued {
+			return queued, err
+		}
+	}
 	kind, ok := ad.(accountFirst)
 	if !ok {
 		return false, nil
@@ -34,16 +42,22 @@ func (s *service) heldByQueuedEdit(ctx context.Context, accountID int64, ad adap
 	if err != nil || twin == "" {
 		return false, err
 	}
-	rows, err := syncqueue_repo.OutboundQueue().ListByAccount(ctx, accountID)
-	if err != nil {
+	return syncqueue_repo.OutboundQueue().ExistsForEntity(ctx, accountID, in.Kind, twin)
+}
+
+// tombstoneHeldByQueuedEdit 是 heldByQueuedEdit 对删除的那一半：先删的话，用户那份内容既上不了行、
+// 也进不了「没能同步的改动」。等它上行被 server 以「已删除」拒掉，删除与留存一起落实
+// （acceptRemoteTombstone）。本机也删了它、或它是带密钥的对象（setAsideEdits）时不用等。
+func (s *service) tombstoneHeldByQueuedEdit(ctx context.Context, accountID int64, in *inbound, found bool) (bool, error) {
+	if !found || s.snapshotWins || carriesKey(in.Kind) {
+		return false, nil
+	}
+	queued, err := syncqueue_repo.OutboundQueue().ExistsForEntity(ctx, accountID, in.Kind, in.SyncID)
+	if err != nil || !queued {
 		return false, err
 	}
-	for _, row := range rows {
-		if row.EntityType == in.Kind && row.EntitySyncID == twin {
-			return true, nil
-		}
-	}
-	return false, nil
+	out, err := s.adapters[in.Kind].load(ctx, in.SyncID)
+	return out != nil, err
 }
 
 // claimAccountFirst 认领账号里没有的那些行并当场上行。**只能排在一次完整的下行之后**：没拉全
