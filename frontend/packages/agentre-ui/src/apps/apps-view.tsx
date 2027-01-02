@@ -1,11 +1,11 @@
 import * as React from "react";
 import {
   FolderOpen,
-  Globe,
   LayoutGrid,
   Play,
   Plus,
   RotateCw,
+  Share2,
   ShieldAlert,
   Sparkles,
   Store,
@@ -576,7 +576,7 @@ export function AppsView({
                                 variant="secondary"
                                 className="px-1.5 py-0 text-3xs font-normal"
                               >
-                                <Globe
+                                <Share2
                                   className="mr-0.5 size-2.5"
                                   aria-hidden="true"
                                 />

@@ -1,9 +1,11 @@
 import * as React from "react";
 import { ExternalLink, RotateCw } from "lucide-react";
+import { createPortal } from "react-dom";
 import { toast } from "sonner";
 
 import { useAppKeyboard } from "../apps/app-keyboard";
 import type { AppView } from "../apps/types";
+import { ViewActionsSlotContext } from "../apps/view-actions-slot";
 import { PageFrame, isHttpUrl } from "../embedded-page/page-frame";
 import { useUiTranslation } from "../i18n";
 import {
@@ -23,6 +25,7 @@ import { useContentVisible } from "../tool-window/keep-alive/frame-slots";
 import { extractErrorInfo, formatPluginErrorText } from "../plugins/error-text";
 import { Button } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
+import { useTouch } from "../ui/touch";
 
 import { PanelNotice, PanelProgress, useSlow } from "./panel-notice";
 import { AppAddressError, type AppFramePort } from "./ports";
@@ -262,19 +265,7 @@ export function AppFrame({
       {mark}
       {stalled ? cannotEmbed : null}
       {variant === "page" && !stalled ? (
-        <div className="flex shrink-0 items-center justify-end gap-1 bg-chrome/40 px-3 py-1">
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            className="h-7 px-2 text-2xs text-muted-foreground hover:text-foreground"
-            onClick={reload}
-            aria-label={t("appPanels.reloadPage")}
-          >
-            <RotateCw className="size-3.5" aria-hidden="true" />
-          </Button>
-          <OpenExternalButton app={app} port={port} quiet />
-        </div>
+        <PageActions app={app} port={port} onReload={reload} />
       ) : null}
       <PageFrame
         key={state.attempt}
@@ -298,6 +289,50 @@ export function AppFrame({
   );
 }
 
+/** 内嵌页面的操作：在应用详情里放到页签那一行右侧，别处自己占一行。 */
+function PageActions({
+  app,
+  port,
+  onReload,
+}: {
+  app: AppView;
+  port: AppFramePort;
+  onReload: () => void;
+}) {
+  const { t } = useUiTranslation();
+  const isTouch = useTouch();
+  const slot = React.useContext(ViewActionsSlotContext);
+  const actions = (
+    <>
+      <Button
+        type="button"
+        size="sm"
+        variant="ghost"
+        className={isTouch ? TOUCH_ACTION : QUIET_ACTION}
+        onClick={onReload}
+        aria-label={t("appPanels.reloadPage")}
+      >
+        <RotateCw aria-hidden="true" />
+      </Button>
+      <OpenExternalButton app={app} port={port} quiet />
+    </>
+  );
+  if (slot === undefined) {
+    return (
+      <div className="flex shrink-0 items-center justify-end gap-1 bg-chrome/40 px-3 py-1">
+        {actions}
+      </div>
+    );
+  }
+  return slot && createPortal(actions, slot);
+}
+
+const QUIET_ACTION =
+  "h-7 gap-1 px-2 text-2xs text-muted-foreground hover:text-foreground [&_svg]:size-3.5";
+// 44px 命中区、18px 图标；最右一颗往外让，笔画落在正文的右沿上。
+const TOUCH_ACTION =
+  "size-11 p-0 text-muted-foreground last:-mr-3 [&_svg]:size-4.5";
+
 export function OpenExternalButton({
   app,
   port,
@@ -308,6 +343,12 @@ export function OpenExternalButton({
   quiet?: boolean;
 }) {
   const { t } = useUiTranslation();
+  const isTouch = useTouch();
+  const label =
+    port.externalTarget === "browser"
+      ? t("appPanels.openInBrowser")
+      : t("embeddedPage.openExternal");
+  const iconOnly = quiet && isTouch;
   const open = () => {
     port.openExternal(app).catch((err: unknown) => {
       toast.error(errorText(err, t));
@@ -318,17 +359,15 @@ export function OpenExternalButton({
       type="button"
       size="sm"
       variant={quiet ? "ghost" : "default"}
-      className={
-        quiet
-          ? "h-7 gap-1 px-2 text-2xs text-muted-foreground hover:text-foreground"
-          : undefined
-      }
+      className={iconOnly ? TOUCH_ACTION : quiet ? QUIET_ACTION : undefined}
+      aria-label={iconOnly ? label : undefined}
       onClick={open}
     >
-      <ExternalLink className="size-3.5" aria-hidden="true" />
-      {port.externalTarget === "browser"
-        ? t("appPanels.openInBrowser")
-        : t("embeddedPage.openExternal")}
+      <ExternalLink
+        className={quiet ? undefined : "size-3.5"}
+        aria-hidden="true"
+      />
+      {iconOnly ? null : label}
     </Button>
   );
 }

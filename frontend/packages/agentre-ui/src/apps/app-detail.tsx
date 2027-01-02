@@ -1,10 +1,10 @@
 import * as React from "react";
 import {
   ArrowLeft,
-  Globe,
   MoreHorizontal,
   Play,
   RotateCw,
+  Share2,
   ShieldAlert,
   Sparkles,
   Square,
@@ -51,6 +51,7 @@ import {
   type AppsPort,
 } from "./types";
 import { ContentShownContext } from "../tool-window/keep-alive/frame-slots";
+import { ViewActionsSlotContext } from "./view-actions-slot";
 import { WebAppPage } from "./web-app-page";
 
 export type AppDetailTab = "view" | "settings" | "output";
@@ -109,6 +110,7 @@ export interface AppDetailProps {
  * 应用详情面板：
  * - 顶栏：返回 / 图标 / 状态 / 分享 / 更多菜单（窄屏下分享与更多留在标题同一行）；
  * - 程序应用三页签：界面（运行中全宽全高承载宿主 renderApp；未运行时居中列展示原因与操作）、设置、输出；
+ * - 内嵌页面的操作（重新加载、外部打开）放在页签那一行右侧，不另占一行；
  * - 页签首次访问懒挂载、切走后通过 `hidden` 保活不丢草稿与内嵌状态；
  * - 网页应用使用共享 SandboxFrame 满宽满高渲染，无程序专属设置与进程输出。
  */
@@ -140,6 +142,9 @@ export function AppDetail({
   const [headerError, setHeaderError] =
     React.useState<ResolvePluginErrorInput | null>(null);
 
+  const [viewActions, setViewActions] = React.useState<HTMLElement | null>(
+    null,
+  );
   const [shareOpen, setShareOpen] = React.useState(false);
   const [deleteOpen, setDeleteOpen] = React.useState(false);
   const [agentAccessOpen, setAgentAccessOpen] = React.useState(false);
@@ -365,7 +370,7 @@ export function AppDetail({
                 aria-label={shareButtonLabel}
                 onClick={() => setShareOpen(true)}
               >
-                <Globe className="size-3.5" aria-hidden="true" />
+                <Share2 className="size-3.5" aria-hidden="true" />
                 <span className="hidden sm:inline">{shareButtonLabel}</span>
               </Button>
             ) : null}
@@ -409,27 +414,37 @@ export function AppDetail({
         ) : null}
 
         {isProgram ? (
-          <SegmentedControl
-            value={effectiveTab}
-            onValueChange={(next) => selectTab(next as AppDetailTab)}
-            aria-label={t("apps.detailTabsLabel")}
-          >
-            <SegmentedControlItem value="view" aria-controls="app-panel-view">
-              {t("apps.tabs.view")}
-            </SegmentedControlItem>
-            <SegmentedControlItem
-              value="settings"
-              aria-controls="app-panel-settings"
+          <div className="flex items-center justify-between gap-2">
+            <SegmentedControl
+              value={effectiveTab}
+              onValueChange={(next) => selectTab(next as AppDetailTab)}
+              aria-label={t("apps.detailTabsLabel")}
             >
-              {t("apps.tabs.settings")}
-            </SegmentedControlItem>
-            <SegmentedControlItem
-              value="output"
-              aria-controls="app-panel-output"
-            >
-              {t("apps.tabs.output")}
-            </SegmentedControlItem>
-          </SegmentedControl>
+              <SegmentedControlItem value="view" aria-controls="app-panel-view">
+                {t("apps.tabs.view")}
+              </SegmentedControlItem>
+              <SegmentedControlItem
+                value="settings"
+                aria-controls="app-panel-settings"
+              >
+                {t("apps.tabs.settings")}
+              </SegmentedControlItem>
+              <SegmentedControlItem
+                value="output"
+                aria-controls="app-panel-output"
+              >
+                {t("apps.tabs.output")}
+              </SegmentedControlItem>
+            </SegmentedControl>
+            <div
+              ref={setViewActions}
+              hidden={effectiveTab !== "view"}
+              className={cn(
+                "items-center gap-1",
+                effectiveTab === "view" ? "flex" : "hidden",
+              )}
+            />
+          </div>
         ) : null}
       </div>
 
@@ -468,7 +483,9 @@ export function AppDetail({
                 className="flex min-h-0 w-full flex-1 flex-col overflow-hidden"
               >
                 <ContentShownContext.Provider value={effectiveTab === "view"}>
-                  {renderApp(app)}
+                  <ViewActionsSlotContext.Provider value={viewActions}>
+                    {renderApp(app)}
+                  </ViewActionsSlotContext.Provider>
                 </ContentShownContext.Provider>
               </div>
             ) : (

@@ -3,7 +3,9 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+import { AppFrame } from "../app-panels/app-frame";
 import { useContentVisible } from "../tool-window/keep-alive/frame-slots";
+import { TouchProvider } from "../ui/touch";
 import { AppsView } from "./apps-view";
 import { isShareExpired, type AppView } from "./types";
 import {
@@ -724,6 +726,60 @@ describe("AppsView", () => {
     await userEvent.click(screen.getByRole("tab", { name: "App" }));
     expect(screen.getByText("seen")).toBeVisible();
   });
+
+  it.each([
+    ["桌面带文字", false],
+    ["触屏只留图标", true],
+  ])(
+    "应用内嵌时，重新加载与外部打开在页签那一行，不另占一行；切到别的页签就收起（%s）",
+    async (_name, touch) => {
+      const openApp = vi.fn(async () => ({
+        kind: "page" as const,
+        url: "http://app.example/",
+      }));
+      const openExternal = vi.fn(async () => {});
+      render(
+        <TouchProvider touch={touch}>
+          <AppsView
+            port={createMockAppsPort({
+              listApps: vi.fn(async () => [sampleRunningProgramApp]),
+            })}
+            selected={sampleRunningProgramApp.id}
+            onSelect={vi.fn()}
+            renderApp={(app) => (
+              <AppFrame
+                app={app}
+                port={{ openApp, openExternal, externalTarget: "newTab" }}
+                title="Live page"
+                variant="page"
+              />
+            )}
+          />
+        </TouchProvider>,
+      );
+
+      const frame = await screen.findByTitle("Live page");
+      const open = screen.getByRole("button", { name: "Open in new tab" });
+      const reload = screen.getByRole("button", { name: "Reload view" });
+      const stage = frame.closest('[data-slot="app-live-stage"]')!;
+      const row = screen.getByRole("tablist").parentElement!;
+      for (const button of [open, reload]) {
+        expect(stage.contains(button)).toBe(false);
+        expect(row.contains(button)).toBe(true);
+      }
+      expect(open.textContent).toBe(touch ? "" : "Open in new tab");
+
+      await userEvent.click(open);
+      expect(openExternal).toHaveBeenCalledTimes(1);
+      await userEvent.click(reload);
+      expect(openApp).toHaveBeenCalledTimes(2);
+
+      await userEvent.click(screen.getByRole("tab", { name: "Settings" }));
+      expect(
+        screen.queryByRole("button", { name: "Open in new tab" }),
+      ).toBeNull();
+    },
+  );
 
   // Defect 2: Live app uses full width + remaining height; settings/output/not-running keep 920px
   it("Given a running program app with renderApp or a web app, Then live stage is full-width flex-1 min-h-0 outside max-w-[920px], while Settings/Output keep max-w-[920px]", async () => {
